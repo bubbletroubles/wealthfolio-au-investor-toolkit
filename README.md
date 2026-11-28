@@ -1,0 +1,44 @@
+# AU Tax Tracker for Wealthfolio
+
+A [Wealthfolio](https://wealthfolio.app) add-on that turns the transactions already in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits and tax return label totals for each financial year (1 July – 30 June).
+
+> **Not tax advice.** This is a calculation aid. Every figure is marked Confirmed, Estimated or Needs review. Check them against your statements and a registered tax agent before you lodge.
+
+## Status
+
+Phase 0 (spike) plus the core tax engine. Working now:
+
+- CGT parcels rebuilt from your activities, matched FIFO within each account, with per-sale parcel selection
+- Splits, DRP allotments, transfers between accounts at cost, opening parcels for holdings without history
+- Returns of capital (an excess over cost base becomes a gain) and AMIT cost base increases (spread by units held; marked Estimated)
+- Net capital gain: current-year and carried-forward losses applied in order, then the 50% / 33⅓% discount
+- Franking credits, with the small shareholder exemption
+- Financial year by payment date for company dividends and by record date for trust and ETF distributions
+- Label summary: 10L, 10M, 11S, 11T, 11U, 11V, 18H, 18A, 18V
+- A Diagnostics tab that shows the shape of your Wealthfolio data (counts only)
+
+Not yet: annotation editing screens, AMMA statements, the 45-day holding period test, exports, and the CGT rules that start on 1 July 2027. Sales on or after that date stay Needs review. See [docs/design-spec.md](docs/design-spec.md) for the full plan.
+
+## Development
+
+Requires Node 20+ and pnpm.
+
+```sh
+pnpm install
+pnpm test          # engine and storage unit tests (Vitest)
+pnpm type-check
+pnpm build         # dist/addon.js
+pnpm dev:server    # hot-reload server for Wealthfolio's add-on developer mode
+pnpm bundle        # clean, build and zip → dist/au-tax-tracker-wealthfolio-<version>.zip
+```
+
+Layout:
+
+- `src/engine/` — pure tax engine with no SDK imports; tests sit beside each module
+- `src/store/` — annotation storage (`au:v1:*` keys, sharded by FY)
+- `src/sdk/` — the only code that calls the Wealthfolio SDK
+- `src/ui/` — pages
+
+## Licence
+
+MIT

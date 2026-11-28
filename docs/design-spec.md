@@ -1,6 +1,6 @@
 # AU Tax Tracker for Wealthfolio — Design Spec
 
-_Last updated 28 November 2026 · Status: design, before Phase 0_
+_Last updated 28 November 2026 · Status: Phase 0 spike and core engine built (see Phase 0 findings)_
 
 ## Overview
 
@@ -83,6 +83,18 @@ Core already models dividends, withholding tax, return of capital, AMIT-style co
 - **Dates arrive as ISO strings** even though the SDK types them as `Date`.
 - **Activity metadata is usable but risky.** Add-ons can read all of `metadata`. Writing `metadata.addons[<id>]` on update is a shallow merge that replaces the whole `addons` object, so another add-on's data can be wiped unless you merge first. Whether edits in the Wealthfolio UI preserve add-on metadata still needs testing.
 - **Typed SDK gaps:** the search filters `dateFrom`, `dateTo` and `activityIds` work at runtime but are not in the SDK types; `sourceGroupId` and `instrumentType` are sent but untyped.
+
+### Phase 0 findings (real data, 28 Nov 2026)
+
+Checked against a real AUD account holding an ASX ETF with DRP, via the Wealthfolio MCP server. Only the structure was used; no figures are in the repo.
+
+- **A trade's `amount` can already include the fee.** A BUY of 10 × $50.00 with a $9.50 fee has `amount` $509.50 (figures illustrative; the shape is real). Core's cost basis matches quantity × price + fee, so the engine uses that and falls back to `amount` (with no fee added) only when quantity or price is missing. Proceeds are quantity × price − fee on the same rule. With this rule the add-on's open cost base equals core's `costBasis` for the holding to the cent.
+- **Dates come in two encodings.** Manually entered rows are UTC midnight (`…T00:00:00+00:00`); CSV-imported rows are local midnight stored in UTC (`2026-02-09T13:00:00Z` = 10 February in Sydney). The adapter converts every timestamp to a calendar day in the Wealthfolio timezone setting (default `Australia/Sydney`), never by slicing the string.
+- **DRP can be recorded as a cash DIVIDEND plus a separate BUY** for the allotment, instead of DIVIDEND subtype `DRIP`. Both shapes produce one parcel; the dividend stays income either way.
+- **VOID rows are returned** by the activities API, as expected; only POSTED rows are used.
+- **An ETF is reported as `instrumentType` `EQUITY`**, so the add-on cannot tell an ETF (trust) from a company share by itself. Per-asset `AssetDefaults.structure` is required; until it is set, payments are Needs review with "Set whether this holding is a company share, ETF or managed fund".
+- **The activity `tax` field is used for TFN withholding** on AU distributions ("TFN not quoted withholding"), not only foreign tax. The engine records it as withheld tax and does not map it to 20O. See open questions.
+- **Vanguard's June-quarter distributions are paid 16–20 July**, outside the 1–15 July window for assuming the prior year when the record date is missing. See open questions.
 
 ## Architecture
 
@@ -302,7 +314,7 @@ Every event that adds units creates a parcel; every event that removes units con
 
 | Event | Effect on parcels | Notes |
 | --- | --- | --- |
-| BUY | New parcel: qty, trade date, cost base = amount incl. brokerage | Trade date, not settlement date, sets the CGT event date |
+| BUY | New parcel: qty, trade date, cost base = qty × price + brokerage (or `amount` alone when qty × price is unknown; see Phase 0 findings) | Trade date, not settlement date, sets the CGT event date |
 | DIVIDEND, subtype DRIP | New parcel at the DRP price; dividend still counted as income | Reinvested amount = cost base |
 | SELL | Consumes parcels by matching method; creates a CGT event | Proceeds = amount net of brokerage |
 | SPLIT / consolidation | Scales qty on all open parcels; cost base and acquisition date kept | Ratio from activity |
@@ -568,3 +580,5 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 - [ ] Royal Assent and final text of the Tax Reform No. 3 Bill (Schedule 4, including Senate amendments)
 - [ ] Whether the apportioning method instrument is made as drafted (the draft excludes listed shares)
 - [ ] How the super fund applies tax and credits franking within Member Direct (fund PDS)
+- [ ] **FY attribution of June-quarter ETF distributions.** Vanguard and similar funds set the ex-date and record date in early July but pay the June-quarter distribution from net income of the year ending 30 June, and it appears on that year's AMMA. "FY of record date" would put it in the later year. Consider attributing by the distribution period end (or the AMMA year) instead, and widening the missing-record-date window past 15 July.
+- [ ] Whether the activity `tax` field means TFN withholding (11V / 13R) or foreign tax (20O) for a given payment: per-payment choice on the dividend annotation, or a default by asset structure

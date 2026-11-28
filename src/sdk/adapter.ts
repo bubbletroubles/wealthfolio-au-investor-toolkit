@@ -1,0 +1,43 @@
+// The only module that calls the Wealthfolio SDK (CLAUDE.md, "Core rules").
+import type { Account, AddonContext } from '@wealthfolio/addon-sdk';
+import type { TaxActivity } from '../engine/types';
+import { AnnotationStore } from '../store/annotations';
+import { DEFAULT_TIMEZONE, normaliseActivities } from './normalise';
+import { describeShapes, type ShapeReport } from './shapes';
+
+export interface PortfolioData {
+  accounts: Account[];
+  activities: TaxActivity[];
+  shapes: ShapeReport;
+  timeZone: string;
+  /** Wealthfolio's tax year start (MM-DD) once PR #2805 ships; 07-01 until then. */
+  fyStart: string;
+}
+
+export class DataAdapter {
+  readonly store: AnnotationStore;
+
+  constructor(private readonly ctx: AddonContext) {
+    this.store = new AnnotationStore(ctx.api.storage);
+  }
+
+  async load(): Promise<PortfolioData> {
+    const [accounts, rows, settings] = await Promise.all([
+      this.ctx.api.accounts.getAll(),
+      this.ctx.api.activities.getAll(),
+      this.ctx.api.settings.get().catch(() => undefined),
+    ]);
+    const timeZone = settings?.timezone || DEFAULT_TIMEZONE;
+    const taxYearStart = (settings as { taxYearStart?: string } | undefined)?.taxYearStart;
+    const fyStart = taxYearStart && /^\d{2}-\d{2}$/.test(taxYearStart) ? taxYearStart : '07-01';
+    return { accounts, activities: normaliseActivities(rows, timeZone), shapes: describeShapes(rows), timeZone, fyStart };
+  }
+
+  onPortfolioUpdated(handler: () => void): Promise<() => void> {
+    return this.ctx.api.events.portfolio.onUpdateComplete(() => handler());
+  }
+
+  log(message: string): void {
+    this.ctx.api.logger.info(`[au-tax] ${message}`);
+  }
+}

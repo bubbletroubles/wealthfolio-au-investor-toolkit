@@ -26,9 +26,11 @@ The add-on is a calculation aid. Keep the disclaimer (first-run dialog, report b
 
 ## Commands
 
-_To be filled in at Phase 0 (scaffold with `@wealthfolio/addon-dev-tools`)._
+pnpm (esbuild's build script is allowed in `pnpm-workspace.yaml`).
 
-- Dev server: `TBD`
-- Tests: `TBD`
-- Type check: `TBD`
-- Package add-on zip: `TBD`
+- Dev server: `pnpm dev:server` (Wealthfolio add-on developer mode; `pnpm dev` rebuilds on change)
+- Tests: `pnpm test` (Vitest; `src/**/*.test.ts`)
+- Type check: `pnpm type-check`
+- Package add-on zip: `pnpm bundle` → `dist/au-tax-tracker-wealthfolio-<version>.zip` (versions in `package.json` and `manifest.json` must match)
+
+`src/store/` has no SDK imports either: it takes a `KeyValueStore`, and `src/sdk/adapter.ts` passes `ctx.api.storage`.

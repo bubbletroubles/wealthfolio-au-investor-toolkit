@@ -1,0 +1,57 @@
+import type { ActivityDetails } from '@wealthfolio/addon-sdk';
+import { describe, expect, it } from 'vitest';
+import { normaliseActivities, toLocalDate, toNumber } from './normalise';
+
+describe('toLocalDate (design spec: dates arrive as ISO strings)', () => {
+  it('keeps a UTC-midnight row on the same day in Sydney', () => {
+    expect(toLocalDate('2026-10-16T00:00:00+00:00')).toBe('2026-10-16');
+  });
+  it('moves a CSV row stored as local midnight in UTC to the right local day', () => {
+    expect(toLocalDate('2026-02-09T13:00:00+00:00')).toBe('2026-02-10'); // AEDT
+    expect(toLocalDate('2026-05-03T14:00:00+00:00')).toBe('2026-05-04'); // AEST
+  });
+  it('uses the given timezone', () => {
+    expect(toLocalDate('2026-02-09T16:00:00Z', 'Australia/Perth')).toBe('2026-02-10');
+  });
+  it('passes a plain date through', () => {
+    expect(toLocalDate('2026-06-30')).toBe('2026-06-30');
+  });
+});
+
+describe('toNumber', () => {
+  it('parses decimal strings and rejects junk', () => {
+    expect(toNumber('125.5')).toBe(125.5);
+    expect(toNumber(7)).toBe(7);
+    expect(toNumber(null)).toBeNull();
+    expect(toNumber('abc')).toBeNull();
+  });
+});
+
+describe('normaliseActivities', () => {
+  const row = (status: ActivityDetails['status']): ActivityDetails =>
+    ({
+      id: `x-${status}`,
+      activityType: 'BUY',
+      status,
+      date: '2026-02-09T13:00:00Z' as unknown as Date,
+      quantity: '1',
+      unitPrice: '40.25',
+      amount: '40.25',
+      fee: '0',
+      currency: 'AUD',
+      needsReview: false,
+      createdAt: '2026-02-10T00:00:00Z' as unknown as Date,
+      updatedAt: '2026-02-10T00:00:00Z' as unknown as Date,
+      assetId: 'asset-1',
+      accountId: 'acc-1',
+      accountName: 'Broker',
+      accountCurrency: 'AUD',
+      assetSymbol: 'ABC',
+    }) as ActivityDetails;
+
+  it('keeps only POSTED rows (design spec: DRAFT, PENDING and VOID are returned too)', () => {
+    const out = normaliseActivities([row('POSTED'), row('VOID'), row('DRAFT'), row('PENDING')]);
+    expect(out.map((a) => a.id)).toEqual(['x-POSTED']);
+    expect(out[0]).toMatchObject({ date: '2026-02-10', quantity: 1, amount: 40.25, symbol: 'ABC' });
+  });
+});

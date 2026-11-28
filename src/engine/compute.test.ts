@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { computeTax } from './compute';
+import { act, buy, divAnn, sell } from './test-helpers';
+import type { AssetDefaults, Settings } from './types';
+
+const settings = (extra: Partial<Settings> = {}): Settings => ({
+  schemaVersion: 1,
+  taxpayers: [{ id: 'me', name: 'Me', entity: 'individual' }],
+  accounts: [{ accountId: 'acc1', taxpayerId: 'me', ownershipPct: 100 }],
+  matching: 'fifo_account',
+  amitApportionment: 'record_date_weighted',
+  cgtRules: { version: '2026.1', smsfDiscount: 1 / 3, withinCategoryLossOrder: 'largest_gain_first' },
+  cpi: { source: 'abs' },
+  carriedLosses: [],
+  ...extra,
+});
+
+const label = (r: ReturnType<typeof computeTax>, fy: number, code: string) =>
+  r.years.find((y) => y.fy === fy)!.labels.find((l) => l.label === code)!;
+
+describe('computeTax', () => {
+  it('rolls an unused capital loss into the next year (s 102-15)', () => {
+    const r = computeTax({
+      activities: [
+        buy('2023-01-10', 100, 10),
+        sell('2024-03-01', 50, 4), // FY2024: loss 300
+        sell('2025-03-01', 50, 30), // FY2025: gain 1000, discountable
+      ],
+      annotations: [],
+      assetDefaults: [],
+      settings: settings(),
+    });
+    expect(label(r, 2024, '18V').amountAud).toBe(300);
+    // 1000 − 300 carried = 700, × 50% = 350.
+    expect(label(r, 2025, '18A').amountAud).toBe(350);
+    expect(label(r, 2025, '18H').amountAud).toBe(1000);
+  });
+
+  it('a carried-forward balance entered for a year overrides the roll-forward', () => {
+    const r = computeTax({
+      activities: [buy('2023-01-10', 100, 10), sell('2025-03-01', 100, 20)],
+      annotations: [],
+      assetDefaults: [],
+      settings: settings({ carriedLosses: [{ taxpayerId: 'me', fy: 2025, amountAud: 200 }] }),
+    });
+    expect(label(r, 2025, '18A').amountAud).toBe(400);
+  });
+
+  it('small shareholder exemption confirms the credit when no related payments are declared (former ITAA 1936 s 160APHT; s 207-145)', () => {
+    const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' });
+    const r = computeTax({
+      activities: [d],
+      annotations: [divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 })],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+    });
+    expect(label(r, 2026, '11U')).toMatchObject({ amountAud: 300, status: 'confirmed' });
+    expect(label(r, 2026, '11T').amountAud).toBe(700);
+  });
+
+  it('a credit with unknown related payments status stays Needs review (design spec, related payments rule)', () => {
+    const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' });
+    const r = computeTax({
+      activities: [d],
+      annotations: [divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 })],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+      settings: settings(),
+    });
+    expect(label(r, 2026, '11U').status).toBe('needs_review');
+  });
+
+  it('credits above $5,000 need the holding period test, not yet implemented, so stay Needs review', () => {
+    const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 14000, id: 'd1' });
+    const r = computeTax({
+      activities: [d],
+      annotations: [divAnn('d1', { frankedAud: 14000, unfrankedAud: 0, frankingCreditAud: 6000 })],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+    });
+    expect(label(r, 2026, '11U').status).toBe('needs_review');
+  });
+
+  it('an ETF distribution counts in the year of its record date and adds nothing to 11S/11T', () => {
+    const etf: AssetDefaults = { assetId: 'VAS', structure: 'etf_amit' };
+    const d = act({ type: 'DIVIDEND', date: '2026-07-16', amount: 88, id: 'd1' });
+    const r = computeTax({
+      activities: [d],
+      annotations: [divAnn('d1', { recordDate: '2026-06-30' })],
+      assetDefaults: [etf],
+      settings: settings(),
+    });
+    expect(r.years.map((y) => y.fy)).toEqual([2026]);
+    expect(label(r, 2026, '11S').amountAud).toBe(0);
+  });
+
+  it('works without settings, using one default individual taxpayer', () => {
+    const r = computeTax({ activities: [buy('2023-01-10', 1, 10), sell('2024-03-01', 1, 20)], annotations: [], assetDefaults: [] });
+    expect(r.years[0]!.taxpayer.entity).toBe('individual');
+    expect(label(r, 2024, '18A').amountAud).toBe(5);
+  });
+});
