@@ -261,7 +261,7 @@ interface Settings {
   taxpayers: { id: string; name: string; entity: 'individual' | 'super_member_direct' | 'smsf' | 'company' | 'trust' }[];
   accounts: { accountId: string; taxpayerId: string; ownershipPct: number }[];
   matching: 'fifo_account';   // per account (HIN); specific identification via ParcelSelection
-  amitApportionment: 'record_date_weighted' | 'units_at_30_june';
+  amitApportionment: 'record_date_weighted' | 'units_at_30_june';  // units_at_30_june behaves as the fallback: sales in a year with an AMIT adjustment stay Needs review
   cgtRules: { version: string; smsfDiscount: number; withinCategoryLossOrder: 'largest_gain_first' | 'manual' };  // category order fixed by s 102-5
   cpi: { source: 'abs' | 'manual'; series?: string; table?: { quarter: string; index: number }[] };
   minTaxEstimate?: { taxpayerId: string; fy: number; taxableIncomeAud: number; incomeSupportExempt: boolean }[];
@@ -336,7 +336,7 @@ Every event that adds units creates a parcel; every event that removes units con
 
 - **Default:** each fund-year's AMIT excess and shortfall is spread across parcels in proportion to units held, weighted by how many of that year's distribution record dates each parcel was on the register for. A parcel sold during the year therefore takes the share for the record dates it was on the register for, even if no units are held at 30 June.
 - **Timing:** the adjustment is made at the end of the fund's income year, or just before a CGT event on the parcel if that is earlier (s 104-107A), so a parcel sold mid-year has its share applied to its cost base before the gain is worked out.
-- **Fallback:** when record dates are missing, pro rata by units held at 30 June, marked Estimated. A parcel sold before 30 June has no units on that date, so the fallback cannot allocate to it: if the AMMA reports an AMIT adjustment for a fund year in which parcels were sold, those sales stay Needs review until the record dates are entered.
+- **Fallback:** when record dates are missing, pro rata by units held at 30 June, marked Estimated. The same applies when Settings choose `units_at_30_june`. A parcel sold before 30 June has no units on that date, so this method cannot allocate to it: if the AMMA reports an AMIT adjustment for a fund year in which parcels were sold, those sales stay Needs review until the record dates are entered.
 - **Effect on the core self-check:** core spreads `NOTIONAL_DISTRIBUTION` and `RETURN_OF_CAPITAL` its own way, so per-parcel figures can differ from core. The check compares totals per holding, which must match; per-parcel differences are expected and not flagged.
 
 ### Franking credits and dividends
@@ -349,7 +349,7 @@ The franking credit is the cash franked amount grossed up by the company tax rat
 
 - A statement figure always wins over the calculated one.
 - Per-asset defaults (franking %, company tax rate) fill in new dividends as Estimated.
-- Assessable dividend = unfranked + franked + **eligible** franking credit. A credit denied by the holding period rule (no exemption) is left out of both assessable income and 11U.
+- Assessable dividend = unfranked + franked + **eligible** franking credit. A credit denied by the holding period rule (no exemption) or the related payments rule is left out of both assessable income and 11U.
 - Foreign withholding tax comes from the activity's tax field and becomes a foreign income tax offset.
 
 ### 45-day holding period rule
@@ -468,7 +468,7 @@ Label codes change from year to year; the mapping is a versioned table in the ad
 | 10L | Gross interest | INTEREST activities |
 | 11S | Unfranked dividends | Dividend annotations, unfranked |
 | 11T | Franked dividends | Dividend annotations, franked |
-| 11U | Franking credits | Dividend annotations, credit (after 45-day rule) |
+| 11U | Franking credits | Dividend annotations, credit (after the 45-day and related payments rules) |
 | 11V | TFN amounts withheld from dividends | Dividend annotations |
 | D7 | Interest deductions | Interest and fee activities tagged as investment expenses |
 | 13U, 13C, 13Q | Trust income excl. capital gains, franked distributions, franking credits | AMMA components |
@@ -517,7 +517,7 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 
 ### Testing
 
-- **Engine unit tests (Vitest):** one fixture per rule — FIFO, specific identification, 12-month boundary (day 365 vs 366), loss ordering, carried losses, split, DRP, transfer, return of capital exceeding cost base, franking gross-up, 45-day pass/fail, small shareholder exemption.
+- **Engine unit tests (Vitest):** one fixture per rule — FIFO, specific identification, 12-month boundary (day 365 vs 366), loss ordering, carried losses, split, DRP, transfer, return of capital exceeding cost base, franking gross-up, 45-day pass/fail, small shareholder exemption, related payment made / none / unknown, AMIT excess and tax-deferred on AMIT vs non-AMIT statements, AMIT share applied before a mid-year sale, cash reconciliation with tax-deferred counted once, matching an existing core adjustment, corrected AMMA (unchanged re-save drafts nothing; changed amount goes to Needs review), post-1 July 2027 sale gated in Phase 1.
 - **ATO worked examples:** encode the examples from the ATO's *Guide to capital gains tax* and *You and your shares* as golden tests, plus the Explanatory Memorandum's 2027 examples: Otis (deferred $20,000 plus a post-2027 indexed gain), XYZ trust (deferred $80,000 discount gain plus $100,000 indexed gain), JTS Trust (company beneficiary reverses indexation) and Asher (seven-step method statement, net capital gain $792,000).
 - **Reconciliation:** for each account, the add-on's open cost base must equal core's `Holding.costBasis` when matching is `fifo_account`; differences are shown on the dashboard.
 - **Real-year check:** before relying on the add-on, reconcile at least one full year against an independent source: broker or registry tax statements, an accountant-prepared return, or another tracker.
