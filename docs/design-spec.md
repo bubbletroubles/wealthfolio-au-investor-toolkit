@@ -103,12 +103,16 @@ flowchart LR
     T["Tax engine<br/>pure TypeScript, no SDK<br/>parcels, gains, franking, 2027 rules"]
     U["Pages and exports<br/>Dashboard, CGT, Income,<br/>Needs data, Reports"]
   end
-  A & H & F & Q & E --> D
+  A --> D
+  H --> D
+  F --> D
+  Q --> D
+  E --> D
   D --> T
   S --> T
   T --> U
-  U -- edits --> S
-  U -. "DRAFT adjustments from AMMA (user posts)" .-> A
+  U -->|edits| S
+  U -.->|DRAFT adjustments, user posts| A
 ```
 
 Only the dashed path writes to core, and only as drafts the user posts. Recalculation runs on `events.portfolio.onUpdateComplete` and when an annotation is saved.
@@ -118,7 +122,7 @@ Only the dashed path writes to core, and only as drafts the user posts. Recalcul
 | Category | Functions | Purpose shown to the user |
 | --- | --- | --- |
 | accounts | `getAll` | Map accounts to taxpayers |
-| activities | `getAll`, `search` (Phase 2: `create` for drafts) | Read transactions for CGT and income |
+| activities | `getAll`, `search`, `create` (DRAFT adjustments from AMMA entries) | Read transactions for CGT and income |
 | portfolio | `getHoldings` | Reconcile cost base with core |
 | currency | `getRatesForDates` | AUD values on trade dates |
 | assets | `getProfile` | Detect ASX shares, ETFs and trusts |
@@ -272,7 +276,7 @@ Storage has get/set/delete only (no key listing), values up to about 250 KB, key
 | --- | --- |
 | `au:v1:settings` | Settings JSON |
 | `au:v1:index` | List of shard keys and their sizes |
-| `au:v1:ann:fy2026` | Map of activityId → annotation for activities dated in FY2026 |
+| `au:v1:ann:fy2026` | Map of annotation key → annotation for activities dated in FY2026. Key = `<kind>:<id>`, where id is the activityId, or the parcelId for `opening_parcel` and `transition_snapshot`, so one activity can carry several annotations without overwriting each other |
 | `au:v1:assetdefaults` | Map of assetId → AssetDefaults |
 | `au:v1:ack` | Disclaimer acceptance record |
 
@@ -312,7 +316,7 @@ Every event that adds units creates a parcel; every event that removes units con
 
 ### Gain calculation
 
-1. Capital gain per parcel = proceeds share − cost base share. If proceeds are below the cost base, capital loss = reduced cost base share − proceeds share (the reduced cost base excludes indexation and some cost elements).
+1. Per parcel: if proceeds exceed the cost base, capital gain = proceeds − cost base. If proceeds are below the reduced cost base, capital loss = reduced cost base − proceeds. If proceeds fall between the two, there is neither a gain nor a loss. (The reduced cost base excludes indexation and some cost elements.)
 2. For gains accrued before 1 July 2027, discount eligible when held at least 12 months, excluding the purchase and sale days (sold after the first anniversary of the purchase date).
 3. Net capital gain for the year: current-year losses offset non-discount gains first, then discount gains; prior-year carried-forward losses next; then the discount (50% individual or trust, 33⅓% SMSF, 0% company) applies to what is left of the discount gains.
 4. Trust capital gains from AMMA statements are grossed up (discounted amount × 2) and enter the same calculation.
@@ -341,12 +345,12 @@ The franking credit is the cash franked amount grossed up by the company tax rat
 
 - A statement figure always wins over the calculated one.
 - Per-asset defaults (franking %, company tax rate) fill in new dividends as Estimated.
-- Assessable dividend = unfranked + franked + franking credit.
+- Assessable dividend = unfranked + franked + **eligible** franking credit. A credit denied by the holding period rule (no exemption) is left out of both assessable income and 11U.
 - Foreign withholding tax comes from the activity's tax field and becomes a foreign income tax offset.
 
 ### 45-day holding period rule
 
-- For each dividend, check that the units were held at risk for at least 45 days (90 for preference shares) in the window from the day after purchase to 45 days after the ex-dividend date, excluding the purchase and sale days.
+- For each dividend, check that the units were held at risk for at least 45 days in the window from the day after purchase to 45 days after the ex-dividend date. For preference shares the requirement is 90 days and the window ends 90 days after the ex-dividend date. The purchase and sale days are excluded in both cases.
 - Parcels sold are matched last-in, first-out for this test, as the ATO requires.
 - If the taxpayer's total franking credits for the year are under $5,000, the small shareholder exemption applies and failures are only shown as information.
 - Needs the ex-dividend date; if Wealthfolio does not hold it, it is a field on the dividend annotation.
@@ -434,6 +438,7 @@ One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. A financ
 
 - Every figure carries a status chip: Confirmed, Estimated, Needs review.
 - A year with any Estimated or Needs review item shows a **Draft** badge and "DRAFT" on its exports.
+- A CGT result for a holding with an AMMA adjustment not yet posted in Wealthfolio stays Needs review, and the year cannot be marked confirmed: sales are never reported from an unadjusted cost base.
 - Stale annotation (activity changed in Wealthfolio since it was saved): amber row, "Activity changed, check this" with a link to the activity.
 - Orphaned annotation (activity deleted): listed in the inbox with Delete or Keep.
 - Loading and calculation errors (for example `getHoldings` failing while Wealthfolio recalculates) show a retry banner, never stale numbers.
@@ -481,10 +486,10 @@ The summary shows one column per holding plus a total. ETF distributions are ent
 
 ### AMMA cash reconciliation
 
-Each AMMA statement is checked by adding its attributed components back to the net cash received. A variance over $0.02 marks the statement Needs review with a likely cause; it catches transcription errors such as a misplaced decimal or an amount under the wrong label.
+Each AMMA statement is checked by adding its attributed components back to the net cash received. Statement capital gains means the fund's own attributed gains on that statement (discounted gains after the discount plus other-method gains), not the taxpayer's 18A, which is after personal losses. Amounts withheld (TFN and non-resident withholding) are subtracted because they were never paid in cash. A variance over $0.02 marks the statement Needs review with a likely cause; it catches transcription errors such as a misplaced decimal or an amount under the wrong label.
 
 ```latex
-\text{net cash} = 13U + 13C - 13Q + 18A + \text{AMIT gross-up} + 20E - 20O - 20F_{\text{if in 20E}} + \text{AMIT excess} - \text{AMIT shortfall} + \text{non-assessable}
+\text{net cash} = 13U + 13C - 13Q + \text{statement capital gains} + \text{AMIT gross-up} + 20E - 20O - 20F_{\text{if in 20E}} + \text{AMIT excess} - \text{AMIT shortfall} + \text{non-assessable} - \text{TFN withheld} - \text{non-resident withholding}
 ```
 
 | Status | Meaning |
@@ -513,8 +518,8 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 ### Phasing
 
 1. **Phase 0 — Spike (2 days):** scaffold, read all activities, confirm field shapes on real data, test whether UI edits keep `metadata.addons`.
-2. **Phase 1 — MVP:** 30 June 2027 snapshot capture (must ship before July 2027), settings, dividend annotations with record dates and per-asset defaults, FY by record date, full AMMA annotations with cash reconciliation, parcels (FIFO per account), discount, losses, FY income and CGT reports, label summary, CSV export, backup/restore, disclaimer.
-3. **Phase 2:** split-gain calculation with CPI indexation and minimum tax estimate, AMMA PDF import if manual entry proves slow, record-date-weighted AMIT apportionment, drafting `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activities for the user to post; specific identification; 45-day rule; reconciliation view.
+2. **Phase 1 — MVP:** 30 June 2027 snapshot capture (must ship before July 2027), settings, dividend annotations with record dates and per-asset defaults, FY by record date, full AMMA annotations with cash reconciliation, DRAFT `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activities created when an AMMA is saved, parcels (FIFO per account), discount, losses, FY income and CGT reports, label summary, CSV export, backup/restore, disclaimer.
+3. **Phase 2:** split-gain calculation with CPI indexation and minimum tax estimate, AMMA PDF import if manual entry proves slow, record-date-weighted AMIT apportionment; specific identification; 45-day rule; reconciliation view.
 4. **Phase 3:** foreign shares with FX, demergers, SMSF and company rates, joint ownership, unrealised gains and tax-loss planning view, returns including franking credits (Wealthfolio's own performance excludes them).
 
 ### Onboarding existing holdings
