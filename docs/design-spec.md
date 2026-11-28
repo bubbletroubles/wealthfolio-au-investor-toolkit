@@ -43,7 +43,7 @@ For each taxpayer and financial year, the add-on must give an accountant figures
 
 **Rules adopted**
 
-- **FY by record date for trust distributions.** A June ETF distribution paid in July belongs to the year of its record date.
+- **FY by distribution period for trust distributions.** A distribution belongs to the financial year in which its distribution period ends: a June-quarter ETF distribution (period ending 30 June 2026) belongs to FY 2025/26 even though its record date and payment fall in July.
 - **AMIT adjustments are spread across parcels weighted by the record dates each parcel was held for**, with pro rata by units at 30 June as a fallback when record dates are missing.
 - **The AMMA reconciliation** subtracts 20F when the fund's 20E already includes the NZ franking credit, and halves a discounted gain the fund reports grossed up.
 - **AMIT excess and shortfall are held separately**, never netted.
@@ -56,7 +56,7 @@ Core already models dividends, withholding tax, return of capital, AMIT-style co
 | Need | Core support | Where | Add-on approach |
 | --- | --- | --- | --- |
 | Dividend cash, date, asset | Yes: DIVIDEND activity with amount, currency, fxRate | `crates/core/src/activities/activities_model.rs` | Read |
-| Foreign withholding tax | Yes: `tax` field on DIVIDEND, or a TAX activity; optional labelled `metadata.charges` | `crates/core/src/activities/charges.rs` | Read; map to FITO |
+| Tax withheld from a dividend or distribution | Yes: `tax` field on DIVIDEND, or a TAX activity; optional labelled `metadata.charges`. Core does not say what kind of tax it is: brokers and users put TFN withholding, foreign withholding or non-resident withholding in the same field | `crates/core/src/activities/charges.rs` | Read as an amount withheld; its meaning comes from the annotation or asset default (see Franking and withholding) |
 | DRP reinvestment | Yes: DIVIDEND subtype `DRIP` (engine expands to dividend + buy) | `crates/core/src/activities/activities_constants.rs` | Treat as income + new parcel |
 | Franked / unfranked split, franking credit | **No** (requested upstream in [issue #2680](https://github.com/wealthfolio/wealthfolio/issues/2680)) | — | Add-on annotation; read core fields instead if #2680 lands |
 | Ex-dividend date (45-day rule) | **No** | — | Add-on annotation |
@@ -73,7 +73,7 @@ Core already models dividends, withholding tax, return of capital, AMIT-style co
 | Financial-year income | **Not yet**: `getIncomeSummary` is calendar years only, no subtype split. Open [PR #2805](https://github.com/wealthfolio/wealthfolio/pull/2805) adds a tax year start setting (`Settings.taxYearStart`, `MM-DD`) and tax-year income periods | `crates/core/src/portfolio/income/income_service.rs` | Read `taxYearStart` when available (default `07-01`); still compute FY figures from activities, because income summaries do not split by franking or record date |
 | ASX / ETF detection | Partly: `exchangeMic` (`XASX`), `instrumentType`, taxonomy `instrument_type` (ETF, STOCK_COMMON) | `crates/core/src/assets/auto_classification.rs` | Read |
 | Historical FX | Yes: `exchangeRates.getRatesForDates` | `packages/addon-sdk/src/host-api.ts` | Read |
-| Record date (FY attribution, AMIT weighting) | No: activityDate is the payment date | — | Add-on annotation |
+| Distribution period end (FY attribution) and record date (AMIT weighting) | No: activityDate is the payment date | — | Add-on annotation |
 
 **Points that shape the design**
 
@@ -203,13 +203,15 @@ interface AnnotationBase {
 
 interface DividendAnnotation extends AnnotationBase {   // one per DIVIDEND activity (company or trust)
   kind: 'dividend';
-  recordDate?: string;   // YYYY-MM-DD; sets the FY for trusts and AMIT weighting
+  periodEnd?: string;    // YYYY-MM-DD; last day of the distribution period; sets the FY for trusts
+  recordDate?: string;   // YYYY-MM-DD; AMIT weighting
   exDate?: string;       // for the 45-day rule
   frankedAud?: number;
   unfrankedAud?: number;
   frankingCreditAud: number;
   companyTaxRate?: 0.30 | 0.25;
-  tfnWithheldAud?: number;
+  taxFieldMeans?: 'tfn' | 'foreign' | 'non_resident' | 'none';   // what the activity's tax field holds; else AssetDefaults.taxFieldMeans
+  tfnWithheldAud?: number;   // defaults to the activity's tax field when taxFieldMeans = 'tfn'
   takenAs: 'cash' | 'drp';
   drpUnits?: number;
   drpPrice?: number;
@@ -262,6 +264,7 @@ interface AssetDefaults {
   structure: 'etf_amit' | 'managed_fund' | 'ordinary_share';
   registry?: string;                          // Computershare, MUFG Corporate Markets, Automic
   frankingPct?: number;
+  taxFieldMeans?: 'tfn' | 'foreign' | 'non_resident' | 'none';   // Australian-listed: usually 'tfn'; foreign shares: 'foreign'
   companyTaxRate?: 0.30 | 0.25;
   ammaConventions?: { discountedReportedGrossedUp?: boolean; l20EIncludesNzCredit?: boolean };
   trackPerformance?: boolean;                 // false for delisted holdings
@@ -314,7 +317,7 @@ Every event that adds units creates a parcel; every event that removes units con
 
 | Event | Effect on parcels | Notes |
 | --- | --- | --- |
-| BUY | New parcel: qty, trade date, cost base = qty × price + brokerage (or `amount` alone when qty × price is unknown; see Phase 0 findings) | Trade date, not settlement date, sets the CGT event date |
+| BUY | New parcel: qty, trade date, cost base = amount incl. brokerage | Trade date, not settlement date, sets the CGT event date |
 | DIVIDEND, subtype DRIP | New parcel at the DRP price; dividend still counted as income | Reinvested amount = cost base |
 | SELL | Consumes parcels by matching method; creates a CGT event | Proceeds = amount net of brokerage |
 | SPLIT / consolidation | Scales qty on all open parcels; cost base and acquisition date kept | Ratio from activity |
@@ -340,8 +343,12 @@ Every event that adds units creates a parcel; every event that removes units con
 ### Financial year attribution
 
 - **Trades and company dividends:** FY of the activity date (trade date for BUY/SELL, payment date for dividends).
-- **Trust and ETF distributions:** FY of the **record date** from the annotation. A distribution with a 30 June record date paid in July belongs to the earlier FY.
-- **Missing record date on a trust distribution paid 1–15 July:** assign it to the prior FY as Estimated and list it in Needs data.
+- **Trust and ETF distributions:** FY of the **distribution period end** from the annotation (`periodEnd`). The period ending 30 June 2026 belongs to FY 2025/26. A beneficiary is assessed on their share of the trust's net income for the income year (ITAA 1936 s 97; AMIT members ITAA 1997 s 276-80), and that year's AMMA statement includes the June-quarter distribution. The record date does not decide the year: funds such as Vanguard set the June-quarter record date in early July and pay mid to late July.
+- **Missing period end:** the engine estimates it and lists the distribution in Needs data:
+  - record date in the first 15 days of July: prior FY, Estimated (a July record date relates to the June period);
+  - other record date: FY of the record date, Estimated;
+  - no record date, paid in July: prior FY, Estimated (the whole month, since June-quarter distributions are paid as late as 20 July or later);
+  - no record date, paid in any other month: FY of the payment date, Estimated (the period ended the month before, in the same FY).
 - **AMMA components and AMIT adjustments:** the FY on the statement.
 
 ### AMIT apportionment across parcels
@@ -362,7 +369,11 @@ The franking credit is the cash franked amount grossed up by the company tax rat
 - A statement figure always wins over the calculated one.
 - Per-asset defaults (franking %, company tax rate) fill in new dividends as Estimated.
 - Assessable dividend = unfranked + franked + **eligible** franking credit. A credit denied by the holding period rule (no exemption) or the related payments rule is left out of both assessable income and 11U.
-- Foreign withholding tax comes from the activity's tax field and becomes a foreign income tax offset.
+- **The activity's tax field is an amount withheld, not a label.** Its meaning comes from the dividend annotation's `taxFieldMeans`, or else the asset default. With neither, the engine records it as withheld (it still reconciles cash) but maps it to no label, and the dividend is Needs review.
+  - `tfn` on a company dividend: 11V. On a trust distribution: the AMMA's 13R is the figure reported; the tax fields of that fund year's distributions only check it, and a difference is flagged. They are never added on top of the AMMA.
+  - `foreign` on a directly held foreign share: foreign income tax offset at 20O, with the dividend at 20E/20M. On a trust distribution the FITO comes from the AMMA only.
+  - `non_resident`: a foreign resident withholding credit (13A for trusts). Shown for completeness; v1 taxpayers are residents.
+  - `none`: the field holds something else (for example a fee) and is ignored for tax labels.
 
 ### 45-day holding period rule
 
@@ -481,17 +492,17 @@ Label codes change from year to year; the mapping is a versioned table in the ad
 | 11S | Unfranked dividends | Dividend annotations, unfranked |
 | 11T | Franked dividends | Dividend annotations, franked |
 | 11U | Franking credits | Dividend annotations, credit (after the 45-day and related payments rules) |
-| 11V | TFN amounts withheld from dividends | Dividend annotations |
+| 11V | TFN amounts withheld from dividends | Dividend annotations; the activity tax field when it means `tfn` |
 | D7 | Interest deductions | Interest and fee activities tagged as investment expenses |
 | 13U, 13C, 13Q | Trust income excl. capital gains, franked distributions, franking credits | AMMA components |
 | 18H | Total current year capital gains | CGT events + grossed-up trust gains |
 | 18A | Net capital gain | Gain calculation step 3 |
 | 18V | Net capital losses carried forward | Gain calculation step 5 |
 | 20E, 20M | Foreign source income | AMMA foreign income, foreign dividends |
-| 20O | Foreign income tax offset | Activity tax field + AMMA FITO |
+| 20O | Foreign income tax offset | AMMA FITO; plus the activity tax field on directly held foreign shares when it means `foreign` |
 | 10M | TFN amounts withheld from gross interest | INTEREST activities, tax field |
 | D8 | Dividend deductions | FEE activities tagged as investment expenses |
-| 13R, 13A | Trust TFN credit, foreign resident withholding credit | AMMA income.l13R, l13A |
+| 13R, 13A | Trust TFN credit, foreign resident withholding credit | AMMA income.l13R, l13A (activity tax fields check 13R, never add to it) |
 | 19K | CFC income | AMMA foreign.l19K |
 | 20F | Australian franking credits from a NZ company | AMMA foreign.l20F |
 
@@ -529,7 +540,7 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 
 ### Testing
 
-- **Engine unit tests (Vitest):** one fixture per rule — FIFO, specific identification, 12-month boundary (day 365 vs 366), loss ordering, carried losses, split, DRP, transfer, return of capital exceeding cost base, franking gross-up, 45-day pass/fail, small shareholder exemption, related payment made / none / unknown, AMIT excess and tax-deferred on AMIT vs non-AMIT statements, AMIT share applied before a mid-year sale, cash reconciliation with tax-deferred counted once, matching an existing core adjustment, corrected AMMA (unchanged re-save drafts nothing; changed amount goes to Needs review), post-1 July 2027 sale gated in Phase 1.
+- **Engine unit tests (Vitest):** one fixture per rule — FIFO, specific identification, 12-month boundary (day 365 vs 366), loss ordering, carried losses, split, DRP, transfer, return of capital exceeding cost base, franking gross-up, tax field as TFN / foreign / unknown (unknown maps to no label), 45-day pass/fail, small shareholder exemption, related payment made / none / unknown, AMIT excess and tax-deferred on AMIT vs non-AMIT statements, AMIT share applied before a mid-year sale, cash reconciliation with tax-deferred counted once, matching an existing core adjustment, corrected AMMA (unchanged re-save drafts nothing; changed amount goes to Needs review), post-1 July 2027 sale gated in Phase 1.
 - **ATO worked examples:** encode the examples from the ATO's *Guide to capital gains tax* and *You and your shares* as golden tests, plus the Explanatory Memorandum's 2027 examples: Otis (deferred $20,000 plus a post-2027 indexed gain), XYZ trust (deferred $80,000 discount gain plus $100,000 indexed gain), JTS Trust (company beneficiary reverses indexation) and Asher (seven-step method statement, net capital gain $792,000).
 - **Reconciliation:** for each account, the add-on's open cost base must equal core's `Holding.costBasis` when matching is `fifo_account`; differences are shown on the dashboard.
 - **Real-year check:** before relying on the add-on, reconcile at least one full year against an independent source: broker or registry tax statements, an accountant-prepared return, or another tracker.
