@@ -17,23 +17,37 @@ describe('franking credit gross-up (ITAA 1997 s 202-60 maximum franking credit)'
 });
 
 describe('financial year attribution (design spec; ITAA 1936 s 97, ITAA 1997 s 276-80)', () => {
+  const july = act({ type: 'DIVIDEND', date: '2026-07-16' });
+
   it('company dividend belongs to the year it is paid', () => {
-    const r = attributeFy(act({ type: 'DIVIDEND', date: '2026-07-03' }), 'ordinary_share', '2026-06-25');
+    const r = attributeFy(act({ type: 'DIVIDEND', date: '2026-07-03' }), 'ordinary_share', { periodEnd: '2026-06-30' });
     expect(r).toMatchObject({ fy: 2027, status: 'confirmed' });
   });
-  it('ETF distribution with a 30 June record date paid in July belongs to the earlier year', () => {
-    const r = attributeFy(act({ type: 'DIVIDEND', date: '2026-07-16' }), 'etf_amit', '2026-06-30');
+  it('trust distribution for the period ending 30 June 2026 is FY 2025/26 although record date and payment are in July', () => {
+    const r = attributeFy(july, 'etf_amit', { periodEnd: '2026-06-30', recordDate: '2026-07-02' });
     expect(r).toMatchObject({ fy: 2026, status: 'confirmed' });
+    expect(r.issue).toBeUndefined();
   });
-  it('ETF distribution paid 1–15 July with no record date is assumed prior year, Estimated', () => {
-    const r = attributeFy(act({ type: 'DIVIDEND', date: '2026-07-10' }), 'etf_amit', undefined);
-    expect(r.fy).toBe(2026);
-    expect(r.status).toBe('estimated');
-    expect(r.issue?.code).toBe('trust_distribution_without_record_date');
+  it('no period end, early-July record date: previous year, Estimated', () => {
+    const r = attributeFy(july, 'etf_amit', { recordDate: '2026-07-02' });
+    expect(r).toMatchObject({ fy: 2026, status: 'estimated' });
+    expect(r.issue?.code).toBe('trust_distribution_without_period_end');
   });
-  it('ETF distribution paid after the window with no record date stays on the payment year, Needs review', () => {
-    const r = attributeFy(act({ type: 'DIVIDEND', date: '2026-07-16' }), 'etf_amit', undefined);
-    expect(r).toMatchObject({ fy: 2027, status: 'needs_review' });
+  it('no period end, later record date: year of the record date, Estimated', () => {
+    const r = attributeFy(act({ type: 'DIVIDEND', date: '2026-10-16' }), 'etf_amit', { recordDate: '2026-10-02' });
+    expect(r).toMatchObject({ fy: 2027, status: 'estimated' });
+  });
+  it('no dates, paid late in July (Vanguard pays 16–20 July): previous year, Estimated', () => {
+    expect(attributeFy(act({ type: 'DIVIDEND', date: '2026-07-20' }), 'etf_amit', undefined)).toMatchObject({
+      fy: 2026,
+      status: 'estimated',
+    });
+  });
+  it('no dates, paid outside July: year of payment, Estimated', () => {
+    expect(attributeFy(act({ type: 'DIVIDEND', date: '2026-01-19' }), 'etf_amit', undefined)).toMatchObject({
+      fy: 2026,
+      status: 'estimated',
+    });
   });
 });
 
@@ -64,5 +78,39 @@ describe('dividend amounts', () => {
   it('trust distributions are taxed on the AMMA, not the cash: no franking from the payment', () => {
     const r = incomeItem(act({ type: 'DIVIDEND', date: '2026-07-16', amount: 88 }), undefined, etf);
     expect(r).toMatchObject({ frankedAud: 0, unfrankedAud: 0, frankingCreditAud: 0, amountsStatus: 'needs_review' });
+  });
+});
+
+describe('activity tax field (design spec, "Franking credits and dividends": an amount withheld, not a label)', () => {
+  const taxed = (id: string) => act({ type: 'DIVIDEND', date: '2026-03-01', amount: 53, tax: 47, id });
+
+  it("'tfn' on a company dividend is TFN withheld (11V), and the gross includes it", () => {
+    const r = incomeItem(taxed('t1'), undefined, { ...share, frankingPct: 0, taxFieldMeans: 'tfn' });
+    expect(r).toMatchObject({ tfnWithheldAud: 47, foreignTaxAud: 0, unfrankedAud: 100, amountsStatus: 'estimated' });
+  });
+  it("'foreign' is foreign tax, not TFN", () => {
+    const r = incomeItem(taxed('t2'), undefined, { ...share, frankingPct: 0, taxFieldMeans: 'foreign' });
+    expect(r).toMatchObject({ tfnWithheldAud: 0, foreignTaxAud: 47 });
+  });
+  it('the annotation overrides the asset default', () => {
+    const r = incomeItem(taxed('t3'), divAnn('t3', { taxFieldMeans: 'non_resident' }), { ...share, frankingPct: 0, taxFieldMeans: 'tfn' });
+    expect(r).toMatchObject({ tfnWithheldAud: 0, nonResidentWithheldAud: 47 });
+  });
+  it('unknown meaning maps to no label and is Needs review', () => {
+    const r = incomeItem(taxed('t4'), undefined, { ...share, frankingPct: 0 });
+    expect(r).toMatchObject({ taxWithheldAud: 47, tfnWithheldAud: 0, foreignTaxAud: 0, amountsStatus: 'needs_review' });
+    expect(r.issues.map((i) => i.code)).toContain('tax_field_unknown');
+  });
+  it("'none' is ignored for labels without a review flag", () => {
+    const r = incomeItem(taxed('t5'), undefined, { ...share, frankingPct: 0, taxFieldMeans: 'none' });
+    expect(r).toMatchObject({ tfnWithheldAud: 0, foreignTaxAud: 0, amountsStatus: 'estimated' });
+  });
+  it('a franking statement reconciles against cash plus the tax field', () => {
+    const r = incomeItem(
+      taxed('t6'),
+      divAnn('t6', { frankedAud: 0, unfrankedAud: 100, frankingCreditAud: 0, taxFieldMeans: 'tfn' }),
+      share,
+    );
+    expect(r.amountsStatus).toBe('confirmed');
   });
 });

@@ -93,8 +93,8 @@ Checked against a real AUD account holding an ASX ETF with DRP, via the Wealthfo
 - **DRP can be recorded as a cash DIVIDEND plus a separate BUY** for the allotment, instead of DIVIDEND subtype `DRIP`. Both shapes produce one parcel; the dividend stays income either way.
 - **VOID rows are returned** by the activities API, as expected; only POSTED rows are used.
 - **An ETF is reported as `instrumentType` `EQUITY`**, so the add-on cannot tell an ETF (trust) from a company share by itself. Per-asset `AssetDefaults.structure` is required; until it is set, payments are Needs review with "Set whether this holding is a company share, ETF or managed fund".
-- **The activity `tax` field is used for TFN withholding** on AU distributions ("TFN not quoted withholding"), not only foreign tax. The engine records it as withheld tax and does not map it to 20O. See open questions.
-- **Vanguard's June-quarter distributions are paid 16–20 July**, outside the 1–15 July window for assuming the prior year when the record date is missing. See open questions.
+- **The activity `tax` field is used for TFN withholding** on AU distributions ("TFN not quoted withholding"), not only foreign tax. Its meaning now comes from `taxFieldMeans` (see Franking credits and dividends).
+- **Vanguard's June-quarter distributions have early-July record dates and are paid 16–20 July.** This led to attributing trust distributions by distribution period end rather than record date (see Financial year attribution).
 
 ## Architecture
 
@@ -317,7 +317,7 @@ Every event that adds units creates a parcel; every event that removes units con
 
 | Event | Effect on parcels | Notes |
 | --- | --- | --- |
-| BUY | New parcel: qty, trade date, cost base = amount incl. brokerage | Trade date, not settlement date, sets the CGT event date |
+| BUY | New parcel: qty, trade date, cost base = qty × price + brokerage (or `amount` alone when qty × price is unknown; see Phase 0 findings) | Trade date, not settlement date, sets the CGT event date |
 | DIVIDEND, subtype DRIP | New parcel at the DRP price; dividend still counted as income | Reinvested amount = cost base |
 | SELL | Consumes parcels by matching method; creates a CGT event | Proceeds = amount net of brokerage |
 | SPLIT / consolidation | Scales qty on all open parcels; cost base and acquisition date kept | Ratio from activity |
@@ -452,7 +452,7 @@ One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. A financ
 | Dashboard | `/` | Year at a glance | Net capital gain, assessable dividends, franking credits, foreign offsets; Needs data count; Draft or Ready badge |
 | Capital gains | `/cgt` | CGT register for the year | Table of sales with parcels used, held days, discount flag, gain; expand a sale to change parcel selection; unrealised gains tab with discount-eligible dates |
 | Income | `/income` | Dividends and distributions | Table per payment: record date, FY, cash or DRP, franked, unfranked, credit, withholding, source, status; inline edit of the annotation; 45-day result column |
-| Needs data | `/inbox` | Everything blocking a confirmed report | Grouped by type: dividends without franking, transfers without opening parcels, ETFs without AMMA for the year, stale or orphaned annotations, AMMA statements that do not reconcile, trust distributions without a record date, AMMA adjustment drafts not yet posted |
+| Needs data | `/inbox` | Everything blocking a confirmed report | Grouped by type: dividends without franking, transfers without opening parcels, ETFs without AMMA for the year, stale or orphaned annotations, AMMA statements that do not reconcile, trust distributions without a distribution period end, AMMA adjustment drafts not yet posted |
 | Reports | `/reports` | Exports | Tax return label summary, CGT schedule, income schedule; CSV and JSON export |
 | Settings | `/settings` | Configuration and data | Entity type per account, CGT method, per-asset defaults, carried-forward losses, backup and restore, disclaimer |
 
@@ -549,7 +549,7 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 ### Phasing
 
 1. **Phase 0 — Spike (2 days):** scaffold, read all activities, confirm field shapes on real data, test whether UI edits keep `metadata.addons`.
-2. **Phase 1 — MVP:** 30 June 2027 snapshot capture (must ship before July 2027), settings, dividend annotations with record dates and per-asset defaults, FY by record date, record-date-weighted AMIT apportionment, full AMMA annotations with cash reconciliation, DRAFT `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activities created when an AMMA is saved (after matching existing core adjustments, see below), parcels (FIFO per account), discount, losses, 45-day holding period rule with the small shareholder exemption, FY income and CGT reports, label summary, CSV export, backup/restore, disclaimer.
+2. **Phase 1 — MVP:** 30 June 2027 snapshot capture (must ship before July 2027), settings, dividend annotations with period ends, record dates and per-asset defaults, FY by distribution period, record-date-weighted AMIT apportionment, full AMMA annotations with cash reconciliation, DRAFT `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activities created when an AMMA is saved (after matching existing core adjustments, see below), parcels (FIFO per account), discount, losses, 45-day holding period rule with the small shareholder exemption, FY income and CGT reports, label summary, CSV export, backup/restore, disclaimer.
 3. **Phase 2:** split-gain calculation with CPI indexation and minimum tax estimate, AMMA PDF import if manual entry proves slow, specific identification; reconciliation view.
    Phase 1 does not apply the CGT rules that start on 1 July 2027. Any sale on or after that date, and every report for FY 2027/28 onward, stays Needs review with "requires post-2027 CGT rules" and cannot be confirmed or exported as final until Phase 2 ships; no discount is applied to such a sale in the meantime. Phase 2 must ship before FY 2027/28 returns are due.
 4. **Phase 3:** foreign shares with FX, demergers, SMSF and company rates, joint ownership, unrealised gains and tax-loss planning view, returns including franking credits (Wealthfolio's own performance excludes them).
@@ -591,5 +591,5 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 - [ ] Royal Assent and final text of the Tax Reform No. 3 Bill (Schedule 4, including Senate amendments)
 - [ ] Whether the apportioning method instrument is made as drafted (the draft excludes listed shares)
 - [ ] How the super fund applies tax and credits franking within Member Direct (fund PDS)
-- [ ] **FY attribution of June-quarter ETF distributions.** Vanguard and similar funds set the ex-date and record date in early July but pay the June-quarter distribution from net income of the year ending 30 June, and it appears on that year's AMMA. "FY of record date" would put it in the later year. Consider attributing by the distribution period end (or the AMMA year) instead, and widening the missing-record-date window past 15 July.
-- [ ] Whether the activity `tax` field means TFN withholding (11V / 13R) or foreign tax (20O) for a given payment: per-payment choice on the dividend annotation, or a default by asset structure
+- [x] FY attribution of June-quarter ETF distributions: by distribution period end (decided 28 Nov 2026; see Financial year attribution)
+- [x] Meaning of the activity `tax` field: `taxFieldMeans` on the dividend annotation or asset default (decided 28 Nov 2026; see Franking credits and dividends)

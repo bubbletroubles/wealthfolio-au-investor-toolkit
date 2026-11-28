@@ -228,7 +228,7 @@ function Income({ year }: { year: TaxYearResult }) {
             <TableRow>
               <TableHead>Paid</TableHead>
               <TableHead>Asset</TableHead>
-              <TableHead>Record date</TableHead>
+              <TableHead>Period end</TableHead>
               <TableHead className="text-right">Cash</TableHead>
               <TableHead className="text-right">Franked</TableHead>
               <TableHead className="text-right">Unfranked</TableHead>
@@ -241,7 +241,7 @@ function Income({ year }: { year: TaxYearResult }) {
               <TableRow key={i.activityId}>
                 <TableCell>{i.paymentDate}</TableCell>
                 <TableCell>{i.symbol}</TableCell>
-                <TableCell>{i.recordDate ?? '—'}</TableCell>
+                <TableCell>{i.periodEnd ?? '—'}</TableCell>
                 <TableCell className="text-right">
                   <Money value={i.cashAud} />
                 </TableCell>

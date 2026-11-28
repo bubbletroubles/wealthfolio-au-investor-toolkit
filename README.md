@@ -13,7 +13,7 @@ Phase 0 (spike) plus the core tax engine. Working now:
 - Returns of capital (an excess over cost base becomes a gain) and AMIT cost base increases (spread by units held; marked Estimated)
 - Net capital gain: current-year and carried-forward losses applied in order, then the 50% / 33⅓% discount
 - Franking credits, with the small shareholder exemption
-- Financial year by payment date for company dividends and by record date for trust and ETF distributions
+- Financial year by payment date for company dividends and by distribution period end for trust and ETF distributions (period ending 30 June 2026 = FY 2025/26)
 - Label summary: 10L, 10M, 11S, 11T, 11U, 11V, 18H, 18A, 18V
 - A Diagnostics tab that shows the shape of your Wealthfolio data (counts only)
 

@@ -62,12 +62,18 @@ export interface AnnotationBase {
 
 export interface DividendAnnotation extends AnnotationBase {
   kind: 'dividend';
+  /** Last day of the distribution period: sets the FY of a trust distribution. */
+  periodEnd?: IsoDate;
+  /** AMIT apportionment weighting. */
   recordDate?: IsoDate;
   exDate?: IsoDate;
   frankedAud?: number;
   unfrankedAud?: number;
   frankingCreditAud: number;
   companyTaxRate?: 0.3 | 0.25;
+  /** What the activity's tax field holds; else AssetDefaults.taxFieldMeans. */
+  taxFieldMeans?: TaxFieldMeans;
+  /** Defaults to the activity's tax field when taxFieldMeans is 'tfn'. */
   tfnWithheldAud?: number;
   takenAs: 'cash' | 'drp';
   drpUnits?: number;
@@ -92,6 +98,9 @@ export interface OpeningParcel extends AnnotationBase {
 
 export type Annotation = DividendAnnotation | ParcelSelection | OpeningParcel;
 
+/** Meaning of an activity's tax field: Wealthfolio core does not say what kind of tax it is. */
+export type TaxFieldMeans = 'tfn' | 'foreign' | 'non_resident' | 'none';
+
 export type AssetStructure = 'etf_amit' | 'managed_fund' | 'ordinary_share';
 
 export interface AssetDefaults {
@@ -99,6 +108,8 @@ export interface AssetDefaults {
   structure: AssetStructure;
   registry?: string;
   frankingPct?: number;
+  /** Australian-listed: usually 'tfn'; foreign shares: 'foreign'. */
+  taxFieldMeans?: TaxFieldMeans;
   companyTaxRate?: 0.3 | 0.25;
   ammaConventions?: { discountedReportedGrossedUp?: boolean; l20EIncludesNzCredit?: boolean };
   trackPerformance?: boolean;
@@ -145,7 +156,8 @@ export type IssueCode =
   | 'leap_day_anniversary'
   | 'non_aud_currency'
   | 'dividend_without_franking'
-  | 'trust_distribution_without_record_date'
+  | 'trust_distribution_without_period_end'
+  | 'tax_field_unknown'
   | 'asset_structure_unknown';
 
 export interface Issue {

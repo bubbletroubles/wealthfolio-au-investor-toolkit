@@ -80,12 +80,24 @@ describe('computeTax', () => {
     expect(label(r, 2026, '11U').status).toBe('needs_review');
   });
 
-  it('an ETF distribution counts in the year of its record date and adds nothing to 11S/11T', () => {
+  it('TFN withheld in the activity tax field reaches 11V when the asset default says tfn', () => {
+    const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 53, tax: 47 });
+    const r = computeTax({
+      activities: [d],
+      annotations: [],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share', frankingPct: 0, taxFieldMeans: 'tfn' }],
+      settings: settings(),
+    });
+    expect(label(r, 2026, '11V').amountAud).toBe(47);
+    expect(label(r, 2026, '11S').amountAud).toBe(100);
+  });
+
+  it('an ETF distribution counts in the year its period ends and adds nothing to 11S/11T', () => {
     const etf: AssetDefaults = { assetId: 'VAS', structure: 'etf_amit' };
     const d = act({ type: 'DIVIDEND', date: '2026-07-16', amount: 88, id: 'd1' });
     const r = computeTax({
       activities: [d],
-      annotations: [divAnn('d1', { recordDate: '2026-06-30' })],
+      annotations: [divAnn('d1', { periodEnd: '2026-06-30', recordDate: '2026-07-02' })],
       assetDefaults: [etf],
       settings: settings(),
     });
