@@ -1,0 +1,41 @@
+# Legislation and sources
+
+Status as at 28 November 2026. Links only; downloaded copies belong in `private/` (some, such as the Bills Digests, are licensed CC BY-NC-ND and should not be committed).
+
+## Enacted law
+
+| Source | What it covers | Status | Link |
+| --- | --- | --- | --- |
+| Treasury Laws Amendment (Tax Reform No. 1) Act 2026 (Act No. 49 of 2026) | CGT discount → indexation, deemed sale at 30 June 2027, gain categories, Div 119 minimum tax | Assented 26 Jun 2026 | [legislation.gov.au](https://www.legislation.gov.au/C2026A00049/asmade/2026-06-26/text/original/epub/OEBPS/document_1/document_1.html) |
+| Income Tax Rates Amendment (Tax Reform No. 1) Act 2026 (Act No. 50 of 2026) | Imposes the 30% minimum tax (Income Tax Rates Act s 12AA) | Assented 26 Jun 2026 | [APH bill page](https://www.aph.gov.au/Parliamentary_Business/Bills_Legislation/Bills_Search_Results/Result?bId=r7492) |
+| Income Tax Assessment Act 1997, Compilation No. 268 (1 Oct 2026) | Consolidated text incl. Act 49/2026 | Current | [legislation.gov.au](https://www.legislation.gov.au/C2004A05138) |
+
+## Pending
+
+| Source | What it covers | Status | Link |
+| --- | --- | --- | --- |
+| Treasury Laws Amendment (Tax Reform No. 3) Bill 2026, Schedule 4 | AMITs and members, trust opt-out of indexation (s 110-36A), minimum tax exemptions, part-year residents | Passed both Houses 26 Nov 2026; awaiting assent | [APH bill page](https://www.aph.gov.au/Parliamentary_Business/Bills_Legislation/Bills_Search_Results/Result?bId=r7554) |
+| Income Tax Assessment (Method for Apportioning Capital Gains and Capital Losses) Determination 2026 | s 112-185 apportioning method; excludes listed shares | Exposure draft (Aug 2026) | [Treasury consultation](https://consult.treasury.gov.au/c2026-792170) |
+| ATO approved form for trust beneficiary statements (s 115-235) | Gain categories reported to beneficiaries | Not yet published | — |
+
+## Explanatory material
+
+| Source | Use |
+| --- | --- |
+| Explanatory Memorandum, Tax Reform No. 1 Bills | Worked examples for golden tests (Jasper, Otis, XYZ trust, JTS Trust, Asher); indexation quarter rule |
+| Bills Digest No. 67, 2025–26 (Tax Reform No. 1) | Overview; super funds excluded from indexation |
+| Bills Digest No. 24, 2026–27 (Tax Reform No. 3) | Schedule 4 summary (AMITs, residency, exemptions) — [APH](https://www.aph.gov.au/Parliamentary_Business/Bills_Legislation/bd/bd2627/27bd024) |
+| Treasury explanatory material, apportioning method | Scope (listed shares excluded) and formula |
+
+## Key sections (ITAA 1997)
+
+| Section | Rule |
+| --- | --- |
+| s 102-5, 102-6 | Seven-step net capital gain method; loss order across gain categories |
+| s 110-36(1A) | Indexation for individuals and trusts, CGT events from 1 Jul 2027 |
+| s 112-155 to 112-185 | Deemed sale and reacquisition at 30 June 2027; apportioning method power |
+| s 114-5, 114-10 | When indexation applies; 12-month ownership |
+| s 115-100 | Discount percentages (50% before 1 Jul 2027 for individuals/trusts; 33⅓% complying super) |
+| s 115-215, 115-225, 115-235 | Trust gains to beneficiaries; reversing indexation; beneficiary statements |
+| Div 119 (s 119-5 to 119-15) | 30% minimum tax on capital gains; income-support exemption |
+| s 960-270 to 960-280 | Indexation factor: All Groups CPI (8 capitals), quarterly ratio, 3 decimal places |

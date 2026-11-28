@@ -1,0 +1,34 @@
+# AU Tax Tracker for Wealthfolio
+
+A Wealthfolio add-on (TypeScript/React, `@wealthfolio/addon-sdk`) that turns the transactions in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, AMMA trust distribution components, and myTax label totals per financial year (1 Jul – 30 Jun), including the CGT changes from 1 July 2027.
+
+Full design: [docs/design-spec.md](docs/design-spec.md). Legislation and sources: [docs/legislation.md](docs/legislation.md). Read the relevant spec section before changing behaviour, and update the spec when a decision changes.
+
+## Core rules
+
+- **Wealthfolio core is the only source of transactions.** Never edit or delete activities. The only write to core is DRAFT `ADJUSTMENT` activities (`RETURN_OF_CAPITAL`, `NOTIONAL_DISTRIBUTION`) created from an AMMA entry, which the user posts.
+- **Derived, not stored.** Parcels, gains and totals are recalculated from activities + annotations. Only user inputs are persisted, in `ctx.api.storage` (keys `au:v1:*`, sharded by FY, with an index key — storage has no key listing).
+- **The tax engine (`src/engine/`) has no SDK imports.** Pure functions, unit tested. Only `src/sdk/` talks to the SDK.
+- **Every tax rule cites its source** (ITAA 1997 section, EM paragraph or ATO guide) in a code comment and a test name.
+- **Every figure carries a status**: confirmed, estimated or needs_review.
+- **Only `status === 'POSTED'` activities count.** Dates from the SDK arrive as ISO strings.
+- **Parcels are matched FIFO per account**, with per-sale parcel selection. Never pool across accounts.
+- **Trust/ETF distributions belong to the FY of their record date**, not the payment date.
+
+## Data privacy
+
+- Never commit real financial data. Spreadsheets, AMMA PDFs, payment advices, backups and personal notes live in `private/` (git-ignored).
+- Test fixtures are synthetic or built from published worked examples (ATO guides, the Tax Reform No. 1 Explanatory Memorandum).
+
+## Not tax advice
+
+The add-on is a calculation aid. Keep the disclaimer (first-run dialog, report banner, export footer) intact, and never present an estimate as confirmed.
+
+## Commands
+
+_To be filled in at Phase 0 (scaffold with `@wealthfolio/addon-dev-tools`)._
+
+- Dev server: `TBD`
+- Tests: `TBD`
+- Type check: `TBD`
+- Package add-on zip: `TBD`

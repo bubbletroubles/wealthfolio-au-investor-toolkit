@@ -1,0 +1,570 @@
+# AU Tax Tracker for Wealthfolio — Design Spec
+
+_Last updated 28 November 2026 · Status: design, before Phase 0_
+
+## Overview
+
+AU Tax Tracker is a Wealthfolio add-on that turns the transactions already in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, trust distribution components, and figures by tax return label for each financial year (1 Jul – 30 Jun).
+
+**Principles**
+
+- **Wealthfolio core is the only source of transactions.** The add-on reads activities and keeps its own tax annotations alongside. It never edits or deletes activities; the only thing it writes to core is DRAFT adjustment activities from an AMMA entry, which the user reviews and posts.
+- **Derived, not stored.** Parcels, gains and income totals are recalculated from activities plus annotations every time. Only user inputs are persisted.
+- **Every figure shows where it came from.** Each number is Confirmed (from a statement), Estimated (from a default) or Needs review.
+- **A guide, not advice.** Results are estimates to check with source statements and a registered tax agent.
+
+**In scope (v1):** individual taxpayers and industry super funds' member-direct investment options, ASX shares and ETFs, dividends with franking, AMIT trust distributions, CGT with the 50% discount, capital losses, splits, DRP, transfers between accounts, AUD base currency, and the 1 July 2027 CGT changes (two rule sets, 30 June 2027 values).
+
+**Later:** SMSFs, company rates, joint ownership, foreign shares with FX, demergers and rollovers, tax-loss planning.
+
+**Non-goals:** lodging with the ATO, financial advice, replacing a tax agent, being a second ledger.
+
+## Functional requirements
+
+For each taxpayer and financial year, the add-on must give an accountant figures they can lodge from, each traceable to a transaction or a source document.
+
+| # | Requirement | Why it matters for the return | Covered by |
+| --- | --- | --- | --- |
+| 1 | Every parcel's acquisition: contract (trade) date, units, price, brokerage and other incidental costs | Cost base and the 12-month test use the contract date, not settlement | CGT parcels |
+| 2 | Cost base **and reduced cost base** per parcel, with every dated adjustment (AMIT shortfall and excess, tax-deferred amounts, returns of capital) | Gains use the cost base; losses use the reduced cost base | Tax engine; AMIT apportionment |
+| 3 | A CGT schedule line per disposal: dates, units, proceeds net of costs, cost base or reduced cost base, method (discount, indexation, other), gain or loss | Supports 18H and 18A and any CGT schedule | Reports |
+| 4 | Capital losses applied in statutory order, and the carried-forward balance | 18V; loss order changes how much discount applies | Gain calculation |
+| 5 | Each dividend's franked and unfranked amounts, franking credit and TFN amount withheld | 11S, 11T, 11U, 11V | Dividend annotations |
+| 6 | The 45-day holding period result for each franked dividend, with the small shareholder exemption | Franking credits can be denied | 45-day rule |
+| 7 | Every AMMA statement component, attributed to the year of entitlement (record date), with fund-specific conventions handled (discounted gains reported grossed up; 20E including NZ franking credits) | Items 13, 18 and 20; cost base adjustments | Distribution annotations; FY attribution |
+| 8 | Each AMMA statement reconciled to the cash actually received | Catches transcription errors before lodgement | AMMA cash reconciliation |
+| 9 | Foreign income, foreign income tax offsets and NZ franking credits | 20E, 20M, 20O, 20F | Distribution annotations |
+| 10 | Corporate actions: splits, consolidations, DRP allotments, returns of capital, CGT event G3 liquidator declarations, class rulings | They change units or cost base, or create CGT events | CGT parcels; source notes |
+| 11 | Investment-related deductions identified (interest on investment borrowings, other dividend deductions) | D7, D8 | Label summary |
+| 12 | A source document and a status (confirmed, estimated, needs review) for every figure | Audit trail and accountant review | Annotation data model |
+| 13 | Separate figures per taxpayer, with ownership shares for joint holdings | Each person lodges their own return | Settings |
+| 14 | From 30 June 2027: each parcel's 30 June 2027 market value, each gain split into deferred and post-2027 parts, and the CPI factors used | The new rules produce two gains per asset | CGT changes from 1 July 2027 |
+| 15 | Year exports: label summary, CGT schedule, income schedule, cost base register | Hand-off to the accountant | Reports and exports |
+
+**Rules adopted**
+
+- **FY by record date for trust distributions.** A June ETF distribution paid in July belongs to the year of its record date.
+- **AMIT adjustments are spread across parcels weighted by the record dates each parcel was held for**, with pro rata by units at 30 June as a fallback when record dates are missing.
+- **The AMMA reconciliation** subtracts 20F when the fund's 20E already includes the NZ franking credit, and halves a discounted gain the fund reports grossed up.
+- **AMIT excess and shortfall are held separately**, never netted.
+- **Every figure cites its source document** (payment advice, AMMA statement, class ruling, liquidator's declaration).
+
+## Wealthfolio data model findings
+
+Core already models dividends, withholding tax, return of capital, AMIT-style cost base increases, splits and transfers well enough to be the source of truth. It has **nothing for franking, AMMA components or AU CGT rules**, and its tax lots are not exposed to add-ons. Checked against the Wealthfolio source at commit 348ab5d (20 Nov 2026). Paths are in the [Wealthfolio repo](https://github.com/wealthfolio/wealthfolio); R-numbers are rule IDs in [`docs/architecture/portfolio-engine-rules.md`](https://github.com/wealthfolio/wealthfolio/blob/main/docs/architecture/portfolio-engine-rules.md).
+
+| Need | Core support | Where | Add-on approach |
+| --- | --- | --- | --- |
+| Dividend cash, date, asset | Yes: DIVIDEND activity with amount, currency, fxRate | `crates/core/src/activities/activities_model.rs` | Read |
+| Foreign withholding tax | Yes: `tax` field on DIVIDEND, or a TAX activity; optional labelled `metadata.charges` | `crates/core/src/activities/charges.rs` | Read; map to FITO |
+| DRP reinvestment | Yes: DIVIDEND subtype `DRIP` (engine expands to dividend + buy) | `crates/core/src/activities/activities_constants.rs` | Treat as income + new parcel |
+| Franked / unfranked split, franking credit | **No** (requested upstream in [issue #2680](https://github.com/wealthfolio/wealthfolio/issues/2680)) | — | Add-on annotation; read core fields instead if #2680 lands |
+| Ex-dividend date (45-day rule) | **No** | — | Add-on annotation |
+| AMMA components (interest, foreign income, capital gains, FITO) | **No** | — | Add-on annotation |
+| Tax-deferred / return of capital | Yes: DIVIDEND or ADJUSTMENT subtype `RETURN_OF_CAPITAL` reduces cost; excess realised as gain | `docs/architecture/portfolio-engine-rules.md` R7.4 | Record in core; add-on reads |
+| AMIT cost base increase | Yes: ADJUSTMENT subtype `NOTIONAL_DISTRIBUTION` raises cost | `docs/architecture/portfolio-engine-rules.md` R7.4 | Record in core; add-on reads |
+| Splits / consolidations | Yes: SPLIT, amount = ratio | `docs/architecture/portfolio-engine-rules.md` R1.5 | Read |
+| Transfers between accounts | Yes: lots move at cost, original date kept | `docs/architecture/portfolio-engine-rules.md` R2.4 | Read; pair TRANSFER_OUT/IN |
+| Mergers, fund switches at cost | Yes: ADJUSTMENT `CONVERSION_OUT`/`CONVERSION_IN` linked by `sourceGroupId` | `docs/architecture/portfolio-engine-rules.md` R7.5 | Read |
+| Demergers (cost split) | **No**: a free BUY at 0 is allowed, but no cost moves from the parent | `docs/architecture/portfolio-engine-rules.md` §8 Known limits | Add-on annotation (cost split %) |
+| Tax lots / parcels | Core keeps `lots` and `lot_disposals` tables, FIFO/LIFO/HIFO/WAC per account | `crates/storage-sqlite/src/schema.rs` | **Not in add-on SDK** (`Holding.lots` is always null) — rebuild parcels |
+| Specific parcel identification | **No** | — | Add-on annotation |
+| 12-month discount, holding period | **No** (source comment reserves this for "future tax-overlay tables") | `crates/core/src/lots/mod.rs` | Add-on engine |
+| Financial-year income | **Not yet**: `getIncomeSummary` is calendar years only, no subtype split. Open [PR #2805](https://github.com/wealthfolio/wealthfolio/pull/2805) adds a tax year start setting (`Settings.taxYearStart`, `MM-DD`) and tax-year income periods | `crates/core/src/portfolio/income/income_service.rs` | Read `taxYearStart` when available (default `07-01`); still compute FY figures from activities, because income summaries do not split by franking or record date |
+| ASX / ETF detection | Partly: `exchangeMic` (`XASX`), `instrumentType`, taxonomy `instrument_type` (ETF, STOCK_COMMON) | `crates/core/src/assets/auto_classification.rs` | Read |
+| Historical FX | Yes: `exchangeRates.getRatesForDates` | `packages/addon-sdk/src/host-api.ts` | Read |
+| Record date (FY attribution, AMIT weighting) | No: activityDate is the payment date | — | Add-on annotation |
+
+**Points that shape the design**
+
+- **Record cost base adjustments in core, not the add-on.** For an AMIT, only the AMIT cost base net amount adjusts the cost base (s 104-107A): an excess becomes a `RETURN_OF_CAPITAL` activity and a shortfall a `NOTIONAL_DISTRIBUTION` activity. Tax-deferred amounts on an AMIT statement are already inside that net amount and are never applied again. For a non-AMIT trust there is no net amount, so tax-deferred amounts and returns of capital become `RETURN_OF_CAPITAL` activities (CGT event E4, s 104-70). Core's cost basis then stays right, and it fits the rule that all transactions live in core. When an AMMA is saved the add-on creates these as DRAFT activities for the user to post.
+- **Rebuild parcels in the add-on.** Core lots are not available through the SDK, and they lack discount dates and specific identification. Reconcile the add-on's cost base per account against core's `Holding.costBasis` as a self-check.
+- **Filter by status.** `activities.getAll` returns DRAFT, PENDING and VOID rows too; only `status === 'POSTED'` counts.
+- **Dates arrive as ISO strings** even though the SDK types them as `Date`.
+- **Activity metadata is usable but risky.** Add-ons can read all of `metadata`. Writing `metadata.addons[<id>]` on update is a shallow merge that replaces the whole `addons` object, so another add-on's data can be wiped unless you merge first. Whether edits in the Wealthfolio UI preserve add-on metadata still needs testing.
+- **Typed SDK gaps:** the search filters `dateFrom`, `dateTo` and `activityIds` work at runtime but are not in the SDK types; `sourceGroupId` and `instrumentType` are sent but untyped.
+
+## Architecture
+
+The add-on reads core through one adapter, combines it with its own annotations, and recalculates every tax figure in memory whenever the portfolio updates.
+
+```mermaid
+flowchart LR
+  subgraph core["Wealthfolio core (source of truth)"]
+    A[Activities]
+    H[Accounts and holdings]
+    F[FX rate history]
+    Q[Price history]
+    E[Portfolio events]
+  end
+  subgraph addon["AU Tax Tracker add-on (sandboxed)"]
+    D["Data adapter<br/>only code using the SDK<br/>keeps POSTED rows"]
+    S["Annotation store<br/>ctx.api.storage<br/>franking, AMMA, parcel choices, settings"]
+    T["Tax engine<br/>pure TypeScript, no SDK<br/>parcels, gains, franking, 2027 rules"]
+    U["Pages and exports<br/>Dashboard, CGT, Income,<br/>Needs data, Reports"]
+  end
+  A --> D
+  H --> D
+  F --> D
+  Q --> D
+  E --> D
+  D --> T
+  S --> T
+  T --> U
+  U -->|edits| S
+  U -.->|DRAFT adjustments, user posts| A
+```
+
+Only the dashed path writes to core, and only as drafts the user posts. Recalculation runs on `events.portfolio.onUpdateComplete` and when an annotation is saved.
+
+### Permissions
+
+| Category | Functions | Purpose shown to the user |
+| --- | --- | --- |
+| accounts | `getAll` | Map accounts to taxpayers |
+| activities | `getAll`, `search`, `create` (DRAFT adjustments from AMMA entries) | Read transactions for CGT and income |
+| portfolio | `getHoldings` | Reconcile cost base with core |
+| currency | `getRatesForDates` | AUD values on trade dates |
+| assets | `getProfile` | Detect ASX shares, ETFs and trusts |
+| settings | `get` | Read the tax year start (`taxYearStart`, once PR #2805 is released) |
+| events | `portfolio.onUpdateComplete` | Recalculate after changes |
+| files | `openSaveDialog`, `openCsvDialog` | Export reports, import AMMA and backups |
+| quotes | `getHistory` | 30 June 2027 closing prices |
+| network (optional) | `request`, host `data.api.abs.gov.au` | Fetch the ABS CPI series for indexation; no portfolio data sent |
+
+### Manifest outline
+
+```json
+{
+  "id": "au-tax",
+  "name": "AU Tax Tracker",
+  "version": "0.1.0",
+  "main": "dist/addon.js",
+  "sdkVersion": "3.13.0",
+  "minWealthfolioVersion": "3.13.0",
+  "contributes": {
+    "routes": [{ "id": "au-tax", "path": "/addons/au-tax" }],
+    "links": { "sidebar": [{ "id": "au-tax-link", "route": "au-tax", "label": "AU Tax", "icon": "receipt" }] }
+  },
+  "permissions": [
+    { "category": "activities", "functions": ["getAll", "search"], "purpose": "Read transactions for CGT and income" }
+  ]
+}
+```
+
+### Code layout
+
+- `src/sdk/` — data adapter; normalises dates (ISO strings), filters `status === 'POSTED'`, fills untyped fields.
+- `src/engine/` — parcels, cgt, income, franking, holdingPeriod, labels; pure functions with tests beside them.
+- `src/store/` — storage shards, index, fingerprints, migrations, backup.
+- `src/ui/` — pages built with `@wealthfolio/ui` and React Query; the add-on invalidates its own queries after recalculation.
+
+## Annotation data model
+
+Annotations are tax facts that core cannot hold: franking, AMMA components, ex-dates, parcel choices, opening parcels, demerger splits and settings. They live in `ctx.api.storage`, keyed to activity ids, and never duplicate a transaction.
+
+### Why storage, not activity metadata (v1)
+
+|  | `ctx.api.storage` | `metadata.addons[<id>]` on the activity |
+| --- | --- | --- |
+| Permission | Baseline, none needed | `activities.update` (high risk) |
+| Survives uninstall | No — needs backup/restore | Yes |
+| Follows the activity | No — needs stale/orphan detection | Yes — deleted with it |
+| Risk to other data | None | Shallow merge can wipe other add-ons' data; UI edits untested |
+| Syncs across devices | Yes | Yes |
+
+Start with storage. Revisit metadata once a test shows that editing an activity in the Wealthfolio UI keeps `metadata.addons` intact.
+
+### Types
+
+```typescript
+type Status = 'confirmed' | 'estimated' | 'needs_review';
+
+interface AnnotationBase {
+  activityId: string;
+  fingerprint: string;   // hash of type, date, qty, amount, symbol at save time
+  status: Status;
+  source?: string;       // e.g. 'Registry payment advice, 2025-01-31'
+  notes?: string;        // e.g. 'CGT event G1 per ATO class ruling'
+  updatedAt: string;
+}
+
+interface DividendAnnotation extends AnnotationBase {   // one per DIVIDEND activity (company or trust)
+  kind: 'dividend';
+  recordDate?: string;   // YYYY-MM-DD; sets the FY for trusts and AMIT weighting
+  exDate?: string;       // for the 45-day rule
+  frankedAud?: number;
+  unfrankedAud?: number;
+  frankingCreditAud: number;
+  companyTaxRate?: 0.30 | 0.25;
+  tfnWithheldAud?: number;
+  takenAs: 'cash' | 'drp';
+  drpUnits?: number;
+  drpPrice?: number;
+  drpResidualAud?: number;   // cash carried to the next DRP allotment
+  relatedPayment?: 'none' | 'made' | 'unknown';   // overrides Settings.relatedPaymentsDeclaration for this dividend
+}
+
+interface DistributionAnnotation extends AnnotationBase {   // one per AMMA statement: asset + FY
+  kind: 'distribution';
+  assetId: string;
+  fy: number;            // 2026 = FY 2025/26
+  statementDate?: string;
+  cash: { gross: number; tfnWithheld?: number; nonResidentWht?: number; net: number };
+  income: {                                   // ATO labels
+    l13U?: number; l13C?: number; l13Q?: number; l13R?: number; l13A?: number;
+  };
+  capitalGains: {
+    discountedAsEntered?: number;
+    discountedEnteredAs?: 'grossed_up' | 'post_discount';   // Betashares reports grossed up
+    otherMethod?: number;
+    amitGrossUp?: number;
+    byCategory?: {                              // s 115-235 trustee statement, FY 2027/28 on
+      nonResidential?: number; residential?: number;
+      deferredNonResidential?: number; deferredResidential?: number;
+    };
+  };                                          // 18A and 18H are derived, never typed
+  foreign: {
+    l20E?: number; l20M?: number; l20F?: number; l20O?: number; l19K?: number;
+    l20EIncludesNzCredit?: boolean;           // iShares convention
+  };
+  isAmit: boolean;                            // AMIT: cost base moves by amit.excess / amit.shortfall only
+  nonAssessable: { taxDeferred?: number; nane?: number; returnOfCapital?: number };  // taxDeferred / returnOfCapital adjust cost base only when !isAmit
+  amit: { excess?: number; shortfall?: number };   // kept separate, never netted
+  coreActivityIds?: string[];  // RETURN_OF_CAPITAL / NOTIONAL_DISTRIBUTION rows it produced
+}
+
+interface ParcelSelection extends AnnotationBase { kind: 'parcel_selection'; picks: { parcelId: string; units: number }[]; }
+interface OpeningParcel   extends AnnotationBase { kind: 'opening_parcel'; acquired: string; costBaseAud: number; units: number; }
+interface DemergerSplit   extends AnnotationBase { kind: 'demerger'; parentAssetId: string; childAssetId: string; costSplitPct: number; }
+
+interface TransitionSnapshot extends AnnotationBase {   // one per parcel open at 30 June 2027
+  kind: 'transition_snapshot';
+  parcelId: string;
+  valuePerUnitAud: number;
+  valuationSource: 'quote' | 'manual';   // listed assets: 30 June 2027 close; apportioning method excludes them
+}
+
+interface AssetDefaults {
+  assetId: string;
+  structure: 'etf_amit' | 'managed_fund' | 'ordinary_share';
+  registry?: string;                          // Computershare, MUFG Corporate Markets, Automic
+  frankingPct?: number;
+  companyTaxRate?: 0.30 | 0.25;
+  ammaConventions?: { discountedReportedGrossedUp?: boolean; l20EIncludesNzCredit?: boolean };
+  trackPerformance?: boolean;                 // false for delisted holdings
+  notes?: string;
+}
+
+interface Settings {
+  schemaVersion: 1;
+  taxpayers: { id: string; name: string; entity: 'individual' | 'super_member_direct' | 'smsf' | 'company' | 'trust' }[];
+  accounts: { accountId: string; taxpayerId: string; ownershipPct: number }[];
+  matching: 'fifo_account';   // per account (HIN); specific identification via ParcelSelection
+  amitApportionment: 'record_date_weighted' | 'units_at_30_june';  // units_at_30_june behaves as the fallback: sales in a year with an AMIT adjustment stay Needs review
+  cgtRules: { version: string; smsfDiscount: number; withinCategoryLossOrder: 'largest_gain_first' | 'manual' };  // category order fixed by s 102-5
+  cpi: { source: 'abs' | 'manual'; series?: string; table?: { quarter: string; index: number }[] };
+  minTaxEstimate?: { taxpayerId: string; fy: number; taxableIncomeAud: number; incomeSupportExempt: boolean }[];
+  carriedLosses: { taxpayerId: string; fy: number; amountAud: number }[];
+  relatedPaymentsDeclaration?: { taxpayerId: string; fy: number; noneMade: boolean }[];  // "I made no related payments this year"
+  disclaimerAcceptedAt?: string;
+}
+```
+
+### Storage keys
+
+Storage has get/set/delete only (no key listing), values up to about 250 KB, keys up to 128 characters.
+
+| Key | Value |
+| --- | --- |
+| `au:v1:settings` | Settings JSON |
+| `au:v1:index` | List of shard keys and their sizes |
+| `au:v1:ann:fy2026` | Map of annotation key → annotation for activities dated in FY2026. Key = `<kind>:<id>`, where id is the activityId, or the parcelId for `opening_parcel` and `transition_snapshot`, so one activity can carry several annotations without overwriting each other |
+| `au:v1:assetdefaults` | Map of assetId → AssetDefaults |
+| `au:v1:ack` | Disclaimer acceptance record |
+
+A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it.
+
+### Integrity
+
+- **Stale:** the activity's current fingerprint differs from the saved one → Needs review.
+- **Orphaned:** the activity id no longer exists → listed in the inbox to delete or keep.
+- **Migrations:** `schemaVersion` bump runs a migration on load and writes a backup copy first.
+- **Backup:** Settings → Export saves a single JSON of all keys via `files.openSaveDialog`; Import validates and restores. A reminder appears after 30 days without a backup.
+
+## Tax engine
+
+The engine is a set of pure TypeScript functions: `(activities, annotations, settings) → TaxResult`. It has no SDK imports, so every rule is unit tested against ATO worked examples.
+
+### CGT parcels
+
+Every event that adds units creates a parcel; every event that removes units consumes parcels.
+
+| Event | Effect on parcels | Notes |
+| --- | --- | --- |
+| BUY | New parcel: qty, trade date, cost base = amount incl. brokerage | Trade date, not settlement date, sets the CGT event date |
+| DIVIDEND, subtype DRIP | New parcel at the DRP price; dividend still counted as income | Reinvested amount = cost base |
+| SELL | Consumes parcels by matching method; creates a CGT event | Proceeds = amount net of brokerage |
+| SPLIT / consolidation | Scales qty on all open parcels; cost base and acquisition date kept | Ratio from activity |
+| TRANSFER_OUT → TRANSFER_IN (same owner) | Parcels move between accounts; no CGT event | Paired by linked transfer or symbol + date + qty |
+| TRANSFER_IN with no history | Needs an Opening parcel annotation (date, cost base) | Shown in the Needs data inbox |
+| ADJUSTMENT, subtype NOTIONAL_DISTRIBUTION (AMIT increase) | Increases cost base of parcels, weighted by record dates held (see AMIT apportionment) | Recorded in core; usually drafted from an AMMA import |
+| DIVIDEND or ADJUSTMENT, subtype RETURN_OF_CAPITAL (tax-deferred) | Reduces cost base; any excess over cost base is a capital gain | Recorded in core; not income |
+
+### Matching sales to parcels
+
+- **Default:** FIFO within each account. Shares bought through different brokers sit on different HINs, and a sale through one broker can only deliver that account's shares, so parcels never pool across accounts. This also matches core and broker statements.
+- **Override:** a per-sale Parcel selection annotation (specific identification), allowed by the ATO when the parcels are identifiable.
+- **Helpers:** "Minimise gain" proposes a selection (losses first, then non-discount gains with the highest cost base); the user confirms it and it is saved as an annotation.
+
+### Gain calculation
+
+1. Per parcel: if proceeds exceed the cost base, capital gain = proceeds − cost base. If proceeds are below the reduced cost base, capital loss = reduced cost base − proceeds. If proceeds fall between the two, there is neither a gain nor a loss. (The reduced cost base excludes indexation and some cost elements.)
+2. For gains accrued before 1 July 2027, discount eligible when held at least 12 months, excluding the purchase and sale days (sold after the first anniversary of the purchase date).
+3. Net capital gain for the year: current-year losses offset non-discount gains first, then discount gains; prior-year carried-forward losses next; then the discount (50% individual or trust, 33⅓% SMSF, 0% company) applies to what is left of the discount gains.
+4. Trust capital gains from AMMA statements are grossed up (discounted amount × 2) and enter the same calculation.
+5. Losses left over are carried forward to next year.
+
+### Financial year attribution
+
+- **Trades and company dividends:** FY of the activity date (trade date for BUY/SELL, payment date for dividends).
+- **Trust and ETF distributions:** FY of the **record date** from the annotation. A distribution with a 30 June record date paid in July belongs to the earlier FY.
+- **Missing record date on a trust distribution paid 1–15 July:** assign it to the prior FY as Estimated and list it in Needs data.
+- **AMMA components and AMIT adjustments:** the FY on the statement.
+
+### AMIT apportionment across parcels
+
+- **Default:** each fund-year's AMIT excess and shortfall is spread across parcels in proportion to units held, weighted by how many of that year's distribution record dates each parcel was on the register for. A parcel sold during the year therefore takes the share for the record dates it was on the register for, even if no units are held at 30 June.
+- **Timing:** the adjustment is made at the end of the fund's income year, or just before a CGT event on the parcel if that is earlier (s 104-107A), so a parcel sold mid-year has its share applied to its cost base before the gain is worked out.
+- **Fallback:** when record dates are missing, pro rata by units held at 30 June, marked Estimated. The same applies when Settings choose `units_at_30_june`. A parcel sold before 30 June has no units on that date, so this method cannot allocate to it: if the AMMA reports an AMIT adjustment for a fund year in which parcels were sold, those sales stay Needs review until the record dates are entered.
+- **Effect on the core self-check:** core spreads `NOTIONAL_DISTRIBUTION` and `RETURN_OF_CAPITAL` its own way, so per-parcel figures can differ from core. The check compares totals per holding, which must match; per-parcel differences are expected and not flagged.
+
+### Franking credits and dividends
+
+The franking credit is the cash franked amount grossed up by the company tax rate t (30%, or 25% for base rate entities):
+
+```latex
+\text{franking credit} = \text{franked amount} \times \frac{t}{1 - t}
+```
+
+- A statement figure always wins over the calculated one.
+- Per-asset defaults (franking %, company tax rate) fill in new dividends as Estimated.
+- Assessable dividend = unfranked + franked + **eligible** franking credit. A credit denied by the holding period rule (no exemption) or the related payments rule is left out of both assessable income and 11U.
+- Foreign withholding tax comes from the activity's tax field and becomes a foreign income tax offset.
+
+### 45-day holding period rule
+
+- For each dividend, check that the units were held at risk for at least 45 days in the window from the day after purchase to 45 days after the ex-dividend date. For preference shares the requirement is 90 days and the window ends 90 days after the ex-dividend date. The purchase and sale days are excluded in both cases.
+- Parcels sold are matched last-in, first-out for this test, as the ATO requires.
+- If the taxpayer's total franking credits for the year are under $5,000, the small shareholder exemption applies and failures are only shown as information.
+- Needs the ex-dividend date; if Wealthfolio does not hold it, it is a field on the dividend annotation.
+- **Related payments rule.** The small shareholder exemption waives only the holding period test, not the related payments rule (former ITAA 1936 Part IIIAA Div 1A, applied by ITAA 1997 s 207-145). A taxpayer who makes, or is under an obligation to make, a related payment for a dividend (for example passing on its value under a derivative or securities lending arrangement) must pass the holding period test over the secondary qualification period (45 days either side of the ex-dividend date, 90 for preference shares) whatever their total credits. Each franked dividend takes its related-payment status from the dividend annotation, or else from the taxpayer's yearly declaration in Settings ("I made no related payments"). Status "made": the holding period test applies with no small shareholder exemption, and a failure excludes the credit from assessable income and 11U. Status unknown (no annotation and no declaration): the credit stays Needs review.
+- A franking credit is reported as confirmed at 11U only when its related-payment status is "none" and it passes the holding period test or the small shareholder exemption applies, or when the status is "made" and it passes the test. A credit with a missing ex-dividend date, when the exemption does not apply, stays Needs review.
+
+### Industry super Member Direct accounts
+
+- Investments in a Member Direct option are owned by the super fund, which is the taxpayer. Nothing from them goes on the member's myTax return, so these accounts are left out of the label summary.
+- Each such account is its own taxpayer of type `super_member_direct`, using complying super fund rules: 15% on income, a 33⅓% CGT discount (10% effective on gains held over 12 months), 0% in retirement phase, franking credits offset against the fund's tax, and no 2027 indexation or minimum tax.
+- Purpose: estimate the tax the fund deducts and reconcile it with the fund's transaction statements. *Open:* confirm from the fund's PDS how it applies tax and credits franking within Member Direct.
+
+### Foreign currency (later phase)
+
+Cost base in AUD uses the rate on the purchase date; proceeds use the rate on the sale date. Rates come from `exchangeRates.getRatesForDates`, with the activity's own fxRate preferred when it is set.
+
+### CGT changes from 1 July 2027
+
+The changes are law: the [Treasury Laws Amendment (Tax Reform No. 1) Act 2026](https://www.legislation.gov.au/C2026A00049/asmade/2026-06-26/text/original/epub/OEBPS/document_1/document_1.html) (Act No. 49 of 2026, assented 26 June 2026), with the 30% rate imposed by the Income Tax Rates Amendment (Tax Reform No. 1) Act 2026 (Act No. 50 of 2026, also assented 26 June 2026). For each asset held at 30 June 2027, the eventual sale produces **two separate gains**: a deferred pre-2027 gain that keeps the discount, and a post-2027 gain that is indexed and counts toward a 30% minimum tax. Section references below are to ITAA 1997 as amended; items marked *open* still await an instrument or ATO form. Checked against the ITAA 1997 compilation of 1 October 2026 (Compilation No. 268), which incorporates Act No. 49 of 2026.
+
+| Sale | Bought | Treatment |
+| --- | --- | --- |
+| Before 1 Jul 2027 | Any | Current rules: 50% discount after 12 months (33⅓% SMSF) |
+| On or after 1 Jul 2027 | Before 1 Jul 2027, held 12+ months at sale | Deemed sale at 30 June 2027 value: deferred gain with discount + post-2027 indexed gain |
+| On or after 1 Jul 2027 | Before 1 Jul 2027, held under 12 months at sale | No deemed sale; whole gain non-discount and not indexed |
+| On or after 1 Jul 2027 | On or after 1 Jul 2027 | Indexed after 12 months; no discount; 30% minimum applies |
+| Any | Before 20 Sep 1985 (pre-CGT) | Gain to 30 June 2027 disregarded; cost base resets to market value (s 112-175) |
+
+**Deemed sale and reacquisition (Subdiv 112-E)**
+
+- Individuals (s 112-155) and trusts (s 112-165) are treated as selling each asset just before 1 July 2027 at market value and reacquiring it just after. It applies only where the eventual sale would qualify for the discount, and not to new residential dwellings or affordable housing.
+- The deemed gain or loss is deferred to the income year of the real sale (s 112-160, s 112-170).
+- **Value:** market value just before 1 July 2027. For listed shares and ETFs the add-on uses the 30 June 2027 close from `quotes.getHistory`, saved as a Transition snapshot.
+- **Alternative — not for listed shares or ETFs:** the Act lets the Minister set an apportioning method (s 112-185). The exposure draft, the *Income Tax Assessment (Method for Apportioning Capital Gains and Capital Losses) Determination 2026* (Treasury consultation, Aug 2026), limits it to real property and assets without a readily ascertainable market value, and its explanatory material says listed shares are not covered. So for listed shares and ETFs the 30 June 2027 close is the only valuation. The draft method compounds the growth from purchase to sale evenly by day: daily rate = (proceeds ÷ first element of cost base)^(1 ÷ days held) − 1, and pre-2027 proceeds = first element × (1 + daily rate)^(days held to 30 June 2027). The engine implements it only if unlisted holdings come into scope.
+
+**Calculating the two gains**
+
+1. **Deferred gain** = 30 June 2027 value − cost base at that date (AMIT and return-of-capital adjustments to 30 June 2027 included). Not indexed. Discount applies if held 12 months, measured from purchase to the **actual sale date** (s 112-160(3)(c)).
+2. **Post-2027 gain** = proceeds − indexed cost base, where the cost base starts at the 30 June 2027 value plus later adjustments. Indexation needs 12 months' ownership, counted from the original purchase (s 114-10(9)).
+3. **Indexation factor** (s 960-275(1B)) = index number for the quarter of the sale ÷ index number for the quarter the expenditure was incurred (1 July 2027 for the reset cost base). The index is the All Groups CPI, weighted average of the 8 capital cities, as first published by the ABS; after a rebase, only index numbers on the new reference period are used (s 960-280). The factor is worked to 3 decimal places, rounding half up (s 960-275(5)), and nothing is indexed if it is 1 or less (s 960-270(2)). Indexation is automatic: the election in s 114-5(2) covers only pre-1999 indexation. The earliest denominator is the quarter starting 1 July 2027 (the September 2027 quarter), and each later addition to the cost base is indexed from its own quarter (Explanatory Memorandum).
+4. **Losses are never indexed** (s 100-40(2)).
+5. **Loss order is fixed by s 102-5 step 1:** deferred non-residential, deferred residential, non-residential, residential gains; the taxpayer chooses the order within a category. Carried-forward losses follow the same order (step 2), and the discount applies after losses (step 5). For shares and ETFs: deferred gains first, then post-2027 gains.
+
+**30% minimum tax (Div 119)**
+
+- Applies to resident individuals, including gains attributed through trusts. The base is residential and non-residential gains left after step 6 (s 119-5). Deferred gains are separate categories under s 102-6, so they are outside it.
+- The minimum tax gap is 30% of the base less the extra basic tax the gain causes, rounded down to whole dollars (s 119-10(2)). It is worked out **before tax offsets**, so franking credits and other offsets do not reduce it.
+- Exempt: anyone receiving a listed payment at any time in the year, such as Age Pension, Disability Support Pension, JobSeeker, Carer Payment, Family Tax Benefit or Parental Leave Pay (s 119-15).
+- The add-on reports the base for each taxpayer and, with an optional taxable income input, estimates the gap.
+
+**Entities**
+
+- Individuals and trusts, including partnership shares: new rules. Foreign and temporary residents: no indexation.
+- SMSFs: keep the 33⅓% discount with no end date (s 115-100(b)). Complying super funds, companies, life insurers and foreign or temporary residents are outside the new indexation regime (Bills Digest No. 67, 2025–26), so for SMSFs nothing changes.
+- Companies: no discount now, no indexation added; unchanged.
+
+**Trusts and ETFs**
+
+- Capital gains distributed by a trust arrive already indexed by the trustee, so an individual beneficiary does not re-index; a company beneficiary reverses the indexation (s 115-215, s 115-225(4); EM JTS Trust example). Trustees must give each beneficiary a statement categorising every gain as non-residential, residential, deferred non-residential or deferred residential (s 115-235), in a form the ATO has not yet published. The EM says this does not duplicate existing MIT reporting, so ETF AMMA statements are expected to carry the gain classes.
+- AMMA statements from FY 2027/28 will therefore carry these categories, so DistributionAnnotation capital gains get a category for each amount. The Tax Reform No. 3 Bill (Schedule 4; passed both Houses 26 Nov 2026, awaiting assent) extends the rules to attribution managed investment trusts (AMITs, which most ETFs are): capital gains an AMIT attributes to members under s 276-80 count toward the member's 30% minimum tax, and a trust may choose not to index where no beneficiary is entitled to indexation (new s 110-36A). It also exempts gains of testamentary trusts, deceased estates, special disability trusts and, in some cases, minors from the minimum tax, and pro-rates discount and indexation by days resident for part-year residents (Bills Digest No. 24, 2026–27).
+
+**Pre-1999 indexation:** the frozen indexation for assets acquired before 21 September 1999 applies only to sales before 1 July 2027.
+
+**Planning view:** for each open parcel, show its estimated deferred gain at today's price and, after 30 June 2027, the locked-in deferred gain and discount. Selling before 1 July 2027 versus holding is shown side by side.
+
+## UI and screens
+
+One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. A financial year picker sits at the top of every page and defaults to the latest completed year.
+
+| Page | Route | Purpose | Key elements |
+| --- | --- | --- | --- |
+| Dashboard | `/` | Year at a glance | Net capital gain, assessable dividends, franking credits, foreign offsets; Needs data count; Draft or Ready badge |
+| Capital gains | `/cgt` | CGT register for the year | Table of sales with parcels used, held days, discount flag, gain; expand a sale to change parcel selection; unrealised gains tab with discount-eligible dates |
+| Income | `/income` | Dividends and distributions | Table per payment: record date, FY, cash or DRP, franked, unfranked, credit, withholding, source, status; inline edit of the annotation; 45-day result column |
+| Needs data | `/inbox` | Everything blocking a confirmed report | Grouped by type: dividends without franking, transfers without opening parcels, ETFs without AMMA for the year, stale or orphaned annotations, AMMA statements that do not reconcile, trust distributions without a record date, AMMA adjustment drafts not yet posted |
+| Reports | `/reports` | Exports | Tax return label summary, CGT schedule, income schedule; CSV and JSON export |
+| Settings | `/settings` | Configuration and data | Entity type per account, CGT method, per-asset defaults, carried-forward losses, backup and restore, disclaimer |
+
+**Flows**
+
+1. **First run:** disclaimer acknowledgement → choose entity type for each account → enter prior-year carried-forward losses → Needs data inbox.
+2. **Fix a dividend:** inbox item → side panel with the dividend from Wealthfolio (read-only) and the annotation form (franked, unfranked, credit, ex-date) → Save marks it Confirmed.
+3. **AMMA import:** Income → Enter AMMA (a form laid out like the statement) → match rows to assets and distributions → preview of income and cost base changes → confirm.
+4. **Choose parcels for a sale:** Capital gains → sale row → parcel picker with live gain total → Save as Parcel selection.
+
+**States**
+
+- Every figure carries a status chip: Confirmed, Estimated, Needs review.
+- A year with any Estimated or Needs review item shows a **Draft** badge and "DRAFT" on its exports.
+- Before drafting, the add-on searches core for an existing adjustment that could be the same one (imported history often already contains it): same account and asset, same subtype, same amount to the cent, dated in or soon after the statement's fund year, POSTED or DRAFT. A single candidate is shown for the user to confirm and is linked in `coreActivityIds` instead of drafting a duplicate; several candidates or a near miss keep the AMMA at Needs review until the user picks one or chooses to create a new draft. An adjustment already linked to another AMMA is never reused.
+- **Re-saving an AMMA with linked adjustments.** For each subtype the add-on compares the amount the statement now requires with the total of its linked adjustments that are not VOID. Equal (including an unchanged re-save): nothing is drafted and the links stay. Different: the AMMA goes to Needs review. The add-on never drafts a partial correction for the difference, because a later opposite-subtype entry would not undo the original: a reduction that exceeded the cost base has already produced a gain in core, and the per-subtype comparison would keep seeing the original amount. Instead the user either edits the linked activity in Wealthfolio to the corrected amount, or voids it, after which the add-on drafts a fresh adjustment for the full corrected amount. Core then recalculates the cost base and any excess gain from the corrected original. The holding's CGT results cannot be confirmed until the linked adjustments equal the corrected amount, so the cost base never carries the old and new amounts together.
+- A CGT result for a holding with an AMMA adjustment not yet posted in Wealthfolio stays Needs review, and the year cannot be marked confirmed: sales are never reported from an unadjusted cost base.
+- Stale annotation (activity changed in Wealthfolio since it was saved): amber row, "Activity changed, check this" with a link to the activity.
+- Orphaned annotation (activity deleted): listed in the inbox with Delete or Keep.
+- Loading and calculation errors (for example `getHoldings` failing while Wealthfolio recalculates) show a retry banner, never stale numbers.
+
+**Disclaimer placement:** first-run acknowledgement dialog, a one-line banner on every report page, footer on every export, full text in Settings.
+
+**Look:** built with `@wealthfolio/ui` components and the host theme, so it matches Wealthfolio. Charts use host-provided recharts.
+
+## Reports and exports
+
+Every report covers one financial year per taxpayer and exports through `files.openSaveDialog` as CSV, with the disclaimer footer, the rules applied and the count of unconfirmed items.
+
+### Tax return label summary (individual)
+
+Label codes change from year to year; the mapping is a versioned table in the add-on, checked against the ATO individual tax return instructions for each new year.
+
+| Label | Meaning | Source in the engine |
+| --- | --- | --- |
+| 10L | Gross interest | INTEREST activities |
+| 11S | Unfranked dividends | Dividend annotations, unfranked |
+| 11T | Franked dividends | Dividend annotations, franked |
+| 11U | Franking credits | Dividend annotations, credit (after the 45-day and related payments rules) |
+| 11V | TFN amounts withheld from dividends | Dividend annotations |
+| D7 | Interest deductions | Interest and fee activities tagged as investment expenses |
+| 13U, 13C, 13Q | Trust income excl. capital gains, franked distributions, franking credits | AMMA components |
+| 18H | Total current year capital gains | CGT events + grossed-up trust gains |
+| 18A | Net capital gain | Gain calculation step 3 |
+| 18V | Net capital losses carried forward | Gain calculation step 5 |
+| 20E, 20M | Foreign source income | AMMA foreign income, foreign dividends |
+| 20O | Foreign income tax offset | Activity tax field + AMMA FITO |
+| 10M | TFN amounts withheld from gross interest | INTEREST activities, tax field |
+| D8 | Dividend deductions | FEE activities tagged as investment expenses |
+| 13R, 13A | Trust TFN credit, foreign resident withholding credit | AMMA income.l13R, l13A |
+| 19K | CFC income | AMMA foreign.l19K |
+| 20F | Australian franking credits from a NZ company | AMMA foreign.l20F |
+
+The summary shows one column per holding plus a total. ETF distributions are entered on myTax's **managed fund distributions** screen, not trust distributions; the report labels each holding with the screen it belongs on.
+
+### Other reports
+
+- **CGT schedule:** one row per parcel consumed — asset, acquired, disposed, units, cost base, proceeds, gain, discount method, matching method.
+- **Income schedule:** one row per payment — date, asset, cash, franked, unfranked, credit, withholding, 45-day result, status.
+- **Unrealised gains:** open parcels with cost base, market value, gain, the date each becomes discount-eligible, and from 30 June 2027 the locked-in pre-2027 gain.
+- **Cost base register:** per asset, parcels with every AMIT and return-of-capital adjustment applied.
+
+### AMMA cash reconciliation
+
+Each AMMA statement is checked by adding its attributed components back to the net cash received. Statement capital gains means the fund's own attributed gains on that statement (discounted gains after the discount plus other-method gains), not the taxpayer's 18A, which is after personal losses. Amounts withheld (TFN and non-resident withholding) are subtracted because they were never paid in cash. For an AMIT, tax-deferred cash is already inside the AMIT excess, so it is not added again; for a non-AMIT, tax-deferred amounts and returns of capital are added directly. Each tax-deferred dollar enters the formula once. A variance over $0.02 marks the statement Needs review with a likely cause; it catches transcription errors such as a misplaced decimal or an amount under the wrong label.
+
+```latex
+\text{net cash} = 13U + 13C - 13Q + \text{statement capital gains} + \text{AMIT gross-up} + 20E - 20O - 20F_{\text{if in 20E}} + \text{NANE and exempt} + \begin{cases} \text{AMIT excess} - \text{AMIT shortfall} & \text{AMIT} \\ \text{tax-deferred} + \text{return of capital} & \text{non-AMIT} \end{cases} - \text{TFN withheld} - \text{non-resident withholding}
+```
+
+| Status | Meaning |
+| --- | --- |
+| OK | Variance within $0.02 (fund rounding) |
+| Check | Variance over $0.02; likely cause shown (missing NANE, grossed-up flag, NZ credit flag, typo) |
+| No data | Distributions received for the FY but no AMMA statement entered |
+
+### CGT schedule CSV columns
+
+```csv
+fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,gain_aud,held_days,discount_eligible,matching,status
+2026,CommSec,VAS.AX,p_0193,2023-08-14,2025-11-03,120,10876.40,12455.20,1578.80,812,true,FIFO,Confirmed
+```
+
+## Testing, phasing and risks
+
+### Testing
+
+- **Engine unit tests (Vitest):** one fixture per rule — FIFO, specific identification, 12-month boundary (day 365 vs 366), loss ordering, carried losses, split, DRP, transfer, return of capital exceeding cost base, franking gross-up, 45-day pass/fail, small shareholder exemption, related payment made / none / unknown, AMIT excess and tax-deferred on AMIT vs non-AMIT statements, AMIT share applied before a mid-year sale, cash reconciliation with tax-deferred counted once, matching an existing core adjustment, corrected AMMA (unchanged re-save drafts nothing; changed amount goes to Needs review), post-1 July 2027 sale gated in Phase 1.
+- **ATO worked examples:** encode the examples from the ATO's *Guide to capital gains tax* and *You and your shares* as golden tests, plus the Explanatory Memorandum's 2027 examples: Otis (deferred $20,000 plus a post-2027 indexed gain), XYZ trust (deferred $80,000 discount gain plus $100,000 indexed gain), JTS Trust (company beneficiary reverses indexation) and Asher (seven-step method statement, net capital gain $792,000).
+- **Reconciliation:** for each account, the add-on's open cost base must equal core's `Holding.costBasis` when matching is `fifo_account`; differences are shown on the dashboard.
+- **Real-year check:** before relying on the add-on, reconcile at least one full year against an independent source: broker or registry tax statements, an accountant-prepared return, or another tracker.
+- **Sandbox tests:** use the repo's addon-sandbox Playwright config to check permissions and storage limits.
+
+### Phasing
+
+1. **Phase 0 — Spike (2 days):** scaffold, read all activities, confirm field shapes on real data, test whether UI edits keep `metadata.addons`.
+2. **Phase 1 — MVP:** 30 June 2027 snapshot capture (must ship before July 2027), settings, dividend annotations with record dates and per-asset defaults, FY by record date, record-date-weighted AMIT apportionment, full AMMA annotations with cash reconciliation, DRAFT `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activities created when an AMMA is saved (after matching existing core adjustments, see below), parcels (FIFO per account), discount, losses, 45-day holding period rule with the small shareholder exemption, FY income and CGT reports, label summary, CSV export, backup/restore, disclaimer.
+3. **Phase 2:** split-gain calculation with CPI indexation and minimum tax estimate, AMMA PDF import if manual entry proves slow, specific identification; reconciliation view.
+   Phase 1 does not apply the CGT rules that start on 1 July 2027. Any sale on or after that date, and every report for FY 2027/28 onward, stays Needs review with "requires post-2027 CGT rules" and cannot be confirmed or exported as final until Phase 2 ships; no discount is applied to such a sale in the meantime. Phase 2 must ship before FY 2027/28 returns are due.
+4. **Phase 3:** foreign shares with FX, demergers, SMSF and company rates, joint ownership, unrealised gains and tax-loss planning view, returns including franking credits (Wealthfolio's own performance excludes them).
+
+### Onboarding existing holdings
+
+1. **Transaction history:** import it into Wealthfolio with its CSV activity import. DRP allotments are DIVIDEND activities with subtype `DRIP`; returns of capital use subtype `RETURN_OF_CAPITAL`.
+2. **Holdings without full history:** add an Opening parcel annotation (acquisition date and cost base) for each.
+3. **Past AMMA statements:** enter every year that still affects a cost base; saving each creates the draft cost base adjustments to post.
+4. **Carried-forward capital losses:** enter the balance from the last lodged return.
+5. **Record dates and franking:** fill in from payment advices for the years being reported; the Needs data inbox lists what is missing.
+
+### Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| Uninstall wipes storage | Backup reminders; consider metadata for critical data after Phase 0 test |
+| Activity edited after annotation | Fingerprint check marks it stale |
+| Tax rules or labels change | Versioned rule and label tables; "rules as at" date shown in reports |
+| Wrong figures relied on | Status chips, Draft badge, disclaimer, reconciliation |
+| SDK changes (3.x) | Pin `minWealthfolioVersion`; wrap SDK calls in the data adapter only |
+| Large histories exceed a storage value | Shard by FY with index key |
+| 2027 rules amended or still unpublished (ATO trust statement form, Tax Reform No. 3 final text) | Versioned rule table citing sections of Act No. 49 of 2026; open items listed in reports until the instruments and ATO forms are published |
+| No 30 June 2027 price for a holding | Needs data item; manual entry with source |
+
+### Decisions
+
+| Topic | Decision |
+| --- | --- |
+| Taxpayers in v1 | Individuals and industry super Member Direct accounts; SMSFs later |
+| AMMA cost base adjustments | Saving an AMMA creates DRAFT ADJUSTMENT activities in Wealthfolio: for an AMIT, `RETURN_OF_CAPITAL` for the AMIT excess and `NOTIONAL_DISTRIBUTION` for the AMIT shortfall (tax-deferred amounts are already in these); for a non-AMIT, `RETURN_OF_CAPITAL` for tax-deferred amounts and returns of capital. An existing matching adjustment in core is linked instead of duplicated. The user reviews and posts the drafts. Needs `activities.create` |
+| Parcel matching | FIFO per account, with per-sale parcel selection within that account |
+| AMMA entry | Manual form laid out like the statement; PDF import later if needed |
+| Name and repo | AU Tax Tracker; repo `au-tax-tracker-wealthfolio`; MIT licence |
+
+### Open questions
+
+- [ ] ATO approved form for the trust beneficiary statement (s 115-235)
+- [ ] Royal Assent and final text of the Tax Reform No. 3 Bill (Schedule 4, including Senate amendments)
+- [ ] Whether the apportioning method instrument is made as drafted (the draft excludes listed shares)
+- [ ] How the super fund applies tax and credits franking within Member Direct (fund PDS)
