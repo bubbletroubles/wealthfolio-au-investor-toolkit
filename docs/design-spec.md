@@ -202,6 +202,7 @@ interface DividendAnnotation extends AnnotationBase {   // one per DIVIDEND acti
   drpUnits?: number;
   drpPrice?: number;
   drpResidualAud?: number;   // cash carried to the next DRP allotment
+  relatedPayment?: 'none' | 'made' | 'unknown';   // overrides Settings.relatedPaymentsDeclaration for this dividend
 }
 
 interface DistributionAnnotation extends AnnotationBase {   // one per AMMA statement: asset + FY
@@ -265,6 +266,7 @@ interface Settings {
   cpi: { source: 'abs' | 'manual'; series?: string; table?: { quarter: string; index: number }[] };
   minTaxEstimate?: { taxpayerId: string; fy: number; taxableIncomeAud: number; incomeSupportExempt: boolean }[];
   carriedLosses: { taxpayerId: string; fy: number; amountAud: number }[];
+  relatedPaymentsDeclaration?: { taxpayerId: string; fy: number; noneMade: boolean }[];  // "I made no related payments this year"
   disclaimerAcceptedAt?: string;
 }
 ```
@@ -332,8 +334,9 @@ Every event that adds units creates a parcel; every event that removes units con
 
 ### AMIT apportionment across parcels
 
-- **Default:** each fund-year's AMIT excess and shortfall is spread across parcels in proportion to units held, weighted by how many of that year's distribution record dates each parcel was on the register for.
-- **Fallback:** pro rata by units held at 30 June when record dates are missing, marked Estimated.
+- **Default:** each fund-year's AMIT excess and shortfall is spread across parcels in proportion to units held, weighted by how many of that year's distribution record dates each parcel was on the register for. A parcel sold during the year therefore takes the share for the record dates it was on the register for, even if no units are held at 30 June.
+- **Timing:** the adjustment is made at the end of the fund's income year, or just before a CGT event on the parcel if that is earlier (s 104-107A), so a parcel sold mid-year has its share applied to its cost base before the gain is worked out.
+- **Fallback:** when record dates are missing, pro rata by units held at 30 June, marked Estimated. A parcel sold before 30 June has no units on that date, so the fallback cannot allocate to it: if the AMMA reports an AMIT adjustment for a fund year in which parcels were sold, those sales stay Needs review until the record dates are entered.
 - **Effect on the core self-check:** core spreads `NOTIONAL_DISTRIBUTION` and `RETURN_OF_CAPITAL` its own way, so per-parcel figures can differ from core. The check compares totals per holding, which must match; per-parcel differences are expected and not flagged.
 
 ### Franking credits and dividends
@@ -355,7 +358,8 @@ The franking credit is the cash franked amount grossed up by the company tax rat
 - Parcels sold are matched last-in, first-out for this test, as the ATO requires.
 - If the taxpayer's total franking credits for the year are under $5,000, the small shareholder exemption applies and failures are only shown as information.
 - Needs the ex-dividend date; if Wealthfolio does not hold it, it is a field on the dividend annotation.
-- A franking credit is reported as confirmed at 11U only once it passes this test or the small shareholder exemption applies. A credit with a missing ex-dividend date, when the exemption does not apply, stays Needs review.
+- **Related payments rule.** The small shareholder exemption waives only the holding period test, not the related payments rule (former ITAA 1936 Part IIIAA Div 1A, applied by ITAA 1997 s 207-145). A taxpayer who makes, or is under an obligation to make, a related payment for a dividend (for example passing on its value under a derivative or securities lending arrangement) must pass the holding period test over the secondary qualification period (45 days either side of the ex-dividend date, 90 for preference shares) whatever their total credits. Each franked dividend takes its related-payment status from the dividend annotation, or else from the taxpayer's yearly declaration in Settings ("I made no related payments"). Status "made": the holding period test applies with no small shareholder exemption, and a failure excludes the credit from assessable income and 11U. Status unknown (no annotation and no declaration): the credit stays Needs review.
+- A franking credit is reported as confirmed at 11U only when its related-payment status is "none" and it passes the holding period test or the small shareholder exemption applies, or when the status is "made" and it passes the test. A credit with a missing ex-dividend date, when the exemption does not apply, stays Needs review.
 
 ### Industry super Member Direct accounts
 
@@ -441,6 +445,7 @@ One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. A financ
 - Every figure carries a status chip: Confirmed, Estimated, Needs review.
 - A year with any Estimated or Needs review item shows a **Draft** badge and "DRAFT" on its exports.
 - Before drafting, the add-on searches core for an existing adjustment that could be the same one (imported history often already contains it): same account and asset, same subtype, same amount to the cent, dated in or soon after the statement's fund year, POSTED or DRAFT. A single candidate is shown for the user to confirm and is linked in `coreActivityIds` instead of drafting a duplicate; several candidates or a near miss keep the AMMA at Needs review until the user picks one or chooses to create a new draft. An adjustment already linked to another AMMA is never reused.
+- **Re-saving an AMMA that already has linked adjustments.** The add-on never edits or deletes activities, so a correction is handled by difference. For each subtype it compares the amount the corrected statement requires with the total of the adjustments already linked in `coreActivityIds`. Equal (an unchanged re-save): nothing is drafted and the links stay. Different: the AMMA goes to Needs review and the user chooses either to edit or void the linked activity in Wealthfolio themselves (the add-on then re-matches on the next save) or to have the add-on draft a correcting adjustment for the difference only (a further `RETURN_OF_CAPITAL` when the required reduction grew; a `NOTIONAL_DISTRIBUTION` when it shrank, and the reverse for a shortfall), linked to the same AMMA. The total of linked posted adjustments must equal the corrected amount before the holding's CGT results can be confirmed, so the cost base always carries the corrected figure, never the old and new amounts together.
 - A CGT result for a holding with an AMMA adjustment not yet posted in Wealthfolio stays Needs review, and the year cannot be marked confirmed: sales are never reported from an unadjusted cost base.
 - Stale annotation (activity changed in Wealthfolio since it was saved): amber row, "Activity changed, check this" with a link to the activity.
 - Orphaned annotation (activity deleted): listed in the inbox with Delete or Keep.
@@ -521,8 +526,9 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 ### Phasing
 
 1. **Phase 0 — Spike (2 days):** scaffold, read all activities, confirm field shapes on real data, test whether UI edits keep `metadata.addons`.
-2. **Phase 1 — MVP:** 30 June 2027 snapshot capture (must ship before July 2027), settings, dividend annotations with record dates and per-asset defaults, FY by record date, full AMMA annotations with cash reconciliation, DRAFT `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activities created when an AMMA is saved (after matching existing core adjustments, see below), parcels (FIFO per account), discount, losses, 45-day holding period rule with the small shareholder exemption, FY income and CGT reports, label summary, CSV export, backup/restore, disclaimer.
-3. **Phase 2:** split-gain calculation with CPI indexation and minimum tax estimate, AMMA PDF import if manual entry proves slow, record-date-weighted AMIT apportionment; specific identification; reconciliation view.
+2. **Phase 1 — MVP:** 30 June 2027 snapshot capture (must ship before July 2027), settings, dividend annotations with record dates and per-asset defaults, FY by record date, record-date-weighted AMIT apportionment, full AMMA annotations with cash reconciliation, DRAFT `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activities created when an AMMA is saved (after matching existing core adjustments, see below), parcels (FIFO per account), discount, losses, 45-day holding period rule with the small shareholder exemption, FY income and CGT reports, label summary, CSV export, backup/restore, disclaimer.
+3. **Phase 2:** split-gain calculation with CPI indexation and minimum tax estimate, AMMA PDF import if manual entry proves slow, specific identification; reconciliation view.
+   Phase 1 does not apply the CGT rules that start on 1 July 2027. Any sale on or after that date, and every report for FY 2027/28 onward, stays Needs review with "requires post-2027 CGT rules" and cannot be confirmed or exported as final until Phase 2 ships; no discount is applied to such a sale in the meantime. Phase 2 must ship before FY 2027/28 returns are due.
 4. **Phase 3:** foreign shares with FX, demergers, SMSF and company rates, joint ownership, unrealised gains and tax-loss planning view, returns including franking credits (Wealthfolio's own performance excludes them).
 
 ### Onboarding existing holdings
