@@ -1,2 +1,4 @@
 allowBuilds:
   esbuild: true
+patchedDependencies:
+  '@wealthfolio/addon-dev-tools@3.13.1': patches/@wealthfolio__addon-dev-tools@3.13.1.patch
