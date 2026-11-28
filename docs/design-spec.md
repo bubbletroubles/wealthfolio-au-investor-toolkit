@@ -77,7 +77,7 @@ Core already models dividends, withholding tax, return of capital, AMIT-style co
 
 **Points that shape the design**
 
-- **Record cost base adjustments in core, not the add-on.** AMMA tax-deferred amounts become `RETURN_OF_CAPITAL` activities and AMIT increases become `NOTIONAL_DISTRIBUTION` activities. Core's cost basis then stays right, and it fits the rule that all transactions live in core. When an AMMA is saved the add-on creates these as DRAFT activities for the user to post.
+- **Record cost base adjustments in core, not the add-on.** For an AMIT, only the AMIT cost base net amount adjusts the cost base (s 104-107A): an excess becomes a `RETURN_OF_CAPITAL` activity and a shortfall a `NOTIONAL_DISTRIBUTION` activity. Tax-deferred amounts on an AMIT statement are already inside that net amount and are never applied again. For a non-AMIT trust there is no net amount, so tax-deferred amounts and returns of capital become `RETURN_OF_CAPITAL` activities (CGT event E4, s 104-70). Core's cost basis then stays right, and it fits the rule that all transactions live in core. When an AMMA is saved the add-on creates these as DRAFT activities for the user to post.
 - **Rebuild parcels in the add-on.** Core lots are not available through the SDK, and they lack discount dates and specific identification. Reconcile the add-on's cost base per account against core's `Holding.costBasis` as a self-check.
 - **Filter by status.** `activities.getAll` returns DRAFT, PENDING and VOID rows too; only `status === 'POSTED'` counts.
 - **Dates arrive as ISO strings** even though the SDK types them as `Date`.
@@ -227,7 +227,8 @@ interface DistributionAnnotation extends AnnotationBase {   // one per AMMA stat
     l20E?: number; l20M?: number; l20F?: number; l20O?: number; l19K?: number;
     l20EIncludesNzCredit?: boolean;           // iShares convention
   };
-  nonAssessable: { taxDeferred?: number; nane?: number; returnOfCapital?: number };
+  isAmit: boolean;                            // AMIT: cost base moves by amit.excess / amit.shortfall only
+  nonAssessable: { taxDeferred?: number; nane?: number; returnOfCapital?: number };  // taxDeferred / returnOfCapital adjust cost base only when !isAmit
   amit: { excess?: number; shortfall?: number };   // kept separate, never netted
   coreActivityIds?: string[];  // RETURN_OF_CAPITAL / NOTIONAL_DISTRIBUTION rows it produced
 }
@@ -354,6 +355,7 @@ The franking credit is the cash franked amount grossed up by the company tax rat
 - Parcels sold are matched last-in, first-out for this test, as the ATO requires.
 - If the taxpayer's total franking credits for the year are under $5,000, the small shareholder exemption applies and failures are only shown as information.
 - Needs the ex-dividend date; if Wealthfolio does not hold it, it is a field on the dividend annotation.
+- A franking credit is reported as confirmed at 11U only once it passes this test or the small shareholder exemption applies. A credit with a missing ex-dividend date, when the exemption does not apply, stays Needs review.
 
 ### Industry super Member Direct accounts
 
@@ -438,6 +440,7 @@ One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. A financ
 
 - Every figure carries a status chip: Confirmed, Estimated, Needs review.
 - A year with any Estimated or Needs review item shows a **Draft** badge and "DRAFT" on its exports.
+- Before drafting, the add-on searches core for an existing adjustment that could be the same one (imported history often already contains it): same account and asset, same subtype, same amount to the cent, dated in or soon after the statement's fund year, POSTED or DRAFT. A single candidate is shown for the user to confirm and is linked in `coreActivityIds` instead of drafting a duplicate; several candidates or a near miss keep the AMMA at Needs review until the user picks one or chooses to create a new draft. An adjustment already linked to another AMMA is never reused.
 - A CGT result for a holding with an AMMA adjustment not yet posted in Wealthfolio stays Needs review, and the year cannot be marked confirmed: sales are never reported from an unadjusted cost base.
 - Stale annotation (activity changed in Wealthfolio since it was saved): amber row, "Activity changed, check this" with a link to the activity.
 - Orphaned annotation (activity deleted): listed in the inbox with Delete or Keep.
@@ -486,10 +489,10 @@ The summary shows one column per holding plus a total. ETF distributions are ent
 
 ### AMMA cash reconciliation
 
-Each AMMA statement is checked by adding its attributed components back to the net cash received. Statement capital gains means the fund's own attributed gains on that statement (discounted gains after the discount plus other-method gains), not the taxpayer's 18A, which is after personal losses. Amounts withheld (TFN and non-resident withholding) are subtracted because they were never paid in cash. A variance over $0.02 marks the statement Needs review with a likely cause; it catches transcription errors such as a misplaced decimal or an amount under the wrong label.
+Each AMMA statement is checked by adding its attributed components back to the net cash received. Statement capital gains means the fund's own attributed gains on that statement (discounted gains after the discount plus other-method gains), not the taxpayer's 18A, which is after personal losses. Amounts withheld (TFN and non-resident withholding) are subtracted because they were never paid in cash. For an AMIT, tax-deferred cash is already inside the AMIT excess, so it is not added again; for a non-AMIT, tax-deferred amounts and returns of capital are added directly. Each tax-deferred dollar enters the formula once. A variance over $0.02 marks the statement Needs review with a likely cause; it catches transcription errors such as a misplaced decimal or an amount under the wrong label.
 
 ```latex
-\text{net cash} = 13U + 13C - 13Q + \text{statement capital gains} + \text{AMIT gross-up} + 20E - 20O - 20F_{\text{if in 20E}} + \text{AMIT excess} - \text{AMIT shortfall} + \text{non-assessable} - \text{TFN withheld} - \text{non-resident withholding}
+\text{net cash} = 13U + 13C - 13Q + \text{statement capital gains} + \text{AMIT gross-up} + 20E - 20O - 20F_{\text{if in 20E}} + \text{NANE and exempt} + \begin{cases} \text{AMIT excess} - \text{AMIT shortfall} & \text{AMIT} \\ \text{tax-deferred} + \text{return of capital} & \text{non-AMIT} \end{cases} - \text{TFN withheld} - \text{non-resident withholding}
 ```
 
 | Status | Meaning |
@@ -518,8 +521,8 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 ### Phasing
 
 1. **Phase 0 — Spike (2 days):** scaffold, read all activities, confirm field shapes on real data, test whether UI edits keep `metadata.addons`.
-2. **Phase 1 — MVP:** 30 June 2027 snapshot capture (must ship before July 2027), settings, dividend annotations with record dates and per-asset defaults, FY by record date, full AMMA annotations with cash reconciliation, DRAFT `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activities created when an AMMA is saved, parcels (FIFO per account), discount, losses, FY income and CGT reports, label summary, CSV export, backup/restore, disclaimer.
-3. **Phase 2:** split-gain calculation with CPI indexation and minimum tax estimate, AMMA PDF import if manual entry proves slow, record-date-weighted AMIT apportionment; specific identification; 45-day rule; reconciliation view.
+2. **Phase 1 — MVP:** 30 June 2027 snapshot capture (must ship before July 2027), settings, dividend annotations with record dates and per-asset defaults, FY by record date, full AMMA annotations with cash reconciliation, DRAFT `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activities created when an AMMA is saved (after matching existing core adjustments, see below), parcels (FIFO per account), discount, losses, 45-day holding period rule with the small shareholder exemption, FY income and CGT reports, label summary, CSV export, backup/restore, disclaimer.
+3. **Phase 2:** split-gain calculation with CPI indexation and minimum tax estimate, AMMA PDF import if manual entry proves slow, record-date-weighted AMIT apportionment; specific identification; reconciliation view.
 4. **Phase 3:** foreign shares with FX, demergers, SMSF and company rates, joint ownership, unrealised gains and tax-loss planning view, returns including franking credits (Wealthfolio's own performance excludes them).
 
 ### Onboarding existing holdings
@@ -548,7 +551,7 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 | Topic | Decision |
 | --- | --- |
 | Taxpayers in v1 | Individuals and industry super Member Direct accounts; SMSFs later |
-| AMMA cost base adjustments | Saving an AMMA creates DRAFT ADJUSTMENT activities in Wealthfolio (`RETURN_OF_CAPITAL` for AMIT excess and tax-deferred, `NOTIONAL_DISTRIBUTION` for AMIT shortfall); the user reviews and posts them. Needs `activities.create` |
+| AMMA cost base adjustments | Saving an AMMA creates DRAFT ADJUSTMENT activities in Wealthfolio: for an AMIT, `RETURN_OF_CAPITAL` for the AMIT excess and `NOTIONAL_DISTRIBUTION` for the AMIT shortfall (tax-deferred amounts are already in these); for a non-AMIT, `RETURN_OF_CAPITAL` for tax-deferred amounts and returns of capital. An existing matching adjustment in core is linked instead of duplicated. The user reviews and posts the drafts. Needs `activities.create` |
 | Parcel matching | FIFO per account, with per-sale parcel selection within that account |
 | AMMA entry | Manual form laid out like the statement; PDF import later if needed |
 | Name and repo | AU Tax Tracker; repo `au-tax-tracker-wealthfolio`; MIT licence |
