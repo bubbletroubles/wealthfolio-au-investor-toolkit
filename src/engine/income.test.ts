@@ -159,3 +159,11 @@ describe('trust payment year', () => {
     expect(r.issue?.fy).toBe(2026);
   });
 });
+
+describe('saved franking credit on changed details', () => {
+  it('keeps the review status of the details it came from', () => {
+    const a = act({ type: 'DIVIDEND', date: '2026-01-31', assetId: 'CBA', amount: 140 });
+    const ann = { ...divAnn(a.id), frankingCreditAud: 29.99, status: 'needs_review' as const };
+    expect(incomeItem(a, ann, { ...share, frankingPct: 1 }).amountsStatus).toBe('needs_review');
+  });
+});

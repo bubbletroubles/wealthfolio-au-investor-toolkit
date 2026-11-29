@@ -295,3 +295,11 @@ describe('parcels: same-day transfers, unknown cost, parcel picks', () => {
     expect(r.issues.some((i) => i.code === 'bad_parcel_selection')).toBe(true);
   });
 });
+
+describe('sale proceeds', () => {
+  it('a sale with no price or amount has unknown proceeds, not a Confirmed loss', () => {
+    const r = buildParcels({ activities: [buy('2024-01-10', 10, 10), act({ type: 'SELL', date: '2025-03-01', quantity: 10 })] });
+    expect(r.issues.some((i) => i.code === 'proceeds_unknown')).toBe(true);
+    expect(r.disposals[0]!.status).toBe('needs_review');
+  });
+});

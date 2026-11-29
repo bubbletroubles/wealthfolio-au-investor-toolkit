@@ -139,7 +139,23 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const taxpayerFor = (accountId: string): Taxpayer =>
     taxpayerById.get(accountTaxpayer.get(accountId) ?? '') ?? fallbackTaxpayer;
 
-  const { statements, issues: statementIssues } = evaluateStatements(annotations, activities, activityById, fyStart, input.fingerprint, input.draftActivities ?? []);
+  const { statements: evaluated, issues: statementIssues } = evaluateStatements(annotations, activities, activityById, fyStart, input.fingerprint, input.draftActivities ?? []);
+  // A payment belongs to one statement. The editor enforces it; a restored backup might
+  // not, and then neither statement can be Confirmed on the strength of that payment.
+  const coverCount = new Map<string, number>();
+  for (const st of evaluated) for (const p of st.statement.payments) coverCount.set(p.activityId, (coverCount.get(p.activityId) ?? 0) + 1);
+  const statements = evaluated.map((st): StatementResult => {
+    if (!st.statement.payments.some((p) => (coverCount.get(p.activityId) ?? 0) > 1)) return st;
+    statementIssues.push({
+      code: 'statement_payments_changed',
+      assetId: st.statement.assetId,
+      accountId: st.statement.accountId,
+      fy: st.statement.fy,
+      annotationKey: st.key,
+      message: fyLabel(st.statement.fy) + ' annual tax statement: a payment it covers is also on another statement. Open both and untick it on the wrong one.',
+    });
+    return { ...st, status: 'needs_review' };
+  });
   const statementByPayment = new Map<string, StatementResult>();
   for (const st of statements) for (const p of st.statement.payments) statementByPayment.set(p.activityId, st);
 
@@ -243,7 +259,11 @@ export function computeTax(input: ComputeInput): ComputeResult {
         trustGains: b.statements.flatMap((st) => trustGainItems(st.statement, st.status)),
       });
       carried = cgt.lossesCarriedForward;
-      carriedStatus = cgt.status;
+      // Trust gains not yet entered could use up this year's losses, so what carries forward
+      // can't be Confirmed while a trust payment has no statement.
+      const linkedHere = new Set(b.statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)));
+      const trustGainsMissing = b.income.some((i) => isTrustStructure(i.structure) && !linkedHere.has(i.activityId));
+      carriedStatus = worstStatus(cgt.status, trustGainsMissing ? 'needs_review' : undefined);
 
       const incomeLines = applyFrankingRules(b.income, b.statements, dividendAnn, settings, tpId, fy);
       const interestLines = b.interest.map((i) => ({

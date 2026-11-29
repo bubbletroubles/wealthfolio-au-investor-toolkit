@@ -192,3 +192,34 @@ describe('CGT labels with a trust statement missing', () => {
     for (const code of ['18H', '18A', '18V']) expect(label(r, 2026, code).status).toBe('needs_review');
   });
 });
+
+describe('carried-forward losses and trust statements (s 102-15)', () => {
+  it('a loss carried from a year whose trust gains are missing is not Confirmed in the next year', () => {
+    const r = computeTax({
+      activities: [
+        buy('2024-01-10', 10, 20, { assetId: 'X', symbol: 'X' }),
+        sell('2025-10-10', 10, 10, { assetId: 'X', symbol: 'X' }), // FY2026 loss 100
+        act({ type: 'DIVIDEND', date: '2026-01-16', amount: 5 }), // VAS trust payment, no statement
+        buy('2024-01-10', 10, 10, { assetId: 'Y', symbol: 'Y' }),
+        sell('2026-10-10', 10, 30, { assetId: 'Y', symbol: 'Y' }), // FY2027 gain 200
+      ],
+      annotations: [],
+      assetDefaults: [etf],
+      settings: settings(),
+    });
+    expect(label(r, 2027, '18A').status).toBe('needs_review');
+  });
+});
+
+describe('one payment, one statement', () => {
+  it('a payment listed on two statements (e.g. from an edited backup) leaves both in review', () => {
+    const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 10 });
+    const r = computeTax({
+      activities: [pay],
+      annotations: [amma([pay]), amma([pay], { accountId: 'acc1', assetId: 'VAS', fy: 2027 })],
+      assetDefaults: [etf],
+    });
+    expect(r.statements.every((st) => st.status === 'needs_review')).toBe(true);
+    expect(r.issues.some((i) => i.code === 'statement_payments_changed' && /also on another statement/.test(i.message))).toBe(true);
+  });
+});

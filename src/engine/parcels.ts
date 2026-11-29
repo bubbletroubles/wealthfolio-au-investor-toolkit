@@ -542,9 +542,20 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     }
   }
 
-  function sell(a: TaxActivity, assetId: string, baseStatus: Status) {
+  function sell(a: TaxActivity, assetId: string, activityStatus: Status) {
     const units = Math.abs(a.quantity ?? 0);
     if (isZeroUnits(units)) return;
+    // No price and no amount: the proceeds are unknown, which is not the same as zero.
+    const proceedsKnown = unitsValue(a) != null;
+    if (!proceedsKnown) {
+      issues.push({
+        code: 'proceeds_unknown',
+        activityId: a.id,
+        assetId,
+        message: 'This sale has no price or amount in Wealthfolio, so its proceeds are unknown: add them to the activity.',
+      });
+    }
+    const baseStatus: Status = proceedsKnown ? activityStatus : 'needs_review';
     // Capital proceeds net of brokerage: brokerage on sale is a cost base element
     // (s 110-25(2)); netting it off proceeds gives the same gain, as the ATO shows it.
     const proceedsTotal = (unitsValue(a) ?? 0) - feeOutsideValue(a);

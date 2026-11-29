@@ -497,3 +497,43 @@ describe('input checks and saved details', () => {
     expect(screen.queryByText(/approve it in Activities/)).toBeNull();
   });
 });
+
+describe('adding a taxpayer', () => {
+  it('a failed save keeps the current taxpayer selected', async () => {
+    class FailingStore extends AnnotationStore {
+      fail = false;
+      override async saveSettings(s: Parameters<AnnotationStore['saveSettings']>[0]) {
+        if (this.fail) throw new Error('disk full');
+        return super.saveSettings(s);
+      }
+    }
+    const store = new FailingStore(new MemoryStore());
+    await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
+    await store.saveSettings(defaultSettings(['acc1']));
+    store.fail = true;
+    const adapter = {
+      store,
+      load: async () => ({
+        accounts: [{ id: 'acc1', name: 'Broker' }],
+        activities: [],
+        drafts: [],
+        shapes: { activityTypes: [], subtypes: [], currencies: [], samples: [] },
+        timeZone: 'Australia/Sydney',
+        fyStart: '07-01',
+      }),
+      onPortfolioUpdated: async () => () => undefined,
+      saveFile: async () => true,
+      log: () => undefined,
+    } as unknown as DataAdapter;
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <App adapter={adapter} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Settings' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add taxpayer' }));
+    expect(await screen.findByText(/Could not save: disk full/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+    expect((screen.getByLabelText('Taxpayer') as HTMLSelectElement).value).toBe('default');
+  });
+});

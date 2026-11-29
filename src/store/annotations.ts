@@ -32,6 +32,15 @@ export function backupReminderDue(lastBackupAt: string | undefined, hasSavedData
   return !(days <= BACKUP_REMINDER_DAYS);
 }
 
+/** True when key is the shard key for fy: part 1, or a numbered part from 2. */
+export function isShardKeyFor(key: string, fy: number): boolean {
+  if (key === KEYS.shard(fy)) return true;
+  const prefix = `${KEYS.shard(fy)}:`;
+  if (!key.startsWith(prefix)) return false;
+  const part = Number(key.slice(prefix.length));
+  return Number.isInteger(part) && part >= 2 && key === KEYS.shard(fy, part);
+}
+
 /** Storage holds values up to about 250 KB; shards split above this. */
 export const SHARD_LIMIT_BYTES = 200_000;
 
@@ -100,6 +109,7 @@ export function parseBackup(text: string): BackupFile {
     if (!Array.isArray(index.shards)) throw new Error(`Backup entry ${KEYS.index} is damaged.`);
     for (const shard of index.shards) {
       if (!(shard.key in b.values)) throw new Error(`Backup index lists ${shard.key}, which is missing from the file.`);
+      if (!isShardKeyFor(shard.key, shard.fy)) throw new Error(`Backup index lists ${shard.key}, which is not saved details for FY ${shard.fy}.`);
     }
   }
   return b as BackupFile;
@@ -173,7 +183,7 @@ export class AnnotationStore {
         }
         // Parts the index lists past a gap (sync can deliver part 2 before part 1).
         for (const listed of index.shards) {
-          if (listed.fy !== fy || found.some((f) => f.key === listed.key)) continue;
+          if (listed.fy !== fy || !isShardKeyFor(listed.key, fy) || found.some((f) => f.key === listed.key)) continue;
           const raw = await this.kv.get(listed.key);
           if (raw != null) found.push({ key: listed.key, fy, raw });
         }

@@ -239,3 +239,22 @@ describe('backup validation and shard discovery', () => {
     expect((await store.loadAll()).map((a) => ('activityId' in a ? a.activityId : ''))).toEqual(['b']);
   });
 });
+
+describe('shard keys', () => {
+  it('a backup whose index lists another key as saved details is refused', () => {
+    const file = JSON.stringify({
+      format: 'au-tax-tracker-backup',
+      version: 1,
+      values: { [KEYS.settings]: { taxpayers: [], accounts: [] }, [KEYS.index]: { version: 1, shards: [{ key: KEYS.settings, fy: 2026, bytes: 1 }] } },
+    });
+    expect(() => parseBackup(file)).toThrow(/not saved details/);
+  });
+
+  it('an index entry that is not a shard key is ignored when loading', async () => {
+    const kv = new MemoryStore();
+    const store = new AnnotationStore(kv);
+    await kv.set(KEYS.settings, JSON.stringify({ taxpayers: [], accounts: [] }));
+    await kv.set(KEYS.index, JSON.stringify({ version: 1, shards: [{ key: KEYS.settings, fy: 2026, bytes: 1 }] }));
+    expect(await store.loadAll()).toEqual([]);
+  });
+});

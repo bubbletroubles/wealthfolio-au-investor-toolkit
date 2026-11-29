@@ -294,7 +294,8 @@ function incomeItemAud(
       unfrankedAud: roundCents(gross - franked),
       // A credit copied from a statement wins over the estimate from the default %.
       frankingCreditAud: annotation?.frankingCreditAud != null ? roundCents(annotation.frankingCreditAud) : frankingCreditFor(franked, rate),
-      amountsStatus: worstStatus('estimated', withholdingStatus),
+      // A saved credit on details whose activity changed needs checking again.
+      amountsStatus: worstStatus('estimated', withholdingStatus, annotation?.frankingCreditAud != null ? annotation.status : undefined),
       issues,
     };
   }

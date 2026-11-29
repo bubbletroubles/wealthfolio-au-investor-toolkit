@@ -155,12 +155,12 @@ function TaxpayersCard({ adapter, settings, onSelectTaxpayer, onSaved }: Props) 
           size="sm"
           onClick={async () => {
             let id = '';
-            await save((s) => {
+            const saved = await save((s) => {
               const added = addTaxpayer(s, `Taxpayer ${s.taxpayers.length + 1}`);
               id = added.id;
               return added.settings;
             });
-            if (id) onSelectTaxpayer(id);
+            if (saved && id) onSelectTaxpayer(id);
           }}
         >
           Add taxpayer
@@ -187,16 +187,26 @@ function TaxpayerRow({
   onRemove: () => void;
 }) {
   const [name, setName] = useState(taxpayer.name);
-  // A restore (or another device) can change the saved name: show that, not the old draft.
-  useEffect(() => setName(taxpayer.name), [taxpayer.name]);
+  const [editing, setEditing] = useState(false);
+  // A restore (or another device) can change the saved name: show it, unless a newer
+  // edit is in progress here.
+  useEffect(() => {
+    if (!editing) setName(taxpayer.name);
+  }, [taxpayer.name, editing]);
   return (
     <TableRow>
       <TableCell>
         <Input
           aria-label="Taxpayer name"
           value={name}
-          onChange={(e) => setName(e.target.value)}
-          onBlur={() => name.trim() && name.trim() !== taxpayer.name && onChange({ name: name.trim() })}
+          onChange={(e) => {
+            setEditing(true);
+            setName(e.target.value);
+          }}
+          onBlur={() => {
+            setEditing(false);
+            if (name.trim() && name.trim() !== taxpayer.name) onChange({ name: name.trim() });
+          }}
         />
       </TableCell>
       <TableCell>
@@ -428,6 +438,7 @@ function LossesCard({ adapter, settings, taxpayerId: initialTaxpayer, years, onS
   const choices = fyChoices(years).map((fy) => ({ value: String(fy), label: fyLabel(fy) }));
   const [fy, setFy] = useState('');
   const [amount, setAmount] = useState('');
+  const [savingLoss, setSavingLoss] = useState(false);
   const parsed = parseAmount(amount);
 
   return (
@@ -470,14 +481,27 @@ function LossesCard({ adapter, settings, taxpayerId: initialTaxpayer, years, onS
           </div>
           <div className="w-40">
             <Field label="Amount" htmlFor="au-loss-amount">
-              <Input id="au-loss-amount" inputMode="decimal" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <Input
+                id="au-loss-amount"
+                inputMode="decimal"
+                autoComplete="off"
+                disabled={savingLoss}
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+              />
             </Field>
           </div>
           <Button
-            disabled={!fy || parsed == null || parsed < 0}
+            disabled={savingLoss || !fy || parsed == null || parsed < 0}
             onClick={async () => {
+              setSavingLoss(true);
               // Keep the amount if the save failed, so it can be retried.
-              if (await save((s) => setCarriedLoss(s, taxpayerId, Number(fy), parsed!))) setAmount('');
+              const ok = await save((s) => {
+                if (!s.taxpayers.some((t) => t.id === taxpayerId)) throw new Error('This taxpayer no longer exists. Choose a taxpayer and try again.');
+                return setCarriedLoss(s, taxpayerId, Number(fy), parsed!);
+              });
+              setSavingLoss(false);
+              if (ok) setAmount('');
             }}
           >
             Save
