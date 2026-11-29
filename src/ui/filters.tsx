@@ -1,7 +1,6 @@
 import type { Account } from '@wealthfolio/addon-sdk';
 import { Button } from '@wealthfolio/ui';
-import { fyLabel } from '../engine';
-import { NativeSelect } from './forms';
+import { fyLabel, type Taxpayer } from '../engine';
 
 export interface RegisterFilter {
   accountId: string;
@@ -15,81 +14,133 @@ export const matchesFilter = (f: RegisterFilter, accountId: string, assetId: str
 
 export const isFiltered = (f: RegisterFilter) => f.accountId !== '' || f.assetId !== '';
 
-/** Whether a list shows the header's year or every year. */
+/** Whether a list shows one year or every year. */
 export type YearScope = 'one' | 'all';
 
-const YEAR_SCOPE_OPTIONS = (fy: number | null) =>
-  [
-    { value: 'one', label: fy != null ? fyLabel(fy) : 'This year' },
-    { value: 'all', label: 'All years' },
-  ] as const;
+/** What the Year slot does on a tab. */
+export type YearMode = 'required' | 'optional' | 'now' | 'none';
+
+const selectClass = 'border-input bg-background h-9 rounded-md border px-3 text-sm disabled:opacity-60';
 
 /**
- * The filter bar: same place and same controls on every list tab (Capital gains,
- * Income, Tax statements, Parcels, Needs data), even with one account or holding,
- * so the layout never changes. Filters narrow the list only; label totals always
- * cover the whole taxpayer, because losses, the CGT discount and the $5,000
- * franking threshold apply across all holdings (design spec, "Taxpayers and filters").
+ * The one toolbar above the tabs (design spec, "Taxpayers and filters"). Every
+ * control that decides what a tab shows sits here, broad to narrow: Taxpayer,
+ * Year, Account, Holding. Controls keep fixed slots; one that doesn't apply on
+ * a tab is dropped from the right end, so nothing to its left moves. Account
+ * and Holding narrow lists only; label totals always cover the whole taxpayer.
  */
-export function RegisterFilters({
-  value,
-  onChange,
-  accounts,
-  holdings,
+export function ScopeBar({
+  taxpayers,
+  taxpayerId,
+  onTaxpayer,
+  years,
   fy,
+  onFy,
+  yearMode,
   yearScope,
   onYearScope,
-  yearText,
+  showListFilters,
+  filter,
+  onFilter,
+  accounts,
+  holdings,
+  canReset,
+  onReset,
 }: {
-  value: RegisterFilter;
-  onChange: (f: RegisterFilter) => void;
+  taxpayers: Taxpayer[];
+  taxpayerId: string;
+  onTaxpayer: (id: string) => void;
+  years: number[];
+  fy: number | null;
+  onFy: (fy: number) => void;
+  yearMode: YearMode;
+  yearScope: YearScope;
+  onYearScope: (s: YearScope) => void;
+  /** Account and Holding (list tabs only). */
+  showListFilters: boolean;
+  filter: RegisterFilter;
+  onFilter: (f: RegisterFilter) => void;
   accounts: Account[];
   holdings: { assetId: string; symbol: string }[];
-  /** Year chosen in the header. */
-  fy: number | null;
-  /** Given on tabs that can show every year (Tax statements, Needs data). */
-  yearScope?: YearScope;
-  onYearScope?: (s: YearScope) => void;
-  /** What the list covers in time when there is no year filter, e.g. "what you hold now". */
-  yearText?: string;
+  canReset: boolean;
+  onReset: () => void;
 }) {
-  const accountName = accounts.find((a) => a.id === value.accountId)?.name ?? 'all accounts';
-  const holdingName = holdings.find((h) => h.assetId === value.assetId)?.symbol ?? 'all holdings';
-  const when =
-    yearScope === 'all' ? 'all years' : yearScope === 'one' || yearText == null ? (fy != null ? fyLabel(fy) : 'no year') : yearText;
+  const yearValue = yearMode === 'optional' && yearScope === 'all' ? 'all' : fy != null ? String(fy) : '';
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="w-56">
-        <NativeSelect
-          aria-label="Account"
-          value={value.accountId}
-          onChange={(accountId) => onChange({ ...value, accountId })}
-          options={accounts.map((a) => ({ value: a.id, label: a.name }))}
-          placeholder="All accounts"
-        />
-      </div>
-      <div className="w-44">
-        <NativeSelect
-          aria-label="Holding"
-          value={value.assetId}
-          onChange={(assetId) => onChange({ ...value, assetId })}
-          options={holdings.map((h) => ({ value: h.assetId, label: h.symbol }))}
-          placeholder="All holdings"
-        />
-      </div>
-      {yearScope && onYearScope && (
-        <div className="w-40">
-          <NativeSelect aria-label="Years" value={yearScope} onChange={(v) => v && onYearScope(v)} options={YEAR_SCOPE_OPTIONS(fy)} />
-        </div>
+    <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="What to show">
+      <select aria-label="Taxpayer" className={`${selectClass} w-44`} value={taxpayerId} onChange={(e) => onTaxpayer(e.target.value)}>
+        {taxpayers.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+      </select>
+
+      {yearMode !== 'none' &&
+        (yearMode === 'now' ? (
+          <select aria-label="Financial year" className={`${selectClass} w-40`} disabled value="now">
+            <option value="now">Held now</option>
+          </select>
+        ) : (
+          <select
+            aria-label="Financial year"
+            className={`${selectClass} w-40`}
+            value={yearValue}
+            disabled={years.length === 0}
+            onChange={(e) => {
+              if (e.target.value === 'all') onYearScope('all');
+              else {
+                onFy(Number(e.target.value));
+                onYearScope('one');
+              }
+            }}
+          >
+            {years.length === 0 && <option value="">No years yet</option>}
+            {yearMode === 'optional' && <option value="all">All years</option>}
+            {years.map((y) => (
+              <option key={y} value={y}>
+                {fyLabel(y)}
+              </option>
+            ))}
+          </select>
+        ))}
+
+      {showListFilters && (
+        <>
+          <select
+            aria-label="Account"
+            className={`${selectClass} w-52`}
+            value={filter.accountId}
+            onChange={(e) => onFilter({ ...filter, accountId: e.target.value })}
+          >
+            <option value="">All accounts</option>
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Holding"
+            className={`${selectClass} w-40`}
+            value={filter.assetId}
+            onChange={(e) => onFilter({ ...filter, assetId: e.target.value })}
+          >
+            <option value="">All holdings</option>
+            {holdings.map((h) => (
+              <option key={h.assetId} value={h.assetId}>
+                {h.symbol}
+              </option>
+            ))}
+          </select>
+        </>
       )}
-      {isFiltered(value) && (
-        <Button variant="ghost" size="sm" onClick={() => onChange(NO_FILTER)}>
-          Show all
+
+      {canReset && (
+        <Button variant="ghost" size="sm" onClick={onReset}>
+          Reset filters
         </Button>
       )}
-      <span className="text-muted-foreground text-sm">
-        Showing {when} · {accountName} · {holdingName}
-      </span>
     </div>
   );
 }

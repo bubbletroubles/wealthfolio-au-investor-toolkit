@@ -43,7 +43,7 @@ import { DISCLAIMER_VERSION, DisclaimerBanner, formatUnits, Money, StatusChip } 
 import { AmitDraftButton } from './AmitDraftButton';
 import { DividendSheet } from './DividendSheet';
 import { FirstRunDialog } from './FirstRunDialog';
-import { isFiltered, matchesFilter, NO_FILTER, RegisterFilters, type RegisterFilter, type YearScope } from './filters';
+import { isFiltered, matchesFilter, NO_FILTER, ScopeBar, type RegisterFilter, type YearMode, type YearScope } from './filters';
 import { SettingsTab } from './SettingsTab';
 import { StatementEditor } from './StatementEditor';
 import { StatementsTab, type StatementTarget } from './StatementsTab';
@@ -100,9 +100,19 @@ export function App({ adapter }: { adapter: DataAdapter }) {
     const accountId = i.accountId ?? (i.activityId ? byActivity.get(i.activityId)?.accountId : undefined);
     return accountId == null || taxpayerAccountIds.has(accountId);
   });
-  const filterBar = (extra: { yearScope?: YearScope; onYearScope?: (s: YearScope) => void; yearText?: string } = {}) => (
-    <RegisterFilters value={filter} onChange={setFilter} accounts={taxpayerAccounts} holdings={holdings} fy={fy} {...extra} />
-  );
+  // The toolbar above the tabs: what each tab offers (design spec, "Taxpayers and filters").
+  const yearMode: YearMode = TAB_YEAR_MODE[tab] ?? 'none';
+  const showListFilters = LIST_TABS.has(tab);
+  const yearScope: YearScope = tab === 'statements' ? statementYears : tab === 'inbox' ? inboxYears : 'one';
+  const setYearScope = (v: YearScope) => (tab === 'statements' ? setStatementYears(v) : tab === 'inbox' ? setInboxYears(v) : undefined);
+  const canReset =
+    showListFilters &&
+    (isFiltered(filter) || (tab === 'statements' && statementYears !== 'one') || (tab === 'inbox' && inboxYears !== 'all'));
+  const resetFilters = () => {
+    setFilter(NO_FILTER);
+    setStatementYears('one');
+    setInboxYears('all');
+  };
   // Needs data, narrowed by the filter bar. An item with no account, holding or year shows whatever is chosen.
   const inboxIssues = issues.filter((i) => {
     const a = i.activityId ? byActivity.get(i.activityId) : undefined;
@@ -124,41 +134,6 @@ export function App({ adapter }: { adapter: DataAdapter }) {
       <PageHeader
         heading="AU Tax"
         text="Australian tax figures from your Wealthfolio transactions"
-        actions={
-          !needsAck && (
-            <div className="flex flex-wrap items-center gap-2">
-              {taxpayers.length > 1 && (
-                <select
-                  aria-label="Taxpayer"
-                  className="border-input bg-background h-9 rounded-md border px-3 text-sm"
-                  value={taxpayerId}
-                  onChange={(e) => setSelectedTaxpayer(e.target.value)}
-                >
-                  {taxpayers.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {/* The year applies to Summary, Capital gains, Income and Tax statements only. */}
-              {years.length > 0 && !YEARLESS_TABS.has(tab) && (
-            <select
-              aria-label="Financial year"
-              className="border-input bg-background h-9 rounded-md border px-3 text-sm"
-              value={fy ?? ''}
-              onChange={(e) => setSelectedFy(Number(e.target.value))}
-            >
-              {years.map((y) => (
-                <option key={y} value={y}>
-                  {fyLabel(y)}
-                </option>
-              ))}
-            </select>
-              )}
-            </div>
-          )
-        }
       />
       <PageContent>
         <div className="space-y-4">
@@ -224,6 +199,28 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 <TabsTrigger value="settings">Settings</TabsTrigger>
                 <TabsTrigger value="diagnostics">Diagnostics</TabsTrigger>
               </TabsList>
+              {!NO_TOOLBAR_TABS.has(tab) && (
+                <div className="pt-3 pb-1">
+                <ScopeBar
+                  taxpayers={taxpayers}
+                  taxpayerId={taxpayerId}
+                  onTaxpayer={setSelectedTaxpayer}
+                  years={years}
+                  fy={fy}
+                  onFy={setSelectedFy}
+                  yearMode={yearMode}
+                  yearScope={yearScope}
+                  onYearScope={setYearScope}
+                  showListFilters={showListFilters}
+                  filter={filter}
+                  onFilter={setFilter}
+                  accounts={taxpayerAccounts}
+                  holdings={holdings}
+                  canReset={canReset}
+                  onReset={resetFilters}
+                />
+                </div>
+              )}
               <TabsContent value="summary" className="space-y-3">
                 {backupReminderDue(data.lastBackupAt, data.annotations.length > 0 || data.hasSettings) && (
                   <Alert>
@@ -244,7 +241,6 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 {yearResults.length === 0 ? <Empty /> : yearResults.map((y) => <Summary key={y.taxpayer.id} year={y} />)}
               </TabsContent>
               <TabsContent value="cgt" className="space-y-3">
-                {filterBar()}
                 {yearResults.length === 0 ? (
                   <Empty />
                 ) : (
@@ -259,7 +255,6 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 )}
               </TabsContent>
               <TabsContent value="income" className="space-y-3">
-                {filterBar()}
                 {yearResults.length === 0 ? (
                   <Empty />
                 ) : (
@@ -269,7 +264,6 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 )}
               </TabsContent>
               <TabsContent value="statements" className="space-y-3">
-                {filterBar({ yearScope: statementYears, onYearScope: setStatementYears })}
                 <StatementsTab
                   adapter={adapter}
                   onRefresh={refresh}
@@ -283,11 +277,9 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 />
               </TabsContent>
               <TabsContent value="parcels" className="space-y-3">
-                {filterBar({ yearText: 'what you hold now' })}
                 <Parcels parcels={data.result.parcels.filter((p) => p.units > 1e-9 && shown(p.accountId, p.assetId))} />
               </TabsContent>
               <TabsContent value="inbox" className="space-y-3">
-                {filterBar({ yearScope: inboxYears, onYearScope: setInboxYears })}
                 <Inbox
                   issues={inboxIssues}
                   activities={data.portfolio.activities}
@@ -586,8 +578,24 @@ const DIVIDEND_CODES = new Set<IssueCode>([
   'annotation_stale',
 ]);
 
-/** Tabs where the year picker means nothing, so it is hidden. */
-const YEARLESS_TABS = new Set(['parcels', 'inbox', 'settings', 'diagnostics']);
+/**
+ * The Year slot per tab: one year required (figures belong to a year), optional
+ * ("All years" offered), "Held now" for what is held today, or none.
+ */
+const TAB_YEAR_MODE: Record<string, YearMode> = {
+  summary: 'required',
+  cgt: 'required',
+  income: 'required',
+  statements: 'optional',
+  parcels: 'now',
+  inbox: 'optional',
+};
+
+/** Tabs with no toolbar: Settings covers the whole profile, Diagnostics the raw data. */
+const NO_TOOLBAR_TABS = new Set(['settings', 'diagnostics']);
+
+/** Tabs with lists, which get the Account and Holding filters. */
+const LIST_TABS = new Set(['cgt', 'income', 'statements', 'parcels', 'inbox']);
 
 /** Codes fixed in the statement form. */
 const STATEMENT_CODES = new Set<IssueCode>(['trust_statement_missing', 'statement_does_not_add_up', 'statement_payments_changed']);

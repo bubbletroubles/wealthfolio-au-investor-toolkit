@@ -352,8 +352,8 @@ describe('backup export', () => {
   });
 });
 
-describe('year picker on Tax statements', () => {
-  it('shows only the chosen year, with All years in the filter bar; header year hidden where a year means nothing', async () => {
+describe('toolbar: taxpayer, year, account, holding', () => {
+  it('one toolbar above the tabs; All years where it makes sense; Reset filters restores the tab default', async () => {
     const store = new AnnotationStore(new MemoryStore());
     await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
     await store.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
@@ -378,14 +378,26 @@ describe('year picker on Tax statements', () => {
       </QueryClientProvider>,
     );
     fireEvent.click(await screen.findByRole('tab', { name: 'Tax statements' }));
+    // One toolbar: taxpayer, year, account and holding together, even with one of each.
+    for (const name of ['Taxpayer', 'Financial year', 'Account', 'Holding']) expect(screen.getByLabelText(name)).toBeTruthy();
     expect(await screen.findAllByRole('button', { name: 'Enter statement' })).toHaveLength(1); // FY 2025/26 only
-    expect(screen.getByText('Showing FY 2025/26 · all accounts · all holdings')).toBeTruthy(); // filter bar shows even with one account
-    fireEvent.change(screen.getByLabelText('Years'), { target: { value: 'all' } });
+    fireEvent.change(screen.getByLabelText('Financial year'), { target: { value: 'all' } });
     expect(await screen.findAllByRole('button', { name: 'Enter statement' })).toHaveLength(2);
+    // Reset filters goes back to the tab's default (the chosen year).
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(await screen.findAllByRole('button', { name: 'Enter statement' })).toHaveLength(1);
+    // Summary has no list filters and no All years.
+    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+    expect(screen.queryByLabelText('Account')).toBeNull();
+    expect(screen.queryByRole('option', { name: 'All years' })).toBeNull();
+    // Parcels: what is held now.
     fireEvent.click(screen.getByRole('tab', { name: 'Parcels' }));
-    expect(screen.queryByLabelText('Financial year')).toBeNull();
+    expect((screen.getByLabelText('Financial year') as HTMLSelectElement).disabled).toBe(true);
     // Needs data lists every year by default.
     fireEvent.click(screen.getByRole('tab', { name: /Needs data/ }));
-    expect((await screen.findAllByLabelText('Years')).some((el) => (el as HTMLSelectElement).value === 'all')).toBe(true);
+    expect((screen.getByLabelText('Financial year') as HTMLSelectElement).value).toBe('all');
+    // Settings covers the whole profile: no toolbar.
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(screen.queryByRole('toolbar')).toBeNull();
   });
 });

@@ -386,10 +386,32 @@ function fyChoices(years: number[]): number[] {
   return out;
 }
 
+/**
+ * The person a per-taxpayer card is about. Settings covers the whole profile;
+ * only carried losses and related payments belong to one taxpayer, so those
+ * cards choose the person themselves (starting from the one chosen elsewhere).
+ */
+function useCardTaxpayer(settings: Settings, initial: string) {
+  const [id, setId] = useState(initial);
+  const taxpayerId = settings.taxpayers.some((t) => t.id === id) ? id : (settings.taxpayers[0]?.id ?? initial);
+  const picker =
+    settings.taxpayers.length > 1 ? (
+      <div className="w-44">
+        <NativeSelect
+          aria-label="Taxpayer"
+          value={taxpayerId}
+          onChange={(v) => v && setId(v)}
+          options={settings.taxpayers.map((t) => ({ value: t.id, label: t.name }))}
+        />
+      </div>
+    ) : null;
+  return { taxpayerId, picker };
+}
+
 /** Carried-forward net capital losses from lodged returns (ITAA 1997 s 102-15; design spec, onboarding step 4). */
-function LossesCard({ adapter, settings, taxpayerId, years, onSaved }: Props) {
+function LossesCard({ adapter, settings, taxpayerId: initialTaxpayer, years, onSaved }: Props) {
   const { save, error } = useSaveSettings(adapter, settings, onSaved);
-  const whose = settings.taxpayers.length > 1 ? ` · ${settings.taxpayers.find((t) => t.id === taxpayerId)?.name ?? ''}` : '';
+  const { taxpayerId, picker } = useCardTaxpayer(settings, initialTaxpayer);
   const losses = settings.carriedLosses.filter((c) => c.taxpayerId === taxpayerId);
   const choices = fyChoices(years).map((fy) => ({ value: String(fy), label: fyLabel(fy) }));
   const [fy, setFy] = useState('');
@@ -399,7 +421,10 @@ function LossesCard({ adapter, settings, taxpayerId, years, onSaved }: Props) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Carried-forward capital losses{whose}</CardTitle>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle className="text-base">Carried-forward capital losses</CardTitle>
+          {picker}
+        </div>
         <CardDescription>
           The net capital losses carried forward <em>into</em> a year, from your last lodged return. A balance entered for a year
           replaces the add-on's own roll-forward from earlier years.
@@ -453,16 +478,19 @@ function LossesCard({ adapter, settings, taxpayerId, years, onSaved }: Props) {
 }
 
 /** Related payments rule (ITAA 1997 s 207-145): a yearly declaration, overridable per dividend. */
-function RelatedPaymentsCard({ adapter, settings, taxpayerId, years, onSaved }: Props) {
+function RelatedPaymentsCard({ adapter, settings, taxpayerId: initialTaxpayer, years, onSaved }: Props) {
   const { save, error } = useSaveSettings(adapter, settings, onSaved);
-  const whose = settings.taxpayers.length > 1 ? ` · ${settings.taxpayers.find((t) => t.id === taxpayerId)?.name ?? ''}` : '';
+  const { taxpayerId, picker } = useCardTaxpayer(settings, initialTaxpayer);
   const declared = (fy: number) =>
     settings.relatedPaymentsDeclaration?.find((d) => d.taxpayerId === taxpayerId && d.fy === fy)?.noneMade === true;
   if (years.length === 0) return null;
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Related payments{whose}</CardTitle>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle className="text-base">Related payments</CardTitle>
+          {picker}
+        </div>
         <CardDescription>
           A related payment passes a dividend's benefit to someone else, for example under a derivative or an arrangement to
           pay it on. Most people make none. Until you declare a year, its franking credits stay <StatusChip status="needs_review" />.
