@@ -5,7 +5,13 @@
   "type": "module",
   "private": true,
   "main": "dist/addon.js",
-  "keywords": ["wealthfolio", "addon", "australia", "tax", "cgt"],
+  "keywords": [
+    "wealthfolio",
+    "addon",
+    "australia",
+    "tax",
+    "cgt"
+  ],
   "license": "MIT",
   "packageManager": "pnpm@12.23.0",
   "scripts": {
@@ -33,6 +39,8 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.13",
     "@tanstack/react-query": "^5.90.20",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^24.0.0",
     "@types/react": "^19.2.13",
     "@types/react-dom": "^19.2.3",
@@ -42,6 +50,7 @@
     "@wealthfolio/ui": "^3.13.1",
     "date-fns": "^4.1.0",
     "fflate": "^0.8.3",
+    "jsdom": "^31.0.1",
     "lucide-react": "^1.70.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",

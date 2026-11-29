@@ -19,6 +19,18 @@ import type { DataAdapter } from '../sdk/adapter';
 import { Money } from './bits';
 import { amountText, Field, NativeSelect, parseAmount } from './forms';
 
+/** Scroll the nearest scrolling ancestor (overflow auto/scroll only) back to the top. */
+function scrollToTop(el: HTMLElement | null) {
+  for (let p = el?.parentElement; p; p = p.parentElement) {
+    const y = getComputedStyle(p).overflowY;
+    if ((y === 'auto' || y === 'scroll') && p.scrollTop > 0) {
+      p.scrollTop = 0;
+      return;
+    }
+  }
+  if (window.scrollY > 0) window.scrollTo(0, 0);
+}
+
 /** One statement line: the label or wording on the left, the amount on the right (as printed). */
 function Line({ id, code, text, help, children }: { id: string; code?: string; text: string; help?: string; children: ReactNode }) {
   return (
@@ -178,7 +190,9 @@ export function StatementEditor(props: Props) {
   };
 
   const top = useRef<HTMLDivElement>(null);
-  useEffect(() => top.current?.scrollIntoView({ block: 'start' }), []);
+  // Start at the top. scrollIntoView is avoided: it also scrolls the host's overflow-hidden
+  // layout boxes, which stay shifted after the editor closes and leave a blank screen.
+  useEffect(() => scrollToTop(top.current), []);
 
   const amountInput = (k: string) => (
     <Input
