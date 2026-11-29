@@ -128,3 +128,37 @@ describe('backup reminder (design spec, "Integrity": every 30 days)', () => {
     expect(Object.keys(b.values)).not.toContain(KEYS.lastBackup);
   });
 });
+
+describe('one copy per key across year shards (design spec, "Storage keys")', () => {
+  it('re-saving details after the activity moved to another year leaves no old copy', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.save({ ...divAnn('a1'), updatedAt: '2026-01-01T00:00:00Z', frankingCreditAud: 1 }, 2026);
+    await store.save({ ...divAnn('a1'), updatedAt: '2026-02-01T00:00:00Z', frankingCreditAud: 2 }, 2025);
+    const all = await store.loadAll();
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ frankingCreditAud: 2 });
+    expect(Object.keys(await store.loadFy(2026))).toHaveLength(0);
+  });
+
+  it('remove deletes the details whichever year holds them', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.save(divAnn('a1'), 2026);
+    await store.remove(annotationKey(divAnn('a1')), 2025);
+    expect(await store.loadAll()).toHaveLength(0);
+  });
+
+  it('copies left by an older version: the newest wins', async () => {
+    const kv = new MemoryStore();
+    const store = new AnnotationStore(kv);
+    await store.save({ ...divAnn('x'), updatedAt: '2026-03-01T00:00:00Z', frankingCreditAud: 3 }, 2026);
+    // Simulate an old duplicate written directly into another shard.
+    await store.save({ ...divAnn('y'), updatedAt: '2026-01-01T00:00:00Z' }, 2025);
+    const key2025 = KEYS.shard(2025);
+    const map = JSON.parse((await kv.get(key2025))!);
+    map['dividend:x'] = { ...divAnn('x'), updatedAt: '2026-01-01T00:00:00Z', frankingCreditAud: 1 };
+    await kv.set(key2025, JSON.stringify(map));
+    const x = (await store.loadAll()).filter((a) => 'activityId' in a && a.activityId === 'x');
+    expect(x).toHaveLength(1);
+    expect(x[0]).toMatchObject({ frankingCreditAud: 3 });
+  });
+});

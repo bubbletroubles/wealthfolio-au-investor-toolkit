@@ -10,7 +10,14 @@ import type { DistributionAnnotation, DividendAnnotation, StatementLabel, Status
 /** Statements round each line to the cent; allow a few cents across sums. */
 const TOLERANCE = 0.05;
 
-export type StatementCheckId = 'net_cash' | 'net_capital_gain' | 'total_capital_gains' | 'attribution_total' | 'amit_balance' | 'payments';
+export type StatementCheckId =
+  | 'net_cash'
+  | 'net_capital_gain'
+  | 'total_capital_gains'
+  | 'attribution_total'
+  | 'amit_balance'
+  | 'amit_one_side'
+  | 'payments';
 
 /** A figure typed from the statement (Part A labels plus the Part B fields), or the ticked payments. */
 export type StatementField =
@@ -113,6 +120,15 @@ export function checkStatement(s: DistributionAnnotation, payments: TaxActivity[
       v(s.amit.shortfall) - v(s.amit.excess),
       [...attributedFields, '13Q', '20O', 'gross', 'excess', 'shortfall'],
     );
+  }
+
+  // The AMIT cost base net amount is one net figure (ITAA 1997 s 104-107B): an
+  // excess or a shortfall, never both.
+  if (v(s.amit.excess) > 0 && v(s.amit.shortfall) > 0) {
+    add('amit_one_side', 'AMIT cost base net amount is an excess or a shortfall, not both', 0, Math.min(v(s.amit.excess), v(s.amit.shortfall)), [
+      'excess',
+      'shortfall',
+    ]);
   }
 
   if (cash.net != null) {
@@ -226,6 +242,7 @@ export function amitDraftsNeeded(
   fyText: string,
 ): AmitDraft[] {
   const out: AmitDraft[] = [];
+  if ((s.amit.excess ?? 0) > 0 && (s.amit.shortfall ?? 0) > 0) return out;
   const add = (side: 'excess' | 'shortfall', amount: number | undefined) => {
     if (!amount || posted[side] || drafted[side]) return;
     out.push({
@@ -247,16 +264,39 @@ export function amitDraftsNeeded(
   return out;
 }
 
-export function amitPosted(s: DistributionAnnotation, activities: TaxActivity[], fyStartDate: string): { excess: boolean; shortfall: boolean } {
-  const found = (subtype: string, amount: number | undefined) =>
-    !amount ||
-    activities.some(
+/** Months after the income year in which a matching adjustment still counts (statements arrive July to September). */
+export const AMIT_MATCH_MONTHS_AFTER = 6;
+
+/**
+ * Whether each side of a statement's AMIT cost base net amount is in Wealthfolio:
+ * an ADJUSTMENT with the matching subtype, account, holding and amount, dated in
+ * the statement's year or up to AMIT_MATCH_MONTHS_AFTER months after it. Each
+ * activity counts for one statement only: `claimed` holds ids already matched
+ * (call in year order, earliest first), and matches are added to it.
+ */
+export function amitPosted(
+  s: DistributionAnnotation,
+  activities: TaxActivity[],
+  range: { start: string; end: string },
+  claimed: Set<string> = new Set(),
+): { excess: boolean; shortfall: boolean } {
+  const [y, m, d] = range.end.split('-').map(Number) as [number, number, number];
+  const lastDate = new Date(Date.UTC(y, m - 1 + AMIT_MATCH_MONTHS_AFTER, d)).toISOString().slice(0, 10);
+  const found = (subtype: string, amount: number | undefined) => {
+    if (!amount) return true;
+    const hit = activities.find(
       (a) =>
+        !claimed.has(a.id) &&
+        a.type === 'ADJUSTMENT' &&
         a.subtype === subtype &&
         a.accountId === s.accountId &&
         a.assetId === s.assetId &&
-        a.date >= fyStartDate &&
+        a.date >= range.start &&
+        a.date <= lastDate &&
         Math.abs(Math.abs(a.amount ?? 0) - amount) <= 0.01,
     );
+    if (hit) claimed.add(hit.id);
+    return hit != null;
+  };
   return { excess: found(SUBTYPE_RETURN_OF_CAPITAL, s.amit.excess), shortfall: found(SUBTYPE_NOTIONAL_DISTRIBUTION, s.amit.shortfall) };
 }

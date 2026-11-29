@@ -41,9 +41,27 @@ export function DisclaimerBanner() {
 export const DISCLAIMER_VERSION = 1;
 
 /** Full text: first-run dialog and Settings (design spec, "Disclaimer placement"). */
-export const DISCLAIMER_PARAGRAPHS = [
-  'AU Tax Tracker is a calculation aid, not tax advice. It is not a registered tax agent and does not lodge anything for you.',
-  'Figures are worked out from the transactions in Wealthfolio and the details you enter. They are only as complete and accurate as that data, and the rules are applied as written in the add-on, which may be wrong or out of date.',
-  'Every figure is marked Confirmed, Estimated or Needs review. Estimated and Needs review figures are guesses or have missing information, and must not be lodged as they are. Confirmed means the add-on has the data it needs, not that the figure is correct for your circumstances.',
-  'Check every figure against your statements (payment advices, AMMA statements, contract notes) and get advice from a registered tax agent before you lodge.',
-] as const;
+/** The disclaimer (first-run dialog and Settings), with statuses shown as chips. */
+export function DisclaimerParagraphs() {
+  return (
+    <>
+      <p>
+        AU Tax Tracker is a calculation aid, not tax advice. It is not a registered tax agent and does not lodge anything for you.
+      </p>
+      <p>
+        Figures are worked out from the transactions in Wealthfolio and the details you enter. They are only as complete and
+        accurate as that data, and the rules are applied as written in the add-on, which may be wrong or out of date.
+      </p>
+      <p>
+        Every figure is marked <StatusChip status="confirmed" />, <StatusChip status="estimated" /> or{' '}
+        <StatusChip status="needs_review" />. <StatusChip status="estimated" /> and <StatusChip status="needs_review" /> figures are
+        guesses or have missing information, and must not be lodged as they are. <StatusChip status="confirmed" /> means the add-on
+        has the data it needs, not that the figure is correct for your circumstances.
+      </p>
+      <p>
+        Check every figure against your statements (payment advices, AMMA statements, contract notes) and get advice from a
+        registered tax agent before you lodge.
+      </p>
+    </>
+  );
+}

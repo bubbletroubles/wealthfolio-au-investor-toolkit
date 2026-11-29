@@ -2,6 +2,7 @@
 // changed in Wealthfolio since it was saved is stale; one whose activity no longer
 // exists (or is no longer POSTED) is orphaned.
 import { annotationKeyOf } from './keys';
+import { fingerprintMatches } from './fingerprint';
 import type { Annotation, Issue, TaxActivity } from './types';
 
 export interface IntegrityResult {
@@ -32,7 +33,7 @@ export function checkAnnotations(
         annotationKey: annotationKeyOf(ann),
         message: 'Saved details for an activity that no longer exists or is no longer posted: delete them or keep them.',
       });
-    } else if (ann.fingerprint !== fingerprint(activity)) {
+    } else if (!fingerprintMatches(activity, ann.fingerprint, fingerprint)) {
       stale.add(annotationKeyOf(ann));
       issues.push({
         code: 'annotation_stale',

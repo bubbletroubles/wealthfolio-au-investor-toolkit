@@ -11,6 +11,8 @@ Full design: [docs/design-spec.md](docs/design-spec.md). Legislation and sources
 - **The tax engine (`src/engine/`) has no SDK imports.** Pure functions, unit tested. Only `src/sdk/` talks to the SDK.
 - **Every tax rule cites its source** (ITAA 1997 section, EM paragraph or ATO guide) in a code comment and a test name.
 - **Every figure carries a status**: confirmed, estimated or needs_review.
+- **Saved details that depend on an activity carry its fingerprint.** If the fingerprint no longer matches, whatever reads those details is Needs review, for every kind of detail. Any activity field a calculation reads must be in the fingerprint; adding one bumps the fingerprint version (`src/engine/fingerprint.ts`) so old details are compared on the old fields.
+- **Matching is one-to-one.** A Wealthfolio activity matched to something the add-on saved (a payment to a statement, an adjustment to a statement) counts for one of them only.
 - **Only `status === 'POSTED'` activities count.** Dates from the SDK arrive as ISO strings.
 - **Parcels are matched FIFO per account**, with per-sale parcel selection. Never pool across accounts.
 - **Trust/ETF distributions belong to the FY their distribution period ends** (period ending 30 June 2026 = FY 2025/26), not the payment date. Without a period end the FY is estimated from the record date or payment date (design spec, "Financial year attribution").

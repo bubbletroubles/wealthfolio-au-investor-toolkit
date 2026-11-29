@@ -55,6 +55,8 @@ export function AmitDraftButton({
       onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      // Recalculate: anything created before the failure is then no longer offered.
+      onDone();
     } finally {
       setBusy(false);
     }

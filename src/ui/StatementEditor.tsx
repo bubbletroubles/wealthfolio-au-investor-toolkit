@@ -10,6 +10,7 @@ import {
   type StatementField,
   fyLabel,
   statementKey,
+  SUBTYPE_RETURN_OF_CAPITAL,
   suggestPayments,
   type AssetDefaults,
   type DistributionAnnotation,
@@ -119,13 +120,22 @@ export function StatementEditor(props: Props) {
     () => new Set(allStatements.filter((st) => st.key !== key).flatMap((st) => st.statement.payments.map((p) => p.activityId))),
     [allStatements, key],
   );
+  const linkedHere = useMemo(() => new Set(s?.payments.map((p) => p.activityId) ?? []), [s]);
   const candidates = useMemo(
     () =>
       activities
-        .filter((a) => a.type === 'DIVIDEND' && a.accountId === accountId && a.assetId === assetId && !linkedElsewhere.has(a.id))
-        .filter((a) => Math.abs(attributeFy(a, 'etf_amit', dividendAnn.get(a.id), { fyStart }).fy - fy) <= 1)
+        .filter(
+          (a) =>
+            a.type === 'DIVIDEND' &&
+            a.subtype !== SUBTYPE_RETURN_OF_CAPITAL &&
+            a.accountId === accountId &&
+            a.assetId === assetId &&
+            !linkedElsewhere.has(a.id),
+        )
+        // Payments this statement already covers stay listed even if their estimated year moved.
+        .filter((a) => linkedHere.has(a.id) || Math.abs(attributeFy(a, 'etf_amit', dividendAnn.get(a.id), { fyStart }).fy - fy) <= 1)
         .sort((a, b) => a.date.localeCompare(b.date)),
-    [activities, accountId, assetId, linkedElsewhere, dividendAnn, fy, fyStart],
+    [activities, accountId, assetId, linkedElsewhere, linkedHere, dividendAnn, fy, fyStart],
   );
   const [selected, setSelected] = useState<Set<string>>(
     () =>

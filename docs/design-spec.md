@@ -197,7 +197,7 @@ type Status = 'confirmed' | 'estimated' | 'needs_review';
 
 interface AnnotationBase {
   activityId: string;
-  fingerprint: string;   // hash of type, date, qty, amount, symbol at save time
+  fingerprint: string;   // 'v2:' + hash of type, subtype, date, qty, amount, asset, symbol, tax, fee, unit price, account at save time (v1 had no tax, fee, price or account)
   status: Status;
   source?: string;       // e.g. 'Registry payment advice, 2025-01-31'
   notes?: string;        // e.g. 'CGT event G1 per ATO class ruling'
@@ -300,7 +300,9 @@ A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it.
 
 ### Integrity
 
-- **Stale:** the activity's current fingerprint differs from the saved one → Needs review.
+- **Stale:** the activity's current fingerprint differs from the saved one → Needs review, for every kind of detail (dividend details, parcel selections, opening parcels, statement payments). The fingerprint includes every activity field a calculation reads; adding one bumps its version, and details saved under the old version are compared on the old fields until saved again, so an upgrade doesn't flag everything.
+- **One copy per key:** saving details writes them to the shard of the activity's current year and removes any copy in another year's shard (the date may have moved in Wealthfolio); delete removes every copy. If an older version left copies, the newest `updatedAt` wins on load.
+- **Settings saves** apply each change to the latest saved settings, one save at a time, so two quick changes can't overwrite each other.
 - **Orphaned:** the activity id no longer exists → listed in the inbox to delete or keep.
 - **Backup reminder:** once anything is saved, the Summary shows a reminder when no backup has been exported, or the last export was more than 30 days ago. The export date is kept in `au:v1:lastbackup`, which is not itself in backups.
 - **Migrations:** `schemaVersion` bump runs a migration on load and writes a backup copy first.
@@ -479,6 +481,7 @@ One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 buil
 - **Filters narrow lists, never totals.** Capital gains, Income, Tax statements and Parcels have account and holding filters. The Summary labels always cover the whole taxpayer, because carried losses, the CGT discount (s 102-5) and the $5,000 small shareholder threshold (former ITAA 1936 s 160APHT, applied by s 207-145) apply across all holdings. A filtered Capital gains list shows the shown rows' gains less losses, labelled as before losses and the discount.
 - **Joint accounts** are not split yet (`ownershipPct` stays 100); the user assigns a joint account to one person. Splitting by percentage is Phase 3.
 - **Minors:** a child under 18 is a separate taxpayer. Their labels are correct, but the special rates for minors (ITAA 1936 Div 6AA) are not applied; Settings says so.
+- Transfers between accounts: units leave the source account on the earlier of the two dates and arrive on the later, so a sale in the source account in between can't use them.
 - Transfers between an included and an excluded account: the included side has no parcels from the other; the existing transfer handling applies.
 
 | Page | Route | Purpose | Key elements |
@@ -501,7 +504,7 @@ One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 buil
 
 - Every figure carries a status chip: Confirmed, Estimated, Needs review.
 - A year with any Estimated or Needs review item shows a **Draft** badge and "DRAFT" on its exports.
-- Before drafting, the add-on searches core for an existing adjustment that could be the same one (imported history often already contains it): same account and asset, same subtype, same amount to the cent, dated in or soon after the statement's fund year, POSTED or DRAFT. A single candidate is shown for the user to confirm and is linked in `coreActivityIds` instead of drafting a duplicate; several candidates or a near miss keep the AMMA at Needs review until the user picks one or chooses to create a new draft. An adjustment already linked to another AMMA is never reused.
+- Before drafting, the add-on searches core for an existing adjustment that could be the same one (imported history often already contains it): same account and asset, same subtype, same amount to the cent, dated in or soon after the statement's fund year, POSTED or DRAFT. A single candidate is shown for the user to confirm and is linked in `coreActivityIds` instead of drafting a duplicate; several candidates or a near miss keep the AMMA at Needs review until the user picks one or chooses to create a new draft. An adjustment already linked to another AMMA is never reused. (Built: a matching activity must be an `ADJUSTMENT`, dated from the start of the statement's year to 6 months after its end; statements are matched oldest year first and each activity counts for one statement only. A statement with both an excess and a shortfall fails a check, since the AMIT cost base net amount is one net figure under s 104-107B, and drafts nothing. A failed create refreshes, so a retry never repeats a side already created.)
 - **Re-saving an AMMA with linked adjustments.** For each subtype the add-on compares the amount the statement now requires with the total of its linked adjustments that are not VOID. Equal (including an unchanged re-save): nothing is drafted and the links stay. Different: the AMMA goes to Needs review. The add-on never drafts a partial correction for the difference, because a later opposite-subtype entry would not undo the original: a reduction that exceeded the cost base has already produced a gain in core, and the per-subtype comparison would keep seeing the original amount. Instead the user either edits the linked activity in Wealthfolio to the corrected amount, or voids it, after which the add-on drafts a fresh adjustment for the full corrected amount. Core then recalculates the cost base and any excess gain from the corrected original. The holding's CGT results cannot be confirmed until the linked adjustments equal the corrected amount, so the cost base never carries the old and new amounts together.
 - A CGT result for a holding with an AMMA adjustment not yet posted in Wealthfolio stays Needs review, and the year cannot be marked confirmed: sales are never reported from an unadjusted cost base.
 - Stale annotation (activity changed in Wealthfolio since it was saved): amber row, "Activity changed, check this" with a link to the activity.

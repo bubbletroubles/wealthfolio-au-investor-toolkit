@@ -4,8 +4,9 @@ import { fyLabel, fyOf, fyRange } from './dates';
 import { SMALL_SHAREHOLDER_THRESHOLD_AUD } from './franking';
 import { checkAnnotations, type IntegrityResult } from './integrity';
 import { incomeItem, isIncomeDividend, type IncomeItem, type IncomeOptions } from './income';
-import { statementKey } from './keys';
+import { annotationKeyOf, statementKey } from './keys';
 import { roundCents } from './money';
+import { fingerprintMatches } from './fingerprint';
 import { buildParcels } from './parcels';
 import { EXCLUDED_TAXPAYER_ID } from './settings';
 import { amitDraftsNeeded, amitPosted, checkStatement, type AmitDraft, statementStatus, trustGainItems, type StatementCheck } from './statements';
@@ -116,8 +117,11 @@ export function computeTax(input: ComputeInput): ComputeResult {
     ? input.annotations.filter((a) => !(a.kind === 'distribution' && excluded.has(a.accountId)))
     : input.annotations;
 
-  const parcelSelections = annotations.filter((a): a is ParcelSelection => a.kind === 'parcel_selection');
-  const openingParcels = annotations.filter((a): a is OpeningParcel => a.kind === 'opening_parcel');
+  // A stale annotation still applies, but its figures need checking again (design spec, "Integrity").
+  const reviewIfStale = <T extends Annotation>(x: T): T =>
+    integrity.stale.has(annotationKeyOf(x)) ? { ...x, status: 'needs_review' as const } : x;
+  const parcelSelections = annotations.filter((a): a is ParcelSelection => a.kind === 'parcel_selection').map(reviewIfStale);
+  const openingParcels = annotations.filter((a): a is OpeningParcel => a.kind === 'opening_parcel').map(reviewIfStale);
   const dividendAnn = new Map(
     annotations
       .filter((a): a is DividendAnnotation => a.kind === 'dividend')
@@ -286,19 +290,23 @@ function evaluateStatements(
   drafts: TaxActivity[],
 ): { statements: StatementResult[]; issues: Issue[] } {
   const issues: Issue[] = [];
+  // Earliest year first, so an adjustment is matched to the oldest statement it fits.
+  const claimedPosted = new Set<string>();
+  const claimedDrafts = new Set<string>();
   const statements = annotations
     .filter((a): a is DistributionAnnotation => a.kind === 'distribution')
+    .sort((a, b) => a.fy - b.fy)
     .map((s): StatementResult => {
       const key = statementKey(s.accountId, s.assetId, s.fy);
       const payments = s.payments.map((p) => activityById.get(p.activityId)).filter((a): a is TaxActivity => a != null);
       const paymentsChanged = s.payments.some((p) => {
         const a = activityById.get(p.activityId);
-        return !a || (fingerprint != null && fingerprint(a) !== p.fingerprint);
+        return !a || (fingerprint != null && !fingerprintMatches(a, p.fingerprint, fingerprint));
       });
       const checks = checkStatement(s, payments);
       const range = fyRange(s.fy, fyStart);
-      const posted = amitPosted(s, activities, range.start);
-      const drafted = amitPosted(s, drafts, range.start);
+      const posted = amitPosted(s, activities, range, claimedPosted);
+      const drafted = amitPosted(s, drafts, range, claimedDrafts);
       const currency = payments[0]?.currency ?? 'AUD';
       const amitDrafts = amitDraftsNeeded(s, posted, drafted, range.end, currency, fyLabel(s.fy));
       const ref = { assetId: s.assetId, accountId: s.accountId, fy: s.fy, annotationKey: key };

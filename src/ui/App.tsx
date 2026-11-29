@@ -89,7 +89,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   const fyStart = data?.portfolio.fyStart ?? '07-01';
   // Default to the latest completed year that has data (design spec, "UI and screens").
   const currentFy = fyOf(new Date().toISOString().slice(0, 10), fyStart);
-  const fy = selectedFy ?? years.find((y) => y < currentFy) ?? years[0] ?? null;
+  const fy = (selectedFy != null && years.includes(selectedFy) ? selectedFy : null) ?? years.find((y) => y < currentFy) ?? years[0] ?? null;
   const yearResults = data?.result.years.filter((y) => y.fy === fy && y.taxpayer.id === taxpayerId) ?? [];
   const byActivity = useMemo(() => new Map((data?.portfolio.activities ?? []).map((a) => [a.id, a])), [data]);
   // Issues for this taxpayer; ones not tied to an account (e.g. a holding without a type) always show.

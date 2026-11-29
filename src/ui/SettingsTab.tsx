@@ -27,6 +27,7 @@ import {
   removeTaxpayer,
   setCarriedLoss,
   updateTaxpayer,
+  withAccounts,
   setRelatedPayments,
   type AssetDefaults,
   type AssetStructure,
@@ -37,7 +38,7 @@ import {
 } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import type { Acknowledgement } from '../store/annotations';
-import { DISCLAIMER_PARAGRAPHS, Money, StatusChip } from './bits';
+import { DisclaimerParagraphs, Money, StatusChip } from './bits';
 import { Field, NativeSelect, parseAmount } from './forms';
 import { ISSUER_OPTIONS, REGISTRY_OPTIONS, STRUCTURE_OPTIONS } from './options';
 
@@ -83,23 +84,31 @@ export function SettingsTab(props: Props) {
   );
 }
 
-function useSaveSettings(adapter: DataAdapter, onSaved: () => void) {
+/** Settings saves run one at a time, so two quick changes can't overwrite each other. */
+let settingsQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Save a change to settings. The change is applied to the latest saved settings,
+ * not to the copy this screen was drawn with, which may be a save behind.
+ */
+function useSaveSettings(adapter: DataAdapter, settings: Settings, onSaved: () => void) {
   const [error, setError] = useState<string | null>(null);
-  const save = async (next: Settings) => {
+  const save = (update: (latest: Settings) => Settings): Promise<void> => {
     setError(null);
-    try {
-      await adapter.store.saveSettings(next);
-      onSaved();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
+    const run = settingsQueue.then(async () => {
+      const saved = await adapter.store.loadSettings();
+      const latest = saved ? withAccounts(saved, settings.accounts.map((a) => a.accountId)) : settings;
+      await adapter.store.saveSettings(update(latest));
+    });
+    settingsQueue = run.catch(() => undefined);
+    return run.then(onSaved, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   };
   return { save, error };
 }
 
 /** Taxpayers: one tax return each (design spec, "Taxpayers and filters"). */
 function TaxpayersCard({ adapter, settings, onSelectTaxpayer, onSaved }: Props) {
-  const { save, error } = useSaveSettings(adapter, onSaved);
+  const { save, error } = useSaveSettings(adapter, settings, onSaved);
   return (
     <Card>
       <CardHeader>
@@ -125,8 +134,8 @@ function TaxpayersCard({ adapter, settings, onSelectTaxpayer, onSaved }: Props) 
                 key={t.id}
                 taxpayer={t}
                 canRemove={settings.taxpayers.length > 1}
-                onChange={(patch) => save(updateTaxpayer(settings, t.id, patch))}
-                onRemove={() => save(removeTaxpayer(settings, t.id))}
+                onChange={(patch) => save((s) => updateTaxpayer(s, t.id, patch))}
+                onRemove={() => save((s) => removeTaxpayer(s, t.id))}
               />
             ))}
           </TableBody>
@@ -135,9 +144,13 @@ function TaxpayersCard({ adapter, settings, onSelectTaxpayer, onSaved }: Props) 
           variant="outline"
           size="sm"
           onClick={async () => {
-            const { settings: next, id } = addTaxpayer(settings, `Taxpayer ${settings.taxpayers.length + 1}`);
-            await save(next);
-            onSelectTaxpayer(id);
+            let id = '';
+            await save((s) => {
+              const added = addTaxpayer(s, `Taxpayer ${s.taxpayers.length + 1}`);
+              id = added.id;
+              return added.settings;
+            });
+            if (id) onSelectTaxpayer(id);
           }}
         >
           Add taxpayer
@@ -198,7 +211,7 @@ function TaxpayerRow({
 
 /** Which taxpayer's return each Wealthfolio account belongs to, or none. */
 function AccountsCard({ adapter, settings, accounts, onSaved }: Props) {
-  const { save, error } = useSaveSettings(adapter, onSaved);
+  const { save, error } = useSaveSettings(adapter, settings, onSaved);
   if (accounts.length === 0) return null;
   const options = [
     ...settings.taxpayers.map((t) => ({ value: t.id, label: t.name })),
@@ -223,7 +236,7 @@ function AccountsCard({ adapter, settings, accounts, onSaved }: Props) {
                   <NativeSelect
                     aria-label={`Taxpayer for ${a.name}`}
                     value={settings.accounts.find((x) => x.accountId === a.id)?.taxpayerId ?? settings.taxpayers[0]?.id ?? ''}
-                    onChange={(v) => v && save(assignAccount(settings, a.id, v))}
+                    onChange={(v) => v && save((s) => assignAccount(s, a.id, v))}
                     options={options}
                   />
                 </TableCell>
@@ -381,7 +394,7 @@ function fyChoices(years: number[]): number[] {
 
 /** Carried-forward net capital losses from lodged returns (ITAA 1997 s 102-15; design spec, onboarding step 4). */
 function LossesCard({ adapter, settings, taxpayerId, years, onSaved }: Props) {
-  const { save, error } = useSaveSettings(adapter, onSaved);
+  const { save, error } = useSaveSettings(adapter, settings, onSaved);
   const whose = settings.taxpayers.length > 1 ? ` · ${settings.taxpayers.find((t) => t.id === taxpayerId)?.name ?? ''}` : '';
   const losses = settings.carriedLosses.filter((c) => c.taxpayerId === taxpayerId);
   const choices = fyChoices(years).map((fy) => ({ value: String(fy), label: fyLabel(fy) }));
@@ -409,7 +422,7 @@ function LossesCard({ adapter, settings, taxpayerId, years, onSaved }: Props) {
                     <Money value={l.amountAud} />
                   </TableCell>
                   <TableCell className="w-24 text-right">
-                    <Button variant="ghost" size="sm" onClick={() => save(setCarriedLoss(settings, taxpayerId, l.fy, null))}>
+                    <Button variant="ghost" size="sm" onClick={() => save((s) => setCarriedLoss(s, taxpayerId, l.fy, null))}>
                       Remove
                     </Button>
                   </TableCell>
@@ -432,7 +445,7 @@ function LossesCard({ adapter, settings, taxpayerId, years, onSaved }: Props) {
           <Button
             disabled={!fy || parsed == null || parsed < 0}
             onClick={async () => {
-              await save(setCarriedLoss(settings, taxpayerId, Number(fy), parsed!));
+              await save((s) => setCarriedLoss(s, taxpayerId, Number(fy), parsed!));
               setAmount('');
             }}
           >
@@ -447,7 +460,7 @@ function LossesCard({ adapter, settings, taxpayerId, years, onSaved }: Props) {
 
 /** Related payments rule (ITAA 1997 s 207-145): a yearly declaration, overridable per dividend. */
 function RelatedPaymentsCard({ adapter, settings, taxpayerId, years, onSaved }: Props) {
-  const { save, error } = useSaveSettings(adapter, onSaved);
+  const { save, error } = useSaveSettings(adapter, settings, onSaved);
   const whose = settings.taxpayers.length > 1 ? ` · ${settings.taxpayers.find((t) => t.id === taxpayerId)?.name ?? ''}` : '';
   const declared = (fy: number) =>
     settings.relatedPaymentsDeclaration?.find((d) => d.taxpayerId === taxpayerId && d.fy === fy)?.noneMade === true;
@@ -467,7 +480,7 @@ function RelatedPaymentsCard({ adapter, settings, taxpayerId, years, onSaved }: 
             <Checkbox
               id={`au-rp-${fy}`}
               checked={declared(fy)}
-              onCheckedChange={(v) => save(setRelatedPayments(settings, taxpayerId, fy, v === true ? true : null))}
+              onCheckedChange={(v) => save((s) => setRelatedPayments(s, taxpayerId, fy, v === true ? true : null))}
             />
             <Label htmlFor={`au-rp-${fy}`}>No related payments were made in {fyLabel(fy)}</Label>
           </div>
@@ -486,7 +499,7 @@ const CORE_STATUS_OPTIONS = [
 
 /** Draft or posted for activities the add-on adds (AMIT cost base changes). */
 function CoreWritesCard({ adapter, settings, onSaved }: Props) {
-  const { save, error } = useSaveSettings(adapter, onSaved);
+  const { save, error } = useSaveSettings(adapter, settings, onSaved);
   return (
     <Card>
       <CardHeader>
@@ -502,7 +515,7 @@ function CoreWritesCard({ adapter, settings, onSaved }: Props) {
             <NativeSelect
               id="au-core-status"
               value={settings.coreActivityStatus ?? 'draft'}
-              onChange={(v) => v && save({ ...settings, coreActivityStatus: v })}
+              onChange={(v) => v && save((s) => ({ ...s, coreActivityStatus: v }))}
               options={CORE_STATUS_OPTIONS}
             />
           </Field>
@@ -601,9 +614,7 @@ function DisclaimerCard({ ack }: { ack: Acknowledgement | undefined }) {
         {ack && <CardDescription>Accepted {new Date(ack.acceptedAt).toLocaleString('en-AU')}.</CardDescription>}
       </CardHeader>
       <CardContent className="text-muted-foreground space-y-2 text-sm">
-        {DISCLAIMER_PARAGRAPHS.map((p) => (
-          <p key={p}>{p}</p>
-        ))}
+        <DisclaimerParagraphs />
       </CardContent>
     </Card>
   );

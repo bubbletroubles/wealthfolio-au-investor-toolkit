@@ -14,6 +14,7 @@ import {
 import { useMemo, useState } from 'react';
 import {
   activityFingerprint,
+  fingerprintMatches,
   fyLabel,
   fyOf,
   incomeItem,
@@ -96,7 +97,7 @@ export function DividendSheet(props: Props) {
   const trust = isTrust(structure);
   const shardFy = fyOf(activity.date, fyStart);
   const taxTaken = Math.abs(activity.tax ?? 0);
-  const stale = ann != null && ann.fingerprint !== activityFingerprint(activity);
+  const stale = ann != null && !fingerprintMatches(activity, ann.fingerprint);
   const guess = inferTaxField(activity, resident);
 
   const draft = useMemo((): DividendAnnotation => {

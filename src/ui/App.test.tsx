@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Synthetic fixtures only (CLAUDE.md, "Data privacy").
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { addTaxpayer, assignAccount, defaultSettings } from '../engine';
 import { act as activity } from '../engine/test-helpers';
@@ -193,5 +193,113 @@ describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
 
   it('with Settings → Adding to Wealthfolio set to straight in, creates it posted', async () => {
     expect(await addCostBaseChange('posted')).toEqual([[expect.objectContaining({ subtype: 'NOTIONAL_DISTRIBUTION', amount: 5 }), 'posted']]);
+  });
+});
+
+describe('review fixes on screens (29 Nov 2026)', () => {
+  async function mount(setup: (store: AnnotationStore) => Promise<void>, portfolio: Omit<PortfolioData, 'drafts' | 'shapes' | 'timeZone' | 'fyStart'>) {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
+    await setup(store);
+    const full: PortfolioData = {
+      ...portfolio,
+      drafts: [],
+      shapes: { activityTypes: [], subtypes: [], currencies: [], samples: [] } as unknown as PortfolioData['shapes'],
+      timeZone: 'Australia/Sydney',
+      fyStart: '07-01',
+    };
+    const adapter = {
+      store,
+      load: async () => full,
+      onPortfolioUpdated: async () => () => undefined,
+      saveFile: async () => undefined,
+      log: () => undefined,
+    } as unknown as DataAdapter;
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <App adapter={adapter} />
+      </QueryClientProvider>,
+    );
+    return store;
+  }
+  const accounts = ['acc1', 'acc2'].map((id) => ({ id, name: `Account ${id}` }) as PortfolioData['accounts'][number]);
+
+  it('two quick Settings changes are both kept', async () => {
+    let kid = '';
+    const store = await mount(
+      async (s) => {
+        const added = addTaxpayer(defaultSettings(['acc1', 'acc2']), 'Kid');
+        kid = added.id;
+        await s.saveSettings(added.settings);
+      },
+      { accounts, activities: [] },
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Settings' }));
+    fireEvent.change(await screen.findByLabelText('Taxpayer for Account acc1'), { target: { value: kid } });
+    fireEvent.change(screen.getByLabelText('Taxpayer for Account acc2'), { target: { value: 'excluded' } });
+    await waitFor(async () => {
+      const saved = await store.loadSettings();
+      expect(saved?.accounts.map((a) => [a.accountId, a.taxpayerId])).toEqual([
+        ['acc1', kid],
+        ['acc2', 'excluded'],
+      ]);
+    });
+  });
+
+  it('a statement keeps a linked payment whose estimated year moved, and lists no cash returns of capital', async () => {
+    const far = activity({ type: 'DIVIDEND', date: '2023-01-15', assetId: 'ETF', symbol: 'ETF', amount: 9 });
+    const roc = activity({ type: 'DIVIDEND', subtype: 'RETURN_OF_CAPITAL', date: '2025-10-15', assetId: 'ETF', symbol: 'ETF', amount: 4 });
+    await mount(
+      async (s) => {
+        await s.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
+        await s.save(
+          {
+            kind: 'distribution',
+            accountId: 'acc1',
+            assetId: 'ETF',
+            fy: 2026,
+            status: 'confirmed',
+            updatedAt: '',
+            labels: { '13U': 9 },
+            capitalGains: { discountedShownAs: 'grossed_up' },
+            cash: {},
+            amit: {},
+            payments: [{ activityId: far.id, fingerprint: 'x' }],
+          },
+          2026,
+        );
+      },
+      { accounts: [accounts[0]!], activities: [far, roc] },
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tax statements' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Open' }))[0]!);
+    const box = await screen.findByRole('checkbox', { name: /Paid 2023-01-15/ });
+    expect(box.getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryAllByText(/Paid 2025-10-15/)).toHaveLength(0);
+  });
+
+  it('switching taxpayer drops a year the new taxpayer has no events in', async () => {
+    let kid = '';
+    await mount(
+      async (s) => {
+        await s.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' });
+        const added = addTaxpayer(defaultSettings(['acc1', 'acc2']), 'Kid');
+        kid = added.id;
+        await s.saveSettings(assignAccount(added.settings, 'acc2', kid));
+      },
+      {
+        accounts,
+        activities: [
+          activity({ type: 'DIVIDEND', date: '2024-10-15', accountId: 'acc1', assetId: 'CO', symbol: 'CO', amount: 11 }),
+          activity({ type: 'DIVIDEND', date: '2025-10-15', accountId: 'acc1', assetId: 'CO', symbol: 'CO', amount: 12 }),
+          activity({ type: 'DIVIDEND', date: '2025-10-15', accountId: 'acc2', assetId: 'CO', symbol: 'CO', amount: 13 }),
+        ],
+      },
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+    fireEvent.change(await screen.findByLabelText('Financial year'), { target: { value: '2025' } });
+    expect((await screen.findAllByText('$11.00')).length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('Taxpayer'), { target: { value: kid } });
+    expect((await screen.findAllByText('$13.00')).length).toBeGreaterThan(0);
   });
 });

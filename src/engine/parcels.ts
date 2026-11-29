@@ -96,8 +96,12 @@ function holdingKey(accountId: string, assetId: string): string {
 interface TransferPair {
   outId: string;
   inId: string;
-  /** Pair is processed on the later of the two dates so units have left before they arrive. */
-  processDate: string;
+  /**
+   * Units leave the source account on the earlier of the two dates and arrive on
+   * the later, so a sale in the source account in between cannot use them.
+   */
+  outDate: string;
+  inDate: string;
 }
 
 /**
@@ -113,7 +117,8 @@ export function pairTransfers(activities: TaxActivity[]): Map<string, TransferPa
   const link = (o: TaxActivity, i: TaxActivity) => {
     used.add(o.id);
     used.add(i.id);
-    const pair = { outId: o.id, inId: i.id, processDate: o.date > i.date ? o.date : i.date };
+    const [early, late] = o.date <= i.date ? [o.date, i.date] : [i.date, o.date];
+    const pair = { outId: o.id, inId: i.id, outDate: early, inDate: late };
     pairs.set(o.id, pair);
     pairs.set(i.id, pair);
   };
@@ -204,7 +209,11 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     return false;
   };
 
-  const sortKey = (a: TaxActivity) => pairs.get(a.id)?.processDate ?? a.date;
+  const sortKey = (a: TaxActivity) => {
+    const pair = pairs.get(a.id);
+    if (!pair) return a.date;
+    return a.id === pair.outId ? pair.outDate : pair.inDate;
+  };
   const ordered = activities
     .filter((a) => stepOf(a) !== 'ignore' && a.assetId)
     .sort((x, y) => {

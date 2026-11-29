@@ -108,7 +108,15 @@ export class AnnotationStore {
   async loadAll(): Promise<Annotation[]> {
     const index = await this.readIndex();
     const maps = await Promise.all(index.shards.map(async (s) => parse<AnnotationMap>(await this.kv.get(s.key), {})));
-    return maps.flatMap((m) => Object.values(m));
+    // A key should live in one shard; if an older version left copies, keep the newest.
+    const byKey = new Map<string, Annotation>();
+    for (const m of maps) {
+      for (const [k, a] of Object.entries(m)) {
+        const prev = byKey.get(k);
+        if (!prev || (a.updatedAt ?? '') >= (prev.updatedAt ?? '')) byKey.set(k, a);
+      }
+    }
+    return [...byKey.values()];
   }
 
   async loadFy(fy: number): Promise<AnnotationMap> {
@@ -119,24 +127,29 @@ export class AnnotationStore {
     return Object.assign({}, ...maps);
   }
 
-  /** Save into the shard of `fy`: the FY of the annotated activity's date. */
+  /**
+   * Save into the shard of `fy` (the FY of the annotated activity's date), and
+   * remove any copy in another FY's shard: the activity's date may have moved
+   * to another year in Wealthfolio since it was last saved.
+   */
   async save(annotation: Annotation, fy: number): Promise<void> {
+    const key = annotationKey(annotation);
+    await this.removeByKey(key, fy);
     const map = await this.loadFy(fy);
-    map[annotationKey(annotation)] = annotation;
+    map[key] = annotation;
     await this.writeFy(fy, map);
   }
 
-  async remove(key: string, fy: number): Promise<void> {
-    const map = await this.loadFy(fy);
-    if (!(key in map)) return;
-    delete map[key];
-    await this.writeFy(fy, map);
+  /** Remove an annotation wherever it is stored (`fy` is kept for callers; every shard is checked). */
+  async remove(key: string, _fy?: number): Promise<void> {
+    await this.removeByKey(key);
   }
 
   /** Remove an annotation from whichever FY holds it (orphans: the activity, and so its FY, is gone). */
-  async removeByKey(key: string): Promise<void> {
+  async removeByKey(key: string, exceptFy?: number): Promise<void> {
     const index = await this.readIndex();
     for (const fy of new Set(index.shards.map((s) => s.fy))) {
+      if (fy === exceptFy) continue;
       const map = await this.loadFy(fy);
       if (key in map) {
         delete map[key];

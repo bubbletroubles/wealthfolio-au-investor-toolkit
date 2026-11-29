@@ -11,7 +11,7 @@ import {
 } from '@wealthfolio/ui';
 import { useState } from 'react';
 import type { DataAdapter } from '../sdk/adapter';
-import { DISCLAIMER_PARAGRAPHS, DISCLAIMER_VERSION } from './bits';
+import { DISCLAIMER_VERSION, DisclaimerParagraphs } from './bits';
 
 /**
  * First-run acknowledgement (design spec, "Disclaimer placement"; CLAUDE.md, "Not
@@ -40,9 +40,7 @@ export function FirstRunDialog({ adapter, onAccepted }: { adapter: DataAdapter; 
         <AlertDialogHeader>
           <AlertDialogTitle>Before you start: not tax advice</AlertDialogTitle>
           <AlertDialogDescription render={<div className="space-y-2 text-left" />}>
-            {DISCLAIMER_PARAGRAPHS.map((p) => (
-              <p key={p}>{p}</p>
-            ))}
+            <DisclaimerParagraphs />
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="flex items-start gap-2">
