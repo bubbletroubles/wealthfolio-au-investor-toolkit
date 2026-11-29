@@ -1,0 +1,50 @@
+# Publishes a GitHub release with the installable zip when a version tag is pushed.
+# See docs/releasing.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Check the tag matches package.json and manifest.json
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          PKG=$(node -p "require('./package.json').version")
+          MAN=$(node -p "require('./manifest.json').version")
+          if [ "$TAG" != "$PKG" ] || [ "$TAG" != "$MAN" ]; then
+            echo "Tag v$TAG does not match package.json ($PKG) and manifest.json ($MAN)." >&2
+            exit 1
+          fi
+
+      - run: pnpm type-check
+      - run: pnpm test
+      - run: pnpm bundle
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PRERELEASE=""
+          case "$VERSION" in 0.*|*-*) PRERELEASE="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" "dist/au-tax-tracker-wealthfolio-$VERSION.zip" \
+            --title "Australian Tax Tracker $VERSION" \
+            --generate-notes $PRERELEASE

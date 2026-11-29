@@ -2,7 +2,7 @@
 
 A Wealthfolio add-on (TypeScript/React, `@wealthfolio/addon-sdk`) that turns the transactions in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, AMMA trust distribution components, and myTax label totals per financial year (1 Jul - 30 Jun), including the CGT changes from 1 July 2027.
 
-Full design: [docs/design-spec.md](docs/design-spec.md). Legislation and sources: [docs/legislation.md](docs/legislation.md). Read the relevant spec section before changing behaviour, and update the spec when a decision changes.
+Full design: [docs/design-spec.md](docs/design-spec.md). Legislation and sources: [docs/legislation.md](docs/legislation.md). Building and running: [docs/development.md](docs/development.md). Publishing a version: [docs/releasing.md](docs/releasing.md). The README is for users installing the add-on; keep developer detail in docs/. Read the relevant spec section before changing behaviour, and update the spec when a decision changes.
 
 ## Core rules
 
