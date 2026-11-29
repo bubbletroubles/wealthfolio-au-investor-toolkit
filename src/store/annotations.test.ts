@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { defaultSettings } from '../engine/settings';
 import { divAnn } from '../engine/test-helpers';
 import type { OpeningParcel } from '../engine/types';
 import { AnnotationStore, KEYS, MemoryStore, SHARD_LIMIT_BYTES, annotationKey, backupReminderDue, parseBackup } from './annotations';
@@ -38,7 +37,7 @@ describe('annotation storage (design spec, "Storage keys")', () => {
     const store = new AnnotationStore(kv);
     await store.save(divAnn('d1'), 2026);
     await store.remove('dividend:d1', 2026);
-    expect(await store.loadFy(2026)).toEqual({});
+    expect(kv.data.has(KEYS.shard(2026))).toBe(false);
     expect((await store.readIndex()).shards).toHaveLength(0);
   });
 
@@ -54,7 +53,6 @@ describe('backup and restore (design spec, "Integrity": Settings → Export / Im
     const kv = new MemoryStore();
     const store = new AnnotationStore(kv);
     await store.save(divAnn('d1'), 2026);
-    await store.saveSettings(defaultSettings(['account']));
     await store.saveAssetDefaults({ assetId: 'VAS', structure: 'etf_amit' });
     await store.saveAck({ acceptedAt: '2026-11-29T00:00:00Z', textVersion: 1 });
     return { kv, store };
@@ -66,7 +64,6 @@ describe('backup and restore (design spec, "Integrity": Settings → Export / Im
     const target = new AnnotationStore(new MemoryStore());
     await target.importBackup(JSON.stringify(backup));
     expect(await target.loadAll()).toHaveLength(1);
-    expect(await target.loadSettings()).toEqual(defaultSettings(['account']));
     expect(await target.loadAssetDefaults()).toEqual([{ assetId: 'VAS', structure: 'etf_amit' }]);
     expect((await target.loadAck())?.textVersion).toBe(1);
   });
@@ -108,7 +105,7 @@ describe('removeByKey', () => {
     await store.save(divAnn('d2'), 2026);
     await store.removeByKey('dividend:d1');
     expect((await store.loadAll()).map((a) => ('activityId' in a ? a.activityId : ''))).toEqual(['d2']);
-    expect(await store.loadFy(2024)).toEqual({});
+    expect(kv.data.has(KEYS.shard(2024))).toBe(false);
   });
 });
 
@@ -155,9 +152,11 @@ describe('one copy per key across year shards (design spec, "Storage keys")', ()
     const store = new AnnotationStore(kv);
     await store.save({ ...divAnn('x'), updatedAt: '2026-03-01T00:00:00Z', frankingCreditAud: 3 }, 2026);
     // Simulate an old duplicate written directly into another shard.
-    await kv.set(KEYS.shard(2025), JSON.stringify({
-      'dividend:x': divAnn('x', { updatedAt: '2026-01-01T00:00:00Z', frankingCreditAud: 1 }),
-    }));
+    await store.save({ ...divAnn('y'), updatedAt: '2026-01-01T00:00:00Z' }, 2025);
+    const key2025 = KEYS.shard(2025);
+    const map = JSON.parse((await kv.get(key2025))!);
+    map['dividend:x'] = { ...divAnn('x'), updatedAt: '2026-01-01T00:00:00Z', frankingCreditAud: 1 };
+    await kv.set(key2025, JSON.stringify(map));
     const x = (await store.loadAll()).filter((a) => 'activityId' in a && a.activityId === 'x');
     expect(x).toHaveLength(1);
     expect(x[0]).toMatchObject({ frankingCreditAud: 3 });
@@ -215,42 +214,6 @@ describe('storage survives a stale or broken index and failed writes', () => {
     expect((await store.loadAll()).length).toBe(1);
   });
 
-  it.each(['second staged shard', 'index', 'generation pointer'])('preserves the entire previous generation if writing the %s fails', async (failure) => {
-    const kv = new MemoryStore();
-    let fail = false;
-    let writes = 0;
-    const reader = new AnnotationStore(kv);
-    let visibleDuringWrite: Awaited<ReturnType<AnnotationStore['loadAll']>> | undefined;
-    const store = new AnnotationStore({
-      get: (key) => kv.get(key),
-      delete: (key) => kv.delete(key),
-      set: async (key, value) => {
-        const failingWrite = ++writes === 2 && failure === 'second staged shard'
-          || key === KEYS.index && failure === 'index'
-          || key === KEYS.shard(2026) && failure === 'generation pointer';
-        if (fail && failingWrite) {
-          visibleDuringWrite = await reader.loadAll();
-          throw new Error('disk full');
-        }
-        await kv.set(key, value);
-      },
-    });
-    const notes = 'x'.repeat(110_000);
-    const a = divAnn('a', { notes });
-    const b = divAnn('b', { notes });
-    await store.save(a, 2026);
-    await store.save(b, 2026);
-    const replacement = { ...a, frankingCreditAud: 42 };
-    writes = 0;
-    fail = true;
-    await expect(store.save(replacement, 2026)).rejects.toThrow('disk full');
-    expect(visibleDuringWrite).toEqual([a, b]);
-    expect(await reader.loadAll()).toEqual([a, b]);
-    fail = false;
-    await store.save(replacement, 2026);
-    expect(await reader.loadAll()).toEqual([replacement, b]);
-  });
-
   it('two quick changes to one holding are both kept', async () => {
     const store = new AnnotationStore(new MemoryStore());
     await store.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' });
@@ -268,28 +231,6 @@ describe('backup validation and shard discovery', () => {
     expect(() => parseBackup(file({ [KEYS.assetDefaults]: { CBA: null } }))).toThrow(/damaged record/);
   });
 
-  it.each([
-    ['null duplicate', KEYS.shard(2026), { 'dividend:x': null }],
-    ['invalid update timestamp', KEYS.shard(2026), { 'dividend:x': divAnn('x', { updatedAt: {} as string }) }],
-    ['invalid statement payments', KEYS.shard(2026), { 'distribution:a:b:2026': {
-      kind: 'distribution', status: 'confirmed', updatedAt: '', accountId: 'a', assetId: 'b', fy: 2026,
-      labels: {}, capitalGains: { discountedShownAs: 'grossed_up' }, cash: {}, amit: {}, payments: [null],
-    } }],
-    ['invalid taxpayer', KEYS.settings, { ...defaultSettings([]), taxpayers: [null] }],
-    ['invalid CPI table', KEYS.settings, { ...defaultSettings([]), cpi: { source: 'manual', table: [{ quarter: '2026-Q1', index: '123' }] } }],
-    ['invalid holding conventions', KEYS.assetDefaults, { CBA: { assetId: 'CBA', structure: 'ordinary_share', ammaConventions: { l20EIncludesNzCredit: 'yes' } } }],
-  ])('rejects %s before writing any values', async (_name, key, value) => {
-    const kv = new MemoryStore();
-    const store = new AnnotationStore(kv);
-    await store.save(divAnn('original'), 2024);
-    const before = new Map(kv.data);
-    await expect(store.importBackup(file({
-      [KEYS.shard(2025)]: { 'dividend:x': divAnn('x') }, [key]: value,
-    }))).rejects.toThrow(/damaged/);
-    expect(kv.data).toEqual(before);
-    expect(await store.loadAll()).toEqual([divAnn('original')]);
-  });
-
   it('a part the index lists is read even when an earlier part is missing (sync order)', async () => {
     const kv = new MemoryStore();
     const store = new AnnotationStore(kv);
@@ -304,7 +245,7 @@ describe('shard keys', () => {
     const file = JSON.stringify({
       format: 'au-tax-tracker-backup',
       version: 1,
-      values: { [KEYS.settings]: defaultSettings([]), [KEYS.index]: { version: 1, shards: [{ key: KEYS.settings, fy: 2026, bytes: 1 }] } },
+      values: { [KEYS.settings]: { taxpayers: [], accounts: [] }, [KEYS.index]: { version: 1, shards: [{ key: KEYS.settings, fy: 2026, bytes: 1 }] } },
     });
     expect(() => parseBackup(file)).toThrow(/not saved details/);
   });

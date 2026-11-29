@@ -284,10 +284,6 @@ interface Settings {
 }
 ```
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:80648f61c9f80fdfef2f44bce2150644606bad55891b548827b0f8d9915f591e -->
-
 ### Storage keys
 
 Storage has get/set/delete only (no key listing), values up to about 250 KB, keys up to 128 characters.
@@ -295,12 +291,12 @@ Storage has get/set/delete only (no key listing), values up to about 250 KB, key
 | Key | Value |
 | --- | --- |
 | `au:v1:settings` | Settings JSON |
-| `au:v1:index` | Hint listing logical shard keys and their sizes |
-| `au:v1:ann:fy2026` | Pointer to the committed FY2026 shard generation, or an annotation map in older storage. Key = `<kind>:<id>`, where id is the activityId, or the parcelId for `opening_parcel` and `transition_snapshot`, so one activity can carry several annotations without overwriting each other |
+| `au:v1:index` | List of shard keys and their sizes |
+| `au:v1:ann:fy2026` | Map of annotation key → annotation for activities dated in FY2026. Key = `<kind>:<id>`, where id is the activityId, or the parcelId for `opening_parcel` and `transition_snapshot`, so one activity can carry several annotations without overwriting each other |
 | `au:v1:assetdefaults` | Map of assetId → AssetDefaults |
 | `au:v1:ack` | Disclaimer acceptance record: `{ acceptedAt, textVersion }`; a higher text version asks again |
 
-A year over 200 KB splits into numbered parts. All replacement parts are written under unique `au:v1:staged:` keys before the primary FY key switches to the new generation. The previous parts can then be deleted. Readers still discover in-range years by probing their primary keys. If device sync delivers a pointer before its parts, the read fails until the generation is complete. Older add-on builds require a version 1 backup export to read data saved in the new layout.
+A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it.
 
 ### Integrity
 
@@ -310,9 +306,7 @@ A year over 200 KB splits into numbered parts. All replacement parts are written
 - **Orphaned:** the activity id no longer exists → listed in the inbox to delete or keep.
 - **Backup reminder:** once anything is saved, the Summary shows a reminder when no backup has been exported, or the last export was more than 30 days ago. The export date is kept in `au:v1:lastbackup`, which is not itself in backups.
 - **Migrations:** `schemaVersion` bump runs a migration on load and writes a backup copy first.
-- **Backup:** Settings → Export saves a single JSON (`{ format: "au-tax-tracker-backup", version: 1, exportedAt, values }`, using the original numbered shard keys, without internal generation pointers or staged keys) via `files.openSaveDialog`. Restore reads the file with a browser file picker (the SDK has no file-open dialog that returns content), validates the file and its nested records before writing, writes shards before the index, and deletes keys the backup lacks. A reminder appears after 30 days without a backup (not built yet).
-
-<!-- /coderabbit-ai-generated:v1 -->
+- **Backup:** Settings → Export saves a single JSON (`{ format: "au-tax-tracker-backup", version: 1, exportedAt, values }`, every `au:v1:*` key) via `files.openSaveDialog`. Restore reads the file with a browser file picker (the SDK has no file-open dialog that returns content), validates it (format, version, only `au:v1:*` keys, every indexed shard present) before writing, writes shards before the index, and deletes keys the backup lacks. A reminder appears after 30 days without a backup (not built yet).
 
 ## Tax engine
 

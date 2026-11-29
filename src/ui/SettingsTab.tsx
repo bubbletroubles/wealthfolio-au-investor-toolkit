@@ -18,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from '@wealthfolio/ui';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   addTaxpayer,
   assignAccount,
@@ -66,7 +66,7 @@ interface Props {
   assetDefaults: AssetDefaults[];
   years: number[];
   ack: Acknowledgement | undefined;
-  onSaved: () => void | Promise<void>;
+  onSaved: () => void;
 }
 
 export function SettingsTab(props: Props) {
@@ -91,7 +91,7 @@ let settingsQueue: Promise<unknown> = Promise.resolve();
  * Save a change to settings. The change is applied to the latest saved settings,
  * not to the copy this screen was drawn with, which may be a save behind.
  */
-function useSaveSettings(adapter: DataAdapter, settings: Settings, onSaved: () => void | Promise<void>) {
+function useSaveSettings(adapter: DataAdapter, settings: Settings, onSaved: () => void) {
   const [error, setError] = useState<string | null>(null);
   /** Resolves true when saved, false (with the error shown) when not. */
   const save = (update: (latest: Settings) => Settings): Promise<boolean> => {
@@ -103,8 +103,8 @@ function useSaveSettings(adapter: DataAdapter, settings: Settings, onSaved: () =
     });
     settingsQueue = run.catch(() => undefined);
     return run.then(
-      async () => {
-        await onSaved();
+      () => {
+        onSaved();
         return true;
       },
       (e: unknown) => {
@@ -183,30 +183,29 @@ function TaxpayerRow({
 }: {
   taxpayer: Taxpayer;
   canRemove: boolean;
-  onChange: (patch: Partial<Omit<Taxpayer, 'id'>>) => Promise<boolean>;
+  onChange: (patch: Partial<Omit<Taxpayer, 'id'>>) => void;
   onRemove: () => void;
 }) {
-  // Idle rows use the saved name directly, including after a restore.
-  const [draft, setDraft] = useState<{ name: string; saving?: boolean }>();
+  const [name, setName] = useState(taxpayer.name);
+  const [editing, setEditing] = useState(false);
+  // A restore (or another device) can change the saved name: show it, unless a newer
+  // edit is in progress here.
+  useEffect(() => {
+    if (!editing) setName(taxpayer.name);
+  }, [taxpayer.name, editing]);
   return (
     <TableRow>
       <TableCell>
         <Input
           aria-label="Taxpayer name"
-          value={draft?.name ?? taxpayer.name}
-          onChange={(e) => setDraft({ name: e.target.value })}
-          onBlur={async () => {
-            if (!draft || draft.saving) return;
-            const name = draft.name.trim();
-            if (!name) {
-              setDraft(undefined);
-              return;
-            }
-            const submitted = { name, saving: true };
-            setDraft(submitted);
-            const saved = await onChange({ name });
-            // Object identity distinguishes a newer edit even if its text is the same.
-            setDraft((current) => current === submitted ? (saved ? undefined : { name }) : current);
+          value={name}
+          onChange={(e) => {
+            setEditing(true);
+            setName(e.target.value);
+          }}
+          onBlur={() => {
+            setEditing(false);
+            if (name.trim() && name.trim() !== taxpayer.name) onChange({ name: name.trim() });
           }}
         />
       </TableCell>

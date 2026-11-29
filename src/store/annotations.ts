@@ -1,10 +1,6 @@
 // Annotation persistence (design spec, "Storage keys"). Works against a minimal
 // key-value interface, so it has no SDK import: src/sdk passes ctx.api.storage in.
 import type { Annotation, AssetDefaults, Settings } from '../engine/types';
-import { isRecord, validAcknowledgement, validAnnotation, validAssetDefaults, validSettings } from './backup-validation';
-
-const STAGED_PREFIX = 'au:v1:staged:';
-const stagedShard = (fy: number, generation: string, part: number) => `${STAGED_PREFIX}${fy}:${generation}:${part}`;
 
 export interface KeyValueStore {
   get(key: string): Promise<string | null>;
@@ -42,7 +38,7 @@ export function isShardKeyFor(key: string, fy: number): boolean {
   const prefix = `${KEYS.shard(fy)}:`;
   if (!key.startsWith(prefix)) return false;
   const part = Number(key.slice(prefix.length));
-  return Number.isSafeInteger(part) && part >= 2 && key === KEYS.shard(fy, part);
+  return Number.isInteger(part) && part >= 2 && key === KEYS.shard(fy, part);
 }
 
 /** Storage holds values up to about 250 KB; shards split above this. */
@@ -81,36 +77,39 @@ export function parseBackup(text: string): BackupFile {
   const b = data as Partial<BackupFile> | null;
   if (!b || b.format !== BACKUP_FORMAT) throw new Error('Not an Australian Tax Tracker backup file.');
   if (b.version !== 1) throw new Error(`Backup version ${String(b.version)} is not supported by this version of the add-on.`);
-  if (!isRecord(b.values)) throw new Error('Backup file has no values.');
+  if (!b.values || typeof b.values !== 'object') throw new Error('Backup file has no values.');
   for (const [key, value] of Object.entries(b.values)) {
-    if (!key.startsWith('au:v1:') || key.startsWith(STAGED_PREFIX)) {
-      throw new Error(`Backup contains a key this add-on does not own: ${key}`);
+    if (!key.startsWith('au:v1:')) throw new Error(`Backup contains a key this add-on does not own: ${key}`);
+    if (/^au:v1:ann:/.test(key)) {
+      if (value == null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`Backup entry ${key} is damaged.`);
+      for (const [k, rec] of Object.entries(value as Record<string, unknown>)) {
+        const r = rec as { kind?: unknown } | null;
+        if (r == null || typeof r !== 'object' || Array.isArray(r) || typeof r.kind !== 'string') {
+          throw new Error(`Backup entry ${key} has a damaged record: ${k}.`);
+        }
+      }
     }
-    const damaged = () => new Error(`Backup entry ${key} is damaged.`);
-    if (key.startsWith('au:v1:ann:')) {
-      const match = /^au:v1:ann:fy(-?\d+)(?::\d+)?$/.exec(key);
-      if (!match || !Number.isSafeInteger(Number(match[1])) || !isShardKeyFor(key, Number(match[1])) || !isRecord(value)) throw damaged();
-      for (const [k, record] of Object.entries(value)) {
-        if (!validAnnotation(k, record)) throw new Error(`Backup entry ${key} has a damaged record: ${k}.`);
-      }
-    } else if (key === KEYS.settings && !validSettings(value)) {
-      throw damaged();
-    } else if (key === KEYS.assetDefaults) {
-      if (!isRecord(value)) throw damaged();
-      for (const [k, record] of Object.entries(value)) {
-        if (!validAssetDefaults(k, record)) throw new Error(`Backup entry ${key} has a damaged record: ${k}.`);
-      }
-    } else if (key === KEYS.ack && !validAcknowledgement(value)) {
-      throw damaged();
-    } else if (key === KEYS.index) {
-      if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.shards)) throw damaged();
-      for (const shard of value.shards) {
-        if (!isRecord(shard) || typeof shard.key !== 'string' || typeof shard.fy !== 'number' ||
-          !Number.isSafeInteger(shard.fy) || typeof shard.bytes !== 'number' ||
-          !Number.isSafeInteger(shard.bytes) || shard.bytes < 0) throw damaged();
-        if (!Object.hasOwn(b.values, shard.key)) throw new Error(`Backup index lists ${shard.key}, which is missing from the file.`);
-        if (!isShardKeyFor(shard.key, shard.fy)) throw new Error(`Backup index lists ${shard.key}, which is not saved details for FY ${shard.fy}.`);
-      }
+  }
+  const isPlainObject = (v: unknown) => v != null && typeof v === 'object' && !Array.isArray(v);
+  for (const key of [KEYS.settings, KEYS.assetDefaults, KEYS.ack, KEYS.index]) {
+    if (key in b.values && !isPlainObject(b.values[key])) throw new Error(`Backup entry ${key} is damaged.`);
+  }
+  const settings = b.values[KEYS.settings] as { taxpayers?: unknown; accounts?: unknown } | undefined;
+  if (settings && (!Array.isArray(settings.taxpayers) || !Array.isArray(settings.accounts))) {
+    throw new Error(`Backup entry ${KEYS.settings} is damaged.`);
+  }
+  const defaults = b.values[KEYS.assetDefaults] as Record<string, unknown> | undefined;
+  if (defaults) {
+    for (const [k, d] of Object.entries(defaults)) {
+      if (d == null || typeof d !== 'object' || Array.isArray(d)) throw new Error(`Backup entry ${KEYS.assetDefaults} has a damaged record: ${k}.`);
+    }
+  }
+  const index = b.values[KEYS.index] as Partial<StorageIndex> | undefined;
+  if (index) {
+    if (!Array.isArray(index.shards)) throw new Error(`Backup entry ${KEYS.index} is damaged.`);
+    for (const shard of index.shards) {
+      if (!(shard.key in b.values)) throw new Error(`Backup index lists ${shard.key}, which is missing from the file.`);
+      if (!isShardKeyFor(shard.key, shard.fy)) throw new Error(`Backup index lists ${shard.key}, which is not saved details for FY ${shard.fy}.`);
     }
   }
   return b as BackupFile;
@@ -139,20 +138,6 @@ interface FoundShard {
   key: string;
   fy: number;
   raw: string;
-  storageKey: string;
-}
-
-/** The primary key holds either a legacy shard or this generation pointer. */
-interface ShardGeneration {
-  generation: string;
-  parts: number;
-}
-
-function readGeneration(raw: string | null): ShardGeneration | undefined {
-  const value = parse<Partial<ShardGeneration> | null>(raw, null);
-  if (value && typeof value.generation === 'string' && typeof value.parts === 'number' && Number.isSafeInteger(value.parts) && value.parts >= 0) {
-    return { generation: value.generation, parts: value.parts };
-  }
 }
 
 export class AnnotationStore {
@@ -174,8 +159,8 @@ export class AnnotationStore {
 
   /**
    * Every stored shard. The index is a hint only: with device sync, an index
-   * written on another device can miss a year, so each year's primary key is
-   * probed directly. Legacy shards also probe numbered parts until a gap.
+   * written on another device can miss a year, so each year's keys are also
+   * probed directly (part 1, then 2, 3 … until one is missing).
    */
   private async findShards(onlyFy?: number): Promise<FoundShard[]> {
     const index = await this.readIndex();
@@ -189,36 +174,20 @@ export class AnnotationStore {
     }
     const perYear = await Promise.all(
       [...years].map(async (fy) => {
-        const primaryKey = KEYS.shard(fy);
-        for (;;) {
-          const primary = await this.kv.get(primaryKey);
-          const active = readGeneration(primary);
-          const found: FoundShard[] = [];
-          if (active) {
-            for (let part = 1; part <= active.parts; part++) {
-              const storageKey = stagedShard(fy, active.generation, part);
-              const raw = await this.kv.get(storageKey);
-              if (raw == null) break;
-              found.push({ key: KEYS.shard(fy, part), fy, raw, storageKey });
-            }
-            if (found.length === active.parts) return found;
-          } else {
-            for (let part = 1, raw = primary; raw != null; raw = await this.kv.get(KEYS.shard(fy, ++part))) {
-              const key = KEYS.shard(fy, part);
-              found.push({ key, fy, raw, storageKey: key });
-            }
-            // Legacy parts the index lists past a gap (sync can deliver part 2 first).
-            for (const listed of index.shards) {
-              if (listed.fy !== fy || !isShardKeyFor(listed.key, fy) || found.some((f) => f.key === listed.key)) continue;
-              const raw = await this.kv.get(listed.key);
-              if (raw != null) found.push({ key: listed.key, fy, raw, storageKey: listed.key });
-            }
-          }
-          // A concurrent commit may have removed keys we just tried to read.
-          if (await this.kv.get(primaryKey) !== primary) continue;
-          if (active) throw new Error(`Saved details for FY ${fy} are incomplete.`);
-          return found;
+        const found: FoundShard[] = [];
+        for (let part = 1; ; part++) {
+          const key = KEYS.shard(fy, part);
+          const raw = await this.kv.get(key);
+          if (raw == null) break;
+          found.push({ key, fy, raw });
         }
+        // Parts the index lists past a gap (sync can deliver part 2 before part 1).
+        for (const listed of index.shards) {
+          if (listed.fy !== fy || !isShardKeyFor(listed.key, fy) || found.some((f) => f.key === listed.key)) continue;
+          const raw = await this.kv.get(listed.key);
+          if (raw != null) found.push({ key: listed.key, fy, raw });
+        }
+        return found;
       }),
     );
     return perYear.flat();
@@ -295,42 +264,25 @@ export class AnnotationStore {
     }
 
     const index = await this.readIndex();
-    const primaryKey = KEYS.shard(fy);
-    const oldKeys = (await this.findShards(fy)).map((sh) => sh.storageKey);
-    const generation = globalThis.crypto.randomUUID();
-    const staged: string[] = [];
+    const oldKeys = (await this.findShards(fy)).map((sh) => sh.key);
     const written: StorageIndex['shards'] = [];
-    const nextIndex = () => ({
+    const isEmpty = Object.keys(map).length === 0;
+    if (!isEmpty) {
+      for (let i = 0; i < parts.length; i++) {
+        const key = KEYS.shard(fy, i + 1);
+        const json = JSON.stringify(parts[i]);
+        await this.kv.set(key, json);
+        written.push({ key, fy, bytes: byteLength(json) });
+      }
+    }
+    // Write the index before deleting stale parts so a failure never leaves the index
+    // pointing at missing keys.
+    const next: StorageIndex = {
       version: 1,
       shards: [...index.shards.filter((s) => s.fy !== fy), ...written].sort((a, b) => a.key.localeCompare(b.key)),
-    });
-    try {
-      if (Object.keys(map).length > 0) {
-        for (let i = 0; i < parts.length; i++) {
-          const key = stagedShard(fy, generation, i + 1);
-          const json = JSON.stringify(parts[i]);
-          staged.push(key);
-          await this.kv.set(key, json);
-          written.push({ key: KEYS.shard(fy, i + 1), fy, bytes: byteLength(json) });
-        }
-      }
-      // Keep hints needed to read the old generation (including legacy parts
-      // past a gap) until the primary key switches over.
-      const next = nextIndex();
-      const retained = index.shards.filter((s) => s.fy === fy && !written.some((w) => w.key === s.key));
-      await this.kv.set(KEYS.index, JSON.stringify({ ...next, shards: [...next.shards, ...retained] }));
-      await this.kv.set(primaryKey, JSON.stringify({ generation, parts: staged.length } satisfies ShardGeneration));
-      if (retained.length > 0) await this.kv.set(KEYS.index, JSON.stringify(next)).catch(() => undefined);
-    } catch (error) {
-      await this.deleteShards(staged);
-      throw error;
-    }
-    // Old shards can be cleaned up without turning a successful commit into a failed save.
-    await this.deleteShards(oldKeys.filter((key) => key !== primaryKey));
-  }
-
-  private async deleteShards(keys: string[]): Promise<void> {
-    for (const key of keys) await this.kv.delete(key).catch(() => undefined);
+    };
+    await this.kv.set(KEYS.index, JSON.stringify(next));
+    for (const key of oldKeys) if (!written.some((w) => w.key === key)) await this.kv.delete(key);
   }
 
   async loadSettings(): Promise<Settings | undefined> {
@@ -435,7 +387,7 @@ export class AnnotationStore {
   /** Every key this add-on owns, for backup (storage has no key listing). */
   async allKeys(): Promise<string[]> {
     const shards = await this.findShards();
-    return [...new Set([KEYS.settings, KEYS.index, KEYS.assetDefaults, KEYS.ack, ...shards.flatMap((sh) => [KEYS.shard(sh.fy), sh.storageKey])])];
+    return [KEYS.settings, KEYS.index, KEYS.assetDefaults, KEYS.ack, ...shards.map((sh) => sh.key)];
   }
 }
 
