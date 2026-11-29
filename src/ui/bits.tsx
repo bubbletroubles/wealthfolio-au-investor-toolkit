@@ -1,5 +1,18 @@
-import { Alert, AlertDescription, Badge } from '@wealthfolio/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Badge,
+  Button,
+} from '@wealthfolio/ui';
+import { useState } from 'react';
 import type { Status } from '../engine';
+import type { Acknowledgement } from '../store/annotations';
 
 const STATUS_LABEL: Record<Status, string> = {
   confirmed: 'Confirmed',
@@ -25,15 +38,57 @@ export function Money({ value }: { value: number }) {
 
 export const formatUnits = (u: number) => u.toLocaleString('en-AU', { maximumFractionDigits: 6 });
 
-/** Shown on every page that reports figures (CLAUDE.md, "Not tax advice"). */
-export function DisclaimerBanner() {
+/**
+ * Shown on every page that reports figures (CLAUDE.md, "Not tax advice"). "Full
+ * notice" opens the notice the user accepted, word for word, with when they did.
+ */
+export function DisclaimerBanner({ ack }: { ack: Acknowledgement | undefined }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Alert variant="warning">
-      <AlertDescription>
-        A calculation aid, not tax advice. Check every figure against your statements and a registered tax agent before
-        you lodge.
-      </AlertDescription>
-    </Alert>
+    <>
+      <Alert variant="warning">
+        <AlertDescription>
+          Not tax or financial advice. Check every figure against your statements and a registered tax agent before you
+          lodge. ·{' '}
+          <Button variant="link" size="xs" className="h-auto p-0" onClick={() => setOpen(true)}>
+            Full notice
+          </Button>
+        </AlertDescription>
+      </Alert>
+      {open && <DisclaimerNoticeDialog ack={ack} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** Title of the notice, the same in the first-run dialog and when reopened. */
+export const DISCLAIMER_TITLE = 'Before you start: not tax advice';
+
+/** "29 Nov 2026", in the user's local time. */
+const acceptedDate = (iso: string) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** The notice as accepted, reopened from the banner, with the acceptance line. */
+function DisclaimerNoticeDialog({ ack, onClose }: { ack: Acknowledgement | undefined; onClose: () => void }) {
+  return (
+    <AlertDialog open onOpenChange={(o) => !o && onClose()}>
+      <AlertDialogContent className="sm:max-w-2xl lg:max-w-3xl">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{DISCLAIMER_TITLE}</AlertDialogTitle>
+          <AlertDialogDescription render={<div className="space-y-2 text-left" />}>
+            <DisclaimerParagraphs />
+            <p className="text-muted-foreground pt-2 text-xs">
+              {ack
+                ? `You accepted this on ${acceptedDate(ack.acceptedAt)} (notice v${ack.textVersion}).`
+                : 'You haven’t accepted this notice yet.'}
+            </p>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Close
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

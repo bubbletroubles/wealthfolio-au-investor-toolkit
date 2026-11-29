@@ -7,7 +7,7 @@ import { addTaxpayer, assignAccount, defaultSettings } from '../engine';
 import { act as activity, divAnn } from '../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../store/annotations';
-import { DISCLAIMER_VERSION } from './bits';
+import { DISCLAIMER_TITLE, DISCLAIMER_VERSION, DisclaimerParagraphs } from './bits';
 import { forgetRecentlyCreated } from './AmitDraftButton';
 import { App } from './App';
 
@@ -53,6 +53,29 @@ if (!window.matchMedia) {
 afterEach(() => {
   cleanup();
   forgetRecentlyCreated();
+});
+
+describe('disclaimer banner (design spec, "Disclaimer placement"; CLAUDE.md, "Not tax advice")', () => {
+  it('reads "Not tax or financial advice" and links to the full notice', async () => {
+    await renderApp();
+    expect(screen.getByText(/^Not tax or financial advice\. Check every figure against your statements and a registered tax agent before you lodge\./)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Full notice' })).toBeTruthy();
+  });
+
+  it('Full notice opens the accepted notice word for word, with when it was accepted and its version', async () => {
+    await renderApp();
+    fireEvent.click(screen.getByRole('button', { name: 'Full notice' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain(DISCLAIMER_TITLE);
+    // The same text the first-run dialog shows (both render DisclaimerParagraphs).
+    const { container } = render(<DisclaimerParagraphs />);
+    expect(dialog.textContent).toContain(container.textContent!);
+    // Accepted 2026-01-01T00:00:00Z in renderApp; shown in local time as "1 Jan 2026".
+    const date = new Date('2026-01-01T00:00:00Z').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+    expect(dialog.textContent).toContain(`You accepted this on ${date} (notice v${DISCLAIMER_VERSION}).`);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
 });
 
 describe('Statement editor navigation', () => {
