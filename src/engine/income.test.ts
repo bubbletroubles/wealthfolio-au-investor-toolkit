@@ -37,7 +37,7 @@ describe('financial year attribution (design spec; ITAA 1936 s 97, ITAA 1997 s 2
     const r = attributeFy(act({ type: 'DIVIDEND', date: '2026-10-16' }), 'etf_amit', { recordDate: '2026-10-02' });
     expect(r).toMatchObject({ fy: 2027, status: 'estimated' });
   });
-  it('no dates, paid late in July (Vanguard pays 16–20 July): previous year, Estimated', () => {
+  it('no dates, paid late in July (Vanguard pays 16-20 July): previous year, Estimated', () => {
     expect(attributeFy(act({ type: 'DIVIDEND', date: '2026-07-20' }), 'etf_amit', undefined)).toMatchObject({
       fy: 2026,
       status: 'estimated',

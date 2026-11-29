@@ -42,7 +42,7 @@ export const DISCLAIMER_VERSION = 3;
 
 /** Full text: first-run dialog and Settings (design spec, "Disclaimer placement"). */
 /** When the tax rules in the add-on were last reviewed, and for which financial year (shown in the disclaimer). */
-export const RULES_REVIEWED = { date: '29 November 2026', fy: '2025–26' } as const;
+export const RULES_REVIEWED = { date: 'November 2026', fy: '2025-26' } as const;
 
 /** The disclaimer (first-run dialog and Settings), with statuses shown as chips. */
 export function DisclaimerParagraphs() {

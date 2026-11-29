@@ -46,7 +46,7 @@ export function addYears(date: IsoDate, years: number): IsoDate {
 }
 
 /**
- * Financial year a date falls in, named by the year it ends: 1 Jul 2025 – 30 Jun 2026 → 2026.
+ * Financial year a date falls in, named by the year it ends: 1 Jul 2025 - 30 Jun 2026 → 2026.
  * `startMonthDay` follows Wealthfolio's `taxYearStart` setting (MM-DD), default 07-01.
  */
 export function fyOf(date: IsoDate, startMonthDay = '07-01'): number {
@@ -56,7 +56,7 @@ export function fyOf(date: IsoDate, startMonthDay = '07-01'): number {
   return monthDay >= startMonthDay ? y + 1 : y;
 }
 
-/** First and last day of a financial year (default 1 Jul – 30 Jun). */
+/** First and last day of a financial year (default 1 Jul - 30 Jun). */
 export function fyRange(fy: number, startMonthDay = '07-01'): { start: IsoDate; end: IsoDate } {
   const startYear = startMonthDay === '01-01' ? fy : fy - 1;
   const start = `${startYear}-${startMonthDay}`;

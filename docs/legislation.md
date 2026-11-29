@@ -23,8 +23,8 @@ Status as at 28 November 2026. Links only; downloaded copies belong in `private/
 | Source | Use |
 | --- | --- |
 | Explanatory Memorandum, Tax Reform No. 1 Bills | Worked examples for golden tests (Jasper, Otis, XYZ trust, JTS Trust, Asher); indexation quarter rule |
-| Bills Digest No. 67, 2025–26 (Tax Reform No. 1) | Overview; super funds excluded from indexation |
-| Bills Digest No. 24, 2026–27 (Tax Reform No. 3) | Schedule 4 summary (AMITs, residency, exemptions) — [APH](https://www.aph.gov.au/Parliamentary_Business/Bills_Legislation/bd/bd2627/27bd024) |
+| Bills Digest No. 67, 2025-26 (Tax Reform No. 1) | Overview; super funds excluded from indexation |
+| Bills Digest No. 24, 2026-27 (Tax Reform No. 3) | Schedule 4 summary (AMITs, residency, exemptions) — [APH](https://www.aph.gov.au/Parliamentary_Business/Bills_Legislation/bd/bd2627/27bd024) |
 | Treasury explanatory material, apportioning method | Scope (listed shares excluded) and formula |
 
 ## Key sections (ITAA 1997)

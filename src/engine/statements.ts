@@ -254,7 +254,7 @@ export function amitDraftsNeeded(
       currency,
       side,
       comment:
-        'AMIT cost base net amount – ' +
+        'AMIT cost base net amount - ' +
         (side === 'excess' ? 'excess (reduce cost base)' : 'shortfall (increase cost base)') +
         ', from the ' + fyText + ' annual tax statement. Created by AU Tax Tracker.',
     });

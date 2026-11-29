@@ -289,7 +289,7 @@ export function StatementEditor(props: Props) {
             <CardContent>
               <div>
                 {money('discounted', 'Discounted capital gains', 'Add up every “Discounted capital gains” line.')}
-                {money('otherMethod', 'Capital gains – other method', 'Add up every “other method” line.')}
+                {money('otherMethod', 'Capital gains - other method', 'Add up every “other method” line.')}
                 {money('amitGrossUp', 'AMIT CGT gross up amount', 'Leave blank if your statement has no such line.')}
               </div>
             </CardContent>
@@ -301,10 +301,10 @@ export function StatementEditor(props: Props) {
             </CardHeader>
             <CardContent>
               {money('nane', 'Non-assessable non-exempt amount')}
-              {money('gross', 'Gross Amount – Cash Distribution column')}
-              {money('attributionTotal', 'Gross Amount – Attribution column', 'Optional. Helps find a mistyped figure if the checks don’t add up.')}
-              {money('excess', 'AMIT cost base net amount – excess', 'Reduces the cost base.')}
-              {money('shortfall', 'AMIT cost base net amount – shortfall', 'Increases the cost base.')}
+              {money('gross', 'Gross Amount - Cash Distribution column')}
+              {money('attributionTotal', 'Gross Amount - Attribution column', 'Optional. Helps find a mistyped figure if the checks don’t add up.')}
+              {money('excess', 'AMIT cost base net amount - excess', 'Reduces the cost base.')}
+              {money('shortfall', 'AMIT cost base net amount - shortfall', 'Increases the cost base.')}
               {money('tfnWithheld', 'Less TFN amounts withheld')}
               {money('nonResidentWithheld', 'Less non-resident withholding tax', 'Add both lines if there are two.')}
               {money('net', 'Net Cash Distribution')}

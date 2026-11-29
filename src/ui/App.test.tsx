@@ -69,7 +69,7 @@ describe('Statement editor navigation', () => {
     type(/^20E/, '40');
     type(/^20O/, '4');
     type(/^Discounted capital gains/, '30');
-    type(/^Capital gains – other method/, '10');
+    type(/^Capital gains - other method/, '10');
     type(/^AMIT CGT gross up amount/, '30');
     type(/^Non-assessable non-exempt amount/, '5');
     type(/Cash Distribution column/, '200');

@@ -4,7 +4,7 @@ _Last updated 28 November 2026 · Status: Phase 0 spike and core engine built (s
 
 ## Overview
 
-AU Tax Tracker is a Wealthfolio add-on that turns the transactions already in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, trust distribution components, and figures by tax return label for each financial year (1 Jul – 30 Jun).
+AU Tax Tracker is a Wealthfolio add-on that turns the transactions already in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, trust distribution components, and figures by tax return label for each financial year (1 Jul - 30 Jun).
 
 **Principles**
 
@@ -94,7 +94,7 @@ Checked against a real AUD account holding an ASX ETF with DRP, via the Wealthfo
 - **VOID rows are returned** by the activities API, as expected; only POSTED rows are used.
 - **An ETF is reported as `instrumentType` `EQUITY`**, so the add-on cannot tell an ETF (trust) from a company share by itself. Per-asset `AssetDefaults.structure` is required; until it is set, payments are Needs review with "Set whether this holding is a company share, ETF or managed fund".
 - **The activity `tax` field is used for TFN withholding** on AU distributions ("TFN not quoted withholding"), not only foreign tax. Its meaning now comes from `taxFieldMeans` (see Franking credits and dividends).
-- **Vanguard's June-quarter distributions have early-July record dates and are paid 16–20 July.** This led to attributing trust distributions by distribution period end rather than record date (see Financial year attribution).
+- **Vanguard's June-quarter distributions have early-July record dates and are paid 16-20 July.** This led to attributing trust distributions by distribution period end rather than record date (see Financial year attribution).
 
 ## Architecture
 
@@ -458,13 +458,13 @@ The changes are law: the [Treasury Laws Amendment (Tax Reform No. 1) Act 2026](h
 **Entities**
 
 - Individuals and trusts, including partnership shares: new rules. Foreign and temporary residents: no indexation.
-- SMSFs: keep the 33⅓% discount with no end date (s 115-100(b)). Complying super funds, companies, life insurers and foreign or temporary residents are outside the new indexation regime (Bills Digest No. 67, 2025–26), so for SMSFs nothing changes.
+- SMSFs: keep the 33⅓% discount with no end date (s 115-100(b)). Complying super funds, companies, life insurers and foreign or temporary residents are outside the new indexation regime (Bills Digest No. 67, 2025-26), so for SMSFs nothing changes.
 - Companies: no discount now, no indexation added; unchanged.
 
 **Trusts and ETFs**
 
 - Capital gains distributed by a trust arrive already indexed by the trustee, so an individual beneficiary does not re-index; a company beneficiary reverses the indexation (s 115-215, s 115-225(4); EM JTS Trust example). Trustees must give each beneficiary a statement categorising every gain as non-residential, residential, deferred non-residential or deferred residential (s 115-235), in a form the ATO has not yet published. The EM says this does not duplicate existing MIT reporting, so ETF AMMA statements are expected to carry the gain classes.
-- AMMA statements from FY 2027/28 will therefore carry these categories, so DistributionAnnotation capital gains get a category for each amount. The Tax Reform No. 3 Bill (Schedule 4; passed both Houses 26 Nov 2026, awaiting assent) extends the rules to attribution managed investment trusts (AMITs, which most ETFs are): capital gains an AMIT attributes to members under s 276-80 count toward the member's 30% minimum tax, and a trust may choose not to index where no beneficiary is entitled to indexation (new s 110-36A). It also exempts gains of testamentary trusts, deceased estates, special disability trusts and, in some cases, minors from the minimum tax, and pro-rates discount and indexation by days resident for part-year residents (Bills Digest No. 24, 2026–27).
+- AMMA statements from FY 2027/28 will therefore carry these categories, so DistributionAnnotation capital gains get a category for each amount. The Tax Reform No. 3 Bill (Schedule 4; passed both Houses 26 Nov 2026, awaiting assent) extends the rules to attribution managed investment trusts (AMITs, which most ETFs are): capital gains an AMIT attributes to members under s 276-80 count toward the member's 30% minimum tax, and a trust may choose not to index where no beneficiary is entitled to indexation (new s 110-36A). It also exempts gains of testamentary trusts, deceased estates, special disability trusts and, in some cases, minors from the minimum tax, and pro-rates discount and indexation by days resident for part-year residents (Bills Digest No. 24, 2026-27).
 
 **Pre-1999 indexation:** the frozen indexation for assets acquired before 21 September 1999 applies only to sales before 1 July 2027.
 

@@ -1,6 +1,6 @@
 # AU Tax Tracker for Wealthfolio
 
-A Wealthfolio add-on (TypeScript/React, `@wealthfolio/addon-sdk`) that turns the transactions in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, AMMA trust distribution components, and myTax label totals per financial year (1 Jul – 30 Jun), including the CGT changes from 1 July 2027.
+A Wealthfolio add-on (TypeScript/React, `@wealthfolio/addon-sdk`) that turns the transactions in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, AMMA trust distribution components, and myTax label totals per financial year (1 Jul - 30 Jun), including the CGT changes from 1 July 2027.
 
 Full design: [docs/design-spec.md](docs/design-spec.md). Legislation and sources: [docs/legislation.md](docs/legislation.md). Read the relevant spec section before changing behaviour, and update the spec when a decision changes.
 
@@ -25,6 +25,8 @@ Full design: [docs/design-spec.md](docs/design-spec.md). Legislation and sources
 ## UI conventions
 
 The add-on ships no CSS: it uses the Tailwind classes Wealthfolio compiles from its own source. Use only classes the host already uses (check `apps/frontend/src` in the Wealthfolio checkout); arbitrary values like `grid-cols-[1fr_9rem]` silently do nothing. Use `@wealthfolio/ui` components and native elements.
+
+Use a plain hyphen (-), never an en dash (–), in UI text, code and docs, including ranges such as 2025-26.
 
 When a status (Confirmed, Estimated, Needs review) appears in a sentence of UI text, render it with `<StatusChip status="…" />` from `src/ui/bits.tsx`, never as plain words, so it reads as the same status shown on figures.
 
