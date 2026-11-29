@@ -67,7 +67,8 @@ export interface StatementResult {
   checks: StatementCheck[];
   /** A linked payment changed or was deleted since the statement was saved. */
   paymentsChanged: boolean;
-  amitPosted: { excess: boolean; shortfall: boolean };
+  /** latestDate: when the matched adjustment is dated (a sale before it used the old cost base). */
+  amitPosted: { excess: boolean; shortfall: boolean; latestDate?: string };
   /** A matching DRAFT activity exists in Wealthfolio, waiting to be posted. */
   amitDrafted: { excess: boolean; shortfall: boolean };
   /** Draft activities still to create for the AMIT cost base net amount. */
@@ -146,17 +147,20 @@ export function computeTax(input: ComputeInput): ComputeResult {
 
   // A sale after a statement's year uses the wrong cost base until its AMIT
   // adjustment is posted in Wealthfolio (design spec, "States").
-  const unposted = statements.filter((st) => !st.amitPosted.excess || !st.amitPosted.shortfall);
+  // A sale dated before the posted adjustment's own date also used the old cost base.
   const disposals = parcelResult.disposals.map((d): Disposal => {
-    const st = unposted.find(
-      (u) =>
-        u.statement.accountId === d.accountId &&
-        u.statement.assetId === d.assetId &&
-        d.disposed > fyRange(u.statement.fy, fyStart).end,
-    );
-    if (!st) return d;
-    const note = 'AMIT cost base change from the ' + fyLabel(st.statement.fy) + ' statement is not posted in Wealthfolio.';
-    return { ...d, status: 'needs_review', notes: [...d.notes, note] };
+    for (const u of statements) {
+      if (u.statement.accountId !== d.accountId || u.statement.assetId !== d.assetId) continue;
+      if (d.disposed <= fyRange(u.statement.fy, fyStart).end) continue;
+      const posted = u.amitPosted.excess && u.amitPosted.shortfall;
+      const before = posted && u.amitPosted.latestDate != null && d.disposed < u.amitPosted.latestDate;
+      if (posted && !before) continue;
+      const note = posted
+        ? 'Sold before the AMIT cost base change from the ' + fyLabel(u.statement.fy) + ' statement, which is dated ' + u.amitPosted.latestDate + ' in Wealthfolio: date it on or before the sale.'
+        : 'AMIT cost base change from the ' + fyLabel(u.statement.fy) + ' statement is not posted in Wealthfolio.';
+      return { ...d, status: 'needs_review', notes: [...d.notes, note] };
+    }
+    return d;
   });
 
   const income = activities.filter(isIncomeDividend).map((a) => {
@@ -188,6 +192,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
   }
 
   const interest = activities.filter((a) => a.type === 'INTEREST');
+  const interestIds = new Set(interest.map((a) => a.id));
 
   // Group everything by taxpayer and FY.
   type Bucket = {
@@ -246,10 +251,23 @@ export function computeTax(input: ComputeInput): ComputeResult {
         date: i.date,
         amountAud: roundCents(Math.abs(i.amount ?? 0)),
         tfnWithheldAud: roundCents(Math.abs(i.tax ?? 0)),
+        // Amounts are used as entered; foreign currency conversion is not supported yet.
+        status: (i.currency && i.currency !== 'AUD' ? 'needs_review' : 'confirmed') as Status,
       }));
-      const labels = buildLabels(cgt, incomeLines, interestLines, b.statements);
+      const interestIssues: Issue[] = b.interest
+        .filter((i) => i.currency && i.currency !== 'AUD')
+        .map((i) => ({
+          code: 'non_aud_currency' as const,
+          activityId: i.id,
+          accountId: i.accountId,
+          fy,
+          message: `Interest in ${i.currency}: foreign currency conversion is not supported yet, so the amount is used as entered.`,
+        }));
+      const trustCreditStatus = trustFrankingStatus(b.income, b.statements, settings, tpId, fy);
+      const labels = buildLabels(cgt, incomeLines, interestLines, b.statements, trustCreditStatus);
       const issues = [
         ...b.issues,
+        ...interestIssues,
         ...b.income.flatMap((i) => i.issues),
         ...integrity.issues.filter((iss) => b.income.some((i) => i.activityId === iss.activityId)),
         ...parcelResult.issues.filter((iss) => b.disposals.some((d) => d.activityId === iss.activityId)),
@@ -276,6 +294,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     ...missing.values(),
     ...parcelResult.issues,
     ...income.flatMap((i) => i.issues),
+    ...years.flatMap((y) => y.issues.filter((i) => i.code === 'non_aud_currency' && interestIds.has(i.activityId ?? ''))),
   ];
   return { parcels: parcelResult.parcels, years, statements, issues: dedupeIssues(allIssues), integrity };
 }
@@ -327,7 +346,9 @@ function evaluateStatements(
           ...ref,
           message:
             title +
-            (amitDrafts.length === 0
+            (v2(s.amit.excess) > 0 && v2(s.amit.shortfall) > 0
+              ? 'it shows both an AMIT excess and a shortfall. A statement has one or the other: correct the figures before the cost base change can be added.'
+              : amitDrafts.length === 0
               ? 'its AMIT cost base change is drafted in Wealthfolio. Approve the draft in Activities to post it.'
               : 'its AMIT cost base change is not in Wealthfolio yet, so later sales use the wrong cost base.'),
         });
@@ -400,11 +421,35 @@ function applyFrankingRules(
   });
 }
 
+/**
+ * Status of trust franking credits (13Q): the same eligibility rules as company
+ * credits. Above the $5,000 small shareholder threshold (former ITAA 1936
+ * s 160APHT, applied by ITAA 1997 s 207-145) the 45-day holding period test
+ * applies, which is not checked yet; with related payments undeclared the
+ * credit can't be confirmed either.
+ */
+function trustFrankingStatus(
+  items: IncomeItem[],
+  statements: StatementResult[],
+  settings: Settings | undefined,
+  taxpayerId: string,
+  fy: number,
+): Status | undefined {
+  const credits13Q = statements.reduce((t, st) => t + (st.statement.labels['13Q'] ?? 0), 0);
+  if (credits13Q === 0) return undefined;
+  const totalCredits =
+    items.filter((i) => !isTrustStructure(i.structure)).reduce((t, i) => t + i.frankingCreditAud, 0) + credits13Q;
+  if (totalCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD) return 'needs_review';
+  const declaration = settings?.relatedPaymentsDeclaration?.find((d) => d.taxpayerId === taxpayerId && d.fy === fy);
+  return declaration?.noneMade ? undefined : 'needs_review';
+}
+
 function buildLabels(
   cgt: NetCapitalGainResult,
   income: IncomeLine[],
-  interest: { amountAud: number; tfnWithheldAud: number }[],
+  interest: { amountAud: number; tfnWithheldAud: number; status: Status }[],
   statements: StatementResult[],
+  trustCreditStatus: Status | undefined,
 ): LabelLine[] {
   const company = income.filter((i) => !isTrustStructure(i.structure));
   const trustItems = income.filter((i) => isTrustStructure(i.structure));
@@ -424,8 +469,8 @@ function buildLabels(
   });
   const statusOf = (xs: { amountsStatus: Status }[]) => worstStatus(...xs.map((x) => x.amountsStatus));
   return [
-    line('10L', 'Gross interest', interest.reduce((t, i) => t + i.amountAud, 0), 'confirmed'),
-    line('10M', 'TFN amounts withheld from gross interest', interest.reduce((t, i) => t + i.tfnWithheldAud, 0), 'confirmed'),
+    line('10L', 'Gross interest', interest.reduce((t, i) => t + i.amountAud, 0), worstStatus(...interest.map((i) => i.status))),
+    line('10M', 'TFN amounts withheld from gross interest', interest.reduce((t, i) => t + i.tfnWithheldAud, 0), worstStatus(...interest.map((i) => i.status))),
     line('11S', 'Unfranked amount', company.reduce((t, i) => t + i.unfrankedAud, 0), statusOf(company)),
     line('11T', 'Franked amount', company.reduce((t, i) => t + i.frankedAud, 0), statusOf(company)),
     line(
@@ -440,14 +485,15 @@ function buildLabels(
           // Partnerships and trusts, item 13 (AMMA Part A).
           line('13U', 'Share of net income from trusts (non-primary production)', fromStatements('13U'), trustStatus),
           line('13C', 'Franked distributions from trusts', fromStatements('13C'), trustStatus),
-          line('13Q', 'Share of franking credits from franked dividends', fromStatements('13Q'), trustStatus),
+          line('13Q', 'Share of franking credits from franked dividends', fromStatements('13Q'), worstStatus(trustStatus, trustCreditStatus)),
           line('13R', 'Share of credit for TFN amounts withheld', fromStatements('13R'), trustStatus),
           line('13A', 'Share of credit for foreign resident withholding', fromStatements('13A'), trustStatus),
         ]
       : []),
-    line('18H', 'Total current year capital gains', cgt.totalCurrentYearGains, cgt.status),
-    line('18A', 'Net capital gain', cgt.netCapitalGain, cgt.status),
-    line('18V', 'Net capital losses carried forward to later income years', cgt.lossesCarriedForward, cgt.status),
+    // Trust capital gains come from the statements, so a missing one leaves these in review.
+    line('18H', 'Total current year capital gains', cgt.totalCurrentYearGains, worstStatus(cgt.status, hasTrusts ? trustStatus : undefined)),
+    line('18A', 'Net capital gain', cgt.netCapitalGain, worstStatus(cgt.status, hasTrusts ? trustStatus : undefined)),
+    line('18V', 'Net capital losses carried forward to later income years', cgt.lossesCarriedForward, worstStatus(cgt.status, hasTrusts ? trustStatus : undefined)),
     ...(hasTrusts
       ? [
           // Foreign source income and foreign assets or property, item 20.
@@ -458,6 +504,8 @@ function buildLabels(
       : []),
   ];
 }
+
+const v2 = (n: number | undefined) => n ?? 0;
 
 function dedupeIssues(issues: Issue[]): Issue[] {
   const seen = new Set<string>();

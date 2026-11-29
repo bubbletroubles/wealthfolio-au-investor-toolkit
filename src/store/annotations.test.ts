@@ -163,7 +163,7 @@ describe('one copy per key across year shards (design spec, "Storage keys")', ()
   });
 });
 
-describe('storage survives a stale or broken index and failed writes (review, 29 Nov 2026)', () => {
+describe('storage survives a stale or broken index and failed writes', () => {
   it('a year missing from the index (e.g. lost in a device sync) is still found, and the next save keeps it', async () => {
     const kv = new MemoryStore();
     const store = new AnnotationStore(kv);
@@ -219,5 +219,23 @@ describe('storage survives a stale or broken index and failed writes (review, 29
     await store.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' });
     await Promise.all([store.updateAssetDefaults('CO', { registry: 'computershare' }), store.updateAssetDefaults('CO', { frankingPct: 1 })]);
     expect((await store.loadAssetDefaults())[0]).toMatchObject({ registry: 'computershare', frankingPct: 1 });
+  });
+});
+
+describe('backup validation and shard discovery', () => {
+  const file = (values: Record<string, unknown>) => JSON.stringify({ format: 'au-tax-tracker-backup', version: 1, values });
+
+  it('a backup with a damaged record is refused before anything is overwritten', () => {
+    expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'dividend:x': null } }))).toThrow(/damaged record/);
+    expect(() => parseBackup(file({ [KEYS.settings]: { taxpayers: 'x' } }))).toThrow(/damaged/);
+    expect(() => parseBackup(file({ [KEYS.assetDefaults]: { CBA: null } }))).toThrow(/damaged record/);
+  });
+
+  it('a part the index lists is read even when an earlier part is missing (sync order)', async () => {
+    const kv = new MemoryStore();
+    const store = new AnnotationStore(kv);
+    await kv.set(KEYS.shard(2026, 2), JSON.stringify({ 'dividend:b': divAnn('b') }));
+    await kv.set(KEYS.index, JSON.stringify({ version: 1, shards: [{ key: KEYS.shard(2026, 2), fy: 2026, bytes: 10 }] }));
+    expect((await store.loadAll()).map((a) => ('activityId' in a ? a.activityId : ''))).toEqual(['b']);
   });
 });

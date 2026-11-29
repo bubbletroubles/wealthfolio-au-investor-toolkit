@@ -236,3 +236,62 @@ describe('post-1 July 2027 sales (design spec Phasing: gated until Phase 2)', ()
     expect(r.issues.map((i) => i.code)).toContain('post_2027_rules_required');
   });
 });
+
+describe('transfers: units leave on the transfer-out date (Wealthfolio R2.4; s 104-10 no CGT event)', () => {
+  it('a sale in the source account between transfer out and in uses the parcels left behind', () => {
+    const r = buildParcels({
+      activities: [
+        buy('2019-01-10', 100, 10, { accountId: 'A' }),
+        buy('2024-01-10', 100, 20, { accountId: 'A' }),
+        act({ type: 'TRANSFER_OUT', date: '2025-07-01', accountId: 'A', quantity: 100 }),
+        sell('2025-07-03', 100, 30, { accountId: 'A' }),
+        act({ type: 'TRANSFER_IN', date: '2025-07-05', accountId: 'B', quantity: 100 }),
+      ],
+    });
+    // FIFO: the 2019 parcel left on 1 July, so the sale uses the 2024 parcel.
+    expect(r.disposals[0]!.acquired).toBe('2024-01-10');
+    expect(r.parcels.find((p) => p.accountId === 'B')?.acquired).toBe('2019-01-10');
+  });
+});
+
+describe('parcels: same-day transfers, unknown cost, parcel picks', () => {
+  it('units transferred in can be sold the same day in the destination account', () => {
+    const r = buildParcels({
+      activities: [
+        buy('2020-01-10', 10, 10, { accountId: 'A' }),
+        act({ type: 'TRANSFER_OUT', date: '2025-03-01', accountId: 'A', quantity: 10 }),
+        act({ type: 'TRANSFER_IN', date: '2025-03-01', accountId: 'B', quantity: 10 }),
+        sell('2025-03-01', 10, 20, { accountId: 'B' }),
+      ],
+    });
+    expect(r.disposals).toHaveLength(1);
+    expect(r.disposals[0]!.costBase).toBeCloseTo(100);
+    expect(r.parcels.filter((p) => p.units > 0)).toHaveLength(0);
+  });
+
+  it('a buy with no price or amount has an unknown cost base, not a Confirmed zero', () => {
+    const r = buildParcels({ activities: [act({ type: 'BUY', date: '2024-01-10', quantity: 10 }), sell('2025-03-01', 10, 20)] });
+    expect(r.issues.some((i) => i.code === 'cost_base_unknown')).toBe(true);
+    expect(r.disposals[0]!.status).toBe('needs_review');
+  });
+
+  it('two picks from one parcel cannot take more than it holds (falls back to FIFO, Needs review)', () => {
+    const b1 = buy('2023-01-10', 60, 10, { id: 'b1' });
+    const b2 = buy('2024-01-10', 60, 20, { id: 'b2' });
+    const s = sell('2025-06-10', 120, 15, { id: 's1' });
+    const selection: ParcelSelection = {
+      kind: 'parcel_selection',
+      activityId: 's1',
+      fingerprint: 'x',
+      status: 'confirmed',
+      updatedAt: '',
+      picks: [
+        { parcelId: 'p_b1', units: 60 },
+        { parcelId: 'p_b1', units: 60 },
+      ],
+    };
+    const r = buildParcels({ activities: [b1, b2, s], parcelSelections: [selection] });
+    expect(r.disposals.every((d) => Number.isFinite(d.costBase))).toBe(true);
+    expect(r.issues.some((i) => i.code === 'bad_parcel_selection')).toBe(true);
+  });
+});

@@ -11,7 +11,7 @@ Full design: [docs/design-spec.md](docs/design-spec.md). Legislation and sources
 - **The tax engine (`src/engine/`) has no SDK imports.** Pure functions, unit tested. Only `src/sdk/` talks to the SDK.
 - **Every tax rule cites its source** (ITAA 1997 section, EM paragraph or ATO guide) in a code comment and a test name.
 - **Every figure carries a status**: confirmed, estimated or needs_review.
-- **Saved details that depend on an activity carry its fingerprint.** If the fingerprint no longer matches, whatever reads those details is Needs review, for every kind of detail. Any activity field a calculation reads must be in the fingerprint; adding one bumps the fingerprint version (`src/engine/fingerprint.ts`) so old details are compared on the old fields.
+- **Saved details that depend on an activity carry its fingerprint.** If the fingerprint no longer matches, whatever reads those details is Needs review, for every kind of detail. Any activity field a calculation reads must be in the fingerprint (`src/engine/fingerprint.ts`). The add-on is unreleased, so the fingerprint is changed in place; once released, a change needs a versioned comparison so existing saved details aren't all flagged.
 - **Matching is one-to-one.** A Wealthfolio activity matched to something the add-on saved (a payment to a statement, an adjustment to a statement) counts for one of them only.
 - **Only `status === 'POSTED'` activities count.** Dates from the SDK arrive as ISO strings.
 - **Parcels are matched FIFO per account**, with per-sale parcel selection. Never pool across accounts.
@@ -40,7 +40,7 @@ pnpm (esbuild's build script is allowed in `pnpm-workspace.yaml`).
 
 - Dev server: `pnpm dev:server` (Wealthfolio add-on developer mode; `pnpm dev` rebuilds on change)
 - Local dev host (Windows): `pnpm dev:host` (`scripts/dev-host.ps1`; reuses the debug build from `pnpm tauri dev` in the Wealthfolio checkout)
-- Tests: `pnpm test` (Vitest; `src/**/*.test.ts`)
+- Tests: `pnpm test` (Vitest; `src/**/*.test.ts` and `*.test.tsx`; screens in jsdom). Tests are organised by feature: a test goes in the file for the area it covers, named for the behaviour, never in a file per review or PR
 - Type check: `pnpm type-check`
 - Package add-on zip: `pnpm bundle` → `dist/au-tax-tracker-wealthfolio-<version>.zip` (versions in `package.json` and `manifest.json` must match)
 

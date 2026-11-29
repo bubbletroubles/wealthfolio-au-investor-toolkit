@@ -21,7 +21,7 @@ import {
 } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { Money, StatusChip } from './bits';
-import { amountText, Field, NativeSelect, parseAmount } from './forms';
+import { amountText, Field, NativeSelect, parseAmount, amountOk } from './forms';
 
 /** Scroll the nearest scrolling ancestor (overflow auto/scroll only) back to the top. */
 function scrollToTop(el: HTMLElement | null) {
@@ -182,6 +182,8 @@ export function StatementEditor(props: Props) {
   const checks = useMemo(() => checkStatement(draft, selectedPayments), [draft, selectedPayments]);
   const allOk = checks.length > 0 && checks.every((c) => c.ok);
   const suspects = useMemo(() => suspectFields(checks), [checks]);
+  // Typed text that isn't a number of zero or more: never saved, never silently dropped.
+  const invalid = Object.keys(amounts).filter((k) => !amountOk(amounts[k] ?? ''));
   const suspect = (k: string) => hasFigures && suspects.has(k as StatementField);
   const hasFigures = Object.keys(draft.labels).length > 0;
 
@@ -228,8 +230,8 @@ export function StatementEditor(props: Props) {
       inputMode="decimal"
       autoComplete="off"
       placeholder="0.00"
-      aria-invalid={suspect(k) || undefined}
-      className={suspect(k) ? 'border-destructive text-right tabular-nums' : 'text-right tabular-nums'}
+      aria-invalid={suspect(k) || invalid.includes(k) || undefined}
+      className={suspect(k) || invalid.includes(k) ? 'border-destructive text-right tabular-nums' : 'text-right tabular-nums'}
       value={amounts[k] ?? ''}
       onChange={set(k)}
     />
@@ -390,6 +392,9 @@ export function StatementEditor(props: Props) {
             </CardContent>
           </Card>
 
+          {invalid.length > 0 && (
+            <p className="text-destructive text-sm">Amounts must be numbers of zero or more. Fix the figures marked in red to save.</p>
+          )}
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
           {issuer && <p className="text-muted-foreground text-xs">Source: {nameOf(ISSUER_OPTIONS, issuer)} · Annual tax statement · {fyLabel(fy)}</p>}
           <div className="flex flex-wrap justify-between gap-2">
@@ -404,7 +409,7 @@ export function StatementEditor(props: Props) {
               <Button variant="outline" onClick={onClose}>
                 Cancel
               </Button>
-              <Button onClick={save} disabled={saving || !hasFigures}>
+              <Button onClick={save} disabled={saving || !hasFigures || invalid.length > 0}>
                 Save
               </Button>
             </div>

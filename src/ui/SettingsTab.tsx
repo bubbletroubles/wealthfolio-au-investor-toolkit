@@ -18,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from '@wealthfolio/ui';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   addTaxpayer,
   assignAccount,
@@ -93,7 +93,8 @@ let settingsQueue: Promise<unknown> = Promise.resolve();
  */
 function useSaveSettings(adapter: DataAdapter, settings: Settings, onSaved: () => void) {
   const [error, setError] = useState<string | null>(null);
-  const save = (update: (latest: Settings) => Settings): Promise<void> => {
+  /** Resolves true when saved, false (with the error shown) when not. */
+  const save = (update: (latest: Settings) => Settings): Promise<boolean> => {
     setError(null);
     const run = settingsQueue.then(async () => {
       const saved = await adapter.store.loadSettings();
@@ -101,7 +102,16 @@ function useSaveSettings(adapter: DataAdapter, settings: Settings, onSaved: () =
       await adapter.store.saveSettings(update(latest));
     });
     settingsQueue = run.catch(() => undefined);
-    return run.then(onSaved, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    return run.then(
+      () => {
+        onSaved();
+        return true;
+      },
+      (e: unknown) => {
+        setError(e instanceof Error ? e.message : String(e));
+        return false;
+      },
+    );
   };
   return { save, error };
 }
@@ -177,6 +187,8 @@ function TaxpayerRow({
   onRemove: () => void;
 }) {
   const [name, setName] = useState(taxpayer.name);
+  // A restore (or another device) can change the saved name: show that, not the old draft.
+  useEffect(() => setName(taxpayer.name), [taxpayer.name]);
   return (
     <TableRow>
       <TableCell>
@@ -464,8 +476,8 @@ function LossesCard({ adapter, settings, taxpayerId: initialTaxpayer, years, onS
           <Button
             disabled={!fy || parsed == null || parsed < 0}
             onClick={async () => {
-              await save((s) => setCarriedLoss(s, taxpayerId, Number(fy), parsed!));
-              setAmount('');
+              // Keep the amount if the save failed, so it can be retried.
+              if (await save((s) => setCarriedLoss(s, taxpayerId, Number(fy), parsed!))) setAmount('');
             }}
           >
             Save
@@ -569,7 +581,10 @@ function BackupCard({ adapter, onSaved }: Props) {
   const restore = async () => {
     if (!pending) return;
     try {
-      const { keys } = await adapter.store.importBackup(pending.text);
+      // In the settings queue, so a settings save can't interleave with the restore and undo it.
+      const run = settingsQueue.then(() => adapter.store.importBackup(pending.text));
+      settingsQueue = run.catch(() => undefined);
+      const { keys } = await run;
       setMessage({ kind: 'ok', text: `Restored ${keys} saved items from ${pending.name}.` });
       onSaved();
     } catch (e) {

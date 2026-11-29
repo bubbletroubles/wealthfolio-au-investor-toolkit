@@ -61,9 +61,11 @@ function Wait-Url([string]$Url, [string]$Name, [int]$TimeoutSec = 120) {
 }
 
 function Start-Window([string]$Title, [string]$Dir, [string]$Command) {
-  # -NoExit keeps the window open so errors stay readable.
-  $script = "`$Host.UI.RawUI.WindowTitle = '$Title'; Set-Location '$Dir'; $Command"
-  Start-Process pwsh -ArgumentList @('-NoExit', '-NoLogo', '-Command', $script) | Out-Null
+  # -NoExit keeps the window open so errors stay readable. The folder is passed as the
+  # working directory, not written into the command, so a path with a quote still works.
+  $safeTitle = $Title -replace "'", "''"
+  $script = "`$Host.UI.RawUI.WindowTitle = '$safeTitle'; $Command"
+  Start-Process pwsh -WorkingDirectory $Dir -ArgumentList @('-NoExit', '-NoLogo', '-Command', $script) | Out-Null
 }
 
 # 1. Add-on dev server

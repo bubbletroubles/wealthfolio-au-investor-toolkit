@@ -71,11 +71,29 @@ export function parseBackup(text: string): BackupFile {
   if (!b.values || typeof b.values !== 'object') throw new Error('Backup file has no values.');
   for (const [key, value] of Object.entries(b.values)) {
     if (!key.startsWith('au:v1:')) throw new Error(`Backup contains a key this add-on does not own: ${key}`);
-    if (/^au:v1:ann:/.test(key) && (value == null || typeof value !== 'object')) throw new Error(`Backup entry ${key} is damaged.`);
+    if (/^au:v1:ann:/.test(key)) {
+      if (value == null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`Backup entry ${key} is damaged.`);
+      for (const [k, rec] of Object.entries(value as Record<string, unknown>)) {
+        const r = rec as { kind?: unknown } | null;
+        if (r == null || typeof r !== 'object' || Array.isArray(r) || typeof r.kind !== 'string') {
+          throw new Error(`Backup entry ${key} has a damaged record: ${k}.`);
+        }
+      }
+    }
   }
   const isPlainObject = (v: unknown) => v != null && typeof v === 'object' && !Array.isArray(v);
   for (const key of [KEYS.settings, KEYS.assetDefaults, KEYS.ack, KEYS.index]) {
     if (key in b.values && !isPlainObject(b.values[key])) throw new Error(`Backup entry ${key} is damaged.`);
+  }
+  const settings = b.values[KEYS.settings] as { taxpayers?: unknown; accounts?: unknown } | undefined;
+  if (settings && (!Array.isArray(settings.taxpayers) || !Array.isArray(settings.accounts))) {
+    throw new Error(`Backup entry ${KEYS.settings} is damaged.`);
+  }
+  const defaults = b.values[KEYS.assetDefaults] as Record<string, unknown> | undefined;
+  if (defaults) {
+    for (const [k, d] of Object.entries(defaults)) {
+      if (d == null || typeof d !== 'object' || Array.isArray(d)) throw new Error(`Backup entry ${KEYS.assetDefaults} has a damaged record: ${k}.`);
+    }
   }
   const index = b.values[KEYS.index] as Partial<StorageIndex> | undefined;
   if (index) {
@@ -152,6 +170,12 @@ export class AnnotationStore {
           const raw = await this.kv.get(key);
           if (raw == null) break;
           found.push({ key, fy, raw });
+        }
+        // Parts the index lists past a gap (sync can deliver part 2 before part 1).
+        for (const listed of index.shards) {
+          if (listed.fy !== fy || found.some((f) => f.key === listed.key)) continue;
+          const raw = await this.kv.get(listed.key);
+          if (raw != null) found.push({ key: listed.key, fy, raw });
         }
         return found;
       }),

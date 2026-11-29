@@ -133,3 +133,29 @@ describe('activity tax field (design spec, "Franking credits and dividends": an 
     expect(r.amountsStatus).toBe('confirmed');
   });
 });
+
+describe('dividends: a non-tax amount in the tax field', () => {
+  it('is not added to the gross dividend', () => {
+    const a = act({ type: 'DIVIDEND', date: '2026-01-31', assetId: 'CBA', amount: 53, tax: 47 });
+    const item = incomeItem(a, divAnn(a.id, { taxFieldMeans: 'none' }), { ...share, frankingPct: 0 });
+    expect(item.unfrankedAud).toBe(53);
+  });
+  it('a franking credit copied from the statement wins over the default %', () => {
+    const a = act({ type: 'DIVIDEND', date: '2026-01-31', assetId: 'CBA', amount: 70 });
+    const ann = { ...divAnn(a.id), frankingCreditAud: 29.99 };
+    expect(incomeItem(a, ann, { ...share, frankingPct: 1 }).frankingCreditAud).toBe(29.99);
+  });
+});
+
+describe('trust payment year', () => {
+  it('a period end saved on details whose activity changed needs review', () => {
+    const a = act({ type: 'DIVIDEND', date: '2026-07-16', amount: 10 });
+    expect(attributeFy(a, 'etf_amit', { periodEnd: '2026-06-30', status: 'needs_review' }).status).toBe('needs_review');
+  });
+  it('the missing-period-end item carries the estimated year', () => {
+    const a = act({ type: 'DIVIDEND', date: '2026-07-16', amount: 10 });
+    const r = attributeFy(a, 'etf_amit', undefined);
+    expect(r.fy).toBe(2026);
+    expect(r.issue?.fy).toBe(2026);
+  });
+});

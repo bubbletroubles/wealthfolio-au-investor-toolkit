@@ -6,6 +6,7 @@ import { activityFingerprint } from './fingerprint';
 import { checkStatement, discountStyleFrom, grossedUpDiscounted, looksTransposed, suspectFields, statementStatus, suggestPayments } from './statements';
 import { act, buy, sell } from './test-helpers';
 import type { AssetDefaults, DistributionAnnotation, TaxActivity } from './types';
+import { trustGainItems } from './statements';
 
 const etf: AssetDefaults = { assetId: 'VAS', structure: 'etf_amit' };
 
@@ -239,5 +240,17 @@ describe('suggestPayments', () => {
       linkedElsewhere: new Set(),
     });
     expect(picked.map((p) => p.id)).toEqual(['pA', 'pB']);
+  });
+});
+
+describe('trust capital gains from FY 2027/28 (rules from 1 July 2027 not applied yet)', () => {
+  it('are not discounted and need review', () => {
+    const s = statement({ fy: 2028, capitalGains: { discounted: 1000, discountedShownAs: 'grossed_up', otherMethod: 50 } });
+    const items = trustGainItems(s, 'confirmed');
+    expect(items.every((i) => !i.discountable && i.status === 'needs_review')).toBe(true);
+  });
+  it('FY 2026/27 gains keep the discount', () => {
+    const s = statement({ fy: 2027, capitalGains: { discounted: 1000, discountedShownAs: 'grossed_up' } });
+    expect(trustGainItems(s, 'confirmed')[0]).toMatchObject({ discountable: true, status: 'confirmed' });
   });
 });

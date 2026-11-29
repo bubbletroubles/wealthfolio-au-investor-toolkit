@@ -220,6 +220,7 @@ export type IssueCode =
   | 'post_2027_rules_required'
   | 'leap_day_anniversary'
   | 'non_aud_currency'
+  | 'cost_base_unknown'
   | 'dividend_without_franking'
   | 'trust_distribution_without_period_end'
   | 'tax_field_unknown'

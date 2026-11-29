@@ -40,6 +40,7 @@ function CostBaseCell({
 }) {
   const { amit } = st.statement;
   if (!amit.excess && !amit.shortfall) return <span className="text-muted-foreground text-sm">None</span>;
+  if (amit.excess && amit.shortfall) return <span className="text-destructive text-sm">Correct the figures: excess or shortfall, not both</span>;
   if (st.amitDrafts.length > 0) {
     return <AmitDraftButton adapter={adapter} statement={st} accountName={accountName} symbol={symbol} onDone={onRefresh} posted={posted} />;
   }

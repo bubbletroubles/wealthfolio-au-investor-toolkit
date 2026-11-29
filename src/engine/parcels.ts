@@ -209,6 +209,16 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     return false;
   };
 
+  // A sale in the account units arrive in on the same day comes after the arrival;
+  // other same-day sales keep their place before transfers.
+  const arrivals = new Set(
+    activities.filter((a) => a.type === 'TRANSFER_IN' && pairs.has(a.id)).map((a) => `${pairs.get(a.id)!.inDate}|${a.accountId}|${a.assetId}`),
+  );
+  const rankOf = (a: TaxActivity) => {
+    const step = stepOf(a);
+    if (step === 'sell' && arrivals.has(`${sortKey(a)}|${a.accountId}|${a.assetId}`)) return STEP_ORDER.transfer_in + 0.5;
+    return STEP_ORDER[step];
+  };
   const sortKey = (a: TaxActivity) => {
     const pair = pairs.get(a.id);
     if (!pair) return a.date;
@@ -220,8 +230,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       const dx = sortKey(x);
       const dy = sortKey(y);
       if (dx !== dy) return dx < dy ? -1 : 1;
-      const sx = STEP_ORDER[stepOf(x)];
-      const sy = STEP_ORDER[stepOf(y)];
+      const sx = rankOf(x);
+      const sy = rankOf(y);
       if (sx !== sy) return sx - sy;
       if (x.createdAt !== y.createdAt) return x.createdAt < y.createdAt ? -1 : 1;
       return x.id < y.id ? -1 : 1;
@@ -238,7 +248,17 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       if (isZeroUnits(units)) continue;
       // Cost base first element plus incidental costs (s 110-25(2), (3)): brokerage is the fee.
       // A DRP allotment's cost base is the amount reinvested (ATO, "Dividend reinvestment plans").
-      const value = unitsValue(a) ?? 0;
+      const known = unitsValue(a);
+      // No price and no amount: the cost is unknown, which is not the same as zero.
+      if (known == null) {
+        issues.push({
+          code: 'cost_base_unknown',
+          activityId: a.id,
+          assetId,
+          message: 'This acquisition has no price or amount in Wealthfolio, so its cost base is unknown: add it to the activity.',
+        });
+      }
+      const value = known ?? 0;
       const cost = value + (a.type === 'BUY' ? feeOutsideValue(a) : 0);
       addParcel({
         id: `p_${a.id}`,
@@ -252,7 +272,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         reducedCostBase: cost,
         adjustments: [],
         sourceActivityId: a.id,
-        status: baseStatus,
+        status: known == null ? 'needs_review' : baseStatus,
       });
       continue;
     }
@@ -296,7 +316,11 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         });
         continue;
       }
-      inTransit.set(a.id, moved.taken);
+      // A problem on the outgoing leg (say a foreign currency) travels with the units.
+      inTransit.set(
+        a.id,
+        moved.taken.map((p) => ({ ...p, status: worstStatus(p.status, baseStatus) })),
+      );
       if (moved.shortfall > 0) {
         issues.push({
           code: 'oversold',
@@ -506,7 +530,12 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           heldDays: dt.heldDays,
           discountEligible: dt.eligible && !post2027,
           matching: 'FIFO',
-          status: worstStatus(status, p.status, post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined),
+          status: worstStatus(
+            status,
+            p.status,
+            ...p.adjustments.map((x) => x.status),
+            post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined,
+          ),
           notes: ['Return of capital exceeded the cost base'],
         });
       }
@@ -536,7 +565,10 @@ export function buildParcels(input: ParcelInput): ParcelResult {
 
     const sel = selections.get(a.id);
     if (sel) {
-      const resolved = sel.picks.map((pk) => ({ parcel: list.find((p) => p.id === pk.parcelId), units: pk.units }));
+      // Picks are combined per parcel, so two picks can't take more than a parcel holds.
+      const perParcel = new Map<string, number>();
+      for (const pk of sel.picks) perParcel.set(pk.parcelId, (perParcel.get(pk.parcelId) ?? 0) + pk.units);
+      const resolved = [...perParcel].map(([parcelId, u]) => ({ parcel: list.find((p) => p.id === parcelId), units: u }));
       const valid =
         resolved.every((r) => r.parcel && r.units > 0 && r.units <= r.parcel.units + 1e-9) &&
         isZeroUnits(resolved.reduce((t, r) => t + r.units, 0) - units);

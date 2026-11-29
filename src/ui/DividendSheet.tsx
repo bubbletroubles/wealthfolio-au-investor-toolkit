@@ -30,7 +30,7 @@ import {
 } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { Money, StatusChip } from './bits';
-import { amountText, Field, NativeSelect, parseAmount } from './forms';
+import { amountText, Field, NativeSelect, parseAmount, amountOk } from './forms';
 import {
   nameOf,
   PAYMENT_SOURCE_OPTIONS,
@@ -116,6 +116,8 @@ export function DividendSheet(props: Props) {
       ...(ann?.drpPrice != null && { drpPrice: ann.drpPrice }),
       ...(ann?.drpResidualAud != null && { drpResidualAud: ann.drpResidualAud }),
       ...(ann?.recordDate && { recordDate: ann.recordDate }),
+      // Kept from the saved details: TFN withheld entered from a statement (no field for it here).
+      ...(ann?.tfnWithheldAud != null && { tfnWithheldAud: ann.tfnWithheldAud }),
       ...(trust && periodEnd && { periodEnd }),
       ...(company && exDate && { exDate }),
       ...(company && parseAmount(franked) != null && { frankedAud: parseAmount(franked) }),
@@ -147,7 +149,9 @@ export function DividendSheet(props: Props) {
     .join(' · ');
 
   const datesValid = isDate(periodEnd) && isDate(exDate) && isDate(statementDate);
-  const canSave = datesValid && !saving && structure !== '';
+  // Amounts: blank (work it out) or zero and up. Negative or garbled text can't be saved.
+  const amountsValid = [franked, unfranked, credit].every(amountOk);
+  const canSave = datesValid && amountsValid && !saving && structure !== '';
 
   const save = async () => {
     setSaving(true);
@@ -333,6 +337,7 @@ export function DividendSheet(props: Props) {
           )}
 
           {!datesValid && <p className="text-destructive text-sm">Dates must be YYYY-MM-DD.</p>}
+          {!amountsValid && <p className="text-destructive text-sm">Amounts must be numbers of zero or more, or left blank.</p>}
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
         </div>
 

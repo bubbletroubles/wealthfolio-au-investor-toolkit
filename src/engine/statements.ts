@@ -7,6 +7,9 @@ import { roundCents } from './money';
 import { SUBTYPE_NOTIONAL_DISTRIBUTION, SUBTYPE_RETURN_OF_CAPITAL } from './parcels';
 import type { DistributionAnnotation, DividendAnnotation, StatementLabel, Status, TaxActivity } from './types';
 
+/** First income year under the CGT rules that start on 1 July 2027 (FY 2027/28). */
+export const FIRST_POST_2027_FY = 2028;
+
 /** Statements round each line to the cent; allow a few cents across sums. */
 const TOLERANCE = 0.05;
 
@@ -172,8 +175,20 @@ export function trustGainItems(s: DistributionAnnotation, status: Status): GainI
   const ref = `AMMA ${s.assetId} ${s.fy}`;
   const items: GainItem[] = [];
   const discounted = grossedUpDiscounted(s);
-  if (discounted > 0) items.push({ amount: discounted, discountable: true, status, ref: `${ref} discounted` });
-  if (v(s.capitalGains.otherMethod) > 0) items.push({ amount: v(s.capitalGains.otherMethod), discountable: false, status, ref: `${ref} other method` });
+  // Income years from 1 July 2027 fall under the post-2027 CGT rules, not applied
+  // yet: no 50% discount, and Needs review (as for sales on or after that date).
+  const post2027 = s.fy >= FIRST_POST_2027_FY;
+  if (discounted > 0) {
+    items.push({
+      amount: discounted,
+      discountable: !post2027,
+      status: post2027 ? 'needs_review' : status,
+      ref: `${ref} discounted`,
+    });
+  }
+  if (v(s.capitalGains.otherMethod) > 0) {
+    items.push({ amount: v(s.capitalGains.otherMethod), discountable: false, status: post2027 ? 'needs_review' : status, ref: `${ref} other method` });
+  }
   return items;
 }
 
@@ -279,7 +294,8 @@ export function amitPosted(
   activities: TaxActivity[],
   range: { start: string; end: string },
   claimed: Set<string> = new Set(),
-): { excess: boolean; shortfall: boolean } {
+): { excess: boolean; shortfall: boolean; latestDate?: string } {
+  let latestDate: string | undefined;
   const [y, m, d] = range.end.split('-').map(Number) as [number, number, number];
   const lastDate = new Date(Date.UTC(y, m - 1 + AMIT_MATCH_MONTHS_AFTER, d)).toISOString().slice(0, 10);
   const found = (subtype: string, amount: number | undefined) => {
@@ -295,8 +311,13 @@ export function amitPosted(
         a.date <= lastDate &&
         Math.abs(Math.abs(a.amount ?? 0) - amount) <= 0.01,
     );
-    if (hit) claimed.add(hit.id);
+    if (hit) {
+      claimed.add(hit.id);
+      if (!latestDate || hit.date > latestDate) latestDate = hit.date;
+    }
     return hit != null;
   };
-  return { excess: found(SUBTYPE_RETURN_OF_CAPITAL, s.amit.excess), shortfall: found(SUBTYPE_NOTIONAL_DISTRIBUTION, s.amit.shortfall) };
+  const excess = found(SUBTYPE_RETURN_OF_CAPITAL, s.amit.excess);
+  const shortfall = found(SUBTYPE_NOTIONAL_DISTRIBUTION, s.amit.shortfall);
+  return { excess, shortfall, ...(latestDate && { latestDate }) };
 }

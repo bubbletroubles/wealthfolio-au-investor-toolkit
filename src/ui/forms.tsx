@@ -56,4 +56,11 @@ export function parseAmount(text: string): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+/** A typed amount is fine when blank, or a number of zero or more. */
+export function amountOk(text: string): boolean {
+  if (text.replace(/[$,\s]/g, '') === '') return true;
+  const n = parseAmount(text);
+  return n != null && n >= 0;
+}
+
 export const amountText = (n: number | undefined | null) => (n == null ? '' : String(n));

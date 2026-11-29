@@ -82,50 +82,59 @@ export function isIncomeDividend(a: TaxActivity): boolean {
 export function attributeFy(
   a: TaxActivity,
   structure: AssetStructure | 'unknown',
-  annotation: Pick<DividendAnnotation, 'periodEnd' | 'recordDate'> | undefined,
+  annotation: (Pick<DividendAnnotation, 'periodEnd' | 'recordDate'> & { status?: Status }) | undefined,
   opts: IncomeOptions = {},
 ): { fy: number; status: Status; issue?: Issue } {
   const fyStart = opts.fyStart ?? '07-01';
   if (!isTrust(structure)) return { fy: fyOf(a.date, fyStart), status: 'confirmed' };
   // The annual statement says which income year it covers.
   if (opts.statementFy != null) return { fy: opts.statementFy, status: 'confirmed' };
-  if (annotation?.periodEnd) return { fy: fyOf(annotation.periodEnd, fyStart), status: 'confirmed' };
+  // A period end saved on details whose activity has since changed needs checking again.
+  if (annotation?.periodEnd) {
+    return { fy: fyOf(annotation.periodEnd, fyStart), status: annotation.status === 'needs_review' ? 'needs_review' : 'confirmed' };
+  }
 
   const startMonth = Number(fyStart.slice(0, 2));
   const inFirstMonth = (date: IsoDate, maxDay = 31) => {
     const { m, d } = parseIsoDate(date);
     return m === startMonth && d <= maxDay;
   };
-  const issue = (message: string): Issue => ({
+  // The issue carries the estimated year, so the Needs data year filter shows it with the payment.
+  const issue = (message: string, fy: number): Issue => ({
     code: 'trust_distribution_without_period_end',
     activityId: a.id,
     assetId: a.assetId,
+    fy,
     message,
   });
 
   const recordDate = annotation?.recordDate;
   if (recordDate) {
     const early = inFirstMonth(recordDate, EARLY_RECORD_DATE_DAYS);
+    const fy = fyOf(recordDate, fyStart) - (early ? 1 : 0);
     return {
-      fy: fyOf(recordDate, fyStart) - (early ? 1 : 0),
+      fy,
       status: 'estimated',
       issue: issue(
         early
           ? 'No distribution period end: an early-July record date is taken as the June period, so the previous year.'
           : 'No distribution period end: the year is taken from the record date.',
+        fy,
       ),
     };
   }
 
   // Paid in July: the June-quarter distribution, paid as late as 20 July or later.
   const paidFirstMonth = inFirstMonth(a.date);
+  const paidFy = fyOf(a.date, fyStart) - (paidFirstMonth ? 1 : 0);
   return {
-    fy: fyOf(a.date, fyStart) - (paidFirstMonth ? 1 : 0),
+    fy: paidFy,
     status: 'estimated',
     issue: issue(
       paidFirstMonth
         ? 'No distribution period end: paid in July, so taken as the June period of the previous year.'
         : 'No distribution period end: the year is taken from the payment date.',
+      paidFy,
     ),
   };
 }
@@ -184,6 +193,33 @@ export function incomeItem(
   defaults: AssetDefaults | undefined,
   opts: IncomeOptions = {},
 ): IncomeItem {
+  const item = incomeItemAud(a, annotation, defaults, opts);
+  // Amounts are used as entered; foreign currency conversion is not supported yet,
+  // so a non-AUD payment never reaches the AUD labels as Confirmed.
+  if (!a.currency || a.currency === 'AUD') return item;
+  return {
+    ...item,
+    amountsStatus: 'needs_review',
+    issues: [
+      ...item.issues,
+      {
+        code: 'non_aud_currency',
+        activityId: a.id,
+        assetId: a.assetId,
+        accountId: a.accountId,
+        fy: item.fy,
+        message: `Payment in ${a.currency}: foreign currency conversion is not supported yet, so the amount is used as entered.`,
+      },
+    ],
+  };
+}
+
+function incomeItemAud(
+  a: TaxActivity,
+  annotation: DividendAnnotation | undefined,
+  defaults: AssetDefaults | undefined,
+  opts: IncomeOptions = {},
+): IncomeItem {
   const issues: Issue[] = [];
   const structure: AssetStructure | 'unknown' = defaults?.structure ?? 'unknown';
   if (structure === 'unknown') {
@@ -226,8 +262,9 @@ export function incomeItem(
     return { ...base, frankedAud: 0, unfrankedAud: 0, frankingCreditAud: 0, amountsStatus, issues };
   }
 
-  // The gross dividend is the cash plus whatever was withheld from it.
-  const gross = cash + wh.taxField;
+  // The gross dividend is the cash plus whatever tax was withheld from it; an
+  // amount the user says isn't tax (a fee, say) is not part of the dividend.
+  const gross = cash + (wh.means === 'none' ? 0 : wh.taxField);
 
   if (annotation && (annotation.frankedAud != null || annotation.unfrankedAud != null)) {
     const rate = annotation.companyTaxRate ?? defaults?.companyTaxRate ?? 0.3;
@@ -255,7 +292,8 @@ export function incomeItem(
       ...base,
       frankedAud: roundCents(franked),
       unfrankedAud: roundCents(gross - franked),
-      frankingCreditAud: frankingCreditFor(franked, rate),
+      // A credit copied from a statement wins over the estimate from the default %.
+      frankingCreditAud: annotation?.frankingCreditAud != null ? roundCents(annotation.frankingCreditAud) : frankingCreditFor(franked, rate),
       amountsStatus: worstStatus('estimated', withholdingStatus),
       issues,
     };
@@ -271,7 +309,7 @@ export function incomeItem(
     ...base,
     frankedAud: 0,
     unfrankedAud: roundCents(gross),
-    frankingCreditAud: 0,
+    frankingCreditAud: annotation?.frankingCreditAud != null ? roundCents(annotation.frankingCreditAud) : 0,
     amountsStatus: 'needs_review',
     issues,
   };

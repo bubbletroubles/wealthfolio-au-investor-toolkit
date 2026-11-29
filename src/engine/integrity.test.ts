@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
 import { checkAnnotations } from './integrity';
-import { act, divAnn } from './test-helpers';
+import { act, buy, divAnn, sell } from './test-helpers';
+import type { ParcelSelection } from './types';
 
 const share = { assetId: 'VAS', structure: 'ordinary_share' as const };
 
@@ -48,5 +49,22 @@ describe('annotation integrity (design spec, "Integrity")', () => {
     const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 70, id: 'd1' });
     const r = computeTax({ activities: [d], annotations: [divAnn('d1')], assetDefaults: [share] });
     expect(r.integrity.stale.size).toBe(0);
+  });
+});
+
+describe('stale parcel selections need review (design spec, "Integrity")', () => {
+  it('a Confirmed selection for a sale edited in Wealthfolio becomes Needs review', () => {
+    const b = buy('2023-01-10', 100, 10, { id: 'b1' });
+    const s = sell('2024-06-10', 100, 15, { id: 's1' });
+    const selection: ParcelSelection = {
+      kind: 'parcel_selection',
+      activityId: 's1',
+      fingerprint: activityFingerprint({ ...s, date: '2024-06-01' }), // saved before the date was edited
+      status: 'confirmed',
+      updatedAt: '',
+      picks: [{ parcelId: 'p_b1', units: 100 }],
+    };
+    const r = computeTax({ activities: [b, s], annotations: [selection], assetDefaults: [], fingerprint: activityFingerprint });
+    expect(r.years[0]!.disposals[0]!.status).toBe('needs_review');
   });
 });

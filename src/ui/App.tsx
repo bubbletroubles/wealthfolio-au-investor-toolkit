@@ -316,7 +316,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               </TabsContent>
             </Tabs>
           )}
-          {data && editingActivity && (
+          {/* Hidden while a reload has failed, so stale figures can't be edited or saved. */}
+          {data && !error && editingActivity && (
             <DividendSheet
               key={editingActivity.id}
               adapter={adapter}

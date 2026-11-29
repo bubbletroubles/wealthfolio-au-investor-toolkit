@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { addTaxpayer, assignAccount, defaultSettings } from '../engine';
-import { act as activity } from '../engine/test-helpers';
+import { act as activity, divAnn } from '../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../store/annotations';
 import { DISCLAIMER_VERSION } from './bits';
@@ -42,6 +42,12 @@ async function renderApp() {
   fireEvent.click(await screen.findByRole('tab', { name: 'Tax statements' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Enter statement' }));
   await screen.findByText(/annual tax statement · year ended 30 June 2026/);
+}
+
+// jsdom has no matchMedia; the side sheet asks for it.
+if (!window.matchMedia) {
+  window.matchMedia = (query: string) =>
+    ({ matches: false, media: query, onchange: null, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false }) as MediaQueryList;
 }
 
 afterEach(() => {
@@ -208,7 +214,7 @@ describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
   });
 });
 
-describe('review fixes on screens (29 Nov 2026)', () => {
+describe('Settings saves, statement payments and switching taxpayer', () => {
   async function mount(setup: (store: AnnotationStore) => Promise<void>, portfolio: Omit<PortfolioData, 'drafts' | 'shapes' | 'timeZone' | 'fyStart'>) {
     const store = new AnnotationStore(new MemoryStore());
     await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
@@ -399,5 +405,95 @@ describe('toolbar: taxpayer, year, account, holding', () => {
     // Settings covers the whole profile: no toolbar.
     fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     expect(screen.queryByRole('toolbar')).toBeNull();
+  });
+});
+
+describe('input checks and saved details', () => {
+  async function mountWith(setup: (store: AnnotationStore) => Promise<void>, activities: PortfolioData['activities']) {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
+    await setup(store);
+    const adapter = {
+      store,
+      load: async () => ({
+        accounts: [{ id: 'acc1', name: 'Broker' }],
+        activities,
+        drafts: [],
+        shapes: { activityTypes: [], subtypes: [], currencies: [], samples: [] },
+        timeZone: 'Australia/Sydney',
+        fyStart: '07-01',
+      }),
+      onPortfolioUpdated: async () => () => undefined,
+      saveFile: async () => true,
+      log: () => undefined,
+    } as unknown as DataAdapter;
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <App adapter={adapter} />
+      </QueryClientProvider>,
+    );
+    return store;
+  }
+
+  it('the statement editor refuses garbled amounts instead of silently dropping them', async () => {
+    await renderApp();
+    fireEvent.change(screen.getByLabelText(/^13U/), { target: { value: '100..00' } });
+    fireEvent.change(screen.getByLabelText(/^13C/), { target: { value: '50' } });
+    expect(screen.getByLabelText(/^13U/).getAttribute('aria-invalid')).toBe('true');
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('the dividend editor refuses negative amounts', async () => {
+    const div = activity({ type: 'DIVIDEND', date: '2025-10-15', assetId: 'CO', symbol: 'CO', amount: 100 });
+    await mountWith(async (s) => s.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' }), [div]);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.change(await screen.findByLabelText('Franked amount'), { target: { value: '-100' } });
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('re-saving dividend details keeps a TFN amount entered earlier', async () => {
+    const div = activity({ type: 'DIVIDEND', date: '2025-10-15', assetId: 'CO', symbol: 'CO', amount: 100 });
+    const store = await mountWith(async (s) => {
+      await s.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' });
+      await s.save({ ...divAnn(div.id), fingerprint: 'x', frankedAud: 100, tfnWithheldAud: 47 }, 2026);
+    }, [div]);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    await waitFor(async () => {
+      const saved = (await store.loadAll()).find((a) => a.kind === 'dividend');
+      expect(saved).toMatchObject({ tfnWithheldAud: 47 });
+      expect((saved as { fingerprint: string }).fingerprint).not.toBe('x');
+    });
+  });
+
+  it('a statement with both an excess and a shortfall says to correct the figures, not to approve a draft', async () => {
+    const pay = activity({ type: 'DIVIDEND', date: '2025-10-15', assetId: 'ETF', symbol: 'ETF', amount: 12 });
+    await mountWith(
+      async (s) => {
+        await s.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
+        await s.save(
+          {
+            kind: 'distribution',
+            accountId: 'acc1',
+            assetId: 'ETF',
+            fy: 2026,
+            status: 'confirmed',
+            updatedAt: '',
+            labels: { '13U': 12 },
+            capitalGains: { discountedShownAs: 'grossed_up' },
+            cash: {},
+            amit: { excess: 3, shortfall: 5 },
+            payments: [{ activityId: pay.id, fingerprint: 'x' }],
+          },
+          2026,
+        );
+      },
+      [pay],
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tax statements' }));
+    expect(await screen.findByText(/excess or shortfall, not both/)).toBeTruthy();
+    expect(screen.queryByText(/approve it in Activities/)).toBeNull();
   });
 });

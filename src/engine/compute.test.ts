@@ -2,6 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { act, buy, divAnn, sell } from './test-helpers';
 import type { AssetDefaults, Settings } from './types';
+import { activityFingerprint } from './fingerprint';
+import type { DistributionAnnotation, TaxActivity } from './types';
+
+const etf: AssetDefaults = { assetId: 'VAS', structure: 'etf_amit' };
+// A minimal synthetic annual tax statement.
+const amma = (payments: TaxActivity[], extra: Partial<DistributionAnnotation> = {}): DistributionAnnotation => ({
+  kind: 'distribution',
+  accountId: 'acc1',
+  assetId: 'VAS',
+  fy: 2026,
+  status: 'confirmed',
+  updatedAt: '',
+  labels: { '13U': 10 },
+  capitalGains: { discountedShownAs: 'grossed_up' },
+  cash: {},
+  amit: {},
+  payments: payments.map((p) => ({ activityId: p.id, fingerprint: activityFingerprint(p) })),
+  ...extra,
+});
 
 const settings = (extra: Partial<Settings> = {}): Settings => ({
   schemaVersion: 1,
@@ -140,5 +159,36 @@ describe('computeTax', () => {
     const r = computeTax({ activities: [buy('2023-01-10', 1, 10), sell('2024-03-01', 1, 20)], annotations: [], assetDefaults: [] });
     expect(r.years[0]!.taxpayer.entity).toBe('individual');
     expect(label(r, 2024, '18A').amountAud).toBe(5);
+  });
+});
+
+describe('trust franking credits (13Q) follow the franking eligibility rules', () => {
+  const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 14000 });
+  const big = amma([pay], { labels: { '13C': 20000, '13Q': 6000 } });
+  it('above the $5,000 small shareholder threshold (former ITAA 1936 s 160APHT) 13Q needs review', () => {
+    const r = computeTax({
+      activities: [pay],
+      annotations: [big],
+      assetDefaults: [etf],
+      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+    });
+    expect(label(r, 2026, '13Q').status).toBe('needs_review');
+  });
+  it('under the threshold with no related payments declared, 13Q follows the statement', () => {
+    const small = amma([pay], { labels: { '13C': 70, '13Q': 21 } });
+    const r = computeTax({
+      activities: [pay],
+      annotations: [small],
+      assetDefaults: [etf],
+      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+    });
+    expect(label(r, 2026, '13Q').status).toBe('confirmed');
+  });
+});
+
+describe('CGT labels with a trust statement missing', () => {
+  it('18H, 18A and 18V need review, since the trust gains are not in yet', () => {
+    const r = computeTax({ activities: [act({ type: 'DIVIDEND', date: '2026-01-16', amount: 50 })], annotations: [], assetDefaults: [etf] });
+    for (const code of ['18H', '18A', '18V']) expect(label(r, 2026, code).status).toBe('needs_review');
   });
 });

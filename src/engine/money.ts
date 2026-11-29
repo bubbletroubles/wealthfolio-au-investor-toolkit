@@ -5,7 +5,9 @@
 /** Round to cents, half away from zero. */
 export function roundCents(value: number): number {
   const sign = value < 0 ? -1 : 1;
-  return (sign * Math.round(Math.abs(value) * 100 + Number.EPSILON)) / 100;
+  // Shift by exponent, not by multiplying: 1.005 * 100 is 100.49999999999999.
+  const cents = Math.round(Number(`${Math.abs(value)}e2`));
+  return (sign * cents) / 100 || 0;
 }
 
 /** Treat sub-cent residue (and sub-micro-unit quantities) as zero. */
