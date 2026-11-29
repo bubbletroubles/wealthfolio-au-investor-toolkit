@@ -29,8 +29,11 @@ pnpm test          # engine and storage unit tests (Vitest)
 pnpm type-check
 pnpm build         # dist/addon.js
 pnpm dev:server    # hot-reload server for Wealthfolio's add-on developer mode
+pnpm dev:host      # Windows: start the add-on server, Wealthfolio frontend and dev app (see below)
 pnpm bundle        # clean, build and zip → dist/au-tax-tracker-wealthfolio-<version>.zip
 ```
+
+Local Wealthfolio host: add-on hot reload needs Wealthfolio built from source in dev mode, not the released app or a PikaPods server. Run `pnpm tauri dev` once in a Wealthfolio checkout to build `targetdebugwealthfolio-app.exe`, then `pnpm dev:host` starts everything without recompiling Rust (checkout path: `-WealthfolioDir` or `WEALTHFOLIO_DIR`, default `D:wealthfolio`). The dev app keeps its data in a separate profile, `com.teymz.wealthfolio.dev`.
 
 Layout:
 

@@ -12,6 +12,7 @@
     "build": "vite build",
     "dev": "vite build --watch",
     "dev:server": "wealthfolio-addon dev",
+    "dev:host": "pwsh -NoProfile -File scripts/dev-host.ps1",
     "test": "vitest run",
     "test:watch": "vitest",
     "type-check": "tsc --noEmit",
