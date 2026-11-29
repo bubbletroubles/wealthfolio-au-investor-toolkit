@@ -145,7 +145,12 @@ export interface DistributionAnnotation extends SavedBase {
   payments: { activityId: string; fingerprint: string }[];
 }
 
-export const STATEMENT_LABELS = ['13U', '13C', '13Q', '13R', '13A', '18A', '18H', '20E', '20M', '20O'] as const;
+/**
+ * Part A labels. 20F (Australian franking credits from a New Zealand franking
+ * company) appears on a statement whenever the fund received such credits, whoever
+ * the issuer. Some issuers print 20E with it inside, others without (see nzCreditInE).
+ */
+export const STATEMENT_LABELS = ['13U', '13C', '13Q', '13R', '13A', '18A', '18H', '20E', '20M', '20O', '20F'] as const;
 export type StatementLabel = (typeof STATEMENT_LABELS)[number];
 
 export type Annotation = DividendAnnotation | ParcelSelection | OpeningParcel | DistributionAnnotation;
@@ -168,7 +173,7 @@ export interface AssetDefaults {
   /** Australian-listed: usually 'tfn'; foreign shares: 'foreign'. */
   taxFieldMeans?: TaxFieldMeans;
   companyTaxRate?: 0.3 | 0.25;
-  ammaConventions?: { discountedReportedGrossedUp?: boolean; l20EIncludesNzCredit?: boolean };
+  ammaConventions?: { discountedReportedGrossedUp?: boolean };
   trackPerformance?: boolean;
   notes?: string;
 }

@@ -9,7 +9,7 @@ import { roundCents } from './money';
 import { fingerprintMatches } from './fingerprint';
 import { buildParcels } from './parcels';
 import { EXCLUDED_TAXPAYER_ID } from './settings';
-import { amitDraftsNeeded, amitPosted, checkStatement, type AmitDraft, statementStatus, trustGainItems, type StatementCheck } from './statements';
+import { amitDraftsNeeded, amitPosted, checkStatement, nzCreditConfirmed, nzCreditInE, nzCreditShort20M, returnLabel20E, type AmitDraft, statementStatus, trustGainItems, type StatementCheck } from './statements';
 import { worstStatus } from './status';
 import type {
   Annotation,
@@ -405,10 +405,11 @@ function applyFrankingRules(
   fy: number,
 ): IncomeLine[] {
   const companyItems = items.filter((i) => !isTrustStructure(i.structure));
-  // Trust franking credits (13Q) count toward the $5,000 threshold too.
+  // Trust franking credits count toward the $5,000 threshold too: 13Q, and 20F, since
+  // Part 3-6 applies to an NZ franking company as if it were Australian (ITAA 1997 s 220-25).
   const totalCredits =
     companyItems.reduce((t, i) => t + i.frankingCreditAud, 0) +
-    statements.reduce((t, st) => t + (st.statement.labels['13Q'] ?? 0), 0);
+    statements.reduce((t, st) => t + (st.statement.labels['13Q'] ?? 0) + (st.statement.labels['20F'] ?? 0), 0);
   const linked = new Set(statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)));
   // A trust payment without its statement may hide credits that break the threshold.
   const trustsMissing = items.some((i) => isTrustStructure(i.structure) && !linked.has(i.activityId));
@@ -456,10 +457,15 @@ function trustFrankingStatus(
   taxpayerId: string,
   fy: number,
 ): Status | undefined {
-  const credits13Q = statements.reduce((t, st) => t + (st.statement.labels['13Q'] ?? 0), 0);
-  if (credits13Q === 0) return undefined;
+  // Australian franking credits from a NZ franking company (20F) are franking credits
+  // like any other: Part 3-6 applies to an NZ franking company as if it were an
+  // Australian resident (ITAA 1997 s 220-25), so a beneficiary gets the gross-up and
+  // tax offset (s 207-35, 207-45) only as a qualified person (s 207-145, 207-150). So
+  // they count toward the threshold and follow the same rules as 13Q.
+  const trustCredits = statements.reduce((t, st) => t + (st.statement.labels['13Q'] ?? 0) + (st.statement.labels['20F'] ?? 0), 0);
+  if (trustCredits === 0) return undefined;
   const totalCredits =
-    items.filter((i) => !isTrustStructure(i.structure)).reduce((t, i) => t + i.frankingCreditAud, 0) + credits13Q;
+    items.filter((i) => !isTrustStructure(i.structure)).reduce((t, i) => t + i.frankingCreditAud, 0) + trustCredits;
   if (totalCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD) return 'needs_review';
   const declaration = settings?.relatedPaymentsDeclaration?.find((d) => d.taxpayerId === taxpayerId && d.fy === fy);
   return declaration?.noneMade ? undefined : 'needs_review';
@@ -480,6 +486,15 @@ function buildLabels(
     trustItems.some((i) => !linked.has(i.activityId)) ? 'needs_review' : undefined,
   );
   const fromStatements = (label: StatementLabel) => statements.reduce((t, st) => t + (st.statement.labels[label] ?? 0), 0);
+  // 20E and 20M go on the return without the NZ franking credit, which goes at 20F
+  // (ATO, Supplementary tax return 2026 instructions, question 20, Part E).
+  const foreignForReturn = (label: '20E' | '20M') => statements.reduce((t, st) => t + returnLabel20E(st.statement, label), 0);
+  const nzUnclear = statements.some((st) => nzCreditInE(st.statement) === 'unknown');
+  const nz20MShort = statements.some((st) => nzCreditShort20M(st.statement));
+  // A 20F no check confirms is never Confirmed, nor the 20E and 20M it is taken off
+  // (CLAUDE.md "Not tax advice": an unchecked figure is never presented as confirmed).
+  const nzUnconfirmed = statements.some((st) => (st.statement.labels['20F'] ?? 0) !== 0 && !nzCreditConfirmed(st.checks));
+  const nzReview = (extra = false) => (nzUnclear || nzUnconfirmed || extra ? 'needs_review' : undefined);
   const hasTrusts = trustItems.length > 0 || statements.length > 0;
 
   const line = (label: string, description: string, amount: number, status: Status): LabelLine => ({
@@ -506,7 +521,7 @@ function buildLabels(
           // Partnerships and trusts, item 13 (AMMA Part A).
           line('13U', 'Share of net income from trusts (non-primary production)', fromStatements('13U'), trustStatus),
           line('13C', 'Franked distributions from trusts', fromStatements('13C'), trustStatus),
-          line('13Q', 'Share of franking credits from franked dividends', fromStatements('13Q'), worstStatus(trustStatus, trustCreditStatus)),
+          line('13Q', 'Share of franking credits from franked dividends', fromStatements('13Q'), worstStatus(trustStatus, fromStatements('13Q') !== 0 ? trustCreditStatus : undefined)),
           line('13R', 'Share of credit for TFN amounts withheld', fromStatements('13R'), trustStatus),
           line('13A', 'Share of credit for foreign resident withholding', fromStatements('13A'), trustStatus),
         ]
@@ -518,8 +533,12 @@ function buildLabels(
     ...(hasTrusts
       ? [
           // Foreign source income and foreign assets or property, item 20.
-          line('20E', 'Assessable foreign source income', fromStatements('20E'), trustStatus),
-          line('20M', 'Other net foreign source income', fromStatements('20M'), trustStatus),
+          line('20E', 'Assessable foreign source income', foreignForReturn('20E'), worstStatus(trustStatus, nzReview())),
+          // 20F appears only when a fund received franking credits from a NZ franking company.
+          ...(fromStatements('20F') !== 0
+            ? [line('20F', 'Australian franking credits from a New Zealand franking company', fromStatements('20F'), worstStatus(trustStatus, trustCreditStatus, nzUnconfirmed ? 'needs_review' : undefined))]
+            : []),
+          line('20M', 'Other net foreign source income', foreignForReturn('20M'), worstStatus(trustStatus, nzReview(nz20MShort))),
           line('20O', 'Foreign income tax offset', fromStatements('20O'), trustStatus),
         ]
       : []),

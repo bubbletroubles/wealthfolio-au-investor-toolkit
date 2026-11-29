@@ -7,6 +7,7 @@ import {
   discountStyleFrom,
   looksTransposed,
   suspectFields,
+  uncheckedStatement,
   type StatementField,
   fyLabel,
   statementKey,
@@ -35,6 +36,42 @@ function scrollToTop(el: HTMLElement | null) {
   if (window.scrollY > 0) window.scrollTo(0, 0);
 }
 
+/**
+ * Bring a field into view in the nearest scrolling ancestor and focus it, without
+ * scrollIntoView or a scrolling focus (see scrollToTop).
+ */
+function showField(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  let scrolled = false;
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const y = getComputedStyle(p).overflowY;
+    if ((y === 'auto' || y === 'scroll') && p.scrollHeight > p.clientHeight) {
+      p.scrollTop += el.getBoundingClientRect().top - p.getBoundingClientRect().top - p.clientHeight / 3;
+      scrolled = true;
+      break;
+    }
+  }
+  if (!scrolled) window.scrollBy(0, el.getBoundingClientRect().top - window.innerHeight / 3);
+  el.focus({ preventScroll: true });
+}
+
+/** The amount fields in the order they appear on the form, top to bottom. */
+const FIELD_ORDER: string[] = [
+  ...PART_A.map((p) => p.label),
+  'discounted',
+  'otherMethod',
+  'amitGrossUp',
+  'nane',
+  'gross',
+  'attributionTotal',
+  'excess',
+  'shortfall',
+  'tfnWithheld',
+  'nonResidentWithheld',
+  'net',
+];
+
 /** One statement line: the label or wording on the left, the amount on the right (as printed). */
 function Line({
   id,
@@ -42,6 +79,7 @@ function Line({
   text,
   help,
   invalid,
+  missing,
   children,
 }: {
   id: string;
@@ -49,11 +87,13 @@ function Line({
   text: string;
   help?: string;
   invalid?: boolean;
+  /** Blank, and a check needs it: amber, not red (red wins). */
+  missing?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="flex items-center justify-between gap-4 border-b py-2 last:border-b-0">
-      <label htmlFor={id} className={invalid ? 'text-destructive flex-1 text-sm' : 'flex-1 text-sm'}>
+      <label htmlFor={id} className={invalid ? 'text-destructive flex-1 text-sm' : missing ? 'text-warning flex-1 text-sm' : 'flex-1 text-sm'}>
         {code && <span className="mr-2 inline-block w-9 font-mono font-medium">{code}</span>}
         {text}
         {help && <span className="text-muted-foreground block text-xs">{help}</span>}
@@ -182,10 +222,18 @@ export function StatementEditor(props: Props) {
   const checks = useMemo(() => checkStatement(draft, selectedPayments), [draft, selectedPayments]);
   const allOk = checks.length > 0 && checks.every((c) => c.ok);
   const suspects = useMemo(() => suspectFields(checks), [checks]);
+  const unchecked = useMemo(() => uncheckedStatement(draft, checks), [draft, checks]);
   // Typed text that isn't a number of zero or more: never saved, never silently dropped.
   const invalid = Object.keys(amounts).filter((k) => !amountOk(amounts[k] ?? ''));
   const suspect = (k: string) => hasFigures && suspects.has(k as StatementField);
   const hasFigures = Object.keys(draft.labels).length > 0;
+  // A blank field a skipped check needs turns amber once the user has moved past it:
+  // a field further down the form has a value. Fields not reached yet stay plain, so
+  // nothing nags mid-entry. A saved statement being reopened has been finished.
+  const lastFilled = FIELD_ORDER.reduce((last, k, i) => ((amounts[k] ?? '').trim() !== '' ? i : last), -1);
+  const neededBlank = useMemo(() => new Set(unchecked.flatMap((u) => u.fields)), [unchecked]);
+  const missing = (k: string) =>
+    hasFigures && !suspect(k) && !invalid.includes(k) && neededBlank.has(k as StatementField) && (existing != null || FIELD_ORDER.indexOf(k) < lastFilled);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -231,13 +279,19 @@ export function StatementEditor(props: Props) {
       autoComplete="off"
       placeholder="0.00"
       aria-invalid={suspect(k) || invalid.includes(k) || undefined}
-      className={suspect(k) || invalid.includes(k) ? 'border-destructive text-right tabular-nums' : 'text-right tabular-nums'}
+      className={
+        suspect(k) || invalid.includes(k)
+          ? 'border-destructive text-right tabular-nums'
+          : missing(k)
+            ? 'border-warning text-right tabular-nums'
+            : 'text-right tabular-nums'
+      }
       value={amounts[k] ?? ''}
       onChange={set(k)}
     />
   );
   const money = (k: string, text: string, help?: string) => (
-    <Line id={`au-st-${k}`} text={text} help={help} invalid={suspect(k)}>
+    <Line id={`au-st-${k}`} text={text} help={help} invalid={suspect(k)} missing={missing(k)}>
       {amountInput(k)}
     </Line>
   );
@@ -277,7 +331,7 @@ export function StatementEditor(props: Props) {
             </CardHeader>
             <CardContent>
               {PART_A.map((p) => (
-                <Line key={p.label} id={`au-st-${p.label}`} code={p.label} text={p.text} invalid={suspect(p.label)}>
+                <Line key={p.label} id={`au-st-${p.label}`} code={p.label} text={p.text} invalid={suspect(p.label)} missing={missing(p.label)}>
                   {amountInput(p.label)}
                 </Line>
               ))}
@@ -360,7 +414,13 @@ export function StatementEditor(props: Props) {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">
-                {allOk ? '✓ The figures add up' : checks.length === 0 ? 'Checks' : 'Some figures don’t add up'}
+                {allOk
+                  ? hasFigures && unchecked.length > 0
+                    ? '✓ The figures that could be checked add up'
+                    : '✓ The figures add up'
+                  : checks.length === 0
+                    ? 'Checks'
+                    : 'Some figures don’t add up'}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-1.5">
@@ -381,6 +441,27 @@ export function StatementEditor(props: Props) {
                     )}
                   </p>
                 ))}
+              {hasFigures && checks.length > 0 && unchecked.length > 0 && (
+                <>
+                  <p className="pt-2 text-xs font-medium">Not checked</p>
+                  {unchecked.map((u) =>
+                    u.fields.length > 0 ? (
+                      <button
+                        key={u.id}
+                        type="button"
+                        className="text-muted-foreground block text-start text-xs hover:underline"
+                        onClick={() => showField(`au-st-${u.fields[0]}`)}
+                      >
+                        {u.label}: {u.need}.
+                      </button>
+                    ) : (
+                      <p key={u.id} className="text-muted-foreground text-xs">
+                        {u.label}: {u.need}.
+                      </p>
+                    ),
+                  )}
+                </>
+              )}
               {hasFigures && suspects.size > 0 && (
                 <p className="text-destructive text-xs">Check the figures marked in red against the statement.</p>
               )}

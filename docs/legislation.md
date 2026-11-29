@@ -26,6 +26,8 @@ Status as at 28 November 2026. Links only; downloaded copies belong in `private/
 | Bills Digest No. 67, 2025-26 (Tax Reform No. 1) | Overview; super funds excluded from indexation |
 | Bills Digest No. 24, 2026-27 (Tax Reform No. 3) | Schedule 4 summary (AMITs, residency, exemptions) — [APH](https://www.aph.gov.au/Parliamentary_Business/Bills_Legislation/bd/bd2627/27bd024) |
 | Treasury explanatory material, apportioning method | Scope (listed shares excluded) and formula |
+| ATO, Individual supplementary tax return 2026 instructions, question 20 (updated 30 May 2026) | Part E: NZ franking company dividends, including through a trust, go at E, but not the Australian franking credits on them; Part G: those credits (direct or through a trust, less any you aren't entitled to under the holding period or related payments rules, reduced by a supplementary dividend) go at label F — [ato.gov.au](https://www.ato.gov.au/forms-and-instructions/individual-supplementary-tax-return-2026-instructions/income-questions-13-24-supplementary-tax-return-2026/20-foreign-source-income-and-foreign-assets-or-property-2026) |
+| ATO, "Trans-Tasman imputation special rules" (QC 50645, updated 1 Dec 2016) | NZ franking company dividends are taxed like Australian franked dividends: dividend and Australian franking credits are assessable, with a tax offset equal to the credits; a supplementary dividend reduces the credits included; NZ imputation credits are not recognised (label 20F) — [ato.gov.au](https://www.ato.gov.au/businesses-and-organisations/corporate-tax-measures-and-assurance/imputation/in-detail/trans-tasman-imputation-special-rules) |
 
 ## Key sections (ITAA 1997)
 
@@ -38,4 +40,8 @@ Status as at 28 November 2026. Links only; downloaded copies belong in `private/
 | s 115-100 | Discount percentages (50% before 1 Jul 2027 for individuals/trusts; 33⅓% complying super) |
 | s 115-215, 115-225, 115-235 | Trust gains to beneficiaries; reversing indexation; beneficiary statements |
 | Div 119 (s 119-5 to 119-15) | 30% minimum tax on capital gains; income-support exemption |
+| s 207-35, 207-45 | Franked distribution flowing through a trust: gross-up into the trust's net income; beneficiary's tax offset for its share of the franking credit |
+| s 207-145, 207-150 | No gross-up or offset unless a qualified person (former ITAA 1936 Pt IIIAA Div 1A: holding period rule, small shareholder exemption) |
+| s 220-25, 220-30 | Part 3-6 applies to an NZ franking company (an NZ resident with an NZ franking choice) as if it were an Australian resident, so its Australian franking credits work like any other (label 20F) |
+| s 220-400, 220-405 | NZ supplementary dividend reduces the gross-up and tax offset, directly or through a trust (not handled; statement figures used as printed) |
 | s 960-270 to 960-280 | Indexation factor: All Groups CPI (8 capitals), quarterly ratio, 3 decimal places |
