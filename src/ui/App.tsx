@@ -251,7 +251,11 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               </TabsContent>
               <TabsContent value="statements" className="space-y-3">
                 {filters}
-                <StatementsTab adapter={adapter} onRefresh={refresh} result={data.result} accounts={data.portfolio.accounts} include={shown} onOpen={setStatementTarget} />
+                <StatementsTab
+                  adapter={adapter}
+                  onRefresh={refresh}
+                  postDirectly={data.settings.coreActivityStatus === 'posted'}
+                  result={data.result} accounts={data.portfolio.accounts} include={shown} onOpen={setStatementTarget} />
               </TabsContent>
               <TabsContent value="parcels" className="space-y-3">
                 {filters}
@@ -265,6 +269,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   accounts={data.portfolio.accounts}
                   adapter={adapter}
                   onRefresh={refresh}
+                  postDirectly={data.settings.coreActivityStatus === 'posted'}
                   onEdit={setEditing}
                   onOpenStatement={setStatementTarget}
                   onOpenSettings={() => setTab('settings')}
@@ -569,7 +574,9 @@ function Inbox({
   accounts,
   adapter,
   onRefresh,
+  postDirectly,
 }: {
+  postDirectly: boolean;
   issues: Issue[];
   activities: TaxActivity[];
   statements: StatementResult[];
@@ -633,6 +640,7 @@ function Inbox({
                                 accountName={accounts.find((x) => x.id === st.statement.accountId)?.name ?? 'Account'}
                                 symbol={st.payments[0]?.symbol ?? st.statement.assetId}
                                 onDone={onRefresh}
+                                posted={postDirectly}
                               />
                             ) : null;
                           })()}

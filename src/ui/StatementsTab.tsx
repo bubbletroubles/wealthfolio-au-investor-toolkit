@@ -29,7 +29,9 @@ function CostBaseCell({
   accountName,
   symbol,
   onRefresh,
+  posted,
 }: {
+  posted: boolean;
   st: StatementResult;
   adapter: DataAdapter;
   accountName: string;
@@ -39,10 +41,10 @@ function CostBaseCell({
   const { amit } = st.statement;
   if (!amit.excess && !amit.shortfall) return <span className="text-muted-foreground text-sm">None</span>;
   if (st.amitDrafts.length > 0) {
-    return <AmitDraftButton adapter={adapter} statement={st} accountName={accountName} symbol={symbol} onDone={onRefresh} />;
+    return <AmitDraftButton adapter={adapter} statement={st} accountName={accountName} symbol={symbol} onDone={onRefresh} posted={posted} />;
   }
-  const posted = (!amit.excess || st.amitPosted.excess) && (!amit.shortfall || st.amitPosted.shortfall);
-  return posted ? (
+  const inWealthfolio = (!amit.excess || st.amitPosted.excess) && (!amit.shortfall || st.amitPosted.shortfall);
+  return inWealthfolio ? (
     <span className="text-sm">In Wealthfolio</span>
   ) : (
     <span className="text-sm">Drafted: approve it in Activities</span>
@@ -52,6 +54,7 @@ function CostBaseCell({
 export function StatementsTab({
   adapter,
   onRefresh,
+  postDirectly,
   result,
   accounts,
   include,
@@ -59,6 +62,8 @@ export function StatementsTab({
 }: {
   adapter: DataAdapter;
   onRefresh: () => void;
+  /** Settings → Adding to Wealthfolio is "straight in". */
+  postDirectly: boolean;
   result: ComputeResult;
   accounts: Account[];
   /** Taxpayer and register filter. */
@@ -148,6 +153,7 @@ export function StatementsTab({
                               accountName={accountName(g.accountId)}
                               symbol={g.symbol}
                               onRefresh={onRefresh}
+                              posted={postDirectly}
                             />
                           ) : (
                             <span className="text-muted-foreground text-sm">—</span>

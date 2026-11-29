@@ -132,7 +132,7 @@ describe('Taxpayers and register filters (design spec, "Taxpayers and filters")'
 });
 
 describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
-  it('confirms, then creates one DRAFT adjustment for the shortfall', async () => {
+  async function addCostBaseChange(mode: 'draft' | 'posted') {
     const store = new AnnotationStore(new MemoryStore());
     await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
     await store.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
@@ -153,7 +153,8 @@ describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
       },
       2026,
     );
-    const created: unknown[] = [];
+    if (mode === 'posted') await store.saveSettings({ ...defaultSettings(['acc1']), coreActivityStatus: 'posted' });
+    const created: unknown[][] = [];
     const portfolio: PortfolioData = {
       accounts: [{ id: 'acc1', name: 'Broker' } as PortfolioData['accounts'][number]],
       activities: [activity({ type: 'BUY', date: '2025-01-10', assetId: 'ETF', symbol: 'ETF', quantity: 10, unitPrice: 50, amount: 500, fee: 0 }), pay],
@@ -167,7 +168,7 @@ describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
       load: async () => portfolio,
       onPortfolioUpdated: async () => () => undefined,
       saveFile: async () => undefined,
-      createAmitDraft: async (d: unknown) => void created.push(d),
+      createAmitDraft: async (...args: unknown[]) => void created.push(args),
       log: () => undefined,
     } as unknown as DataAdapter;
     render(
@@ -176,13 +177,21 @@ describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
       </QueryClientProvider>,
     );
     fireEvent.click(await screen.findByRole('tab', { name: 'Tax statements' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Draft cost base change' }));
+    fireEvent.click(await screen.findByRole('button', { name: mode === 'posted' ? 'Add cost base change' : 'Draft cost base change' }));
     expect(created).toHaveLength(0); // nothing until confirmed
-    fireEvent.click(await screen.findByRole('button', { name: 'Add draft' }));
+    fireEvent.click(await screen.findByRole('button', { name: mode === 'posted' ? 'Add' : 'Add draft' }));
     await screen.findByRole('tab', { name: 'Tax statements' });
     await new Promise((r) => setTimeout(r, 0));
-    expect(created).toEqual([
-      expect.objectContaining({ subtype: 'NOTIONAL_DISTRIBUTION', amount: 5, date: '2026-06-30', accountId: 'acc1', assetId: 'ETF' }),
+    return created;
+  }
+
+  it('confirms, then creates one DRAFT adjustment for the shortfall', async () => {
+    expect(await addCostBaseChange('draft')).toEqual([
+      [expect.objectContaining({ subtype: 'NOTIONAL_DISTRIBUTION', amount: 5, date: '2026-06-30', accountId: 'acc1', assetId: 'ETF' }), 'draft'],
     ]);
+  });
+
+  it('with Settings → Adding to Wealthfolio set to straight in, creates it posted', async () => {
+    expect(await addCostBaseChange('posted')).toEqual([[expect.objectContaining({ subtype: 'NOTIONAL_DISTRIBUTION', amount: 5 }), 'posted']]);
   });
 });

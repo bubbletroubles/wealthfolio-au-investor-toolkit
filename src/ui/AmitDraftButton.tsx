@@ -28,8 +28,11 @@ export function AmitDraftButton({
   accountName,
   symbol,
   onDone,
+  posted = false,
   size = 'sm',
 }: {
+  /** Save as posted instead of draft (Settings → Adding to Wealthfolio). */
+  posted?: boolean;
   adapter: DataAdapter;
   statement: StatementResult;
   accountName: string;
@@ -47,7 +50,7 @@ export function AmitDraftButton({
     setBusy(true);
     setError(null);
     try {
-      for (const d of drafts) await adapter.createAmitDraft(d);
+      for (const d of drafts) await adapter.createAmitDraft(d, posted ? 'posted' : 'draft');
       setOpen(false);
       onDone();
     } catch (e) {
@@ -60,17 +63,17 @@ export function AmitDraftButton({
   return (
     <>
       <Button variant="outline" size={size} onClick={() => setOpen(true)}>
-        Draft cost base change
+        {posted ? 'Add cost base change' : 'Draft cost base change'}
       </Button>
       {open && (
         <AlertDialog open onOpenChange={(o) => !o && !busy && setOpen(false)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Add a draft activity to Wealthfolio?</AlertDialogTitle>
+              <AlertDialogTitle>{posted ? 'Add an activity to Wealthfolio?' : 'Add a draft activity to Wealthfolio?'}</AlertDialogTitle>
               <AlertDialogDescription render={<div className="space-y-3 text-left" />}>
                 <p>
-                  Your annual tax statement changes the cost base of {symbol} in {accountName}. This adds it to Wealthfolio as a
-                  draft:
+                  Your annual tax statement changes the cost base of {symbol} in {accountName}. This adds it to Wealthfolio
+                  {posted ? ':' : ' as a draft:'}
                 </p>
                 <ul className="space-y-1">
                   {drafts.map((d) => (
@@ -80,8 +83,10 @@ export function AmitDraftButton({
                   ))}
                 </ul>
                 <p>
-                  A draft doesn’t count anywhere until you approve it on Wealthfolio’s Activities page. Nothing else in Wealthfolio
-                  is changed.
+                  {posted
+                    ? 'It counts straight away in Wealthfolio and here. You can edit or delete it on Wealthfolio’s Activities page.'
+                    : 'A draft doesn’t count anywhere until you approve it on Wealthfolio’s Activities page.'}{' '}
+                  Nothing else in Wealthfolio is changed. You can choose drafts or straight in under Settings → Adding to Wealthfolio.
                 </p>
               </AlertDialogDescription>
             </AlertDialogHeader>
@@ -91,7 +96,7 @@ export function AmitDraftButton({
                 Cancel
               </Button>
               <Button disabled={busy} onClick={create}>
-                Add draft
+                {posted ? 'Add' : 'Add draft'}
               </Button>
             </AlertDialogFooter>
           </AlertDialogContent>

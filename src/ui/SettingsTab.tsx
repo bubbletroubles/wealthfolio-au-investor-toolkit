@@ -76,6 +76,7 @@ export function SettingsTab(props: Props) {
       <HoldingsCard {...props} />
       <LossesCard {...props} />
       <RelatedPaymentsCard {...props} />
+      <CoreWritesCard {...props} />
       <BackupCard {...props} />
       <DisclaimerCard ack={props.ack} />
     </div>
@@ -478,6 +479,40 @@ function RelatedPaymentsCard({ adapter, settings, taxpayerId, years, onSaved }: 
 }
 
 /** Settings → Export / Import (design spec, "Integrity"): storage does not survive an uninstall. */
+const CORE_STATUS_OPTIONS = [
+  { value: 'draft', label: 'As drafts: I approve them on Wealthfolio’s Activities page' },
+  { value: 'posted', label: 'Straight in: they count as soon as I confirm here' },
+] as const;
+
+/** Draft or posted for activities the add-on adds (AMIT cost base changes). */
+function CoreWritesCard({ adapter, settings, onSaved }: Props) {
+  const { save, error } = useSaveSettings(adapter, onSaved);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Adding to Wealthfolio</CardTitle>
+        <CardDescription>
+          The add-on only adds activities you confirm, such as the cost base change from an annual tax statement. It never edits
+          or deletes your own.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        <div className="max-w-xl">
+          <Field label="Add them" htmlFor="au-core-status">
+            <NativeSelect
+              id="au-core-status"
+              value={settings.coreActivityStatus ?? 'draft'}
+              onChange={(v) => v && save({ ...settings, coreActivityStatus: v })}
+              options={CORE_STATUS_OPTIONS}
+            />
+          </Field>
+        </div>
+        {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 function BackupCard({ adapter, onSaved }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<{ name: string; text: string } | null>(null);

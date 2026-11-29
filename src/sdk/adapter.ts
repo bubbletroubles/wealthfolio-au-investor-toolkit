@@ -37,10 +37,11 @@ export class DataAdapter {
   }
 
   /**
-   * Create a DRAFT ADJUSTMENT activity from an AMMA (the only write to core; the
-   * user reviews and posts it in Wealthfolio's Activities page).
+   * Create an ADJUSTMENT activity from an AMMA (the only write to core), after
+   * the user confirms it. As a draft it waits for approval on Wealthfolio's
+   * Activities page; posted, it counts at once (Settings → Adding to Wealthfolio).
    */
-  async createAmitDraft(d: AmitDraft): Promise<void> {
+  async createAmitDraft(d: AmitDraft, status: 'draft' | 'posted' = 'draft'): Promise<void> {
     await this.ctx.api.activities.create({
       accountId: d.accountId,
       activityType: 'ADJUSTMENT',
@@ -49,8 +50,8 @@ export class DataAdapter {
       asset: { id: d.assetId },
       amount: d.amount,
       currency: d.currency,
-      status: 'DRAFT',
-      needsReview: true,
+      status: status === 'posted' ? 'POSTED' : 'DRAFT',
+      needsReview: status !== 'posted',
       comment: d.comment,
     });
   }

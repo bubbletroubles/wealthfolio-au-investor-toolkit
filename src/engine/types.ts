@@ -195,6 +195,12 @@ export interface Settings {
   carriedLosses: { taxpayerId: string; fy: number; amountAud: number }[];
   relatedPaymentsDeclaration?: { taxpayerId: string; fy: number; noneMade: boolean }[];
   disclaimerAcceptedAt?: string;
+  /**
+   * How activities the add-on adds to Wealthfolio are saved: 'draft' (default)
+   * waits for approval on Wealthfolio's Activities page; 'posted' counts at once.
+   * Either way the user confirms in the add-on first.
+   */
+  coreActivityStatus?: 'draft' | 'posted';
 }
 
 // ---------------------------------------------------------------------------

@@ -6,7 +6,7 @@ Full design: [docs/design-spec.md](docs/design-spec.md). Legislation and sources
 
 ## Core rules
 
-- **Wealthfolio core is the only source of transactions.** Never edit or delete activities. The only write to core is DRAFT `ADJUSTMENT` activities (`RETURN_OF_CAPITAL`, `NOTIONAL_DISTRIBUTION`) created from an AMMA entry, which the user posts.
+- **Wealthfolio core is the only source of transactions.** Never edit or delete activities. The only write to core is `ADJUSTMENT` activities (`RETURN_OF_CAPITAL`, `NOTIONAL_DISTRIBUTION`) created from an AMMA entry, only after the user confirms them in the add-on. They are saved as DRAFT for the user to approve in Wealthfolio, unless Settings → Adding to Wealthfolio is "straight in" (`coreActivityStatus: posted`).
 - **Derived, not stored.** Parcels, gains and totals are recalculated from activities + annotations. Only user inputs are persisted, in `ctx.api.storage` (keys `au:v1:*`, sharded by FY, with an index key — storage has no key listing).
 - **The tax engine (`src/engine/`) has no SDK imports.** Pure functions, unit tested. Only `src/sdk/` talks to the SDK.
 - **Every tax rule cites its source** (ITAA 1997 section, EM paragraph or ATO guide) in a code comment and a test name.
