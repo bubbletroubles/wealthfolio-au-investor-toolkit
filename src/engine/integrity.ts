@@ -21,6 +21,8 @@ export function checkAnnotations(
   const orphaned: Annotation[] = [];
   const issues: Issue[] = [];
   for (const ann of annotations) {
+    // Statements cover several payments; compute checks those (statement_payments_changed).
+    if (ann.kind === 'distribution') continue;
     const activity = byId.get(ann.activityId);
     if (!activity) {
       orphaned.push(ann);

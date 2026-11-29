@@ -1,22 +1,26 @@
 // (activities, annotations, settings) → tax results per taxpayer and income year.
 import { netCapitalGain, type NetCapitalGainResult } from './cgt';
-import { fyOf } from './dates';
+import { fyLabel, fyOf, fyRange } from './dates';
 import { SMALL_SHAREHOLDER_THRESHOLD_AUD } from './franking';
 import { checkAnnotations, type IntegrityResult } from './integrity';
 import { incomeItem, isIncomeDividend, type IncomeItem, type IncomeOptions } from './income';
+import { statementKey } from './keys';
 import { roundCents } from './money';
 import { buildParcels } from './parcels';
+import { amitPosted, checkStatement, statementStatus, trustGainItems, type StatementCheck } from './statements';
 import { worstStatus } from './status';
 import type {
   Annotation,
   AssetDefaults,
   Disposal,
+  DistributionAnnotation,
   DividendAnnotation,
   Issue,
   OpeningParcel,
   Parcel,
   ParcelSelection,
   Settings,
+  StatementLabel,
   Status,
   TaxActivity,
   Taxpayer,
@@ -50,6 +54,19 @@ export interface LabelLine {
   status: Status;
 }
 
+/** An AMMA statement after its checks (design spec, "AMMA statements"). */
+export interface StatementResult {
+  key: string;
+  statement: DistributionAnnotation;
+  /** Linked payments that still exist in Wealthfolio. */
+  payments: TaxActivity[];
+  checks: StatementCheck[];
+  /** A linked payment changed or was deleted since the statement was saved. */
+  paymentsChanged: boolean;
+  amitPosted: { excess: boolean; shortfall: boolean };
+  status: Status;
+}
+
 export interface TaxYearResult {
   taxpayer: Taxpayer;
   fy: number;
@@ -58,6 +75,7 @@ export interface TaxYearResult {
   income: IncomeLine[];
   interest: { activityId: string; date: string; amountAud: number; tfnWithheldAud: number }[];
   labels: LabelLine[];
+  statements: StatementResult[];
   issues: Issue[];
   status: Status;
 }
@@ -65,14 +83,16 @@ export interface TaxYearResult {
 export interface ComputeResult {
   parcels: Parcel[];
   years: TaxYearResult[];
+  statements: StatementResult[];
   issues: Issue[];
   integrity: IntegrityResult;
 }
 
+const isTrustStructure = (s: string) => s === 'etf_amit' || s === 'managed_fund';
+
 export function computeTax(input: ComputeInput): ComputeResult {
   const { activities, annotations, settings } = input;
   const fyStart = input.fyStart ?? '07-01';
-  const incomeOpts: IncomeOptions = { fyStart };
 
   const integrity: IntegrityResult = input.fingerprint
     ? checkAnnotations(activities, annotations, input.fingerprint)
@@ -87,6 +107,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
       .map((a) => [a.activityId, integrity.stale.has(`dividend:${a.activityId}`) ? { ...a, status: 'needs_review' as const } : a]),
   );
   const defaultsByAsset = new Map(input.assetDefaults.map((d) => [d.assetId, d]));
+  const activityById = new Map(activities.map((a) => [a.id, a]));
 
   const taxpayers = settings?.taxpayers.length ? settings.taxpayers : [DEFAULT_TAXPAYER];
   const accountTaxpayer = new Map((settings?.accounts ?? []).map((a) => [a.accountId, a.taxpayerId]));
@@ -95,28 +116,81 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const taxpayerFor = (accountId: string): Taxpayer =>
     taxpayerById.get(accountTaxpayer.get(accountId) ?? '') ?? fallbackTaxpayer;
 
+  const { statements, issues: statementIssues } = evaluateStatements(annotations, activities, activityById, fyStart, input.fingerprint);
+  const statementByPayment = new Map<string, StatementResult>();
+  for (const st of statements) for (const p of st.statement.payments) statementByPayment.set(p.activityId, st);
+
   const parcelResult = buildParcels({ activities, parcelSelections, openingParcels, settings });
 
-  const income = activities
-    .filter(isIncomeDividend)
-    .map((a) => incomeItem(a, dividendAnn.get(a.id), a.assetId ? defaultsByAsset.get(a.assetId) : undefined, incomeOpts));
+  // A sale after a statement's year uses the wrong cost base until its AMIT
+  // adjustment is posted in Wealthfolio (design spec, "States").
+  const unposted = statements.filter((st) => !st.amitPosted.excess || !st.amitPosted.shortfall);
+  const disposals = parcelResult.disposals.map((d): Disposal => {
+    const st = unposted.find(
+      (u) =>
+        u.statement.accountId === d.accountId &&
+        u.statement.assetId === d.assetId &&
+        d.disposed > fyRange(u.statement.fy, fyStart).end,
+    );
+    if (!st) return d;
+    const note = 'AMIT cost base change from the ' + fyLabel(st.statement.fy) + ' statement is not posted in Wealthfolio.';
+    return { ...d, status: 'needs_review', notes: [...d.notes, note] };
+  });
+
+  const income = activities.filter(isIncomeDividend).map((a) => {
+    const st = statementByPayment.get(a.id);
+    const opts: IncomeOptions = {
+      fyStart,
+      resident: taxpayerFor(a.accountId).residency !== 'foreign_resident',
+      ...(st && { statementFy: st.statement.fy, statementStatus: st.status }),
+    };
+    return incomeItem(a, dividendAnn.get(a.id), a.assetId ? defaultsByAsset.get(a.assetId) : undefined, opts);
+  });
+
+  // Trust payments not on any statement: one issue per account, holding and year.
+  const missing = new Map<string, Issue>();
+  for (const i of income) {
+    if (!isTrustStructure(i.structure) || statementByPayment.has(i.activityId)) continue;
+    const key = `${i.accountId}|${i.assetId}|${i.fy}`;
+    if (missing.has(key)) continue;
+    missing.set(key, {
+      code: 'trust_statement_missing',
+      activityId: i.activityId,
+      assetId: i.assetId,
+      accountId: i.accountId,
+      fy: i.fy,
+      message:
+        'No ' + fyLabel(i.fy) + ' annual tax statement (AMMA) entered for ' + (i.symbol ?? 'this holding') +
+        ': its income, gains and offsets are missing.',
+    });
+  }
 
   const interest = activities.filter((a) => a.type === 'INTEREST');
 
   // Group everything by taxpayer and FY.
-  type Bucket = { disposals: Disposal[]; income: IncomeItem[]; interest: TaxActivity[] };
+  type Bucket = {
+    disposals: Disposal[];
+    income: IncomeItem[];
+    interest: TaxActivity[];
+    statements: StatementResult[];
+    issues: Issue[];
+  };
   const buckets = new Map<string, Map<number, Bucket>>();
   const bucket = (tpId: string, fy: number): Bucket => {
     let byFy = buckets.get(tpId);
     if (!byFy) buckets.set(tpId, (byFy = new Map()));
     let b = byFy.get(fy);
-    if (!b) byFy.set(fy, (b = { disposals: [], income: [], interest: [] }));
+    if (!b) byFy.set(fy, (b = { disposals: [], income: [], interest: [], statements: [], issues: [] }));
     return b;
   };
   // CGT event A1 happens at the contract date (s 104-10(3)).
-  for (const d of parcelResult.disposals) bucket(taxpayerFor(d.accountId).id, fyOf(d.disposed, fyStart)).disposals.push(d);
+  for (const d of disposals) bucket(taxpayerFor(d.accountId).id, fyOf(d.disposed, fyStart)).disposals.push(d);
   for (const i of income) bucket(taxpayerFor(i.accountId).id, i.fy).income.push(i);
   for (const i of interest) bucket(taxpayerFor(i.accountId).id, fyOf(i.date, fyStart)).interest.push(i);
+  for (const st of statements) bucket(taxpayerFor(st.statement.accountId).id, st.statement.fy).statements.push(st);
+  for (const iss of [...statementIssues, ...missing.values()]) {
+    bucket(taxpayerFor(iss.accountId ?? '').id, iss.fy!).issues.push(iss);
+  }
   // Carried losses entered for a year with no activity still need a result row.
   for (const cl of settings?.carriedLosses ?? []) bucket(cl.taxpayerId, cl.fy);
 
@@ -139,19 +213,21 @@ export function computeTax(input: ComputeInput): ComputeResult {
         priorYearLosses: carried,
         priorYearLossesStatus: carriedStatus,
         entity: taxpayer.entity,
+        trustGains: b.statements.flatMap((st) => trustGainItems(st.statement, st.status)),
       });
       carried = cgt.lossesCarriedForward;
       carriedStatus = cgt.status;
 
-      const incomeLines = applyFrankingRules(b.income, dividendAnn, settings, tpId, fy);
+      const incomeLines = applyFrankingRules(b.income, b.statements, dividendAnn, settings, tpId, fy);
       const interestLines = b.interest.map((i) => ({
         activityId: i.id,
         date: i.date,
         amountAud: roundCents(Math.abs(i.amount ?? 0)),
         tfnWithheldAud: roundCents(Math.abs(i.tax ?? 0)),
       }));
-      const labels = buildLabels(cgt, incomeLines, interestLines);
+      const labels = buildLabels(cgt, incomeLines, interestLines, b.statements);
       const issues = [
+        ...b.issues,
         ...b.income.flatMap((i) => i.issues),
         ...integrity.issues.filter((iss) => b.income.some((i) => i.activityId === iss.activityId)),
         ...parcelResult.issues.filter((iss) => b.disposals.some((d) => d.activityId === iss.activityId)),
@@ -164,6 +240,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
         income: incomeLines,
         interest: interestLines,
         labels,
+        statements: b.statements,
         issues,
         status: worstStatus(...labels.map((l) => l.status)),
       });
@@ -171,8 +248,66 @@ export function computeTax(input: ComputeInput): ComputeResult {
   }
   years.sort((a, b) => (a.fy === b.fy ? a.taxpayer.name.localeCompare(b.taxpayer.name) : b.fy - a.fy));
 
-  const allIssues = [...integrity.issues, ...parcelResult.issues, ...income.flatMap((i) => i.issues)];
-  return { parcels: parcelResult.parcels, years, issues: dedupeIssues(allIssues), integrity };
+  const allIssues = [
+    ...integrity.issues,
+    ...statementIssues,
+    ...missing.values(),
+    ...parcelResult.issues,
+    ...income.flatMap((i) => i.issues),
+  ];
+  return { parcels: parcelResult.parcels, years, statements, issues: dedupeIssues(allIssues), integrity };
+}
+
+/** Check every AMMA statement and raise its issues (design spec, "AMMA statements"). */
+function evaluateStatements(
+  annotations: Annotation[],
+  activities: TaxActivity[],
+  activityById: Map<string, TaxActivity>,
+  fyStart: string,
+  fingerprint: ((a: TaxActivity) => string) | undefined,
+): { statements: StatementResult[]; issues: Issue[] } {
+  const issues: Issue[] = [];
+  const statements = annotations
+    .filter((a): a is DistributionAnnotation => a.kind === 'distribution')
+    .map((s): StatementResult => {
+      const key = statementKey(s.accountId, s.assetId, s.fy);
+      const payments = s.payments.map((p) => activityById.get(p.activityId)).filter((a): a is TaxActivity => a != null);
+      const paymentsChanged = s.payments.some((p) => {
+        const a = activityById.get(p.activityId);
+        return !a || (fingerprint != null && fingerprint(a) !== p.fingerprint);
+      });
+      const checks = checkStatement(s, payments);
+      const posted = amitPosted(s, activities, fyRange(s.fy, fyStart).start);
+      const ref = { assetId: s.assetId, accountId: s.accountId, fy: s.fy, annotationKey: key };
+      const title = fyLabel(s.fy) + ' annual tax statement: ';
+      if (checks.some((c) => !c.ok)) {
+        issues.push({ code: 'statement_does_not_add_up', ...ref, message: title + 'some figures do not add up.' });
+      }
+      if (paymentsChanged) {
+        issues.push({
+          code: 'statement_payments_changed',
+          ...ref,
+          message: title + 'a payment it covers changed or was deleted in Wealthfolio. Open it and save again.',
+        });
+      }
+      if (!posted.excess || !posted.shortfall) {
+        issues.push({
+          code: 'amit_adjustment_not_posted',
+          ...ref,
+          message: title + 'its AMIT cost base change is not in Wealthfolio yet, so later sales use the wrong cost base.',
+        });
+      }
+      return {
+        key,
+        statement: s,
+        payments,
+        checks,
+        paymentsChanged,
+        amitPosted: posted,
+        status: statementStatus(s, checks, paymentsChanged),
+      };
+    });
+  return { statements, issues };
 }
 
 /**
@@ -184,15 +319,20 @@ export function computeTax(input: ComputeInput): ComputeResult {
  */
 function applyFrankingRules(
   items: IncomeItem[],
+  statements: StatementResult[],
   annotations: Map<string, DividendAnnotation>,
   settings: Settings | undefined,
   taxpayerId: string,
   fy: number,
 ): IncomeLine[] {
-  const companyItems = items.filter((i) => i.structure !== 'etf_amit' && i.structure !== 'managed_fund');
-  const totalCredits = companyItems.reduce((t, i) => t + i.frankingCreditAud, 0);
-  // Trust franking credits (13Q) count toward the threshold but come from AMMA statements.
-  const trustsPresent = items.length !== companyItems.length;
+  const companyItems = items.filter((i) => !isTrustStructure(i.structure));
+  // Trust franking credits (13Q) count toward the $5,000 threshold too.
+  const totalCredits =
+    companyItems.reduce((t, i) => t + i.frankingCreditAud, 0) +
+    statements.reduce((t, st) => t + (st.statement.labels['13Q'] ?? 0), 0);
+  const linked = new Set(statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)));
+  // A trust payment without its statement may hide credits that break the threshold.
+  const trustsMissing = items.some((i) => isTrustStructure(i.structure) && !linked.has(i.activityId));
   const declaration = settings?.relatedPaymentsDeclaration?.find((d) => d.taxpayerId === taxpayerId && d.fy === fy);
   const exemptionApplies = totalCredits <= SMALL_SHAREHOLDER_THRESHOLD_AUD;
 
@@ -209,9 +349,9 @@ function applyFrankingRules(
     if (related === 'none' && exemptionApplies) {
       return {
         ...i,
-        creditStatus: worstStatus(i.amountsStatus, trustsPresent ? 'estimated' : undefined),
-        creditNote: trustsPresent
-          ? 'Small shareholder exemption assumed; trust franking credits from AMMA statements are not yet counted toward the $5,000 limit.'
+        creditStatus: worstStatus(i.amountsStatus, trustsMissing ? 'estimated' : undefined),
+        creditNote: trustsMissing
+          ? 'Small shareholder exemption assumed; trust franking credits from statements not yet entered are not counted toward the $5,000 limit.'
           : 'Small shareholder exemption applies.',
       };
     }
@@ -227,8 +367,18 @@ function buildLabels(
   cgt: NetCapitalGainResult,
   income: IncomeLine[],
   interest: { amountAud: number; tfnWithheldAud: number }[],
+  statements: StatementResult[],
 ): LabelLine[] {
-  const company = income.filter((i) => i.structure !== 'etf_amit' && i.structure !== 'managed_fund');
+  const company = income.filter((i) => !isTrustStructure(i.structure));
+  const trustItems = income.filter((i) => isTrustStructure(i.structure));
+  const linked = new Set(statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)));
+  const trustStatus = worstStatus(
+    ...statements.map((st) => st.status),
+    trustItems.some((i) => !linked.has(i.activityId)) ? 'needs_review' : undefined,
+  );
+  const fromStatements = (label: StatementLabel) => statements.reduce((t, st) => t + (st.statement.labels[label] ?? 0), 0);
+  const hasTrusts = trustItems.length > 0 || statements.length > 0;
+
   const line = (label: string, description: string, amount: number, status: Status): LabelLine => ({
     label,
     description,
@@ -248,16 +398,34 @@ function buildLabels(
       worstStatus(...company.map((i) => i.creditStatus)),
     ),
     line('11V', 'TFN amounts withheld from dividends', company.reduce((t, i) => t + i.tfnWithheldAud, 0), statusOf(company)),
+    ...(hasTrusts
+      ? [
+          // Partnerships and trusts, item 13 (AMMA Part A).
+          line('13U', 'Share of net income from trusts (non-primary production)', fromStatements('13U'), trustStatus),
+          line('13C', 'Franked distributions from trusts', fromStatements('13C'), trustStatus),
+          line('13Q', 'Share of franking credits from franked dividends', fromStatements('13Q'), trustStatus),
+          line('13R', 'Share of credit for TFN amounts withheld', fromStatements('13R'), trustStatus),
+          line('13A', 'Share of credit for foreign resident withholding', fromStatements('13A'), trustStatus),
+        ]
+      : []),
     line('18H', 'Total current year capital gains', cgt.totalCurrentYearGains, cgt.status),
     line('18A', 'Net capital gain', cgt.netCapitalGain, cgt.status),
     line('18V', 'Net capital losses carried forward to later income years', cgt.lossesCarriedForward, cgt.status),
+    ...(hasTrusts
+      ? [
+          // Foreign source income and foreign assets or property, item 20.
+          line('20E', 'Assessable foreign source income', fromStatements('20E'), trustStatus),
+          line('20M', 'Other net foreign source income', fromStatements('20M'), trustStatus),
+          line('20O', 'Foreign income tax offset', fromStatements('20O'), trustStatus),
+        ]
+      : []),
   ];
 }
 
 function dedupeIssues(issues: Issue[]): Issue[] {
   const seen = new Set<string>();
   return issues.filter((i) => {
-    const key = `${i.code}|${i.activityId ?? ''}|${i.assetId ?? ''}|${i.annotationKey ?? ''}`;
+    const key = `${i.code}|${i.activityId ?? ''}|${i.assetId ?? ''}|${i.annotationKey ?? ''}|${i.fy ?? ''}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

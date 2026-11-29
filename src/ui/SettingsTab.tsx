@@ -28,13 +28,17 @@ import {
   type EntityType,
   type Settings,
   type TaxActivity,
-  type TaxFieldMeans,
 } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import type { Acknowledgement } from '../store/annotations';
 import { DISCLAIMER_PARAGRAPHS, Money } from './bits';
-import { STRUCTURE_OPTIONS, TAX_FIELD_OPTIONS } from './DividendSheet';
 import { Field, NativeSelect, parseAmount } from './forms';
+import { ISSUER_OPTIONS, REGISTRY_OPTIONS, STRUCTURE_OPTIONS } from './options';
+
+const RESIDENCY_OPTIONS = [
+  { value: 'resident', label: 'Australian resident' },
+  { value: 'foreign_resident', label: 'Foreign resident' },
+] as const;
 
 const ENTITY_OPTIONS = [
   { value: 'individual', label: 'Individual' },
@@ -98,7 +102,7 @@ function TaxpayerCard({ adapter, settings, accounts, onSaved }: Props) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Name" htmlFor="au-tp-name">
             <Input
               id="au-tp-name"
@@ -113,6 +117,14 @@ function TaxpayerCard({ adapter, settings, accounts, onSaved }: Props) {
             help={taxpayer.entity !== 'individual' ? 'Only individual returns are calculated correctly so far.' : undefined}
           >
             <NativeSelect id="au-tp-entity" value={taxpayer.entity} onChange={(v) => v && update({ entity: v })} options={ENTITY_OPTIONS} />
+          </Field>
+          <Field label="Residency for tax" htmlFor="au-tp-residency" help="Used to tell what kind of tax was taken from a payment.">
+            <NativeSelect
+              id="au-tp-residency"
+              value={taxpayer.residency ?? 'resident'}
+              onChange={(v) => v && update({ residency: v })}
+              options={RESIDENCY_OPTIONS}
+            />
           </Field>
         </div>
         <div className="text-muted-foreground text-sm">
@@ -172,14 +184,16 @@ function HoldingsCard({ adapter, activities, assetDefaults, onSaved }: Props) {
               <TableRow>
                 <TableHead>Holding</TableHead>
                 <TableHead>Type</TableHead>
-                <TableHead>Franking %</TableHead>
-                <TableHead>Tax field means</TableHead>
+                <TableHead>Share registry</TableHead>
+                <TableHead>Statement issued by</TableHead>
+                <TableHead>Usual franking %</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {assets.map(([assetId, info]) => {
                 const d = byId.get(assetId);
                 const company = d?.structure === 'ordinary_share';
+                const trust = d?.structure === 'etf_amit' || d?.structure === 'managed_fund';
                 return (
                   <TableRow key={assetId}>
                     <TableCell>
@@ -195,6 +209,32 @@ function HoldingsCard({ adapter, activities, assetDefaults, onSaved }: Props) {
                         placeholder="Not set"
                       />
                     </TableCell>
+                    <TableCell className="min-w-40">
+                      {d ? (
+                        <NativeSelect
+                          aria-label={`${info.symbol} share registry`}
+                          value={d.registry ?? ''}
+                          onChange={(v) => saveDefaults(assetId, { registry: v || undefined })}
+                          options={REGISTRY_OPTIONS}
+                          placeholder="Not set"
+                        />
+                      ) : (
+                        <span className="text-muted-foreground text-xs">Set the type first</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="min-w-40">
+                      {trust ? (
+                        <NativeSelect
+                          aria-label={`${info.symbol} statement issuer`}
+                          value={d.issuer ?? ''}
+                          onChange={(v) => saveDefaults(assetId, { issuer: v || undefined })}
+                          options={ISSUER_OPTIONS}
+                          placeholder="Not set"
+                        />
+                      ) : (
+                        <span className="text-muted-foreground text-xs">—</span>
+                      )}
+                    </TableCell>
                     <TableCell className="w-28">
                       {company ? (
                         <FrankingInput
@@ -204,18 +244,8 @@ function HoldingsCard({ adapter, activities, assetDefaults, onSaved }: Props) {
                           onSave={(pct) => saveDefaults(assetId, { frankingPct: pct })}
                         />
                       ) : (
-                        <span className="text-muted-foreground text-xs">{d ? 'From AMMA' : '—'}</span>
+                        <span className="text-muted-foreground text-xs">{trust ? 'From the annual statement' : '—'}</span>
                       )}
-                    </TableCell>
-                    <TableCell className="min-w-48">
-                      <NativeSelect
-                        aria-label={`${info.symbol} tax field meaning`}
-                        value={d?.taxFieldMeans ?? ''}
-                        onChange={(v) => saveDefaults(assetId, { taxFieldMeans: (v || undefined) as TaxFieldMeans | undefined })}
-                        options={TAX_FIELD_OPTIONS}
-                        placeholder="Not set"
-                        className={d ? '' : 'opacity-50'}
-                      />
                     </TableCell>
                   </TableRow>
                 );
@@ -380,8 +410,9 @@ function BackupCard({ adapter, onSaved }: Props) {
       <CardHeader>
         <CardTitle className="text-base">Backup and restore</CardTitle>
         <CardDescription>
-          Your settings and dividend details are stored by this add-on, not in Wealthfolio's own backup, and are deleted if you
-          uninstall it. Export a backup now and then. The file contains your tax details: keep it somewhere private.
+          Everything you enter here is saved in Wealthfolio's database, so it is included in Wealthfolio's backups and moves with
+          device sync. Uninstalling the add-on deletes it, so export a copy first. The file contains your tax details: keep it
+          somewhere private.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

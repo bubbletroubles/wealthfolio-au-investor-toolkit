@@ -17,29 +17,27 @@ import {
   fyLabel,
   fyOf,
   incomeItem,
+  inferTaxField,
   worstStatus,
   type AssetDefaults,
   type AssetStructure,
   type DividendAnnotation,
+  type SourceDoc,
+  type StatementResult,
   type TaxActivity,
   type TaxFieldMeans,
 } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { Money, StatusChip } from './bits';
 import { amountText, Field, NativeSelect, parseAmount } from './forms';
-
-export const STRUCTURE_OPTIONS = [
-  { value: 'ordinary_share', label: 'Company share' },
-  { value: 'etf_amit', label: 'ETF or AMIT trust' },
-  { value: 'managed_fund', label: 'Managed fund (trust)' },
-] as const satisfies readonly { value: AssetStructure; label: string }[];
-
-export const TAX_FIELD_OPTIONS = [
-  { value: 'tfn', label: 'TFN amounts withheld' },
-  { value: 'foreign', label: 'Foreign tax withheld' },
-  { value: 'non_resident', label: 'Non-resident withholding' },
-  { value: 'none', label: 'Not tax: ignore it' },
-] as const satisfies readonly { value: TaxFieldMeans; label: string }[];
+import {
+  nameOf,
+  PAYMENT_SOURCE_OPTIONS,
+  REGISTRY_OPTIONS,
+  SOURCE_DOC_LABEL,
+  STRUCTURE_OPTIONS,
+  TAX_TAKEN_OPTIONS,
+} from './options';
 
 const RATE_OPTIONS = [
   { value: '0.3', label: '30%' },
@@ -52,91 +50,113 @@ const RELATED_OPTIONS = [
   { value: 'unknown', label: 'Not sure' },
 ] as const;
 
-const STATUS_OPTIONS = [
-  { value: 'confirmed', label: 'Confirmed: copied from the statement' },
-  { value: 'estimated', label: 'Estimated: my best guess' },
-] as const;
-
 const isTrust = (s: AssetStructure | '') => s === 'etf_amit' || s === 'managed_fund';
 const isDate = (s: string) => s === '' || /^\d{4}-\d{2}-\d{2}$/.test(s);
+const formatDate = (iso: string) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
 
 interface Props {
   adapter: DataAdapter;
   activity: TaxActivity;
   annotation: DividendAnnotation | undefined;
   defaults: AssetDefaults | undefined;
+  /** The annual tax statement this payment is on, if any. */
+  statement: StatementResult | undefined;
+  resident: boolean;
   fyStart: string;
+  onOpenStatements: () => void;
   onClose: () => void;
   onSaved: () => void;
 }
 
 /**
- * Edit one dividend's annotation (design spec, "Flows" 2: Fix a dividend). The
+ * Edit one payment's details (design spec, "Flows" 2: Fix a dividend). The
  * Wealthfolio activity is shown read-only; only the annotation is saved.
  */
-export function DividendSheet({ adapter, activity, annotation: ann, defaults, fyStart, onClose, onSaved }: Props) {
+export function DividendSheet(props: Props) {
+  const { adapter, activity, annotation: ann, defaults, statement, resident, fyStart, onOpenStatements, onClose, onSaved } = props;
   const [structure, setStructure] = useState<AssetStructure | ''>(defaults?.structure ?? '');
+  const [registry, setRegistry] = useState(defaults?.registry ?? '');
   const [periodEnd, setPeriodEnd] = useState(ann?.periodEnd ?? '');
-  const [recordDate, setRecordDate] = useState(ann?.recordDate ?? '');
   const [exDate, setExDate] = useState(ann?.exDate ?? '');
   const [franked, setFranked] = useState(amountText(ann?.frankedAud));
   const [unfranked, setUnfranked] = useState(amountText(ann?.unfrankedAud));
   const [credit, setCredit] = useState(amountText(ann?.frankingCreditAud));
   const [rate, setRate] = useState<'0.3' | '0.25' | ''>(ann?.companyTaxRate ? (String(ann.companyTaxRate) as '0.3' | '0.25') : '');
-  const [taxMeans, setTaxMeans] = useState<TaxFieldMeans | ''>(ann?.taxFieldMeans ?? '');
+  const [taxMeans, setTaxMeans] = useState<TaxFieldMeans | ''>(ann?.taxFieldMeans ?? defaults?.taxFieldMeans ?? '');
   const [related, setRelated] = useState<'none' | 'made' | 'unknown' | ''>(ann?.relatedPayment ?? '');
-  const [status, setStatus] = useState<'confirmed' | 'estimated'>(ann?.status === 'estimated' ? 'estimated' : 'confirmed');
-  const [source, setSource] = useState(ann?.source ?? '');
+  const [sourceDoc, setSourceDoc] = useState<SourceDoc>(
+    ann?.sourceDoc && ann.sourceDoc !== 'annual_statement' ? ann.sourceDoc : ann?.status === 'estimated' ? 'estimate' : 'payment_advice',
+  );
+  const [statementDate, setStatementDate] = useState(ann?.statementDate ?? '');
   const [notes, setNotes] = useState(ann?.notes ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const trust = isTrust(structure);
   const shardFy = fyOf(activity.date, fyStart);
-  const taxField = Math.abs(activity.tax ?? 0);
+  const taxTaken = Math.abs(activity.tax ?? 0);
   const stale = ann != null && ann.fingerprint !== activityFingerprint(activity);
+  const guess = inferTaxField(activity, resident);
 
   const draft = useMemo((): DividendAnnotation => {
-    const keepCompany = !trust;
+    const company = !trust;
     return {
       kind: 'dividend',
       activityId: activity.id,
       fingerprint: activityFingerprint(activity),
-      status,
+      // The status follows from the document (design spec, "Status and source").
+      status: sourceDoc === 'estimate' ? 'estimated' : 'confirmed',
+      ...(company && { sourceDoc }),
+      ...(company && statementDate && sourceDoc !== 'estimate' && { statementDate }),
       updatedAt: new Date().toISOString(),
       takenAs: ann?.takenAs ?? (activity.subtype === 'DRIP' ? 'drp' : 'cash'),
       ...(ann?.drpUnits != null && { drpUnits: ann.drpUnits }),
       ...(ann?.drpPrice != null && { drpPrice: ann.drpPrice }),
       ...(ann?.drpResidualAud != null && { drpResidualAud: ann.drpResidualAud }),
-      ...(ann?.tfnWithheldAud != null && { tfnWithheldAud: ann.tfnWithheldAud }),
-      ...(periodEnd && { periodEnd }),
-      ...(recordDate && { recordDate }),
-      ...(exDate && { exDate }),
-      ...(keepCompany && parseAmount(franked) != null && { frankedAud: parseAmount(franked) }),
-      ...(keepCompany && parseAmount(unfranked) != null && { unfrankedAud: parseAmount(unfranked) }),
-      ...(keepCompany && parseAmount(credit) != null && { frankingCreditAud: parseAmount(credit) }),
-      ...(keepCompany && rate && { companyTaxRate: Number(rate) as 0.3 | 0.25 }),
-      ...(taxMeans && { taxFieldMeans: taxMeans }),
-      ...(keepCompany && related && { relatedPayment: related }),
-      ...(source.trim() && { source: source.trim() }),
+      ...(ann?.recordDate && { recordDate: ann.recordDate }),
+      ...(trust && periodEnd && { periodEnd }),
+      ...(company && exDate && { exDate }),
+      ...(company && parseAmount(franked) != null && { frankedAud: parseAmount(franked) }),
+      ...(company && parseAmount(unfranked) != null && { unfrankedAud: parseAmount(unfranked) }),
+      ...(company && parseAmount(credit) != null && { frankingCreditAud: parseAmount(credit) }),
+      ...(company && rate && { companyTaxRate: Number(rate) as 0.3 | 0.25 }),
+      ...(company && taxTaken > 0 && taxMeans && { taxFieldMeans: taxMeans }),
+      ...(company && related && { relatedPayment: related }),
       ...(notes.trim() && { notes: notes.trim() }),
     };
-  }, [activity, ann, trust, status, periodEnd, recordDate, exDate, franked, unfranked, credit, rate, taxMeans, related, source, notes]);
+  }, [activity, ann, trust, sourceDoc, statementDate, periodEnd, exDate, franked, unfranked, credit, rate, taxMeans, taxTaken, related, notes]);
 
   const preview = useMemo(
-    () => incomeItem(activity, draft, structure ? { ...defaults, assetId: activity.assetId ?? '', structure } : undefined, { fyStart }),
-    [activity, draft, defaults, structure, fyStart],
+    () =>
+      incomeItem(activity, draft, structure ? { ...defaults, assetId: activity.assetId ?? '', structure } : undefined, {
+        fyStart,
+        resident,
+        ...(statement && { statementFy: statement.statement.fy, statementStatus: statement.status }),
+      }),
+    [activity, draft, defaults, structure, fyStart, resident, statement],
   );
 
-  const datesValid = isDate(periodEnd) && isDate(recordDate) && isDate(exDate);
+  const sourceLabel = [
+    nameOf(REGISTRY_OPTIONS, registry || undefined),
+    SOURCE_DOC_LABEL[sourceDoc],
+    sourceDoc !== 'estimate' && statementDate ? formatDate(statementDate) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const datesValid = isDate(periodEnd) && isDate(exDate) && isDate(statementDate);
   const canSave = datesValid && !saving && structure !== '';
 
   const save = async () => {
     setSaving(true);
     setError(null);
     try {
-      if (activity.assetId && structure && structure !== defaults?.structure) {
-        await adapter.store.saveAssetDefaults({ ...defaults, assetId: activity.assetId, structure });
+      if (activity.assetId && structure && (structure !== defaults?.structure || (registry || undefined) !== defaults?.registry)) {
+        const next: AssetDefaults = { ...defaults, assetId: activity.assetId, structure };
+        if (registry) next.registry = registry;
+        else delete next.registry;
+        await adapter.store.saveAssetDefaults(next);
       }
       await adapter.store.save(draft, shardFy);
       onSaved();
@@ -164,51 +184,76 @@ export function DividendSheet({ adapter, activity, annotation: ann, defaults, fy
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
         <SheetHeader>
           <SheetTitle>
-            {activity.symbol ?? 'Dividend'} · paid {activity.date}
+            {activity.symbol ?? 'Payment'} · paid {formatDate(activity.date)}
           </SheetTitle>
           <SheetDescription>
-            From Wealthfolio (read-only): cash <Money value={Math.abs(activity.amount ?? 0)} />
-            {taxField > 0 && (
+            From Wealthfolio: <Money value={Math.abs(activity.amount ?? 0)} /> received
+            {taxTaken > 0 && (
               <>
-                , tax field <Money value={taxField} />
+                , <Money value={taxTaken} /> tax taken out
               </>
             )}
-            {activity.subtype && <>, {activity.subtype}</>}.
+            {activity.subtype === 'DRIP' && ', reinvested'}.
           </SheetDescription>
         </SheetHeader>
 
         <div className="space-y-4 px-4">
           {stale && (
             <Alert variant="warning">
-              <AlertDescription>This activity changed in Wealthfolio after these details were saved. Check them and save again.</AlertDescription>
+              <AlertDescription>This payment changed in Wealthfolio after these details were saved. Check them and save again.</AlertDescription>
             </Alert>
           )}
 
-          <Field
-            label="Holding type"
-            htmlFor="au-structure"
-            help={`Applies to every payment from ${activity.symbol ?? 'this holding'}. It decides how the payment is taxed.`}
-          >
-            <NativeSelect id="au-structure" value={structure} onChange={setStructure} options={STRUCTURE_OPTIONS} placeholder="Choose…" />
-          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Holding type" htmlFor="au-structure" help="Decides how every payment from this holding is taxed.">
+              <NativeSelect id="au-structure" value={structure} onChange={setStructure} options={STRUCTURE_OPTIONS} placeholder="Choose…" />
+            </Field>
+            <Field label="Share registry" htmlFor="au-registry" help="Who sends the payment advices.">
+              <NativeSelect id="au-registry" value={registry} onChange={setRegistry} options={REGISTRY_OPTIONS} placeholder="Not set" />
+            </Field>
+          </div>
 
           {trust && (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field
-                label="Distribution period end"
-                htmlFor="au-period-end"
-                help="Last day of the period, from the statement. Sets the financial year: 30 June 2026 is FY 2025/26."
-              >
-                <Input id="au-period-end" type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} />
-              </Field>
-              <Field label="Record date" htmlFor="au-record-date" help="Used to spread AMIT cost base changes.">
-                <Input id="au-record-date" type="date" value={recordDate} onChange={(e) => setRecordDate(e.target.value)} />
-              </Field>
+            <div className="space-y-3 rounded-md border p-3 text-sm">
+              {statement ? (
+                <p>
+                  On the <strong>{fyLabel(statement.statement.fy)}</strong> annual tax statement. Its income, gains, offsets
+                  and withholding come from there.
+                </p>
+              ) : (
+                <>
+                  <p>
+                    Trust income is taxed from the <strong>annual tax statement</strong> (AMMA), not the payment. Enter it in
+                    Tax statements and this payment will be matched to it.
+                  </p>
+                  <Button variant="outline" size="sm" onClick={onOpenStatements}>
+                    Go to Tax statements
+                  </Button>
+                  <Field
+                    label="Distribution period end (only without a statement)"
+                    htmlFor="au-period-end"
+                    help="Last day of the period on the payment advice. 30 June 2026 is FY 2025/26."
+                  >
+                    <Input id="au-period-end" type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} />
+                  </Field>
+                </>
+              )}
             </div>
           )}
 
           {structure && !trust && (
             <>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Where are these figures from?" htmlFor="au-source-doc">
+                  <NativeSelect id="au-source-doc" value={sourceDoc} onChange={(v) => v && setSourceDoc(v)} options={PAYMENT_SOURCE_OPTIONS} />
+                </Field>
+                {sourceDoc !== 'estimate' && (
+                  <Field label="Date on the document" htmlFor="au-statement-date">
+                    <Input id="au-statement-date" type="date" value={statementDate} onChange={(e) => setStatementDate(e.target.value)} />
+                  </Field>
+                )}
+              </div>
+
               <div className="grid gap-4 sm:grid-cols-3">
                 <Field label="Franked amount" htmlFor="au-franked">
                   <Input id="au-franked" inputMode="decimal" value={franked} onChange={(e) => setFranked(e.target.value)} />
@@ -220,48 +265,40 @@ export function DividendSheet({ adapter, activity, annotation: ann, defaults, fy
                   <Input id="au-credit" inputMode="decimal" value={credit} onChange={(e) => setCredit(e.target.value)} />
                 </Field>
               </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Company tax rate" htmlFor="au-rate" help="Only used when the credit is blank.">
-                  <NativeSelect id="au-rate" value={rate} onChange={setRate} options={RATE_OPTIONS} placeholder="Holding default (30%)" />
-                </Field>
+
+              {taxTaken > 0 && (
                 <Field
-                  label="Related payments"
-                  htmlFor="au-related"
-                  help="Did you pass on this dividend's benefit to someone else (s 207-145)? Blank: use the year's declaration in Settings."
+                  label={`Wealthfolio shows $${taxTaken.toFixed(2)} taken out of this payment as tax. What was it?`}
+                  htmlFor="au-tax-taken"
+                  help={taxMeans ? undefined : `If you don’t say, it’s treated as: ${nameOf(TAX_TAKEN_OPTIONS, guess)} (Estimated).`}
                 >
-                  <NativeSelect id="au-related" value={related} onChange={setRelated} options={RELATED_OPTIONS} placeholder="Use year declaration" />
+                  <NativeSelect id="au-tax-taken" value={taxMeans} onChange={setTaxMeans} options={TAX_TAKEN_OPTIONS} placeholder="Choose…" />
                 </Field>
-              </div>
-              <Field label="Ex-dividend date" htmlFor="au-ex-date" help="For the 45-day holding period rule.">
-                <Input id="au-ex-date" type="date" value={exDate} onChange={(e) => setExDate(e.target.value)} />
-              </Field>
+              )}
+
+              <details className="text-sm">
+                <summary className="text-muted-foreground cursor-pointer">More: tax rate, related payments, ex-dividend date</summary>
+                <div className="mt-3 space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Company tax rate" htmlFor="au-rate" help="Only used when the credit is blank.">
+                      <NativeSelect id="au-rate" value={rate} onChange={setRate} options={RATE_OPTIONS} placeholder="30% (default)" />
+                    </Field>
+                    <Field
+                      label="Related payments"
+                      htmlFor="au-related"
+                      help="Did you pass this dividend’s benefit on to someone else (s 207-145)? Blank: use the year’s answer in Settings."
+                    >
+                      <NativeSelect id="au-related" value={related} onChange={setRelated} options={RELATED_OPTIONS} placeholder="Use the year’s answer" />
+                    </Field>
+                  </div>
+                  <Field label="Ex-dividend date" htmlFor="au-ex-date" help="For the 45-day holding period rule.">
+                    <Input id="au-ex-date" type="date" value={exDate} onChange={(e) => setExDate(e.target.value)} />
+                  </Field>
+                </div>
+              </details>
             </>
           )}
 
-          {taxField > 0 && (
-            <Field
-              label="The activity's tax field is"
-              htmlFor="au-tax-means"
-              help={defaults?.taxFieldMeans ? 'Blank: use the holding default.' : 'Wealthfolio does not say what kind of tax this is.'}
-            >
-              <NativeSelect
-                id="au-tax-means"
-                value={taxMeans}
-                onChange={setTaxMeans}
-                options={TAX_FIELD_OPTIONS}
-                placeholder={defaults?.taxFieldMeans ? `Holding default (${TAX_FIELD_OPTIONS.find((o) => o.value === defaults.taxFieldMeans)?.label})` : 'Choose…'}
-              />
-            </Field>
-          )}
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="These details are" htmlFor="au-status">
-              <NativeSelect id="au-status" value={status} onChange={(v) => v && setStatus(v)} options={STATUS_OPTIONS} />
-            </Field>
-            <Field label="Source" htmlFor="au-source" help="e.g. Computershare payment advice">
-              <Input id="au-source" value={source} onChange={(e) => setSource(e.target.value)} />
-            </Field>
-          </div>
           <Field label="Notes" htmlFor="au-notes">
             <Textarea id="au-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </Field>
@@ -274,15 +311,14 @@ export function DividendSheet({ adapter, activity, annotation: ann, defaults, fy
                 </span>
                 <StatusChip status={worstStatus(preview.amountsStatus, preview.fyStatus)} />
               </div>
-              {trust ? (
-                <p className="text-muted-foreground text-xs">
-                  Trust income comes from the AMMA statement, entered once it is supported. This payment only sets the year.
-                </p>
-              ) : (
-                <p className="text-muted-foreground text-xs">
-                  Franked <Money value={preview.frankedAud} />, unfranked <Money value={preview.unfrankedAud} />, credit{' '}
-                  <Money value={preview.frankingCreditAud} />.
-                </p>
+              {!trust && (
+                <>
+                  <p className="text-muted-foreground text-xs">
+                    Franked <Money value={preview.frankedAud} />, unfranked <Money value={preview.unfrankedAud} />, credit{' '}
+                    <Money value={preview.frankingCreditAud} />.
+                  </p>
+                  <p className="text-muted-foreground text-xs">Source: {sourceLabel}</p>
+                </>
               )}
               {preview.issues.map((i) => (
                 <p key={i.code} className="text-xs text-amber-700 dark:text-amber-400">

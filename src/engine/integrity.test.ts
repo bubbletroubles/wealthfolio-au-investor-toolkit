@@ -24,7 +24,7 @@ describe('annotation integrity (design spec, "Integrity")', () => {
 
   it('an annotation whose activity is gone is orphaned', () => {
     const r = checkAnnotations([], [divAnn('gone')], activityFingerprint);
-    expect(r.orphaned.map((a) => a.activityId)).toEqual(['gone']);
+    expect(r.orphaned.map((a) => ('activityId' in a ? a.activityId : ''))).toEqual(['gone']);
     expect(r.issues[0]?.code).toBe('annotation_orphaned');
   });
 

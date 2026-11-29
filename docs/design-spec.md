@@ -180,10 +180,13 @@ Annotations are tax facts that core cannot hold: franking, AMMA components, ex-d
 |  | `ctx.api.storage` | `metadata.addons[<id>]` on the activity |
 | --- | --- | --- |
 | Permission | Baseline, none needed | `activities.update` (high risk) |
-| Survives uninstall | No — needs backup/restore | Yes |
+| Survives uninstall | No: uninstall clears it, so Settings has an export | Yes |
 | Follows the activity | No — needs stale/orphan detection | Yes — deleted with it |
 | Risk to other data | None | Shallow merge can wipe other add-ons' data; UI edits untested |
-| Syncs across devices | Yes | Yes |
+| Syncs across devices | Yes: the `addon_storage` table is a device-sync entity | Yes |
+| In Wealthfolio backups | Yes: `.wfbackup` keeps `addon_storage` | Yes |
+
+Storage is a table in Wealthfolio's own database (checked in Wealthfolio 3.13 source: `addon_storage`, included in device sync and portable backups, cleared on uninstall). Everything the add-on saves goes there, never in browser-only storage, so it follows the user's data. Values are whole keys, so two devices editing the same FY shard at once is last-write-wins for that shard.
 
 Start with storage. Revisit metadata once a test shows that editing an activity in the Wealthfolio UI keeps `metadata.addons` intact.
 
@@ -219,33 +222,28 @@ interface DividendAnnotation extends AnnotationBase {   // one per DIVIDEND acti
   relatedPayment?: 'none' | 'made' | 'unknown';   // overrides Settings.relatedPaymentsDeclaration for this dividend
 }
 
-interface DistributionAnnotation extends AnnotationBase {   // one per AMMA statement: asset + FY
+// One per AMMA: account (HIN) + asset + FY, because each HIN gets its own statement.
+// Not tied to one activity, so it has no activityId/fingerprint; it records the
+// payments it covers instead. Storage key: distribution:<accountId>:<assetId>:<fy>.
+interface DistributionAnnotation {   // built so far (AMIT trusts); fields marked "later" are not yet
   kind: 'distribution';
+  accountId: string;
   assetId: string;
-  fy: number;            // 2026 = FY 2025/26
-  statementDate?: string;
-  cash: { gross: number; tfnWithheld?: number; nonResidentWht?: number; net: number };
-  income: {                                   // ATO labels
-    l13U?: number; l13C?: number; l13Q?: number; l13R?: number; l13A?: number;
-  };
+  fy: number;            // 2026 = year ended 30 June 2026
+  status: Status; sourceDoc: 'annual_statement'; statementDate?: string; notes?: string; updatedAt: string;
+  labels: Partial<Record<'13U'|'13C'|'13Q'|'13R'|'13A'|'18A'|'18H'|'20E'|'20M'|'20O', number>>;  // Part A as printed
   capitalGains: {
-    discountedAsEntered?: number;
-    discountedEnteredAs?: 'grossed_up' | 'post_discount';   // Betashares reports grossed up
+    discounted?: number;                      // sum of the discounted-method lines, as printed
+    discountedShownAs: 'post_discount' | 'grossed_up';   // Vanguard: post_discount plus an "AMIT CGT gross up amount" line
     otherMethod?: number;
     amitGrossUp?: number;
-    byCategory?: {                              // s 115-235 trustee statement, FY 2027/28 on
-      nonResidential?: number; residential?: number;
-      deferredNonResidential?: number; deferredResidential?: number;
-    };
-  };                                          // 18A and 18H are derived, never typed
-  foreign: {
-    l20E?: number; l20M?: number; l20F?: number; l20O?: number; l19K?: number;
-    l20EIncludesNzCredit?: boolean;           // iShares convention
-  };
-  isAmit: boolean;                            // AMIT: cost base moves by amit.excess / amit.shortfall only
-  nonAssessable: { taxDeferred?: number; nane?: number; returnOfCapital?: number };  // taxDeferred / returnOfCapital adjust cost base only when !isAmit
+    byCategory?: { ... };                     // later: s 115-235 trustee statement, FY 2027/28 on
+  };                                          // 18A and 18H are typed from Part A and checked against these
+  cash: { gross?: number; tfnWithheld?: number; nonResidentWithheld?: number; net?: number };
+  nane?: number;                              // non-assessable non-exempt amount
   amit: { excess?: number; shortfall?: number };   // kept separate, never netted
-  coreActivityIds?: string[];  // RETURN_OF_CAPITAL / NOTIONAL_DISTRIBUTION rows it produced
+  payments: { activityId: string; fingerprint: string }[];   // the Wealthfolio payments it covers
+  // later: l20F, l19K, l20EIncludesNzCredit (iShares), non-AMIT taxDeferred/returnOfCapital, coreActivityIds
 }
 
 interface ParcelSelection extends AnnotationBase { kind: 'parcel_selection'; picks: { parcelId: string; units: number }[]; }
@@ -369,11 +367,30 @@ The franking credit is the cash franked amount grossed up by the company tax rat
 - A statement figure always wins over the calculated one.
 - Per-asset defaults (franking %, company tax rate) fill in new dividends as Estimated.
 - Assessable dividend = unfranked + franked + **eligible** franking credit. A credit denied by the holding period rule (no exemption) or the related payments rule is left out of both assessable income and 11U.
-- **The activity's tax field is an amount withheld, not a label.** Its meaning comes from the dividend annotation's `taxFieldMeans`, or else the asset default. With neither, the engine records it as withheld (it still reconciles cash) but maps it to no label, and the dividend is Needs review.
+- **The activity's tax field is an amount withheld, not a label.** Users are never asked about "the tax field". On a company dividend with tax taken out, the editor asks in plain words: "Wealthfolio shows $X taken out of this payment as tax. What was it?" (my TFN wasn't quoted / foreign tax deducted overseas / non-resident withholding / it isn't tax). The answer is stored as `taxFieldMeans`. Unanswered, it is inferred and the payment is Estimated with a "confirm it" item: non-AUD payment → `foreign`; foreign-resident taxpayer (Taxpayer.residency) → `non_resident` (ITAA 1936 s 128B); otherwise `tfn` (TAA 1953 Sch 1 s 12-140). The per-asset `taxFieldMeans` default is no longer shown. Trust payments ask nothing: the AMMA's 13R and 13A are the figures.
   - `tfn` on a company dividend: 11V. On a trust distribution: the AMMA's 13R is the figure reported; the tax fields of that fund year's distributions only check it, and a difference is flagged. They are never added on top of the AMMA.
   - `foreign` on a directly held foreign share: foreign income tax offset at 20O, with the dividend at 20E/20M. On a trust distribution the FITO comes from the AMMA only.
   - `non_resident`: a foreign resident withholding credit (13A for trusts). Shown for completeness; v1 taxpayers are residents.
   - `none`: the field holds something else (for example a fee) and is ignored for tax labels.
+
+### Status and source
+
+- No free-text source. A holding has a **share registry** (who sends payment advices: Computershare, MUFG Corporate Markets, Automic, Boardroom, Other) and, for trusts, a **statement issuer** (Vanguard, Betashares, iShares, VanEck, SPDR, Global X, Magellan, Other), both picked from lists in Settings → Holdings.
+- A payment's details record **where the figures came from** (`sourceDoc`): payment advice, holding statement, or "no statement yet". The status follows: an estimate is Estimated, a document is Confirmed. An optional document date replaces typed references. The source label is built from these, e.g. "Computershare · Payment advice · 31 Jan 2026".
+- An AMMA is saved as Confirmed and downgraded to Needs review by the engine while any check fails.
+
+### AMMA statements
+
+Entered on the **Tax statements** tab: one card per trust holding per account, one row per year, showing payments, cash and whether the statement is entered. The form follows the statement (Vanguard layout checked against a real 2026 statement): Part A's ten labels, then the Part B figures the engine needs (discounted and other-method gains, AMIT gross-up, gross cash, NANE, AMIT excess and shortfall, TFN and non-resident withholding, net cash), then the payments it covers, pre-ticked by estimated year (the July payment belongs to the June period) and excluding payments on another statement. Linking a payment gives it the statement's FY, confirmed, so period ends are only needed for payments with no statement.
+
+Checks, each within 5 cents:
+
+- Net cash = gross cash − TFN withheld − non-resident withholding.
+- 18A = discounted gains after the discount + other method; 18H = discounted gains grossed up + other method.
+- AMIT cost base net amount (ITAA 1997 s 104-107B): shortfall − excess = (13U + 13C + 18H + 20E + NANE) − 13Q − 20O − gross cash. (13C and 20E already include their offsets.)
+- Net cash = the linked Wealthfolio payments.
+
+In the year's results: 13U, 13C, 13Q, 13R, 13A, 20E, 20M and 20O are summed from the statements (lines shown only when the taxpayer has trust holdings); trust capital gains enter the s 102-5 method statement grossed up (discounted gains discountable, other-method not), so the taxpayer's own losses and discount apply to them; 13Q counts toward the $5,000 small shareholder threshold. Trust payments in a year with no statement raise one "statement not entered" item per account, holding and year, and keep the trust labels Needs review. A linked payment edited or deleted in Wealthfolio flags the statement. While a statement's AMIT excess or shortfall has no matching `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activity in Wealthfolio (same account and holding, same amount, dated in or after the year), sales of that holding after the year stay Needs review; drafting those activities is the next step and needs `activities.create`.
 
 ### 45-day holding period rule
 
@@ -595,4 +612,5 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 - [ ] Whether the apportioning method instrument is made as drafted (the draft excludes listed shares)
 - [ ] How the super fund applies tax and credits franking within Member Direct (fund PDS)
 - [x] FY attribution of June-quarter ETF distributions: by distribution period end (decided 28 Nov 2026; see Financial year attribution)
-- [x] Meaning of the activity `tax` field: `taxFieldMeans` on the dividend annotation or asset default (decided 28 Nov 2026; see Franking credits and dividends)
+- [x] Meaning of the activity `tax` field: asked in plain words on the payment, else inferred from currency and residency (decided 29 Nov 2026; see Franking credits and dividends)
+- [ ] Taxpayers and profiles: proposed one tax return per taxpayer, accounts assigned to taxpayers (or excluded), joint accounts split by percentage later, and holding/account filters on the registers only, never on the label totals (see the conversation of 29 Nov 2026; to confirm)

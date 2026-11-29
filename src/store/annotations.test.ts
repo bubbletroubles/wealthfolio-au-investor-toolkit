@@ -75,7 +75,7 @@ describe('backup and restore (design spec, "Integrity": Settings → Export / Im
     await store.save(divAnn('d2'), 2025);
     await store.importBackup(JSON.stringify(backup));
     expect(kv.data.has(KEYS.shard(2025))).toBe(false);
-    expect((await store.loadAll()).map((a) => a.activityId)).toEqual(['d1']);
+    expect((await store.loadAll()).map((a) => ('activityId' in a ? a.activityId : ''))).toEqual(['d1']);
   });
 
   it('rejects a file that is not a backup, or has foreign keys, before writing anything', async () => {
@@ -104,7 +104,7 @@ describe('removeByKey', () => {
     await store.save(divAnn('d1'), 2024);
     await store.save(divAnn('d2'), 2026);
     await store.removeByKey('dividend:d1');
-    expect((await store.loadAll()).map((a) => a.activityId)).toEqual(['d2']);
+    expect((await store.loadAll()).map((a) => ('activityId' in a ? a.activityId : ''))).toEqual(['d2']);
     expect(kv.data.has(KEYS.shard(2024))).toBe(false);
   });
 });

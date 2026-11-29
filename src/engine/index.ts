@@ -12,3 +12,4 @@ export * from './fingerprint';
 export * from './integrity';
 export * from './keys';
 export * from './settings';
+export * from './statements';

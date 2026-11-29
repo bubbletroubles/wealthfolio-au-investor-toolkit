@@ -41,6 +41,8 @@ import { DISCLAIMER_VERSION, DisclaimerBanner, formatUnits, Money, StatusChip } 
 import { DividendSheet } from './DividendSheet';
 import { FirstRunDialog } from './FirstRunDialog';
 import { SettingsTab } from './SettingsTab';
+import { StatementSheet } from './StatementSheet';
+import { StatementsTab, type StatementTarget } from './StatementsTab';
 import { useRefresh, useTaxData } from './useTaxData';
 
 export function App({ adapter }: { adapter: DataAdapter }) {
@@ -49,6 +51,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   const [selectedFy, setSelectedFy] = useState<number | null>(null);
   const [tab, setTab] = useState('summary');
   const [editing, setEditing] = useState<string | null>(null);
+  const [statementTarget, setStatementTarget] = useState<StatementTarget | null>(null);
 
   const years = useMemo(() => [...new Set(data?.result.years.map((y) => y.fy) ?? [])].sort((a, b) => b - a), [data]);
   const fyStart = data?.portfolio.fyStart ?? '07-01';
@@ -112,6 +115,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 <TabsTrigger value="summary">Summary</TabsTrigger>
                 <TabsTrigger value="cgt">Capital gains</TabsTrigger>
                 <TabsTrigger value="income">Income</TabsTrigger>
+                <TabsTrigger value="statements">Tax statements</TabsTrigger>
                 <TabsTrigger value="parcels">Parcels</TabsTrigger>
                 <TabsTrigger value="inbox">
                   Needs data{' '}
@@ -133,6 +137,9 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   yearResults.map((y) => <Income key={y.taxpayer.id} year={y} onEdit={setEditing} />)
                 )}
               </TabsContent>
+              <TabsContent value="statements">
+                <StatementsTab result={data.result} accounts={data.portfolio.accounts} onOpen={setStatementTarget} />
+              </TabsContent>
               <TabsContent value="parcels">
                 <Parcels parcels={data.result.parcels.filter((p) => p.units > 1e-9)} />
               </TabsContent>
@@ -141,6 +148,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   issues={data.result.issues}
                   activities={data.portfolio.activities}
                   onEdit={setEditing}
+                  onOpenStatement={setStatementTarget}
                   onOpenSettings={() => setTab('settings')}
                   onDeleteAnnotation={async (key) => {
                     await adapter.store.removeByKey(key);
@@ -174,8 +182,44 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 (a): a is DividendAnnotation => a.kind === 'dividend' && a.activityId === editingActivity.id,
               )}
               defaults={data.assetDefaults.find((d) => d.assetId === editingActivity.assetId)}
+              statement={data.result.statements.find((st) => st.statement.payments.some((p) => p.activityId === editingActivity.id))}
+              resident={
+                (data.settings.taxpayers.find(
+                  (t) => t.id === data.settings.accounts.find((a) => a.accountId === editingActivity.accountId)?.taxpayerId,
+                ) ?? data.settings.taxpayers[0])?.residency !== 'foreign_resident'
+              }
               fyStart={fyStart}
+              onOpenStatements={() => {
+                setEditing(null);
+                setTab('statements');
+              }}
               onClose={() => setEditing(null)}
+              onSaved={refresh}
+            />
+          )}
+          {data && statementTarget && (
+            <StatementSheet
+              key={statementTarget.accountId + statementTarget.assetId + statementTarget.fy}
+              adapter={adapter}
+              accountId={statementTarget.accountId}
+              accountName={data.portfolio.accounts.find((a) => a.id === statementTarget.accountId)?.name ?? 'Account'}
+              assetId={statementTarget.assetId}
+              symbol={
+                data.portfolio.activities.find((a) => a.assetId === statementTarget.assetId)?.symbol ?? statementTarget.assetId
+              }
+              fy={statementTarget.fy}
+              existing={data.result.statements.find(
+                (st) =>
+                  st.statement.accountId === statementTarget.accountId &&
+                  st.statement.assetId === statementTarget.assetId &&
+                  st.statement.fy === statementTarget.fy,
+              )}
+              allStatements={data.result.statements}
+              activities={data.portfolio.activities}
+              dividendAnnotations={data.annotations.filter((a): a is DividendAnnotation => a.kind === 'dividend')}
+              defaults={data.assetDefaults.find((d) => d.assetId === statementTarget.assetId)}
+              fyStart={fyStart}
+              onClose={() => setStatementTarget(null)}
               onSaved={refresh}
             />
           )}
@@ -226,7 +270,7 @@ function Summary({ year }: { year: TaxYearResult }) {
           </TableBody>
         </Table>
         <p className="text-muted-foreground mt-3 text-xs">
-          Trust and ETF distribution components (items 13, 18 and 20 from AMMA statements) are not included yet.
+          Items 13 and 20, and trust capital gains in 18H and 18A, come from the annual tax statements entered in Tax statements.
         </p>
       </CardContent>
     </Card>
@@ -384,6 +428,11 @@ const INBOX_TITLES: Partial<Record<IssueCode, string>> = {
   dividend_without_franking: 'Dividends without franking details',
   trust_distribution_without_period_end: 'Trust distributions without a period end (year is estimated)',
   tax_field_unknown: 'Payments with tax withheld of an unknown kind',
+  tax_field_inferred: 'Payments with tax taken out: confirm what it was',
+  trust_statement_missing: 'Annual tax statements (AMMA) not entered',
+  statement_does_not_add_up: 'Annual tax statements whose figures don’t add up',
+  statement_payments_changed: 'Annual tax statements whose payments changed in Wealthfolio',
+  amit_adjustment_not_posted: 'AMIT cost base changes not yet in Wealthfolio',
   annotation_stale: 'Saved details for activities changed in Wealthfolio',
   annotation_orphaned: 'Saved details for activities that no longer exist',
 };
@@ -394,19 +443,25 @@ const DIVIDEND_CODES = new Set<IssueCode>([
   'dividend_without_franking',
   'trust_distribution_without_period_end',
   'tax_field_unknown',
+  'tax_field_inferred',
   'annotation_stale',
 ]);
+
+/** Codes fixed in the statement form. */
+const STATEMENT_CODES = new Set<IssueCode>(['trust_statement_missing', 'statement_does_not_add_up', 'statement_payments_changed']);
 
 function Inbox({
   issues,
   activities,
   onEdit,
+  onOpenStatement,
   onOpenSettings,
   onDeleteAnnotation,
 }: {
   issues: Issue[];
   activities: TaxActivity[];
   onEdit: (activityId: string) => void;
+  onOpenStatement: (target: StatementTarget) => void;
   onOpenSettings: () => void;
   onDeleteAnnotation: (key: string) => void;
 }) {
@@ -434,8 +489,12 @@ function Inbox({
                 {list.map((i) => {
                   const a = i.activityId ? byId.get(i.activityId) : undefined;
                   const fixable = a?.type === 'DIVIDEND' && DIVIDEND_CODES.has(code);
+                  const statementTarget =
+                    STATEMENT_CODES.has(code) && i.accountId && i.assetId && i.fy != null
+                      ? { accountId: i.accountId, assetId: i.assetId, fy: i.fy }
+                      : null;
                   return (
-                    <TableRow key={`${i.activityId ?? ''}-${i.annotationKey ?? ''}-${i.assetId ?? ''}`}>
+                    <TableRow key={`${i.activityId ?? ''}-${i.annotationKey ?? ''}-${i.assetId ?? ''}-${i.fy ?? ''}`}>
                       <TableCell className="w-28">{a?.date ?? '—'}</TableCell>
                       <TableCell className="w-28 font-medium">{a?.symbol ?? '—'}</TableCell>
                       <TableCell className="text-muted-foreground text-sm">
@@ -448,7 +507,12 @@ function Inbox({
                         <div className="text-xs">{i.message}</div>
                       </TableCell>
                       <TableCell className="w-28 text-right">
-                        {fixable && (
+                        {statementTarget && (
+                          <Button variant="outline" size="sm" onClick={() => onOpenStatement(statementTarget)}>
+                            {code === 'trust_statement_missing' ? 'Enter' : 'Open'}
+                          </Button>
+                        )}
+                        {fixable && !statementTarget && (
                           <Button variant="outline" size="sm" onClick={() => onEdit(a.id)}>
                             Fix
                           </Button>

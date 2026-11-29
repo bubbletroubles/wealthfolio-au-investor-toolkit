@@ -5,5 +5,9 @@ import type { Annotation } from './types';
  * parcelId for opening parcels, else the activityId (design spec, "Storage keys").
  */
 export function annotationKeyOf(a: Annotation): string {
+  if (a.kind === 'distribution') return statementKey(a.accountId, a.assetId, a.fy);
   return a.kind === 'opening_parcel' ? `${a.kind}:${a.parcelId}` : `${a.kind}:${a.activityId}`;
 }
+
+/** One AMMA per account (HIN), holding and income year. */
+export const statementKey = (accountId: string, assetId: string, fy: number) => `distribution:${accountId}:${assetId}:${fy}`;

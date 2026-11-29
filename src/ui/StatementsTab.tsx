@@ -1,0 +1,123 @@
+import type { Account } from '@wealthfolio/addon-sdk';
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
+import { fyLabel, type ComputeResult, type StatementResult } from '../engine';
+import { Money, StatusChip } from './bits';
+
+export interface StatementTarget {
+  accountId: string;
+  assetId: string;
+  fy: number;
+}
+
+interface Row {
+  fy: number;
+  payments: number;
+  cash: number;
+  statement: StatementResult | undefined;
+}
+
+/**
+ * Trust holdings by account (HIN) and year, with whether each year's annual tax
+ * statement is entered (design spec, "AMMA statements").
+ */
+export function StatementsTab({
+  result,
+  accounts,
+  onOpen,
+}: {
+  result: ComputeResult;
+  accounts: Account[];
+  onOpen: (target: StatementTarget) => void;
+}) {
+  const groups = new Map<string, { accountId: string; assetId: string; symbol: string; rows: Map<number, Row> }>();
+  const group = (accountId: string, assetId: string, symbol: string) => {
+    const k = `${accountId}|${assetId}`;
+    let g = groups.get(k);
+    if (!g) groups.set(k, (g = { accountId, assetId, symbol, rows: new Map() }));
+    return g;
+  };
+  const row = (g: ReturnType<typeof group>, fy: number) => {
+    let r = g.rows.get(fy);
+    if (!r) g.rows.set(fy, (r = { fy, payments: 0, cash: 0, statement: undefined }));
+    return r;
+  };
+  for (const y of result.years) {
+    for (const i of y.income) {
+      if ((i.structure !== 'etf_amit' && i.structure !== 'managed_fund') || !i.assetId) continue;
+      const r = row(group(i.accountId, i.assetId, i.symbol ?? i.assetId), i.fy);
+      r.payments += 1;
+      r.cash += i.cashAud;
+    }
+  }
+  for (const st of result.statements) {
+    const s = st.statement;
+    const symbol = st.payments[0]?.symbol ?? s.assetId;
+    row(group(s.accountId, s.assetId, symbol), s.fy).statement = st;
+  }
+
+  if (groups.size === 0) {
+    return (
+      <p className="text-muted-foreground p-6 text-sm">
+        No ETF or trust holdings yet. Set a holding’s type to “ETF or AMIT trust” in Settings and its years appear here.
+      </p>
+    );
+  }
+  const accountName = (id: string) => accounts.find((a) => a.id === id)?.name ?? 'Account';
+
+  return (
+    <div className="space-y-4">
+      <p className="text-muted-foreground text-sm">
+        ETFs and managed funds send an annual tax statement (AMMA) each year, usually in July or August. Enter it here: trust
+        income, capital gains and offsets come from it, not from the payments.
+      </p>
+      {[...groups.values()]
+        .sort((a, b) => a.symbol.localeCompare(b.symbol))
+        .map((g) => (
+          <Card key={`${g.accountId}|${g.assetId}`}>
+            <CardHeader>
+              <CardTitle className="text-base">{g.symbol}</CardTitle>
+              <CardDescription>{accountName(g.accountId)}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Year</TableHead>
+                    <TableHead className="text-right">Payments</TableHead>
+                    <TableHead className="text-right">Cash received</TableHead>
+                    <TableHead>Statement</TableHead>
+                    <TableHead />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {[...g.rows.values()]
+                    .sort((a, b) => b.fy - a.fy)
+                    .map((r) => (
+                      <TableRow key={r.fy}>
+                        <TableCell>{fyLabel(r.fy)}</TableCell>
+                        <TableCell className="text-right">{r.payments}</TableCell>
+                        <TableCell className="text-right">
+                          <Money value={r.cash} />
+                        </TableCell>
+                        <TableCell>
+                          {r.statement ? <StatusChip status={r.statement.status} /> : <span className="text-muted-foreground text-sm">Not entered</span>}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            variant={r.statement ? 'ghost' : 'outline'}
+                            size="sm"
+                            onClick={() => onOpen({ accountId: g.accountId, assetId: g.assetId, fy: r.fy })}
+                          >
+                            {r.statement ? 'Open' : 'Enter statement'}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        ))}
+    </div>
+  );
+}

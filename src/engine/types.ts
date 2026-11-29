@@ -51,13 +51,25 @@ export interface TaxActivity {
 // Annotations (design spec, "Annotation data model")
 // ---------------------------------------------------------------------------
 
-export interface AnnotationBase {
-  activityId: string;
-  fingerprint: string;
+/** The document figures were copied from. 'estimate' means no document yet. */
+export type SourceDoc = 'payment_advice' | 'annual_statement' | 'holding_statement' | 'estimate';
+
+/** Fields every saved annotation has. */
+export interface SavedBase {
   status: Status;
+  /** Document type; the status follows from it ('estimate' → estimated). */
+  sourceDoc?: SourceDoc;
+  /** Date printed on the document. */
+  statementDate?: IsoDate;
+  /** Free text from earlier versions; new saves use sourceDoc + statementDate. */
   source?: string;
   notes?: string;
   updatedAt: string;
+}
+
+export interface AnnotationBase extends SavedBase {
+  activityId: string;
+  fingerprint: string;
 }
 
 export interface DividendAnnotation extends AnnotationBase {
@@ -97,7 +109,46 @@ export interface OpeningParcel extends AnnotationBase {
   units: number;
 }
 
-export type Annotation = DividendAnnotation | ParcelSelection | OpeningParcel;
+/**
+ * One AMMA (attribution managed investment trust member annual statement) for one
+ * holding in one account (HIN) for one income year (design spec,
+ * "DistributionAnnotation"). Amounts as printed on the statement.
+ */
+export interface DistributionAnnotation extends SavedBase {
+  kind: 'distribution';
+  accountId: string;
+  assetId: string;
+  /** Income year: 2026 = year ended 30 June 2026. */
+  fy: number;
+  /** Part A: tax return (supplementary section) labels. */
+  labels: Partial<Record<StatementLabel, number>>;
+  capitalGains: {
+    /** Discounted method gains as printed. */
+    discounted?: number;
+    /**
+     * 'post_discount': the statement shows the gain after the trust's discount and a
+     * separate AMIT CGT gross-up line (Vanguard). 'grossed_up': it shows the gain
+     * before the discount.
+     */
+    discountedShownAs: 'post_discount' | 'grossed_up';
+    otherMethod?: number;
+    amitGrossUp?: number;
+  };
+  cash: { gross?: number; tfnWithheld?: number; nonResidentWithheld?: number; net?: number };
+  /** Non-assessable non-exempt amount. */
+  nane?: number;
+  /** AMIT cost base net amount (s 104-107B); kept separate, never netted. */
+  amit: { excess?: number; shortfall?: number };
+  /** The Wealthfolio payments this statement covers, with their fingerprints at save time. */
+  payments: { activityId: string; fingerprint: string }[];
+}
+
+export const STATEMENT_LABELS = ['13U', '13C', '13Q', '13R', '13A', '18A', '18H', '20E', '20M', '20O'] as const;
+export type StatementLabel = (typeof STATEMENT_LABELS)[number];
+
+export type Annotation = DividendAnnotation | ParcelSelection | OpeningParcel | DistributionAnnotation;
+/** Annotations tied to a single activity. */
+export type ActivityAnnotation = DividendAnnotation | ParcelSelection | OpeningParcel;
 
 /** Meaning of an activity's tax field: Wealthfolio core does not say what kind of tax it is. */
 export type TaxFieldMeans = 'tfn' | 'foreign' | 'non_resident' | 'none';
@@ -107,7 +158,10 @@ export type AssetStructure = 'etf_amit' | 'managed_fund' | 'ordinary_share';
 export interface AssetDefaults {
   assetId: string;
   structure: AssetStructure;
+  /** Share registry that sends payment advices (id from the UI's list, e.g. 'computershare'). */
   registry?: string;
+  /** Fund manager that issues the annual tax statement (e.g. 'vanguard'). */
+  issuer?: string;
   frankingPct?: number;
   /** Australian-listed: usually 'tfn'; foreign shares: 'foreign'. */
   taxFieldMeans?: TaxFieldMeans;
@@ -123,6 +177,8 @@ export interface Taxpayer {
   id: string;
   name: string;
   entity: EntityType;
+  /** Australian resident for tax purposes. Missing = resident. */
+  residency?: 'resident' | 'foreign_resident';
 }
 
 export interface Settings {
@@ -161,7 +217,12 @@ export type IssueCode =
   | 'tax_field_unknown'
   | 'asset_structure_unknown'
   | 'annotation_stale'
-  | 'annotation_orphaned';
+  | 'annotation_orphaned'
+  | 'tax_field_inferred'
+  | 'trust_statement_missing'
+  | 'statement_does_not_add_up'
+  | 'statement_payments_changed'
+  | 'amit_adjustment_not_posted';
 
 export interface Issue {
   code: IssueCode;
@@ -169,6 +230,9 @@ export interface Issue {
   assetId?: string | null;
   /** For annotation_stale / annotation_orphaned: the annotation's storage key. */
   annotationKey?: string;
+  /** For statement issues. */
+  accountId?: string;
+  fy?: number;
   message: string;
 }
 

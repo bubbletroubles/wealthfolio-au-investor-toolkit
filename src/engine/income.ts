@@ -54,6 +54,12 @@ export interface IncomeItem {
 
 export interface IncomeOptions {
   fyStart?: string;
+  /** The taxpayer is an Australian resident for tax (default true). */
+  resident?: boolean;
+  /** Income year of the AMMA statement this trust payment is linked to. */
+  statementFy?: number;
+  /** Status of that statement; trust amounts take it once linked. */
+  statementStatus?: Status;
 }
 
 /** A July record date relates to the June period (design spec, "Missing period end"). */
@@ -81,6 +87,8 @@ export function attributeFy(
 ): { fy: number; status: Status; issue?: Issue } {
   const fyStart = opts.fyStart ?? '07-01';
   if (!isTrust(structure)) return { fy: fyOf(a.date, fyStart), status: 'confirmed' };
+  // The annual statement says which income year it covers.
+  if (opts.statementFy != null) return { fy: opts.statementFy, status: 'confirmed' };
   if (annotation?.periodEnd) return { fy: fyOf(annotation.periodEnd, fyStart), status: 'confirmed' };
 
   const startMonth = Number(fyStart.slice(0, 2));
@@ -123,26 +131,46 @@ export function attributeFy(
 }
 
 /**
- * Split the activity's tax field by what it means (design spec, "Franking credits
- * and dividends"): the annotation's taxFieldMeans, else the asset default. With
- * neither, it is withheld tax mapped to no label, and the payment is Needs review.
+ * What kind of tax a company dividend's tax field most likely holds (design spec,
+ * "Franking credits and dividends"): paid in a foreign currency, foreign tax; to a
+ * foreign resident, non-resident withholding (ITAA 1936 s 128B); otherwise TFN
+ * withholding, because no TFN or ABN was quoted (TAA 1953 Sch 1 s 12-140).
  */
-function withholding(a: TaxActivity, annotation: DividendAnnotation | undefined, defaults: AssetDefaults | undefined) {
+export function inferTaxField(a: TaxActivity, resident: boolean): TaxFieldMeans {
+  if (a.currency !== 'AUD') return 'foreign';
+  return resident ? 'tfn' : 'non_resident';
+}
+
+/**
+ * Split the activity's tax field by what it means: the annotation's answer, else an
+ * old asset default, else inferred (Estimated until confirmed on the payment).
+ * Trust payments ask nothing: the AMMA's 13R and 13A are the figures that count.
+ */
+function withholding(
+  a: TaxActivity,
+  annotation: DividendAnnotation | undefined,
+  defaults: AssetDefaults | undefined,
+  structure: AssetStructure | 'unknown',
+  resident: boolean,
+) {
   const taxField = Math.abs(a.tax ?? 0);
-  const means = annotation?.taxFieldMeans ?? defaults?.taxFieldMeans ?? null;
+  const stated = annotation?.taxFieldMeans ?? defaults?.taxFieldMeans ?? null;
+  const inferred = taxField > 0 && stated == null && !isTrust(structure);
+  const means = stated ?? (inferred ? inferTaxField(a, resident) : null);
   const fromField = (kind: TaxFieldMeans) => (means === kind ? taxField : 0);
-  const issue: Issue | undefined =
-    taxField > 0 && means == null
-      ? {
-          code: 'tax_field_unknown',
-          activityId: a.id,
-          assetId: a.assetId,
-          message: 'Tax withheld from this payment: say whether it is TFN, foreign or non-resident withholding.',
-        }
-      : undefined;
+  const label = { tfn: 'TFN withholding', foreign: 'foreign tax', non_resident: 'non-resident withholding', none: '' };
+  const issue: Issue | undefined = inferred
+    ? {
+        code: 'tax_field_inferred',
+        activityId: a.id,
+        assetId: a.assetId,
+        message: `Tax taken from this payment is assumed to be ${label[means!]}: confirm it on the payment.`,
+      }
+    : undefined;
   return {
     taxField,
     means,
+    inferred,
     tfn: annotation?.tfnWithheldAud ?? fromField('tfn'),
     foreign: fromField('foreign'),
     nonResident: fromField('non_resident'),
@@ -168,9 +196,9 @@ export function incomeItem(
   }
   const fy = attributeFy(a, structure, annotation, opts);
   if (fy.issue) issues.push(fy.issue);
-  const wh = withholding(a, annotation, defaults);
+  const wh = withholding(a, annotation, defaults, structure, opts.resident ?? true);
   if (wh.issue) issues.push(wh.issue);
-  const withholdingStatus: Status | undefined = wh.issue ? 'needs_review' : undefined;
+  const withholdingStatus: Status | undefined = wh.inferred ? 'estimated' : undefined;
 
   const cash = Math.abs(a.amount ?? 0);
   const base = {
@@ -193,8 +221,9 @@ export function incomeItem(
   };
 
   if (isTrust(structure)) {
-    // Taxable components and 13R come from the AMMA statement (Phase 1).
-    return { ...base, frankedAud: 0, unfrankedAud: 0, frankingCreditAud: 0, amountsStatus: 'needs_review', issues };
+    // Taxable components, 13R and 13A come from the AMMA statement, not the cash.
+    const amountsStatus: Status = opts.statementStatus ?? 'needs_review';
+    return { ...base, frankedAud: 0, unfrankedAud: 0, frankingCreditAud: 0, amountsStatus, issues };
   }
 
   // The gross dividend is the cash plus whatever was withheld from it.

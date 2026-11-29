@@ -96,10 +96,29 @@ describe('activity tax field (design spec, "Franking credits and dividends": an 
     const r = incomeItem(taxed('t3'), divAnn('t3', { taxFieldMeans: 'non_resident' }), { ...share, frankingPct: 0, taxFieldMeans: 'tfn' });
     expect(r).toMatchObject({ tfnWithheldAud: 0, nonResidentWithheldAud: 47 });
   });
-  it('unknown meaning maps to no label and is Needs review', () => {
+  it('unstated, AUD, resident: inferred as TFN withholding (TAA 1953 Sch 1 s 12-140), Estimated', () => {
     const r = incomeItem(taxed('t4'), undefined, { ...share, frankingPct: 0 });
-    expect(r).toMatchObject({ taxWithheldAud: 47, tfnWithheldAud: 0, foreignTaxAud: 0, amountsStatus: 'needs_review' });
-    expect(r.issues.map((i) => i.code)).toContain('tax_field_unknown');
+    expect(r).toMatchObject({ taxWithheldAud: 47, tfnWithheldAud: 47, amountsStatus: 'estimated', taxFieldMeans: 'tfn' });
+    expect(r.issues.map((i) => i.code)).toContain('tax_field_inferred');
+  });
+  it('unstated, foreign currency: inferred as foreign tax', () => {
+    const r = incomeItem({ ...taxed('t7'), currency: 'USD' }, undefined, { ...share, frankingPct: 0 });
+    expect(r).toMatchObject({ foreignTaxAud: 47, tfnWithheldAud: 0 });
+  });
+  it('unstated, foreign resident: inferred as non-resident withholding (ITAA 1936 s 128B)', () => {
+    const r = incomeItem(taxed('t8'), undefined, { ...share, frankingPct: 0 }, { resident: false });
+    expect(r).toMatchObject({ nonResidentWithheldAud: 47, tfnWithheldAud: 0 });
+  });
+  it('trust payments ask nothing about the tax field: the AMMA has 13R', () => {
+    const r = incomeItem(taxed('t9'), undefined, etf);
+    expect(r.issues.map((i) => i.code)).not.toContain('tax_field_inferred');
+  });
+  it('a trust payment linked to a statement takes its year and status', () => {
+    const r = incomeItem(act({ type: 'DIVIDEND', date: '2026-07-16', amount: 88 }), undefined, etf, {
+      statementFy: 2026,
+      statementStatus: 'confirmed',
+    });
+    expect(r).toMatchObject({ fy: 2026, fyStatus: 'confirmed', amountsStatus: 'confirmed' });
   });
   it("'none' is ignored for labels without a review flag", () => {
     const r = incomeItem(taxed('t5'), undefined, { ...share, frankingPct: 0, taxFieldMeans: 'none' });
