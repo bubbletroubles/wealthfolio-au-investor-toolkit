@@ -2,6 +2,7 @@
 import { netCapitalGain, type NetCapitalGainResult } from './cgt';
 import { fyOf } from './dates';
 import { SMALL_SHAREHOLDER_THRESHOLD_AUD } from './franking';
+import { checkAnnotations, type IntegrityResult } from './integrity';
 import { incomeItem, isIncomeDividend, type IncomeItem, type IncomeOptions } from './income';
 import { roundCents } from './money';
 import { buildParcels } from './parcels';
@@ -29,6 +30,11 @@ export interface ComputeInput {
   assetDefaults: AssetDefaults[];
   settings?: Settings;
   fyStart?: string;
+  /**
+   * Activity fingerprint used at save time. When given, annotations are checked
+   * for stale and orphaned entries (design spec, "Integrity").
+   */
+  fingerprint?: (a: TaxActivity) => string;
 }
 
 export interface IncomeLine extends IncomeItem {
@@ -60,6 +66,7 @@ export interface ComputeResult {
   parcels: Parcel[];
   years: TaxYearResult[];
   issues: Issue[];
+  integrity: IntegrityResult;
 }
 
 export function computeTax(input: ComputeInput): ComputeResult {
@@ -67,10 +74,17 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const fyStart = input.fyStart ?? '07-01';
   const incomeOpts: IncomeOptions = { fyStart };
 
+  const integrity: IntegrityResult = input.fingerprint
+    ? checkAnnotations(activities, annotations, input.fingerprint)
+    : { stale: new Set(), orphaned: [], issues: [] };
+
   const parcelSelections = annotations.filter((a): a is ParcelSelection => a.kind === 'parcel_selection');
   const openingParcels = annotations.filter((a): a is OpeningParcel => a.kind === 'opening_parcel');
   const dividendAnn = new Map(
-    annotations.filter((a): a is DividendAnnotation => a.kind === 'dividend').map((a) => [a.activityId, a]),
+    annotations
+      .filter((a): a is DividendAnnotation => a.kind === 'dividend')
+      // A stale annotation still applies, but its figures need checking again.
+      .map((a) => [a.activityId, integrity.stale.has(`dividend:${a.activityId}`) ? { ...a, status: 'needs_review' as const } : a]),
   );
   const defaultsByAsset = new Map(input.assetDefaults.map((d) => [d.assetId, d]));
 
@@ -139,6 +153,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
       const labels = buildLabels(cgt, incomeLines, interestLines);
       const issues = [
         ...b.income.flatMap((i) => i.issues),
+        ...integrity.issues.filter((iss) => b.income.some((i) => i.activityId === iss.activityId)),
         ...parcelResult.issues.filter((iss) => b.disposals.some((d) => d.activityId === iss.activityId)),
       ];
       years.push({
@@ -156,8 +171,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
   }
   years.sort((a, b) => (a.fy === b.fy ? a.taxpayer.name.localeCompare(b.taxpayer.name) : b.fy - a.fy));
 
-  const allIssues = [...parcelResult.issues, ...income.flatMap((i) => i.issues)];
-  return { parcels: parcelResult.parcels, years, issues: dedupeIssues(allIssues) };
+  const allIssues = [...integrity.issues, ...parcelResult.issues, ...income.flatMap((i) => i.issues)];
+  return { parcels: parcelResult.parcels, years, issues: dedupeIssues(allIssues), integrity };
 }
 
 /**
@@ -242,7 +257,7 @@ function buildLabels(
 function dedupeIssues(issues: Issue[]): Issue[] {
   const seen = new Set<string>();
   return issues.filter((i) => {
-    const key = `${i.code}|${i.activityId ?? ''}|${i.assetId ?? ''}`;
+    const key = `${i.code}|${i.activityId ?? ''}|${i.assetId ?? ''}|${i.annotationKey ?? ''}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

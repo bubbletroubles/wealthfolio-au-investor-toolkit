@@ -37,6 +37,11 @@ export class DataAdapter {
     return this.ctx.api.events.portfolio.onUpdateComplete(() => handler());
   }
 
+  /** Save a file through the host's save dialog (Settings → Export). */
+  async saveFile(content: string, fileName: string): Promise<void> {
+    await this.ctx.api.files.openSaveDialog(content, fileName);
+  }
+
   log(message: string): void {
     this.ctx.api.logger.info(`[au-tax] ${message}`);
   }

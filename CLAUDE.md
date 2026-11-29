@@ -13,7 +13,7 @@ Full design: [docs/design-spec.md](docs/design-spec.md). Legislation and sources
 - **Every figure carries a status**: confirmed, estimated or needs_review.
 - **Only `status === 'POSTED'` activities count.** Dates from the SDK arrive as ISO strings.
 - **Parcels are matched FIFO per account**, with per-sale parcel selection. Never pool across accounts.
-- **Trust/ETF distributions belong to the FY of their record date**, not the payment date.
+- **Trust/ETF distributions belong to the FY their distribution period ends** (period ending 30 June 2026 = FY 2025/26), not the payment date. Without a period end the FY is estimated from the record date or payment date (design spec, "Financial year attribution").
 
 ## Data privacy
 

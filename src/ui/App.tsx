@@ -24,15 +24,31 @@ import {
   TabsTrigger,
 } from '@wealthfolio/ui';
 import { useMemo, useState } from 'react';
-import { fyLabel, fyOf, worstStatus, type Parcel, type TaxYearResult } from '../engine';
+import {
+  fyLabel,
+  fyOf,
+  worstStatus,
+  type DividendAnnotation,
+  type Issue,
+  type IssueCode,
+  type Parcel,
+  type TaxActivity,
+  type TaxYearResult,
+} from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import type { ShapeReport } from '../sdk/shapes';
-import { DisclaimerBanner, formatUnits, Money, StatusChip } from './bits';
-import { useTaxData } from './useTaxData';
+import { DISCLAIMER_VERSION, DisclaimerBanner, formatUnits, Money, StatusChip } from './bits';
+import { DividendSheet } from './DividendSheet';
+import { FirstRunDialog } from './FirstRunDialog';
+import { SettingsTab } from './SettingsTab';
+import { useRefresh, useTaxData } from './useTaxData';
 
 export function App({ adapter }: { adapter: DataAdapter }) {
   const { data, error, isLoading, refetch } = useTaxData(adapter);
+  const refresh = useRefresh();
   const [selectedFy, setSelectedFy] = useState<number | null>(null);
+  const [tab, setTab] = useState('summary');
+  const [editing, setEditing] = useState<string | null>(null);
 
   const years = useMemo(() => [...new Set(data?.result.years.map((y) => y.fy) ?? [])].sort((a, b) => b - a), [data]);
   const fyStart = data?.portfolio.fyStart ?? '07-01';
@@ -40,6 +56,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   const currentFy = fyOf(new Date().toISOString().slice(0, 10), fyStart);
   const fy = selectedFy ?? years.find((y) => y < currentFy) ?? years[0] ?? null;
   const yearResults = data?.result.years.filter((y) => y.fy === fy) ?? [];
+  const needsAck = data != null && (data.ack == null || data.ack.textVersion < DISCLAIMER_VERSION);
+  const editingActivity = editing ? data?.portfolio.activities.find((a) => a.id === editing) : undefined;
 
   return (
     <Page>
@@ -47,7 +65,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
         heading="AU Tax"
         text="Australian tax figures from your Wealthfolio transactions"
         actions={
-          years.length > 0 && (
+          years.length > 0 &&
+          !needsAck && (
             <select
               aria-label="Financial year"
               className="border-input bg-background h-9 rounded-md border px-3 text-sm"
@@ -78,8 +97,17 @@ export function App({ adapter }: { adapter: DataAdapter }) {
             </Alert>
           ) : isLoading || !data ? (
             <Skeleton className="h-64 w-full" />
+          ) : needsAck ? (
+            <FirstRunDialog
+              adapter={adapter}
+              onAccepted={() => {
+                // First run continues in Settings (design spec, "Flows" 1).
+                if (!data.hasSettings) setTab('settings');
+                refresh();
+              }}
+            />
           ) : (
-            <Tabs defaultValue="summary">
+            <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
               <TabsList>
                 <TabsTrigger value="summary">Summary</TabsTrigger>
                 <TabsTrigger value="cgt">Capital gains</TabsTrigger>
@@ -89,6 +117,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   Needs data{' '}
                   {data.result.issues.length > 0 && <Badge variant="warning-subtle">{data.result.issues.length}</Badge>}
                 </TabsTrigger>
+                <TabsTrigger value="settings">Settings</TabsTrigger>
                 <TabsTrigger value="diagnostics">Diagnostics</TabsTrigger>
               </TabsList>
               <TabsContent value="summary">
@@ -98,18 +127,57 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 {yearResults.length === 0 ? <Empty /> : yearResults.map((y) => <CapitalGains key={y.taxpayer.id} year={y} />)}
               </TabsContent>
               <TabsContent value="income">
-                {yearResults.length === 0 ? <Empty /> : yearResults.map((y) => <Income key={y.taxpayer.id} year={y} />)}
+                {yearResults.length === 0 ? (
+                  <Empty />
+                ) : (
+                  yearResults.map((y) => <Income key={y.taxpayer.id} year={y} onEdit={setEditing} />)
+                )}
               </TabsContent>
               <TabsContent value="parcels">
                 <Parcels parcels={data.result.parcels.filter((p) => p.units > 1e-9)} />
               </TabsContent>
               <TabsContent value="inbox">
-                <Inbox issues={data.result.issues} />
+                <Inbox
+                  issues={data.result.issues}
+                  activities={data.portfolio.activities}
+                  onEdit={setEditing}
+                  onOpenSettings={() => setTab('settings')}
+                  onDeleteAnnotation={async (key) => {
+                    await adapter.store.removeByKey(key);
+                    refresh();
+                  }}
+                />
+              </TabsContent>
+              <TabsContent value="settings">
+                <SettingsTab
+                  adapter={adapter}
+                  settings={data.settings}
+                  accounts={data.portfolio.accounts}
+                  activities={data.portfolio.activities}
+                  assetDefaults={data.assetDefaults}
+                  years={years}
+                  ack={data.ack}
+                  onSaved={refresh}
+                />
               </TabsContent>
               <TabsContent value="diagnostics">
                 <Diagnostics shapes={data.portfolio.shapes} timeZone={data.portfolio.timeZone} fyStart={fyStart} />
               </TabsContent>
             </Tabs>
+          )}
+          {data && editingActivity && (
+            <DividendSheet
+              key={editingActivity.id}
+              adapter={adapter}
+              activity={editingActivity}
+              annotation={data.annotations.find(
+                (a): a is DividendAnnotation => a.kind === 'dividend' && a.activityId === editingActivity.id,
+              )}
+              defaults={data.assetDefaults.find((d) => d.assetId === editingActivity.assetId)}
+              fyStart={fyStart}
+              onClose={() => setEditing(null)}
+              onSaved={refresh}
+            />
           )}
         </div>
       </PageContent>
@@ -218,7 +286,7 @@ function CapitalGains({ year }: { year: TaxYearResult }) {
   );
 }
 
-function Income({ year }: { year: TaxYearResult }) {
+function Income({ year, onEdit }: { year: TaxYearResult; onEdit: (activityId: string) => void }) {
   if (year.income.length === 0) return <Empty />;
   return (
     <Card>
@@ -234,6 +302,7 @@ function Income({ year }: { year: TaxYearResult }) {
               <TableHead className="text-right">Unfranked</TableHead>
               <TableHead className="text-right">Credit</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -256,6 +325,11 @@ function Income({ year }: { year: TaxYearResult }) {
                 </TableCell>
                 <TableCell>
                   <StatusChip status={worstStatus(i.amountsStatus, i.fyStatus, i.creditStatus)} />
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button variant="ghost" size="sm" onClick={() => onEdit(i.activityId)}>
+                    Edit
+                  </Button>
                 </TableCell>
               </TableRow>
             ))}
@@ -304,21 +378,92 @@ function Parcels({ parcels }: { parcels: Parcel[] }) {
   );
 }
 
-function Inbox({ issues }: { issues: { code: string; message: string; activityId?: string }[] }) {
+/** Group titles for the Needs data inbox (design spec, "UI and screens"). */
+const INBOX_TITLES: Partial<Record<IssueCode, string>> = {
+  asset_structure_unknown: 'Holdings without a type (company share, ETF or managed fund)',
+  dividend_without_franking: 'Dividends without franking details',
+  trust_distribution_without_period_end: 'Trust distributions without a period end (year is estimated)',
+  tax_field_unknown: 'Payments with tax withheld of an unknown kind',
+  annotation_stale: 'Saved details for activities changed in Wealthfolio',
+  annotation_orphaned: 'Saved details for activities that no longer exist',
+};
+
+/** Codes fixed in the dividend editor. */
+const DIVIDEND_CODES = new Set<IssueCode>([
+  'asset_structure_unknown',
+  'dividend_without_franking',
+  'trust_distribution_without_period_end',
+  'tax_field_unknown',
+  'annotation_stale',
+]);
+
+function Inbox({
+  issues,
+  activities,
+  onEdit,
+  onOpenSettings,
+  onDeleteAnnotation,
+}: {
+  issues: Issue[];
+  activities: TaxActivity[];
+  onEdit: (activityId: string) => void;
+  onOpenSettings: () => void;
+  onDeleteAnnotation: (key: string) => void;
+}) {
   if (issues.length === 0) return <p className="text-muted-foreground p-6 text-sm">Nothing needs attention.</p>;
-  const groups = new Map<string, typeof issues>();
+  const byId = new Map(activities.map((a) => [a.id, a]));
+  const groups = new Map<IssueCode, Issue[]>();
   for (const i of issues) groups.set(i.code, [...(groups.get(i.code) ?? []), i]);
   return (
     <div className="space-y-3">
       {[...groups].map(([code, list]) => (
         <Card key={code}>
           <CardHeader>
-            <CardTitle className="text-base">
-              {list[0]!.message} <Badge variant="secondary">{list.length}</Badge>
+            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+              {INBOX_TITLES[code] ?? list[0]!.message} <Badge variant="secondary">{list.length}</Badge>
+              {code === 'asset_structure_unknown' && (
+                <Button variant="link" size="sm" onClick={onOpenSettings}>
+                  Set holding types in Settings
+                </Button>
+              )}
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-muted-foreground text-xs">
-            Activities: {list.map((i) => i.activityId ?? '—').join(', ')}
+          <CardContent>
+            <Table>
+              <TableBody>
+                {list.map((i) => {
+                  const a = i.activityId ? byId.get(i.activityId) : undefined;
+                  const fixable = a?.type === 'DIVIDEND' && DIVIDEND_CODES.has(code);
+                  return (
+                    <TableRow key={`${i.activityId ?? ''}-${i.annotationKey ?? ''}-${i.assetId ?? ''}`}>
+                      <TableCell className="w-28">{a?.date ?? '—'}</TableCell>
+                      <TableCell className="w-28 font-medium">{a?.symbol ?? '—'}</TableCell>
+                      <TableCell className="text-muted-foreground text-sm">
+                        {a && (
+                          <>
+                            {a.type} {a.amount != null && <Money value={Math.abs(a.amount)} />}
+                          </>
+                        )}
+                        {!a && i.activityId && <span className="font-mono text-xs">{i.activityId}</span>}
+                        <div className="text-xs">{i.message}</div>
+                      </TableCell>
+                      <TableCell className="w-28 text-right">
+                        {fixable && (
+                          <Button variant="outline" size="sm" onClick={() => onEdit(a.id)}>
+                            Fix
+                          </Button>
+                        )}
+                        {code === 'annotation_orphaned' && i.annotationKey && (
+                          <Button variant="ghost" size="sm" onClick={() => onDeleteAnnotation(i.annotationKey!)}>
+                            Delete
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
           </CardContent>
         </Card>
       ))}

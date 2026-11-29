@@ -26,10 +26,50 @@ export interface StorageIndex {
 
 type AnnotationMap = Record<string, Annotation>;
 
-/** `<kind>:<id>`: id is the parcelId for opening parcels, else the activityId. */
-export function annotationKey(a: Annotation): string {
-  return a.kind === 'opening_parcel' ? `${a.kind}:${a.parcelId}` : `${a.kind}:${a.activityId}`;
+export interface Acknowledgement {
+  acceptedAt: string;
+  /** Version of the disclaimer text accepted; bump it to ask again. */
+  textVersion: number;
 }
+
+export const BACKUP_FORMAT = 'au-tax-tracker-backup';
+
+export interface BackupFile {
+  format: typeof BACKUP_FORMAT;
+  version: 1;
+  exportedAt: string;
+  values: Record<string, unknown>;
+}
+
+/** Check a backup file before anything is overwritten. Throws with a readable message. */
+export function parseBackup(text: string): BackupFile {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('Not a backup file: it is not valid JSON.');
+  }
+  const b = data as Partial<BackupFile> | null;
+  if (!b || b.format !== BACKUP_FORMAT) throw new Error('Not an AU Tax Tracker backup file.');
+  if (b.version !== 1) throw new Error(`Backup version ${String(b.version)} is not supported by this version of the add-on.`);
+  if (!b.values || typeof b.values !== 'object') throw new Error('Backup file has no values.');
+  for (const [key, value] of Object.entries(b.values)) {
+    if (!key.startsWith('au:v1:')) throw new Error(`Backup contains a key this add-on does not own: ${key}`);
+    if (/^au:v1:ann:/.test(key) && (value == null || typeof value !== 'object')) throw new Error(`Backup entry ${key} is damaged.`);
+  }
+  const index = b.values[KEYS.index] as Partial<StorageIndex> | undefined;
+  if (index && Array.isArray(index.shards)) {
+    for (const shard of index.shards) {
+      if (!(shard.key in b.values)) throw new Error(`Backup index lists ${shard.key}, which is missing from the file.`);
+    }
+  }
+  return b as BackupFile;
+}
+
+import { annotationKeyOf } from '../engine/keys';
+
+/** `<kind>:<id>`: id is the parcelId for opening parcels, else the activityId. */
+export const annotationKey = annotationKeyOf;
 
 const byteLength = (s: string) => new TextEncoder().encode(s).length;
 
@@ -75,6 +115,18 @@ export class AnnotationStore {
     if (!(key in map)) return;
     delete map[key];
     await this.writeFy(fy, map);
+  }
+
+  /** Remove an annotation from whichever FY holds it (orphans: the activity, and so its FY, is gone). */
+  async removeByKey(key: string): Promise<void> {
+    const index = await this.readIndex();
+    for (const fy of new Set(index.shards.map((s) => s.fy))) {
+      const map = await this.loadFy(fy);
+      if (key in map) {
+        delete map[key];
+        await this.writeFy(fy, map);
+      }
+    }
   }
 
   /** Rewrite an FY's shards, splitting entries across parts when one would exceed the limit. */
@@ -129,6 +181,47 @@ export class AnnotationStore {
     const map = parse<Record<string, AssetDefaults>>(await this.kv.get(KEYS.assetDefaults), {});
     map[defaults.assetId] = defaults;
     await this.kv.set(KEYS.assetDefaults, JSON.stringify(map));
+  }
+
+  async deleteAssetDefaults(assetId: string): Promise<void> {
+    const map = parse<Record<string, AssetDefaults>>(await this.kv.get(KEYS.assetDefaults), {});
+    if (!(assetId in map)) return;
+    delete map[assetId];
+    await this.kv.set(KEYS.assetDefaults, JSON.stringify(map));
+  }
+
+  async loadAck(): Promise<Acknowledgement | undefined> {
+    return parse<Acknowledgement | undefined>(await this.kv.get(KEYS.ack), undefined);
+  }
+
+  /** First-run disclaimer acceptance (design spec, "Disclaimer placement"). */
+  async saveAck(ack: Acknowledgement): Promise<void> {
+    await this.kv.set(KEYS.ack, JSON.stringify(ack));
+  }
+
+  /** Every stored value, for Settings → Export (design spec, "Integrity"). */
+  async exportBackup(now = new Date()): Promise<BackupFile> {
+    const keys = await this.allKeys();
+    const values: Record<string, unknown> = {};
+    for (const key of keys) {
+      const raw = await this.kv.get(key);
+      if (raw != null) values[key] = parse<unknown>(raw, raw);
+    }
+    return { format: BACKUP_FORMAT, version: 1, exportedAt: now.toISOString(), values };
+  }
+
+  /**
+   * Replace everything with a backup. Validates first, then writes the shards
+   * before the index, and removes keys the backup does not have.
+   */
+  async importBackup(text: string): Promise<{ keys: number }> {
+    const backup = parseBackup(text);
+    const before = await this.allKeys();
+    const entries = Object.entries(backup.values);
+    const ordered = [...entries.filter(([k]) => k !== KEYS.index), ...entries.filter(([k]) => k === KEYS.index)];
+    for (const [key, value] of ordered) await this.kv.set(key, JSON.stringify(value));
+    for (const key of before) if (!(key in backup.values)) await this.kv.delete(key);
+    return { keys: entries.length };
   }
 
   /** Every key this add-on owns, for backup (storage has no key listing). */

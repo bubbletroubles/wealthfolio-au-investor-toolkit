@@ -49,6 +49,11 @@
       "purpose": "Read your timezone so transaction dates fall on the right day"
     },
     {
+      "category": "files",
+      "functions": ["openSaveDialog"],
+      "purpose": "Save a backup of your tax details"
+    },
+    {
       "category": "events",
       "functions": ["onUpdateComplete"],
       "purpose": "Recalculate after your portfolio changes"

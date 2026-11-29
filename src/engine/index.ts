@@ -8,3 +8,7 @@ export * from './cgt';
 export * from './franking';
 export * from './income';
 export * from './compute';
+export * from './fingerprint';
+export * from './integrity';
+export * from './keys';
+export * from './settings';

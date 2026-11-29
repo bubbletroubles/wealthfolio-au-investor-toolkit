@@ -47,3 +47,64 @@ describe('annotation storage (design spec, "Storage keys")', () => {
     expect(await new AnnotationStore(kv).loadAll()).toEqual([]);
   });
 });
+
+describe('backup and restore (design spec, "Integrity": Settings → Export / Import)', () => {
+  const seed = async () => {
+    const kv = new MemoryStore();
+    const store = new AnnotationStore(kv);
+    await store.save(divAnn('d1'), 2026);
+    await store.saveAssetDefaults({ assetId: 'VAS', structure: 'etf_amit' });
+    await store.saveAck({ acceptedAt: '2026-11-29T00:00:00Z', textVersion: 1 });
+    return { kv, store };
+  };
+
+  it('round-trips every key into an empty store', async () => {
+    const { store } = await seed();
+    const backup = await store.exportBackup(new Date('2026-11-29T00:00:00Z'));
+    const target = new AnnotationStore(new MemoryStore());
+    await target.importBackup(JSON.stringify(backup));
+    expect(await target.loadAll()).toHaveLength(1);
+    expect(await target.loadAssetDefaults()).toEqual([{ assetId: 'VAS', structure: 'etf_amit' }]);
+    expect((await target.loadAck())?.textVersion).toBe(1);
+  });
+
+  it('restoring removes keys the backup does not have', async () => {
+    const { store: source } = await seed();
+    const backup = await source.exportBackup();
+    const { kv, store } = await seed();
+    await store.save(divAnn('d2'), 2025);
+    await store.importBackup(JSON.stringify(backup));
+    expect(kv.data.has(KEYS.shard(2025))).toBe(false);
+    expect((await store.loadAll()).map((a) => a.activityId)).toEqual(['d1']);
+  });
+
+  it('rejects a file that is not a backup, or has foreign keys, before writing anything', async () => {
+    const { kv, store } = await seed();
+    const snapshot = new Map(kv.data);
+    await expect(store.importBackup('{"hello":1}')).rejects.toThrow('Not an AU Tax Tracker backup');
+    await expect(
+      store.importBackup(JSON.stringify({ format: 'au-tax-tracker-backup', version: 1, exportedAt: '', values: { other: 1 } })),
+    ).rejects.toThrow('does not own');
+    await expect(store.importBackup('not json')).rejects.toThrow('not valid JSON');
+    expect(kv.data).toEqual(snapshot);
+  });
+
+  it('rejects a backup whose index points at a missing shard', async () => {
+    const { store } = await seed();
+    const backup = await store.exportBackup();
+    delete backup.values[KEYS.shard(2026)];
+    await expect(store.importBackup(JSON.stringify(backup))).rejects.toThrow('missing from the file');
+  });
+});
+
+describe('removeByKey', () => {
+  it('deletes an annotation without knowing its FY (orphans)', async () => {
+    const kv = new MemoryStore();
+    const store = new AnnotationStore(kv);
+    await store.save(divAnn('d1'), 2024);
+    await store.save(divAnn('d2'), 2026);
+    await store.removeByKey('dividend:d1');
+    expect((await store.loadAll()).map((a) => a.activityId)).toEqual(['d2']);
+    expect(kv.data.has(KEYS.shard(2024))).toBe(false);
+  });
+});

@@ -208,7 +208,7 @@ interface DividendAnnotation extends AnnotationBase {   // one per DIVIDEND acti
   exDate?: string;       // for the 45-day rule
   frankedAud?: number;
   unfrankedAud?: number;
-  frankingCreditAud: number;
+  frankingCreditAud?: number;   // from the statement; blank = calculated from frankedAud at companyTaxRate
   companyTaxRate?: 0.30 | 0.25;
   taxFieldMeans?: 'tfn' | 'foreign' | 'non_resident' | 'none';   // what the activity's tax field holds; else AssetDefaults.taxFieldMeans
   tfnWithheldAud?: number;   // defaults to the activity's tax field when taxFieldMeans = 'tfn'
@@ -296,7 +296,7 @@ Storage has get/set/delete only (no key listing), values up to about 250 KB, key
 | `au:v1:index` | List of shard keys and their sizes |
 | `au:v1:ann:fy2026` | Map of annotation key → annotation for activities dated in FY2026. Key = `<kind>:<id>`, where id is the activityId, or the parcelId for `opening_parcel` and `transition_snapshot`, so one activity can carry several annotations without overwriting each other |
 | `au:v1:assetdefaults` | Map of assetId → AssetDefaults |
-| `au:v1:ack` | Disclaimer acceptance record |
+| `au:v1:ack` | Disclaimer acceptance record: `{ acceptedAt, textVersion }`; a higher text version asks again |
 
 A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it.
 
@@ -305,7 +305,7 @@ A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it.
 - **Stale:** the activity's current fingerprint differs from the saved one → Needs review.
 - **Orphaned:** the activity id no longer exists → listed in the inbox to delete or keep.
 - **Migrations:** `schemaVersion` bump runs a migration on load and writes a backup copy first.
-- **Backup:** Settings → Export saves a single JSON of all keys via `files.openSaveDialog`; Import validates and restores. A reminder appears after 30 days without a backup.
+- **Backup:** Settings → Export saves a single JSON (`{ format: "au-tax-tracker-backup", version: 1, exportedAt, values }`, every `au:v1:*` key) via `files.openSaveDialog`. Restore reads the file with a browser file picker (the SDK has no file-open dialog that returns content), validates it (format, version, only `au:v1:*` keys, every indexed shard present) before writing, writes shards before the index, and deletes keys the backup lacks. A reminder appears after 30 days without a backup (not built yet).
 
 ## Tax engine
 
@@ -445,7 +445,7 @@ The changes are law: the [Treasury Laws Amendment (Tax Reform No. 1) Act 2026](h
 
 ## UI and screens
 
-One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. A financial year picker sits at the top of every page and defaults to the latest completed year.
+One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 builds them as tabs on the one route: Summary, Capital gains, Income, Parcels, Needs data, Settings, plus a Diagnostics tab; Reports comes with exports.) A financial year picker sits at the top of every page and defaults to the latest completed year.
 
 | Page | Route | Purpose | Key elements |
 | --- | --- | --- | --- |
@@ -584,6 +584,9 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 | Parcel matching | FIFO per account, with per-sale parcel selection within that account |
 | AMMA entry | Manual form laid out like the statement; PDF import later if needed |
 | Name and repo | AU Tax Tracker; repo `au-tax-tracker-wealthfolio`; MIT licence |
+| Stale annotations | Still applied, but the figures they feed become Needs review until saved again; checked by fingerprint on every load |
+| Holding type in the dividend editor | Setting it there saves the holding's AssetDefaults, so it applies to every payment from that holding |
+| First run | Figures stay hidden until the disclaimer is accepted; then Settings opens if none are saved |
 
 ### Open questions
 

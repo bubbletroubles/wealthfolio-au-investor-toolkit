@@ -69,7 +69,8 @@ export interface DividendAnnotation extends AnnotationBase {
   exDate?: IsoDate;
   frankedAud?: number;
   unfrankedAud?: number;
-  frankingCreditAud: number;
+  /** From the statement. Blank: calculated from the franked amount at the company tax rate. */
+  frankingCreditAud?: number;
   companyTaxRate?: 0.3 | 0.25;
   /** What the activity's tax field holds; else AssetDefaults.taxFieldMeans. */
   taxFieldMeans?: TaxFieldMeans;
@@ -158,12 +159,16 @@ export type IssueCode =
   | 'dividend_without_franking'
   | 'trust_distribution_without_period_end'
   | 'tax_field_unknown'
-  | 'asset_structure_unknown';
+  | 'asset_structure_unknown'
+  | 'annotation_stale'
+  | 'annotation_orphaned';
 
 export interface Issue {
   code: IssueCode;
   activityId?: string;
   assetId?: string | null;
+  /** For annotation_stale / annotation_orphaned: the annotation's storage key. */
+  annotationKey?: string;
   message: string;
 }
 
