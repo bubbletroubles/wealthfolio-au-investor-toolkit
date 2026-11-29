@@ -33,7 +33,7 @@ pnpm dev:host      # Windows: start the add-on server, Wealthfolio frontend and 
 pnpm bundle        # clean, build and zip → dist/au-tax-tracker-wealthfolio-<version>.zip
 ```
 
-Local Wealthfolio host: add-on hot reload needs Wealthfolio built from source in dev mode, not the released app or a PikaPods server. Run `pnpm tauri dev` once in a Wealthfolio checkout to build `targetdebugwealthfolio-app.exe`, then `pnpm dev:host` starts everything without recompiling Rust (checkout path: `-WealthfolioDir` or `WEALTHFOLIO_DIR`, default `D:wealthfolio`). The dev app keeps its data in a separate profile, `com.teymz.wealthfolio.dev`.
+Local Wealthfolio host: add-on hot reload needs Wealthfolio built from source in dev mode, not the released app or a PikaPods server. Run `pnpm tauri dev` once in a Wealthfolio checkout to build `target/debug/wealthfolio-app.exe`, then `pnpm dev:host` starts everything without recompiling Rust (checkout path: `-WealthfolioDir` or `WEALTHFOLIO_DIR`, default `D:/wealthfolio`). The dev app keeps its data in a separate profile, `com.teymz.wealthfolio.dev`.
 
 Layout:
 
