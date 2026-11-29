@@ -7,6 +7,7 @@ import { incomeItem, isIncomeDividend, type IncomeItem, type IncomeOptions } fro
 import { statementKey } from './keys';
 import { roundCents } from './money';
 import { buildParcels } from './parcels';
+import { EXCLUDED_TAXPAYER_ID } from './settings';
 import { amitPosted, checkStatement, statementStatus, trustGainItems, type StatementCheck } from './statements';
 import { worstStatus } from './status';
 import type {
@@ -91,12 +92,23 @@ export interface ComputeResult {
 const isTrustStructure = (s: string) => s === 'etf_amit' || s === 'managed_fund';
 
 export function computeTax(input: ComputeInput): ComputeResult {
-  const { activities, annotations, settings } = input;
+  const { settings } = input;
   const fyStart = input.fyStart ?? '07-01';
 
+  // Integrity looks at every activity, so details saved for an excluded account
+  // are not reported as orphaned.
   const integrity: IntegrityResult = input.fingerprint
-    ? checkAnnotations(activities, annotations, input.fingerprint)
+    ? checkAnnotations(input.activities, input.annotations, input.fingerprint)
     : { stale: new Set(), orphaned: [], issues: [] };
+
+  // Accounts assigned to no tax return are left out of everything else.
+  const excluded = new Set(
+    (settings?.accounts ?? []).filter((a) => a.taxpayerId === EXCLUDED_TAXPAYER_ID).map((a) => a.accountId),
+  );
+  const activities = excluded.size ? input.activities.filter((a) => !excluded.has(a.accountId)) : input.activities;
+  const annotations = excluded.size
+    ? input.annotations.filter((a) => !(a.kind === 'distribution' && excluded.has(a.accountId)))
+    : input.annotations;
 
   const parcelSelections = annotations.filter((a): a is ParcelSelection => a.kind === 'parcel_selection');
   const openingParcels = annotations.filter((a): a is OpeningParcel => a.kind === 'opening_parcel');

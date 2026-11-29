@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { addTaxpayer, assignAccount, defaultSettings } from '../engine';
 import { act as activity } from '../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../store/annotations';
@@ -81,5 +82,49 @@ describe('Statement editor navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('button', { name: 'Open' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Tax statements' }).getAttribute('aria-selected')).toBe('true');
+  });
+});
+
+describe('Taxpayers and register filters (design spec, "Taxpayers and filters")', () => {
+  async function renderTwoTaxpayers() {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
+    await store.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' });
+    await store.saveAssetDefaults({ assetId: 'KID', structure: 'ordinary_share' });
+    const base = defaultSettings(['acc1', 'acc2', 'acc3']);
+    const { settings: withKid, id } = addTaxpayer(base, 'Kid');
+    await store.saveSettings(assignAccount(assignAccount(withKid, 'acc2', id), 'acc3', 'excluded'));
+    const div = (accountId: string, assetId: string, amount: number) =>
+      activity({ type: 'DIVIDEND', date: '2025-10-15', accountId, assetId, symbol: assetId, amount });
+    const portfolio: PortfolioData = {
+      accounts: ['acc1', 'acc2', 'acc3'].map((id) => ({ id, name: `Account ${id}` }) as PortfolioData['accounts'][number]),
+      activities: [div('acc1', 'CO', 10), div('acc2', 'KID', 20), div('acc3', 'CO', 30)],
+      shapes: { activityTypes: [], subtypes: [], currencies: [], samples: [] } as unknown as PortfolioData['shapes'],
+      timeZone: 'Australia/Sydney',
+      fyStart: '07-01',
+    };
+    const adapter = {
+      store,
+      load: async () => portfolio,
+      onPortfolioUpdated: async () => () => undefined,
+      saveFile: async () => undefined,
+      log: () => undefined,
+    } as unknown as DataAdapter;
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <App adapter={adapter} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+  }
+
+  it('shows one taxpayer at a time and leaves excluded accounts out', async () => {
+    await renderTwoTaxpayers();
+    expect((await screen.findAllByText('$10.00')).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('$20.00')).toHaveLength(0); // Kid's
+    expect(screen.queryAllByText('$30.00')).toHaveLength(0); // excluded account
+    fireEvent.change(screen.getByLabelText('Taxpayer'), { target: { value: screen.getByRole('option', { name: 'Kid' }).getAttribute('value') } });
+    expect((await screen.findAllByText('$20.00')).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('$10.00')).toHaveLength(0);
   });
 });

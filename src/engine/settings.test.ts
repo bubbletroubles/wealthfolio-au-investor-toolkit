@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { defaultSettings, setCarriedLoss, setRelatedPayments, withAccounts } from './settings';
+import {
+  addTaxpayer,
+  assignAccount,
+  defaultSettings,
+  removeTaxpayer,
+  setCarriedLoss,
+  setRelatedPayments,
+  updateTaxpayer,
+  withAccounts,
+} from './settings';
 
 describe('settings helpers', () => {
   it('defaults to one individual taxpayer owning every account outright', () => {
@@ -21,6 +30,27 @@ describe('settings helpers', () => {
     s = setCarriedLoss(s, 'default', 2025, 800);
     expect(s.carriedLosses).toEqual([{ taxpayerId: 'default', fy: 2025, amountAud: 800 }]);
     expect(setCarriedLoss(s, 'default', 2025, null).carriedLosses).toEqual([]);
+  });
+
+  it('adds, renames and assigns accounts to a second taxpayer (one return per taxpayer)', () => {
+    const { settings: s1, id } = addTaxpayer(defaultSettings(['a', 'b']), 'Child');
+    const s2 = assignAccount(updateTaxpayer(s1, id, { name: 'Sam' }), 'b', id);
+    expect(s2.taxpayers.map((t) => t.name)).toEqual(['Me', 'Sam']);
+    expect(s2.accounts.find((a) => a.accountId === 'b')?.taxpayerId).toBe(id);
+  });
+
+  it('removing a taxpayer moves their accounts to the first one and drops their losses', () => {
+    const { settings: s1, id } = addTaxpayer(defaultSettings(['a', 'b']), 'Child');
+    const s2 = setCarriedLoss(assignAccount(s1, 'b', id), id, 2025, 100);
+    const s3 = removeTaxpayer(s2, id);
+    expect(s3.taxpayers.map((t) => t.id)).toEqual(['default']);
+    expect(s3.accounts.find((a) => a.accountId === 'b')?.taxpayerId).toBe('default');
+    expect(s3.carriedLosses).toEqual([]);
+  });
+
+  it('never removes the last taxpayer', () => {
+    const s = defaultSettings(['a']);
+    expect(removeTaxpayer(s, 'default')).toBe(s);
   });
 
   it('records and clears a related payments declaration (ITAA 1997 s 207-145)', () => {

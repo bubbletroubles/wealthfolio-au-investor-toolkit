@@ -469,6 +469,15 @@ The changes are law: the [Treasury Laws Amendment (Tax Reform No. 1) Act 2026](h
 
 One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 builds them as tabs on the one route: Summary, Capital gains, Income, Parcels, Needs data, Settings, plus a Diagnostics tab; Reports comes with exports.) A financial year picker sits at the top of every page and defaults to the latest completed year.
 
+### Taxpayers and filters
+
+- **One tax return per taxpayer.** Settings → Taxpayers lists the people (or later, entities) whose accounts are in this Wealthfolio profile; Settings → Accounts assigns each account to one of them or to "Not included in any tax return" (`taxpayerId: "excluded"`), whose activities are left out of every calculation (integrity checks still see them, so their saved details are not reported as orphaned). With more than one taxpayer, a taxpayer picker sits beside the year picker; every tab, the Needs data count, carried losses and the related payments declaration follow it. Issues not tied to an account (a holding without a type) show for every taxpayer.
+- **A Wealthfolio profile per person** needs nothing: each profile is its own database with its own add-on storage.
+- **Filters narrow lists, never totals.** Capital gains, Income, Tax statements and Parcels have account and holding filters. The Summary labels always cover the whole taxpayer, because carried losses, the CGT discount (s 102-5) and the $5,000 small shareholder threshold (former ITAA 1936 s 160APHT, applied by s 207-145) apply across all holdings. A filtered Capital gains list shows the shown rows' gains less losses, labelled as before losses and the discount.
+- **Joint accounts** are not split yet (`ownershipPct` stays 100); the user assigns a joint account to one person. Splitting by percentage is Phase 3.
+- **Minors:** a child under 18 is a separate taxpayer. Their labels are correct, but the special rates for minors (ITAA 1936 Div 6AA) are not applied; Settings says so.
+- Transfers between an included and an excluded account: the included side has no parcels from the other; the existing transfer handling applies.
+
 | Page | Route | Purpose | Key elements |
 | --- | --- | --- | --- |
 | Dashboard | `/` | Year at a glance | Net capital gain, assessable dividends, franking credits, foreign offsets; Needs data count; Draft or Ready badge |
@@ -618,4 +627,4 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 - [ ] How the super fund applies tax and credits franking within Member Direct (fund PDS)
 - [x] FY attribution of June-quarter ETF distributions: by distribution period end (decided 28 Nov 2026; see Financial year attribution)
 - [x] Meaning of the activity `tax` field: asked in plain words on the payment, else inferred from currency and residency (decided 29 Nov 2026; see Franking credits and dividends)
-- [ ] Taxpayers and profiles: proposed one tax return per taxpayer, accounts assigned to taxpayers (or excluded), joint accounts split by percentage later, and holding/account filters on the registers only, never on the label totals (see the conversation of 29 Nov 2026; to confirm)
+- [x] Taxpayers and profiles: one tax return per taxpayer, accounts assigned to a taxpayer or excluded, joint split later, filters on the registers only (decided 29 Nov 2026; see Taxpayers and filters)

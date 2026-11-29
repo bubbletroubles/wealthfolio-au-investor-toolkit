@@ -23,10 +23,13 @@ interface Row {
 export function StatementsTab({
   result,
   accounts,
+  include,
   onOpen,
 }: {
   result: ComputeResult;
   accounts: Account[];
+  /** Taxpayer and register filter. */
+  include: (accountId: string, assetId: string) => boolean;
   onOpen: (target: StatementTarget) => void;
 }) {
   const groups = new Map<string, { accountId: string; assetId: string; symbol: string; rows: Map<number, Row> }>();
@@ -43,7 +46,7 @@ export function StatementsTab({
   };
   for (const y of result.years) {
     for (const i of y.income) {
-      if ((i.structure !== 'etf_amit' && i.structure !== 'managed_fund') || !i.assetId) continue;
+      if ((i.structure !== 'etf_amit' && i.structure !== 'managed_fund') || !i.assetId || !include(i.accountId, i.assetId)) continue;
       const r = row(group(i.accountId, i.assetId, i.symbol ?? i.assetId), i.fy);
       r.payments += 1;
       r.cash += i.cashAud;
@@ -51,6 +54,7 @@ export function StatementsTab({
   }
   for (const st of result.statements) {
     const s = st.statement;
+    if (!include(s.accountId, s.assetId)) continue;
     const symbol = st.payments[0]?.symbol ?? s.assetId;
     row(group(s.accountId, s.assetId, symbol), s.fy).statement = st;
   }

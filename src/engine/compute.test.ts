@@ -19,6 +19,37 @@ const label = (r: ReturnType<typeof computeTax>, fy: number, code: string) =>
   r.years.find((y) => y.fy === fy)!.labels.find((l) => l.label === code)!;
 
 describe('computeTax', () => {
+  it('splits results into one return per taxpayer by account, and leaves excluded accounts out', () => {
+    const r = computeTax({
+      activities: [
+        buy('2024-01-10', 10, 10, { accountId: 'acc1' }),
+        sell('2025-03-01', 10, 20, { accountId: 'acc1' }), // gain 100 for Me
+        buy('2024-01-10', 10, 10, { accountId: 'acc2', assetId: 'X', symbol: 'X' }),
+        sell('2025-03-01', 10, 40, { accountId: 'acc2', assetId: 'X', symbol: 'X' }), // gain 300 for Kid
+        buy('2024-01-10', 10, 10, { accountId: 'acc3', assetId: 'Y', symbol: 'Y' }),
+        sell('2025-03-01', 10, 90, { accountId: 'acc3', assetId: 'Y', symbol: 'Y' }), // excluded
+      ],
+      annotations: [],
+      assetDefaults: [],
+      settings: settings({
+        taxpayers: [
+          { id: 'me', name: 'Me', entity: 'individual' },
+          { id: 'kid', name: 'Kid', entity: 'individual' },
+        ],
+        accounts: [
+          { accountId: 'acc1', taxpayerId: 'me', ownershipPct: 100 },
+          { accountId: 'acc2', taxpayerId: 'kid', ownershipPct: 100 },
+          { accountId: 'acc3', taxpayerId: 'excluded', ownershipPct: 100 },
+        ],
+      }),
+    });
+    const year = (tp: string) => r.years.find((y) => y.fy === 2025 && y.taxpayer.id === tp)!;
+    expect(year('me').labels.find((l) => l.label === '18H')!.amountAud).toBe(100);
+    expect(year('kid').labels.find((l) => l.label === '18H')!.amountAud).toBe(300);
+    expect(r.years.some((y) => y.taxpayer.id === 'excluded')).toBe(false);
+    expect(r.parcels.some((p) => p.accountId === 'acc3')).toBe(false);
+  });
+
   it('rolls an unused capital loss into the next year (s 102-15)', () => {
     const r = computeTax({
       activities: [

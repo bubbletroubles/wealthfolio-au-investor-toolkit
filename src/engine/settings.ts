@@ -3,6 +3,13 @@ import type { Settings, Taxpayer } from './types';
 
 export const DEFAULT_TAXPAYER_ID = 'default';
 
+/**
+ * Account assignment meaning "not part of any tax return" (e.g. a test or
+ * someone else's account in the same Wealthfolio profile). Its activities are
+ * left out of every calculation.
+ */
+export const EXCLUDED_TAXPAYER_ID = 'excluded';
+
 export function defaultSettings(accountIds: string[]): Settings {
   const taxpayer: Taxpayer = { id: DEFAULT_TAXPAYER_ID, name: 'Me', entity: 'individual' };
   return {
@@ -28,6 +35,50 @@ export function withAccounts(settings: Settings, accountIds: string[]): Settings
       ...settings.accounts,
       ...accountIds.filter((id) => !known.has(id)).map((accountId) => ({ accountId, taxpayerId: fallback, ownershipPct: 100 })),
     ],
+  };
+}
+
+/** Add an individual taxpayer; returns the new settings and the new taxpayer's id. */
+export function addTaxpayer(settings: Settings, name: string): { settings: Settings; id: string } {
+  const used = new Set(settings.taxpayers.map((t) => t.id));
+  let n = settings.taxpayers.length + 1;
+  while (used.has(`tp${n}`)) n += 1;
+  const id = `tp${n}`;
+  return { settings: { ...settings, taxpayers: [...settings.taxpayers, { id, name, entity: 'individual' }] }, id };
+}
+
+export function updateTaxpayer(settings: Settings, id: string, patch: Partial<Omit<Taxpayer, 'id'>>): Settings {
+  return { ...settings, taxpayers: settings.taxpayers.map((t) => (t.id === id ? { ...t, ...patch } : t)) };
+}
+
+/**
+ * Remove a taxpayer (never the last one). Their accounts move to the first
+ * remaining taxpayer; their carried losses and declarations are dropped.
+ */
+export function removeTaxpayer(settings: Settings, id: string): Settings {
+  const remaining = settings.taxpayers.filter((t) => t.id !== id);
+  if (remaining.length === 0 || remaining.length === settings.taxpayers.length) return settings;
+  const to = remaining[0]!.id;
+  return {
+    ...settings,
+    taxpayers: remaining,
+    accounts: settings.accounts.map((a) => (a.taxpayerId === id ? { ...a, taxpayerId: to } : a)),
+    carriedLosses: settings.carriedLosses.filter((c) => c.taxpayerId !== id),
+    ...(settings.relatedPaymentsDeclaration && {
+      relatedPaymentsDeclaration: settings.relatedPaymentsDeclaration.filter((d) => d.taxpayerId !== id),
+    }),
+    ...(settings.minTaxEstimate && { minTaxEstimate: settings.minTaxEstimate.filter((m) => m.taxpayerId !== id) }),
+  };
+}
+
+/** Assign an account to a taxpayer, or to EXCLUDED_TAXPAYER_ID. */
+export function assignAccount(settings: Settings, accountId: string, taxpayerId: string): Settings {
+  const exists = settings.accounts.some((a) => a.accountId === accountId);
+  return {
+    ...settings,
+    accounts: exists
+      ? settings.accounts.map((a) => (a.accountId === accountId ? { ...a, taxpayerId } : a))
+      : [...settings.accounts, { accountId, taxpayerId, ownershipPct: 100 }],
   };
 }
 

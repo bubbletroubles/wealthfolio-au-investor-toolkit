@@ -20,14 +20,20 @@ import {
 } from '@wealthfolio/ui';
 import { useMemo, useRef, useState } from 'react';
 import {
+  addTaxpayer,
+  assignAccount,
+  EXCLUDED_TAXPAYER_ID,
   fyLabel,
+  removeTaxpayer,
   setCarriedLoss,
+  updateTaxpayer,
   setRelatedPayments,
   type AssetDefaults,
   type AssetStructure,
   type EntityType,
   type Settings,
   type TaxActivity,
+  type Taxpayer,
 } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import type { Acknowledgement } from '../store/annotations';
@@ -51,6 +57,9 @@ const ENTITY_OPTIONS = [
 interface Props {
   adapter: DataAdapter;
   settings: Settings;
+  /** Taxpayer chosen in the top bar; losses and declarations are theirs. */
+  taxpayerId: string;
+  onSelectTaxpayer: (id: string) => void;
   accounts: Account[];
   activities: TaxActivity[];
   assetDefaults: AssetDefaults[];
@@ -62,7 +71,8 @@ interface Props {
 export function SettingsTab(props: Props) {
   return (
     <div className="space-y-4">
-      <TaxpayerCard {...props} />
+      <TaxpayersCard {...props} />
+      <AccountsCard {...props} />
       <HoldingsCard {...props} />
       <LossesCard {...props} />
       <RelatedPaymentsCard {...props} />
@@ -86,50 +96,140 @@ function useSaveSettings(adapter: DataAdapter, onSaved: () => void) {
   return { save, error };
 }
 
-function TaxpayerCard({ adapter, settings, accounts, onSaved }: Props) {
+/** Taxpayers: one tax return each (design spec, "Taxpayers and filters"). */
+function TaxpayersCard({ adapter, settings, onSelectTaxpayer, onSaved }: Props) {
   const { save, error } = useSaveSettings(adapter, onSaved);
-  const taxpayer = settings.taxpayers[0]!;
-  const [name, setName] = useState(taxpayer.name);
-  const update = (patch: Partial<typeof taxpayer>) =>
-    save({ ...settings, taxpayers: [{ ...taxpayer, ...patch }, ...settings.taxpayers.slice(1)] });
-
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Taxpayer</CardTitle>
+        <CardTitle className="text-base">Taxpayers</CardTitle>
         <CardDescription>
-          One taxpayer owns all accounts for now. Joint ownership and other entity types come later.
+          Each taxpayer gets their own tax return. Add one for each person whose accounts are in this Wealthfolio profile, for
+          example a child, then assign their accounts below. Choose whose return you’re viewing at the top of the page.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Name" htmlFor="au-tp-name">
-            <Input
-              id="au-tp-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onBlur={() => name.trim() && name.trim() !== taxpayer.name && update({ name: name.trim() })}
-            />
-          </Field>
-          <Field
-            label="Entity type"
-            htmlFor="au-tp-entity"
-            help={taxpayer.entity !== 'individual' ? 'Only individual returns are calculated correctly so far.' : undefined}
-          >
-            <NativeSelect id="au-tp-entity" value={taxpayer.entity} onChange={(v) => v && update({ entity: v })} options={ENTITY_OPTIONS} />
-          </Field>
-          <Field label="Residency for tax" htmlFor="au-tp-residency" help="Used to tell what kind of tax was taken from a payment.">
-            <NativeSelect
-              id="au-tp-residency"
-              value={taxpayer.residency ?? 'resident'}
-              onChange={(v) => v && update({ residency: v })}
-              options={RESIDENCY_OPTIONS}
-            />
-          </Field>
-        </div>
-        <div className="text-muted-foreground text-sm">
-          Accounts: {accounts.length === 0 ? 'none' : accounts.map((a) => a.name).join(', ')}
-        </div>
+      <CardContent className="space-y-3">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Name</TableHead>
+              <TableHead>Entity type</TableHead>
+              <TableHead>Residency for tax</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {settings.taxpayers.map((t) => (
+              <TaxpayerRow
+                key={t.id}
+                taxpayer={t}
+                canRemove={settings.taxpayers.length > 1}
+                onChange={(patch) => save(updateTaxpayer(settings, t.id, patch))}
+                onRemove={() => save(removeTaxpayer(settings, t.id))}
+              />
+            ))}
+          </TableBody>
+        </Table>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={async () => {
+            const { settings: next, id } = addTaxpayer(settings, `Taxpayer ${settings.taxpayers.length + 1}`);
+            await save(next);
+            onSelectTaxpayer(id);
+          }}
+        >
+          Add taxpayer
+        </Button>
+        <p className="text-muted-foreground text-xs">
+          Only individual returns are calculated so far. A child under 18 is taxed at special rates on most investment income;
+          the add-on shows their labels but doesn’t apply those rates.
+        </p>
+        {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+function TaxpayerRow({
+  taxpayer,
+  canRemove,
+  onChange,
+  onRemove,
+}: {
+  taxpayer: Taxpayer;
+  canRemove: boolean;
+  onChange: (patch: Partial<Omit<Taxpayer, 'id'>>) => void;
+  onRemove: () => void;
+}) {
+  const [name, setName] = useState(taxpayer.name);
+  return (
+    <TableRow>
+      <TableCell>
+        <Input
+          aria-label="Taxpayer name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() => name.trim() && name.trim() !== taxpayer.name && onChange({ name: name.trim() })}
+        />
+      </TableCell>
+      <TableCell>
+        <NativeSelect aria-label="Entity type" value={taxpayer.entity} onChange={(v) => v && onChange({ entity: v })} options={ENTITY_OPTIONS} />
+      </TableCell>
+      <TableCell>
+        <NativeSelect
+          aria-label="Residency for tax"
+          value={taxpayer.residency ?? 'resident'}
+          onChange={(v) => v && onChange({ residency: v })}
+          options={RESIDENCY_OPTIONS}
+        />
+      </TableCell>
+      <TableCell className="w-24 text-right">
+        {canRemove && (
+          <Button variant="ghost" size="sm" onClick={onRemove}>
+            Remove
+          </Button>
+        )}
+      </TableCell>
+    </TableRow>
+  );
+}
+
+/** Which taxpayer's return each Wealthfolio account belongs to, or none. */
+function AccountsCard({ adapter, settings, accounts, onSaved }: Props) {
+  const { save, error } = useSaveSettings(adapter, onSaved);
+  if (accounts.length === 0) return null;
+  const options = [
+    ...settings.taxpayers.map((t) => ({ value: t.id, label: t.name })),
+    { value: EXCLUDED_TAXPAYER_ID, label: 'Not included in any tax return' },
+  ];
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Accounts</CardTitle>
+        <CardDescription>
+          Whose tax return each account belongs to. An account that isn’t included is left out of every figure. Joint accounts
+          aren’t split yet: assign a joint account to one person for now.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableBody>
+            {accounts.map((a) => (
+              <TableRow key={a.id}>
+                <TableCell className="font-medium">{a.name}</TableCell>
+                <TableCell className="w-72">
+                  <NativeSelect
+                    aria-label={`Taxpayer for ${a.name}`}
+                    value={settings.accounts.find((x) => x.accountId === a.id)?.taxpayerId ?? settings.taxpayers[0]?.id ?? ''}
+                    onChange={(v) => v && save(assignAccount(settings, a.id, v))}
+                    options={options}
+                  />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
         {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
       </CardContent>
     </Card>
@@ -279,9 +379,9 @@ function fyChoices(years: number[]): number[] {
 }
 
 /** Carried-forward net capital losses from lodged returns (ITAA 1997 s 102-15; design spec, onboarding step 4). */
-function LossesCard({ adapter, settings, years, onSaved }: Props) {
+function LossesCard({ adapter, settings, taxpayerId, years, onSaved }: Props) {
   const { save, error } = useSaveSettings(adapter, onSaved);
-  const taxpayerId = settings.taxpayers[0]!.id;
+  const whose = settings.taxpayers.length > 1 ? ` · ${settings.taxpayers.find((t) => t.id === taxpayerId)?.name ?? ''}` : '';
   const losses = settings.carriedLosses.filter((c) => c.taxpayerId === taxpayerId);
   const choices = fyChoices(years).map((fy) => ({ value: String(fy), label: fyLabel(fy) }));
   const [fy, setFy] = useState('');
@@ -291,7 +391,7 @@ function LossesCard({ adapter, settings, years, onSaved }: Props) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Carried-forward capital losses</CardTitle>
+        <CardTitle className="text-base">Carried-forward capital losses{whose}</CardTitle>
         <CardDescription>
           The net capital losses carried forward <em>into</em> a year, from your last lodged return. A balance entered for a year
           replaces the add-on's own roll-forward from earlier years.
@@ -345,16 +445,16 @@ function LossesCard({ adapter, settings, years, onSaved }: Props) {
 }
 
 /** Related payments rule (ITAA 1997 s 207-145): a yearly declaration, overridable per dividend. */
-function RelatedPaymentsCard({ adapter, settings, years, onSaved }: Props) {
+function RelatedPaymentsCard({ adapter, settings, taxpayerId, years, onSaved }: Props) {
   const { save, error } = useSaveSettings(adapter, onSaved);
-  const taxpayerId = settings.taxpayers[0]!.id;
+  const whose = settings.taxpayers.length > 1 ? ` · ${settings.taxpayers.find((t) => t.id === taxpayerId)?.name ?? ''}` : '';
   const declared = (fy: number) =>
     settings.relatedPaymentsDeclaration?.find((d) => d.taxpayerId === taxpayerId && d.fy === fy)?.noneMade === true;
   if (years.length === 0) return null;
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Related payments</CardTitle>
+        <CardTitle className="text-base">Related payments{whose}</CardTitle>
         <CardDescription>
           A related payment passes a dividend's benefit to someone else, for example under a derivative or an arrangement to
           pay it on. Most people make none. Until you declare a year, its franking credits stay <StatusChip status="needs_review" />.
@@ -368,7 +468,7 @@ function RelatedPaymentsCard({ adapter, settings, years, onSaved }: Props) {
               checked={declared(fy)}
               onCheckedChange={(v) => save(setRelatedPayments(settings, taxpayerId, fy, v === true ? true : null))}
             />
-            <Label htmlFor={`au-rp-${fy}`}>I made no related payments in {fyLabel(fy)}</Label>
+            <Label htmlFor={`au-rp-${fy}`}>No related payments were made in {fyLabel(fy)}</Label>
           </div>
         ))}
         {error && <p className="text-destructive text-sm">Could not save: {error}</p>}

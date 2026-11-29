@@ -23,11 +23,12 @@ import {
   TabsList,
   TabsTrigger,
 } from '@wealthfolio/ui';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   fyLabel,
   fyOf,
   worstStatus,
+  type Disposal,
   type DividendAnnotation,
   type Issue,
   type IssueCode,
@@ -40,6 +41,7 @@ import type { ShapeReport } from '../sdk/shapes';
 import { DISCLAIMER_VERSION, DisclaimerBanner, formatUnits, Money, StatusChip } from './bits';
 import { DividendSheet } from './DividendSheet';
 import { FirstRunDialog } from './FirstRunDialog';
+import { isFiltered, matchesFilter, NO_FILTER, RegisterFilters, type RegisterFilter } from './filters';
 import { SettingsTab } from './SettingsTab';
 import { StatementEditor } from './StatementEditor';
 import { StatementsTab, type StatementTarget } from './StatementsTab';
@@ -53,12 +55,46 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [statementTarget, setStatementTarget] = useState<StatementTarget | null>(null);
 
-  const years = useMemo(() => [...new Set(data?.result.years.map((y) => y.fy) ?? [])].sort((a, b) => b - a), [data]);
+  const [selectedTaxpayer, setSelectedTaxpayer] = useState<string | null>(null);
+  const [filter, setFilter] = useState<RegisterFilter>(NO_FILTER);
+
+  // One tax return per taxpayer (design spec, "Taxpayers and filters").
+  const taxpayers = data?.settings.taxpayers ?? [];
+  const taxpayerId =
+    (selectedTaxpayer && taxpayers.some((t) => t.id === selectedTaxpayer) ? selectedTaxpayer : null) ??
+    taxpayers.find((t) => data?.result.years.some((y) => y.taxpayer.id === t.id))?.id ??
+    taxpayers[0]?.id ??
+    'default';
+  const taxpayerAccountIds = useMemo(
+    () => new Set((data?.settings.accounts ?? []).filter((a) => a.taxpayerId === taxpayerId).map((a) => a.accountId)),
+    [data, taxpayerId],
+  );
+  const taxpayerAccounts = (data?.portfolio.accounts ?? []).filter((a) => taxpayerAccountIds.has(a.id));
+  const holdings = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const a of data?.portfolio.activities ?? []) if (a.assetId && taxpayerAccountIds.has(a.accountId)) m.set(a.assetId, a.symbol ?? a.assetId);
+    return [...m].map(([assetId, symbol]) => ({ assetId, symbol })).sort((a, b) => a.symbol.localeCompare(b.symbol));
+  }, [data, taxpayerAccountIds]);
+  useEffect(() => setFilter(NO_FILTER), [taxpayerId]);
+  const shown = (accountId: string, assetId: string | null | undefined) =>
+    taxpayerAccountIds.has(accountId) && matchesFilter(filter, accountId, assetId);
+
+  const years = useMemo(
+    () => [...new Set(data?.result.years.filter((y) => y.taxpayer.id === taxpayerId).map((y) => y.fy) ?? [])].sort((a, b) => b - a),
+    [data, taxpayerId],
+  );
   const fyStart = data?.portfolio.fyStart ?? '07-01';
   // Default to the latest completed year that has data (design spec, "UI and screens").
   const currentFy = fyOf(new Date().toISOString().slice(0, 10), fyStart);
   const fy = selectedFy ?? years.find((y) => y < currentFy) ?? years[0] ?? null;
-  const yearResults = data?.result.years.filter((y) => y.fy === fy) ?? [];
+  const yearResults = data?.result.years.filter((y) => y.fy === fy && y.taxpayer.id === taxpayerId) ?? [];
+  const byActivity = useMemo(() => new Map((data?.portfolio.activities ?? []).map((a) => [a.id, a])), [data]);
+  // Issues for this taxpayer; ones not tied to an account (e.g. a holding without a type) always show.
+  const issues = (data?.result.issues ?? []).filter((i) => {
+    const accountId = i.accountId ?? (i.activityId ? byActivity.get(i.activityId)?.accountId : undefined);
+    return accountId == null || taxpayerAccountIds.has(accountId);
+  });
+  const filters = <RegisterFilters value={filter} onChange={setFilter} accounts={taxpayerAccounts} holdings={holdings} />;
   const needsAck = data != null && (data.ack == null || data.ack.textVersion < DISCLAIMER_VERSION);
   const editingActivity = editing ? data?.portfolio.activities.find((a) => a.id === editing) : undefined;
 
@@ -68,8 +104,23 @@ export function App({ adapter }: { adapter: DataAdapter }) {
         heading="AU Tax"
         text="Australian tax figures from your Wealthfolio transactions"
         actions={
-          years.length > 0 &&
           !needsAck && (
+            <div className="flex flex-wrap items-center gap-2">
+              {taxpayers.length > 1 && (
+                <select
+                  aria-label="Taxpayer"
+                  className="border-input bg-background h-9 rounded-md border px-3 text-sm"
+                  value={taxpayerId}
+                  onChange={(e) => setSelectedTaxpayer(e.target.value)}
+                >
+                  {taxpayers.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {years.length > 0 && (
             <select
               aria-label="Financial year"
               className="border-input bg-background h-9 rounded-md border px-3 text-sm"
@@ -82,6 +133,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 </option>
               ))}
             </select>
+              )}
+            </div>
           )
         }
       />
@@ -144,7 +197,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 <TabsTrigger value="parcels">Parcels</TabsTrigger>
                 <TabsTrigger value="inbox">
                   Needs data{' '}
-                  {data.result.issues.length > 0 && <Badge variant="warning-subtle">{data.result.issues.length}</Badge>}
+                  {issues.length > 0 && <Badge variant="warning-subtle">{issues.length}</Badge>}
                 </TabsTrigger>
                 <TabsTrigger value="settings">Settings</TabsTrigger>
                 <TabsTrigger value="diagnostics">Diagnostics</TabsTrigger>
@@ -152,25 +205,42 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               <TabsContent value="summary">
                 {yearResults.length === 0 ? <Empty /> : yearResults.map((y) => <Summary key={y.taxpayer.id} year={y} />)}
               </TabsContent>
-              <TabsContent value="cgt">
-                {yearResults.length === 0 ? <Empty /> : yearResults.map((y) => <CapitalGains key={y.taxpayer.id} year={y} />)}
-              </TabsContent>
-              <TabsContent value="income">
+              <TabsContent value="cgt" className="space-y-3">
+                {filters}
                 {yearResults.length === 0 ? (
                   <Empty />
                 ) : (
-                  yearResults.map((y) => <Income key={y.taxpayer.id} year={y} onEdit={setEditing} />)
+                  yearResults.map((y) => (
+                    <CapitalGains
+                      key={y.taxpayer.id}
+                      year={y}
+                      disposals={y.disposals.filter((d) => shown(d.accountId, d.assetId))}
+                      filtered={isFiltered(filter)}
+                    />
+                  ))
                 )}
               </TabsContent>
-              <TabsContent value="statements">
-                <StatementsTab result={data.result} accounts={data.portfolio.accounts} onOpen={setStatementTarget} />
+              <TabsContent value="income" className="space-y-3">
+                {filters}
+                {yearResults.length === 0 ? (
+                  <Empty />
+                ) : (
+                  yearResults.map((y) => (
+                    <Income key={y.taxpayer.id} income={y.income.filter((i) => shown(i.accountId, i.assetId))} onEdit={setEditing} />
+                  ))
+                )}
               </TabsContent>
-              <TabsContent value="parcels">
-                <Parcels parcels={data.result.parcels.filter((p) => p.units > 1e-9)} />
+              <TabsContent value="statements" className="space-y-3">
+                {filters}
+                <StatementsTab result={data.result} accounts={data.portfolio.accounts} include={shown} onOpen={setStatementTarget} />
+              </TabsContent>
+              <TabsContent value="parcels" className="space-y-3">
+                {filters}
+                <Parcels parcels={data.result.parcels.filter((p) => p.units > 1e-9 && shown(p.accountId, p.assetId))} />
               </TabsContent>
               <TabsContent value="inbox">
                 <Inbox
-                  issues={data.result.issues}
+                  issues={issues}
                   activities={data.portfolio.activities}
                   onEdit={setEditing}
                   onOpenStatement={setStatementTarget}
@@ -185,6 +255,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 <SettingsTab
                   adapter={adapter}
                   settings={data.settings}
+                  taxpayerId={taxpayerId}
+                  onSelectTaxpayer={setSelectedTaxpayer}
                   accounts={data.portfolio.accounts}
                   activities={data.portfolio.activities}
                   assetDefaults={data.assetDefaults}
@@ -276,14 +348,28 @@ function Summary({ year }: { year: TaxYearResult }) {
   );
 }
 
-function CapitalGains({ year }: { year: TaxYearResult }) {
-  if (year.disposals.length === 0) return <Empty />;
+function CapitalGains({ year, disposals, filtered }: { year: TaxYearResult; disposals: Disposal[]; filtered: boolean }) {
+  if (disposals.length === 0) return <Empty />;
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          CGT events · net capital gain <Money value={year.cgt.netCapitalGain} />
+          {filtered ? (
+            <>
+              CGT events shown · gains less losses <Money value={disposals.reduce((t, d) => t + d.gainOrLoss, 0)} />
+            </>
+          ) : (
+            <>
+              CGT events · net capital gain <Money value={year.cgt.netCapitalGain} />
+            </>
+          )}
         </CardTitle>
+        {filtered && (
+          <p className="text-muted-foreground text-sm">
+            Before carried-forward losses and the CGT discount, which apply to all your holdings together. The net capital gain for
+            the year is on the Summary.
+          </p>
+        )}
       </CardHeader>
       <CardContent>
         <Table>
@@ -301,7 +387,7 @@ function CapitalGains({ year }: { year: TaxYearResult }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {year.disposals.map((d) => (
+            {disposals.map((d) => (
               <TableRow key={`${d.activityId}-${d.parcelId}`}>
                 <TableCell>{d.symbol}</TableCell>
                 <TableCell>{d.acquired}</TableCell>
@@ -329,8 +415,8 @@ function CapitalGains({ year }: { year: TaxYearResult }) {
   );
 }
 
-function Income({ year, onEdit }: { year: TaxYearResult; onEdit: (activityId: string) => void }) {
-  if (year.income.length === 0) return <Empty />;
+function Income({ income, onEdit }: { income: TaxYearResult['income']; onEdit: (activityId: string) => void }) {
+  if (income.length === 0) return <Empty />;
   return (
     <Card>
       <CardContent className="pt-6">
@@ -349,7 +435,7 @@ function Income({ year, onEdit }: { year: TaxYearResult; onEdit: (activityId: st
             </TableRow>
           </TableHeader>
           <TableBody>
-            {year.income.map((i) => (
+            {income.map((i) => (
               <TableRow key={i.activityId}>
                 <TableCell>{i.paymentDate}</TableCell>
                 <TableCell>{i.symbol}</TableCell>
