@@ -6,8 +6,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
-  Checkbox,
-  Label,
 } from '@wealthfolio/ui';
 import { useState } from 'react';
 import type { DataAdapter } from '../sdk/adapter';
@@ -18,7 +16,6 @@ import { DISCLAIMER_VERSION, DisclaimerParagraphs } from './bits';
  * tax advice"). Figures stay hidden until it is accepted.
  */
 export function FirstRunDialog({ adapter, onAccepted }: { adapter: DataAdapter; onAccepted: () => void }) {
-  const [understood, setUnderstood] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,16 +41,10 @@ export function FirstRunDialog({ adapter, onAccepted }: { adapter: DataAdapter; 
             <DisclaimerParagraphs />
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <div className="flex items-start gap-2">
-          <Checkbox id="au-tax-understood" checked={understood} onCheckedChange={(v) => setUnderstood(v === true)} />
-          <Label htmlFor="au-tax-understood" className="leading-snug">
-            I understand this is a calculation aid and I will check figures before I lodge.
-          </Label>
-        </div>
         {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
         <AlertDialogFooter>
-          <Button disabled={!understood || saving} onClick={accept}>
-            Continue
+          <Button disabled={saving} onClick={accept}>
+            I agree
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
