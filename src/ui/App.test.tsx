@@ -264,6 +264,42 @@ describe('Settings saves, statement payments and switching taxpayer', () => {
     });
   });
 
+  it('keeps newer name edits through a save and shows restored names when idle', async () => {
+    const store = await mount((s) => s.saveSettings(defaultSettings(['acc1'])), { accounts, activities: [] });
+    const originalSave = store.saveSettings.bind(store);
+    let finishFirst!: () => void;
+    let finishSecond!: () => void;
+    const first = new Promise<void>((resolve) => { finishFirst = resolve; });
+    const second = new Promise<void>((resolve) => { finishSecond = resolve; });
+    store.saveSettings = async (settings) => {
+      await (settings.taxpayers[0]?.name === 'First' ? first : second);
+      await originalSave(settings);
+    };
+    fireEvent.click(await screen.findByRole('tab', { name: 'Settings' }));
+    const input = await screen.findByLabelText<HTMLInputElement>('Taxpayer name');
+    fireEvent.change(input, { target: { value: 'First' } });
+    fireEvent.blur(input);
+    fireEvent.change(input, { target: { value: 'Second' } });
+    finishFirst();
+    await screen.findAllByRole('option', { name: 'First' });
+    expect(input.value).toBe('Second');
+    fireEvent.blur(input);
+    expect(input.value).toBe('Second');
+    finishSecond();
+    await screen.findAllByRole('option', { name: 'Second' });
+    await waitFor(() => expect(input.value).toBe('Second'));
+
+    const backup = await store.exportBackup();
+    const restored = defaultSettings(['acc1']);
+    restored.taxpayers[0]!.name = 'Restored';
+    backup.values['au:v1:settings'] = restored;
+    fireEvent.change(document.querySelector('input[type=file]')!, {
+      target: { files: [{ name: 'backup.json', text: async () => JSON.stringify(backup) }] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace with backup' }));
+    await waitFor(() => expect(input.value).toBe('Restored'));
+  });
+
   it('a statement keeps a linked payment whose estimated year moved, and lists no cash returns of capital', async () => {
     const far = activity({ type: 'DIVIDEND', date: '2023-01-15', assetId: 'ETF', symbol: 'ETF', amount: 9 });
     const roc = activity({ type: 'DIVIDEND', subtype: 'RETURN_OF_CAPITAL', date: '2025-10-15', assetId: 'ETF', symbol: 'ETF', amount: 4 });
