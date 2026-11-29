@@ -38,7 +38,7 @@ export function DisclaimerBanner() {
 }
 
 /** Bump to ask everyone to accept the disclaimer again after a material change. */
-export const DISCLAIMER_VERSION = 1;
+export const DISCLAIMER_VERSION = 2;
 
 /** Full text: first-run dialog and Settings (design spec, "Disclaimer placement"). */
 /** The disclaimer (first-run dialog and Settings), with statuses shown as chips. */
@@ -61,6 +61,10 @@ export function DisclaimerParagraphs() {
       <p>
         Check every figure against your statements (payment advices, AMMA statements, contract notes) and get advice from a
         registered tax agent before you lodge.
+      </p>
+      <p>
+        Provided as is, without warranty of any kind. To the extent the law allows, the authors aren’t liable for any loss from
+        using it, including tax shortfalls, penalties or interest.
       </p>
     </>
   );

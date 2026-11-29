@@ -511,7 +511,7 @@ One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 buil
 - Orphaned annotation (activity deleted): listed in the inbox with Delete or Keep.
 - Loading and calculation errors (for example `getHoldings` failing while Wealthfolio recalculates) show a retry banner, never stale numbers.
 
-**Disclaimer placement:** first-run acknowledgement dialog, a one-line banner on every report page, footer on every export, full text in Settings.
+**Disclaimer placement:** first-run acknowledgement dialog, a one-line banner on every report page, footer on every export, full text in Settings. The text includes a no-warranty paragraph ("Provided as is, without warranty of any kind. To the extent the law allows, the authors aren't liable for any loss from using it, including tax shortfalls, penalties or interest."). Acceptance is once per text version (`DISCLAIMER_VERSION`, now 2), recorded with its date and shown in Settings; there is no periodic re-prompt, because the banner and export footer keep the reminder in view.
 
 **Look:** built with `@wealthfolio/ui` components and the host theme, so it matches Wealthfolio. Charts use host-provided recharts.
 
