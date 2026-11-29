@@ -137,7 +137,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
       />
       <PageContent>
         <div className="space-y-4">
-          <DisclaimerBanner />
+          <DisclaimerBanner ack={data?.ack} />
           {error ? (
             <Alert variant="destructive">
               <AlertTitle>Could not load your transactions</AlertTitle>
