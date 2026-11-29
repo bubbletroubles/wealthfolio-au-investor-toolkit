@@ -38,19 +38,30 @@ export function DisclaimerBanner() {
 }
 
 /** Bump to ask everyone to accept the disclaimer again after a material change. */
-export const DISCLAIMER_VERSION = 2;
+export const DISCLAIMER_VERSION = 3;
 
 /** Full text: first-run dialog and Settings (design spec, "Disclaimer placement"). */
+/** When the tax rules in the add-on were last reviewed, and for which financial year (shown in the disclaimer). */
+export const RULES_REVIEWED = { date: '29 November 2026', fy: '2025–26' } as const;
+
 /** The disclaimer (first-run dialog and Settings), with statuses shown as chips. */
 export function DisclaimerParagraphs() {
   return (
     <>
       <p>
-        AU Tax Tracker is a calculation aid, not tax advice. It is not a registered tax agent and does not lodge anything for you.
+        AU Tax Tracker is a free calculation tool that gives general information only. Its authors are not registered tax agents
+        with the Tax Practitioners Board and do not hold an Australian financial services licence. It is not tax advice or
+        financial product advice, and it does not lodge anything for you or send anything to the ATO. It is not affiliated with or
+        endorsed by the ATO.
+      </p>
+      <p>
+        It doesn’t take into account your objectives, financial situation or needs, and it doesn’t recommend buying, selling or
+        holding any investment.
       </p>
       <p>
         Figures are worked out from the transactions in Wealthfolio and the details you enter. They are only as complete and
-        accurate as that data, and the rules are applied as written in the add-on, which may be wrong or out of date.
+        accurate as that data. The rules are applied as written in the add-on, which may be wrong or out of date. Tax rules last
+        reviewed: {RULES_REVIEWED.date} for the {RULES_REVIEWED.fy} financial year.
       </p>
       <div className="space-y-1">
         <p>
@@ -69,8 +80,9 @@ export function DisclaimerParagraphs() {
         </ul>
       </div>
       <p>
-        Check every figure against your statements (payment advices, AMMA statements, contract notes) and get advice from a
-        registered tax agent before you lodge.
+        You are legally responsible for what you put in your tax return, even if you use a tool or an agent. Check every figure
+        against your statements (payment advices, AMMA statements, contract notes) and get advice from a registered tax agent
+        before you lodge. You can check an agent’s registration at tpb.gov.au.
       </p>
       <p>
         Provided as is, without warranty of any kind. To the extent the law allows, the authors aren’t liable for any loss from
