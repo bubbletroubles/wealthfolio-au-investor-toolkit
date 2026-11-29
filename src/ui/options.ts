@@ -68,4 +68,5 @@ export const PART_A = [
   { label: '20E', text: 'Assessable foreign source income' },
   { label: '20M', text: 'Other net foreign source income' },
   { label: '20O', text: 'Foreign income tax offset' },
+  { label: '20F', text: 'Australian franking credits from a New Zealand franking company (if shown)' },
 ] as const;

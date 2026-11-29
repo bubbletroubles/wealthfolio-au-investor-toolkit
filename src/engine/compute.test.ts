@@ -186,6 +186,34 @@ describe('trust franking credits (13Q) follow the franking eligibility rules', (
   });
 });
 
+describe('NZ franking credits (20F) follow the franking eligibility rules (ITAA 1997 s 220-25, s 207-145)', () => {
+  const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 20 });
+  // Synthetic: 20E 25 includes 20F 5; attribution total 25; AMIT 25 - 5 - cash 20 = 0.
+  const nz = (labels: Partial<DistributionAnnotation['labels']>) =>
+    amma([pay], { labels: { '20E': 25, '20M': 25, '20F': 5, ...labels }, attributionTotal: 25, cash: { gross: 20, net: 20 }, amit: { shortfall: 0 } });
+  const declared = settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] });
+
+  it('20F counts toward the $5,000 small shareholder threshold (former ITAA 1936 s 160APHT)', () => {
+    // 13Q 21 alone is under the threshold; 20F 5,000 takes the total over it.
+    const over = amma([pay], { labels: { '13C': 70, '13Q': 21, '20E': 6000, '20M': 6000, '20F': 5000 }, attributionTotal: 6070 });
+    const r = computeTax({ activities: [pay], annotations: [over], assetDefaults: [etf], settings: declared });
+    expect(label(r, 2026, '13Q').status).toBe('needs_review');
+    expect(label(r, 2026, '20F').status).toBe('needs_review');
+  });
+
+  it('under the threshold, 20F is Confirmed only with related payments declared', () => {
+    const yes = computeTax({ activities: [pay], annotations: [nz({})], assetDefaults: [etf], settings: declared });
+    expect(label(yes, 2026, '20F').status).toBe('confirmed');
+    const no = computeTax({ activities: [pay], annotations: [nz({})], assetDefaults: [etf], settings: settings() });
+    expect(label(no, 2026, '20F').status).toBe('needs_review');
+  });
+
+  it('a $0 13Q is not made Needs review by 20F credits alone', () => {
+    const r = computeTax({ activities: [pay], annotations: [nz({})], assetDefaults: [etf], settings: settings() });
+    expect(label(r, 2026, '13Q').status).toBe('confirmed');
+  });
+});
+
 describe('CGT labels with a trust statement missing', () => {
   it('18H, 18A and 18V need review, since the trust gains are not in yet', () => {
     const r = computeTax({ activities: [act({ type: 'DIVIDEND', date: '2026-01-16', amount: 50 })], annotations: [], assetDefaults: [etf] });

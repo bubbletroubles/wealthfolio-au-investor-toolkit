@@ -87,6 +87,126 @@ describe('Statement editor navigation', () => {
     expect(screen.getByText(/two digits were swapped/)).toBeTruthy();
   });
 
+  it('a 20F left out is marked in red when the AMIT balance is off by it (ITAA 1997 s 220-25, s 104-107B)', async () => {
+    await renderApp();
+    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    // Synthetic statement whose 20E (25) includes a 20F of 5; 20F left blank.
+    type(/^13U/, '100');
+    type(/^13C/, '300');
+    type(/^13Q/, '90');
+    type(/^18A/, '20');
+    type(/^18H/, '40');
+    type(/^20E/, '25');
+    type(/^20O/, '3');
+    type(/^Discounted capital gains/, '20');
+    type(/^AMIT CGT gross up amount/, '20');
+    type(/Cash Distribution column/, '330');
+    type(/Attribution column/, '465');
+    type(/shortfall/, '37');
+    expect(screen.getByText(/Attribution total = /).textContent).toMatch(/^✓/);
+    expect(screen.getByLabelText(/^20F/).getAttribute('aria-invalid')).toBe('true');
+    type(/^20F/, '5');
+    expect(screen.getByLabelText(/^20F/).getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('checks that could not run are listed, and the heading says only those checked add up', async () => {
+    await renderApp();
+    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    // Synthetic statement matching the one 12.00 payment: 13U 10 + 20E 5 - 13Q 3 - cash 12 = 0.
+    type(/^13U/, '10');
+    type(/^13Q/, '3');
+    type(/^20E/, '5');
+    type(/Cash Distribution column/, '12');
+    type(/shortfall/, '0');
+    type(/^Net Cash Distribution/, '12');
+    expect(screen.getByText('✓ The figures that could be checked add up')).toBeTruthy();
+    expect(screen.getByText('Not checked')).toBeTruthy();
+    expect(screen.getByText(/Attribution total: enter the attribution total if the statement shows one/)).toBeTruthy();
+    type(/Attribution column/, '15');
+    expect(screen.getByText('✓ The figures add up')).toBeTruthy();
+    expect(screen.queryByText('Not checked')).toBeNull();
+  });
+
+  it('a blank field a skipped check needs turns amber only once a field below it is filled', async () => {
+    await renderApp();
+    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const amber = (label: RegExp) => screen.getByLabelText(label).className.includes('border-warning');
+    type(/^13U/, '10');
+    type(/^13Q/, '3');
+    type(/^20E/, '5');
+    // Gross cash not reached yet: the net cash and AMIT checks are skipped, but nothing is amber.
+    expect(amber(/Cash Distribution column/)).toBe(false);
+    type(/Attribution column/, '15');
+    expect(amber(/Cash Distribution column/)).toBe(true);
+    expect(amber(/Attribution column/)).toBe(false);
+    // Excess and shortfall are a pair: one blank is fine once the other has a value (0 counts).
+    expect(amber(/excess/)).toBe(false);
+    type(/^Net Cash Distribution/, '12');
+    expect(amber(/excess/)).toBe(true);
+    expect(amber(/shortfall/)).toBe(true);
+    type(/shortfall/, '0');
+    expect(amber(/excess/)).toBe(false);
+    type(/Cash Distribution column/, '12');
+    expect(amber(/Cash Distribution column/)).toBe(false);
+  });
+
+  it('clicking a Not checked line goes to the field it needs', async () => {
+    await renderApp();
+    fireEvent.change(screen.getByLabelText(/^13U/), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Attribution total: enter the attribution total/ }));
+    expect(document.activeElement?.id).toBe('au-st-attributionTotal');
+  });
+
+  it('before any check can run, the Not checked list already explains every amber field', async () => {
+    await renderApp();
+    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    // 13U, then a figure near the bottom: no check can run yet.
+    type(/^13U/, '10');
+    type(/^Less TFN amounts withheld/, '0');
+    expect(screen.queryByText(/Fill in the figures and the cash section/)).toBeNull();
+    expect(screen.getByText('Not checked')).toBeTruthy();
+    const listed = screen.getAllByRole('button').map((b) => b.textContent ?? '');
+    for (const [field, line] of [
+      [/Cash Distribution column/, /enter the gross cash/],
+      [/Attribution column/, /enter the attribution total/],
+      [/excess/, /AMIT excess or shortfall/],
+    ] as const) {
+      expect(screen.getByLabelText(field).className).toContain('border-warning');
+      expect(listed.some((t) => line.test(t))).toBe(true);
+    }
+  });
+
+  it('a Part B figure entered first starts the checks: the Not checked list shows', async () => {
+    await renderApp();
+    fireEvent.change(screen.getByLabelText(/Cash Distribution column/), { target: { value: '12' } });
+    expect(screen.queryByText(/Fill in the figures and the cash section/)).toBeNull();
+    expect(screen.getByText('Not checked')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Net cash = gross cash .*: enter the net cash/ })).toBeTruthy();
+  });
+
+  it('a statement with only Part B figures can be saved (a distribution that is all return of capital)', async () => {
+    await renderApp();
+    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    type(/^Non-assessable non-exempt amount/, '12');
+    type(/Cash Distribution column/, '12');
+    type(/excess/, '12');
+    type(/^Net Cash Distribution/, '12');
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    expect(await screen.findByRole('button', { name: 'Open' })).toBeTruthy();
+  });
+
+  it('a saved statement reopened shows its blank needed fields amber straight away', async () => {
+    await renderApp();
+    fireEvent.change(screen.getByLabelText(/^13U/), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    await screen.findByText(/annual tax statement · year ended 30 June 2026/);
+    expect(screen.getByLabelText(/Cash Distribution column/).className).toContain('border-warning');
+    expect(screen.getByLabelText(/^Net Cash Distribution/).className).toContain('border-warning');
+  });
+
   it('Save goes back to the Tax statements tab', async () => {
     await renderApp();
     fireEvent.change(screen.getByLabelText(/13U/), { target: { value: '5' } });

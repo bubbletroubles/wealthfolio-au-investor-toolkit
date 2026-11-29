@@ -20,6 +20,7 @@ export type StatementCheckId =
   | 'attribution_total'
   | 'amit_balance'
   | 'amit_one_side'
+  | 'nz_credit_within_20e'
   | 'payments';
 
 /** A figure typed from the statement (Part A labels plus the Part B fields), or the ticked payments. */
@@ -48,6 +49,21 @@ export interface StatementCheck {
   ok: boolean;
   /** The figures the check uses. */
   fields: StatementField[];
+  /**
+   * The figures a pass confirms, when not all of them: a figure the check uses but
+   * whose value could be anything without the check failing is not confirmed by it.
+   */
+  vouches?: StatementField[];
+}
+
+/** A check that could not run because a figure it needs is blank. */
+export interface UncheckedStatementCheck {
+  id: StatementCheckId | 'nz_credit';
+  label: string;
+  /** What to enter so the check can run, naming only the blank figures. */
+  need: string;
+  /** The blank figures that would let it run (any one of a pair, such as excess or shortfall). */
+  fields: StatementField[];
 }
 
 const v = (n: number | undefined) => n ?? 0;
@@ -72,13 +88,62 @@ export function grossedUpDiscounted(s: DistributionAnnotation): number {
 }
 
 /**
+ * Whether a statement's printed 20E already includes its 20F amount. The ATO's
+ * question 20 instructions (Part E) keep Australian franking credits from a NZ
+ * franking company out of label E and put them at label F (Part G). Some issuers
+ * print 20E with the credit inside (iShares shows it as "Total foreign income"),
+ * others without. The statement's own figures tell which: the attribution total, or
+ * else the AMIT cost base balance, only adds up one way.
+ */
+export function nzCreditInE(s: DistributionAnnotation): 'included' | 'separate' | 'unknown' {
+  const f = v(s.labels['20F']);
+  if (f === 0) return 'separate';
+  const base = v(s.labels['13U']) + v(s.labels['13C']) + v(s.labels['18H']) + v(s.labels['20E']) + v(s.nane);
+  const near = (a: number, b: number) => Math.abs(a - b) <= TOLERANCE;
+  // 20E can only include the credit if it is at least as big.
+  const canInclude = v(s.labels['20E']) >= f - TOLERANCE;
+  if (s.attributionTotal != null) {
+    if (canInclude && near(s.attributionTotal, base)) return 'included';
+    if (near(s.attributionTotal, base + f)) return 'separate';
+    // Matching neither, the attribution total is probably mistyped: try the AMIT balance.
+  }
+  if (s.cash.gross != null && (s.amit.excess != null || s.amit.shortfall != null)) {
+    const net = v(s.amit.shortfall) - v(s.amit.excess);
+    const offsets = v(s.labels['13Q']) + v(s.labels['20O']) + s.cash.gross;
+    // Included: 20E carries the credit, so it comes off with the other offsets.
+    if (canInclude && near(net, base - offsets - f)) return 'included';
+    // Separate: the credit is attributed on top of 20E and comes off again, netting out.
+    if (near(net, base - offsets)) return 'separate';
+  }
+  return 'unknown';
+}
+
+/**
+ * 20E or 20M for the tax return: without the NZ franking credit, which goes at 20F
+ * (ATO Q20 Part E). 20M is net of foreign deductions and losses, so it can be smaller
+ * than the credit; it never goes below 0 (see nzCreditShort20M).
+ */
+export function returnLabel20E(s: DistributionAnnotation, label: '20E' | '20M'): number {
+  const printed = v(s.labels[label]);
+  return nzCreditInE(s) === 'included' ? Math.max(0, printed - v(s.labels['20F'])) : printed;
+}
+
+/**
+ * With 20F inside 20E, a 20M smaller than 20F can't simply have the credit taken
+ * off: how much of the credit 20M carries isn't on the statement.
+ */
+export function nzCreditShort20M(s: DistributionAnnotation): boolean {
+  return nzCreditInE(s) === 'included' && v(s.labels['20M']) < v(s.labels['20F']) - TOLERANCE;
+}
+
+/**
  * Checks between the statement's own figures, and against the Wealthfolio payments
  * it covers. A check is skipped when the figures it needs are blank.
  */
 export function checkStatement(s: DistributionAnnotation, payments: TaxActivity[]): StatementCheck[] {
   const checks: StatementCheck[] = [];
   const { cash, labels, capitalGains: cg } = s;
-  const add = (id: StatementCheckId, label: string, expected: number, actual: number, fields: StatementField[]) =>
+  const add = (id: StatementCheckId, label: string, expected: number, actual: number, fields: StatementField[], vouches?: StatementField[]) =>
     checks.push({
       id,
       label,
@@ -86,6 +151,7 @@ export function checkStatement(s: DistributionAnnotation, payments: TaxActivity[
       actual: roundCents(actual),
       ok: Math.abs(expected - actual) <= TOLERANCE,
       fields,
+      ...(vouches && { vouches }),
     });
   const gainFields: StatementField[] = ['discounted', 'otherMethod', ...(cg.discountedShownAs === 'post_discount' ? (['amitGrossUp'] as const) : [])];
   const attributedFields: StatementField[] = ['13U', '13C', '18H', '20E', 'nane'];
@@ -108,21 +174,53 @@ export function checkStatement(s: DistributionAnnotation, payments: TaxActivity[
   // AMIT cost base net amount (ITAA 1997 s 104-107B): the excess of what was paid
   // (cash plus tax offsets) over what was attributed lowers the cost base, a
   // shortfall raises it. Rearranged: shortfall − excess = attributed − offsets − cash.
-  const attributed = v(labels['13U']) + v(labels['13C']) + v(labels['18H']) + v(labels['20E']) + v(s.nane);
+  // Where a statement prints 20F separately from 20E, the NZ franking credit is
+  // attributed on top of 20E (see nzCreditInE).
+  const nzLayout = nzCreditInE(s);
+  const f = v(labels['20F']);
+  const nzSeparate = nzLayout === 'separate' ? f : 0;
+  const attributed = v(labels['13U']) + v(labels['13C']) + v(labels['18H']) + v(labels['20E']) + v(s.nane) + nzSeparate;
+  // A blank 20F is a possible cause of a failed check only if a left-out NZ franking
+  // credit could explain the gap: it would be short by the credit, which comes with an
+  // NZ dividend in 20E and so is more than 0 and no more than 20E.
+  const blank20FCouldExplain = (gap: number) => f === 0 && gap > TOLERANCE && gap <= v(labels['20E']) + TOLERANCE;
   if (s.attributionTotal != null) {
-    add('attribution_total', 'Attribution total = 13U + 13C + 18H + 20E + non-assessable non-exempt', attributed, s.attributionTotal, [
-      ...attributedFields,
-      'attributionTotal',
-    ]);
+    // The layout is read from this same sum, so a pass confirms 20F only when 20F is
+    // part of it (printed apart from 20E). With 20F inside 20E, any 20F passes.
+    add(
+      'attribution_total',
+      'Attribution total = 13U + 13C + 18H + 20E (+ 20F if shown apart) + non-assessable non-exempt',
+      attributed,
+      s.attributionTotal,
+      [...attributedFields, ...(f !== 0 || blank20FCouldExplain(s.attributionTotal - attributed) ? (['20F'] as const) : []), 'attributionTotal'],
+      nzSeparate !== 0 ? undefined : [...attributedFields, 'attributionTotal'],
+    );
   }
   if (cash.gross != null && (s.amit.excess != null || s.amit.shortfall != null)) {
+    const expected = attributed - v(labels['13Q']) - v(labels['20O']) - f - cash.gross;
+    const actual = v(s.amit.shortfall) - v(s.amit.excess);
     add(
       'amit_balance',
       'AMIT shortfall − excess = attributed income − franking and foreign tax offsets − gross cash',
-      attributed - v(labels['13Q']) - v(labels['20O']) - cash.gross,
-      v(s.amit.shortfall) - v(s.amit.excess),
-      [...attributedFields, '13Q', '20O', 'gross', 'excess', 'shortfall'],
+      // 20F: Australian franking credits from a New Zealand franking company. They are
+      // grossed up into assessable income like any franking credit (ITAA 1997 s 220-25,
+      // s 207-35), so it is attributed, either inside 20E or on top of it (see
+      // nzCreditInE). Like 13Q and 20O it is not paid in cash, and comes off here.
+      expected,
+      actual,
+      // Left out, the credit isn't taken off, so the expected figure is too high by it.
+      [...attributedFields, '13Q', '20O', ...(f !== 0 || blank20FCouldExplain(expected - actual) ? (['20F'] as const) : []), 'gross', 'excess', 'shortfall'],
+      // Printed apart from 20E, 20F is added and taken off again, so this balance
+      // passes whatever it is; only with 20F inside 20E does a pass confirm it.
+      nzLayout === 'included' ? undefined : [...attributedFields, '13Q', '20O', 'gross', 'excess', 'shortfall'],
     );
+  }
+
+  // An NZ franking credit comes with an NZ dividend, which is foreign income in 20E,
+  // and is a fraction of it, so 20F can't be more than 20E however 20E is printed
+  // (ITAA 1997 s 220-25; ATO Q20 Part E). A pass confirms neither figure.
+  if (f !== 0) {
+    add('nz_credit_within_20e', '20F is no more than 20E (the credit comes with an NZ dividend in 20E)', Math.min(f, v(labels['20E'])), f, ['20E', '20F'], []);
   }
 
   // The AMIT cost base net amount is one net figure (ITAA 1997 s 104-107B): an
@@ -149,10 +247,86 @@ export function checkStatement(s: DistributionAnnotation, payments: TaxActivity[
 export function suspectFields(checks: StatementCheck[]): Set<StatementField> {
   const failing = checks.filter((c) => !c.ok);
   if (failing.length === 0) return new Set();
-  const trusted = new Set(checks.filter((c) => c.ok).flatMap((c) => c.fields));
+  const trusted = new Set(checks.filter((c) => c.ok).flatMap((c) => c.vouches ?? c.fields));
   const all = failing.flatMap((c) => c.fields);
   const narrowed = all.filter((f) => !trusted.has(f));
   return new Set(narrowed.length > 0 ? narrowed : all);
+}
+
+/**
+ * Whether a passing check confirms 20F (see StatementCheck.vouches). A failing check
+ * doesn't: it says something is wrong, not that 20F is right.
+ */
+export function nzCreditConfirmed(checks: StatementCheck[]): boolean {
+  return checks.some((c) => c.ok && (c.vouches ?? c.fields).includes('20F'));
+}
+
+/**
+ * Checks that could not run because a figure they need is blank, so a statement
+ * whose checks all pass isn't shown as fully checked when it wasn't. Blank is often
+ * right (not every statement prints an attribution total), so these are notes, not
+ * failures. 20F is listed when no check confirms it: depending on how the statement
+ * prints it, only the attribution total or only the AMIT balance can.
+ */
+export function uncheckedStatement(s: DistributionAnnotation, checks: StatementCheck[]): UncheckedStatementCheck[] {
+  const { labels, cash, capitalGains: cg } = s;
+  const out: UncheckedStatementCheck[] = [];
+  const has = (id: StatementCheckId) => checks.some((c) => c.id === id);
+  const enter = (parts: (string | false)[]) => `enter ${parts.filter(Boolean).join(' and ')}`;
+  const blank = (...pairs: [StatementField, number | undefined][]) => pairs.filter(([, x]) => x == null).map(([f]) => f);
+
+  if (!has('net_cash')) {
+    out.push({
+      id: 'net_cash',
+      label: 'Net cash = gross cash − TFN − non-resident withholding',
+      need: enter([cash.gross == null && 'the gross cash', cash.net == null && 'the net cash']),
+      fields: blank(['gross', cash.gross], ['net', cash.net]),
+    });
+  }
+  if (cg.discounted == null && cg.otherMethod == null && (labels['18A'] != null || labels['18H'] != null)) {
+    out.push({
+      id: 'net_capital_gain',
+      label: '18A and 18H against the capital gains',
+      need: 'enter the discounted or other method gains',
+      fields: ['discounted', 'otherMethod'],
+    });
+  }
+  const attribution: UncheckedStatementCheck | undefined = has('attribution_total')
+    ? undefined
+    : { id: 'attribution_total', label: 'Attribution total', need: 'enter the attribution total if the statement shows one', fields: ['attributionTotal'] };
+  if (attribution) out.push(attribution);
+  const amitEntered = s.amit.excess != null || s.amit.shortfall != null;
+  const amit: UncheckedStatementCheck | undefined = has('amit_balance')
+    ? undefined
+    : {
+        id: 'amit_balance',
+        label: 'AMIT shortfall − excess against the other figures',
+        need: enter([cash.gross == null && 'the gross cash', !amitEntered && 'the AMIT excess or shortfall (0 if neither)']),
+        fields: [...blank(['gross', cash.gross]), ...(amitEntered ? [] : (['excess', 'shortfall'] as const))],
+      };
+  if (amit) out.push(amit);
+  if (!has('payments')) {
+    out.push({ id: 'payments', label: 'Net cash = payments recorded in Wealthfolio', need: 'enter the net cash', fields: ['net'] });
+  }
+
+  // 20F: with 20F inside 20E only the AMIT balance confirms it, printed apart only
+  // the attribution total; when the layout can't be told yet, either would.
+  if (v(labels['20F']) !== 0) {
+    if (!nzCreditConfirmed(checks)) {
+      const layout = nzCreditInE(s);
+      const ways = [layout !== 'included' && attribution, layout !== 'separate' && amit].filter((w): w is UncheckedStatementCheck => !!w);
+      out.push({
+        id: 'nz_credit',
+        label: '20F against the other figures',
+        need:
+          ways.length > 0
+            ? ways.map((w) => w.need.replace(/ if the statement shows one$/, '')).join(', or ')
+            : 'no figure entered confirms it; check it against the statement',
+        fields: [...new Set(ways.flatMap((w) => w.fields))],
+      });
+    }
+  }
+  return out;
 }
 
 /**
