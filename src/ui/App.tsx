@@ -41,7 +41,7 @@ import { DISCLAIMER_VERSION, DisclaimerBanner, formatUnits, Money, StatusChip } 
 import { DividendSheet } from './DividendSheet';
 import { FirstRunDialog } from './FirstRunDialog';
 import { SettingsTab } from './SettingsTab';
-import { StatementSheet } from './StatementSheet';
+import { StatementEditor } from './StatementEditor';
 import { StatementsTab, type StatementTarget } from './StatementsTab';
 import { useRefresh, useTaxData } from './useTaxData';
 
@@ -108,6 +108,31 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 if (!data.hasSettings) setTab('settings');
                 refresh();
               }}
+            />
+          ) : statementTarget ? (
+            <StatementEditor
+              key={statementTarget.accountId + statementTarget.assetId + statementTarget.fy}
+              adapter={adapter}
+              accountId={statementTarget.accountId}
+              accountName={data.portfolio.accounts.find((a) => a.id === statementTarget.accountId)?.name ?? 'Account'}
+              assetId={statementTarget.assetId}
+              symbol={
+                data.portfolio.activities.find((a) => a.assetId === statementTarget.assetId)?.symbol ?? statementTarget.assetId
+              }
+              fy={statementTarget.fy}
+              existing={data.result.statements.find(
+                (st) =>
+                  st.statement.accountId === statementTarget.accountId &&
+                  st.statement.assetId === statementTarget.assetId &&
+                  st.statement.fy === statementTarget.fy,
+              )}
+              allStatements={data.result.statements}
+              activities={data.portfolio.activities}
+              dividendAnnotations={data.annotations.filter((a): a is DividendAnnotation => a.kind === 'dividend')}
+              defaults={data.assetDefaults.find((d) => d.assetId === statementTarget.assetId)}
+              fyStart={fyStart}
+              onClose={() => setStatementTarget(null)}
+              onSaved={refresh}
             />
           ) : (
             <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
@@ -194,32 +219,6 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 setTab('statements');
               }}
               onClose={() => setEditing(null)}
-              onSaved={refresh}
-            />
-          )}
-          {data && statementTarget && (
-            <StatementSheet
-              key={statementTarget.accountId + statementTarget.assetId + statementTarget.fy}
-              adapter={adapter}
-              accountId={statementTarget.accountId}
-              accountName={data.portfolio.accounts.find((a) => a.id === statementTarget.accountId)?.name ?? 'Account'}
-              assetId={statementTarget.assetId}
-              symbol={
-                data.portfolio.activities.find((a) => a.assetId === statementTarget.assetId)?.symbol ?? statementTarget.assetId
-              }
-              fy={statementTarget.fy}
-              existing={data.result.statements.find(
-                (st) =>
-                  st.statement.accountId === statementTarget.accountId &&
-                  st.statement.assetId === statementTarget.assetId &&
-                  st.statement.fy === statementTarget.fy,
-              )}
-              allStatements={data.result.statements}
-              activities={data.portfolio.activities}
-              dividendAnnotations={data.annotations.filter((a): a is DividendAnnotation => a.kind === 'dividend')}
-              defaults={data.assetDefaults.find((d) => d.assetId === statementTarget.assetId)}
-              fyStart={fyStart}
-              onClose={() => setStatementTarget(null)}
               onSaved={refresh}
             />
           )}
