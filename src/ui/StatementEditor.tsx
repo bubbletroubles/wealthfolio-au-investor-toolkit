@@ -4,6 +4,7 @@ import {
   activityFingerprint,
   attributeFy,
   checkStatement,
+  discountStyleFrom,
   fyLabel,
   statementKey,
   suggestPayments,
@@ -21,22 +22,18 @@ import { amountText, Field, NativeSelect, parseAmount } from './forms';
 /** One statement line: the label or wording on the left, the amount on the right (as printed). */
 function Line({ id, code, text, help, children }: { id: string; code?: string; text: string; help?: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[1fr_9rem] items-center gap-x-4 gap-y-0.5 border-b py-2 last:border-b-0">
-      <label htmlFor={id} className="text-sm">
+    <div className="flex items-center justify-between gap-4 border-b py-2 last:border-b-0">
+      <label htmlFor={id} className="flex-1 text-sm">
         {code && <span className="mr-2 inline-block w-9 font-mono font-medium">{code}</span>}
         {text}
         {help && <span className="text-muted-foreground block text-xs">{help}</span>}
       </label>
-      {children}
+      <div className="w-36 shrink-0">{children}</div>
     </div>
   );
 }
-import { ISSUER_DISCOUNT_STYLE, ISSUER_OPTIONS, nameOf, PART_A } from './options';
+import { ISSUER_OPTIONS, nameOf, PART_A } from './options';
 
-const GROSS_UP_OPTIONS = [
-  { value: 'post_discount', label: 'Yes: there is an “AMIT CGT gross up amount” line' },
-  { value: 'grossed_up', label: 'No: discounted gains are shown before the discount' },
-] as const;
 
 interface Props {
   adapter: DataAdapter;
@@ -68,14 +65,6 @@ export function StatementEditor(props: Props) {
   const key = statementKey(accountId, assetId, fy);
 
   const [issuer, setIssuer] = useState(defaults?.issuer ?? '');
-  const defaultStyle =
-    s?.capitalGains.discountedShownAs ??
-    (defaults?.ammaConventions?.discountedReportedGrossedUp != null
-      ? defaults.ammaConventions.discountedReportedGrossedUp
-        ? 'grossed_up'
-        : 'post_discount'
-      : (ISSUER_DISCOUNT_STYLE[defaults?.issuer ?? ''] ?? 'post_discount'));
-  const [style, setStyle] = useState<'post_discount' | 'grossed_up'>(defaultStyle);
   const [statementDate, setStatementDate] = useState(s?.statementDate ?? '');
   const [notes, setNotes] = useState(s?.notes ?? '');
   const [amounts, setAmounts] = useState<Amounts>(() => ({
@@ -138,9 +127,8 @@ export function StatementEditor(props: Props) {
       updatedAt: new Date().toISOString(),
       labels,
       capitalGains: {
-        discountedShownAs: style,
-        ...pick('discounted', 'otherMethod'),
-        ...(style === 'post_discount' ? pick('amitGrossUp') : {}),
+        discountedShownAs: discountStyleFrom(n('amitGrossUp')),
+        ...pick('discounted', 'otherMethod', 'amitGrossUp'),
       },
       cash: pick('gross', 'tfnWithheld', 'nonResidentWithheld', 'net'),
       ...(n('nane') != null && { nane: n('nane') }),
@@ -148,7 +136,7 @@ export function StatementEditor(props: Props) {
       payments: selectedPayments.map((a) => ({ activityId: a.id, fingerprint: activityFingerprint(a) })),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [amounts, style, statementDate, notes, selectedPayments, accountId, assetId, fy]);
+  }, [amounts, statementDate, notes, selectedPayments, accountId, assetId, fy]);
 
   const checks = useMemo(() => checkStatement(draft, selectedPayments), [draft, selectedPayments]);
   const allOk = checks.length > 0 && checks.every((c) => c.ok);
@@ -165,7 +153,6 @@ export function StatementEditor(props: Props) {
         ...defaults,
         assetId,
         structure: defaults?.structure ?? 'etf_amit',
-        ammaConventions: { ...defaults?.ammaConventions, discountedReportedGrossedUp: style === 'grossed_up' },
       };
       if (issuer) nextDefaults.issuer = issuer;
       await adapter.store.saveAssetDefaults(nextDefaults);
@@ -210,10 +197,10 @@ export function StatementEditor(props: Props) {
   );
 
   return (
-    <div ref={top} className="scroll-mt-4 space-y-4">
+    <div ref={top} className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <Button variant="ghost" size="sm" className="-ml-2" onClick={onClose}>
+          <Button variant="ghost" size="sm" onClick={onClose}>
             ← Tax statements
           </Button>
           <h2 className="text-xl font-semibold">
@@ -225,8 +212,8 @@ export function StatementEditor(props: Props) {
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
-        <div className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-3 lg:items-start">
+        <div className="space-y-4 lg:col-span-2">
           <Card>
             <CardContent className="grid gap-4 pt-6 sm:grid-cols-2">
               <Field label="Issued by" htmlFor="au-st-issuer">
@@ -255,14 +242,11 @@ export function StatementEditor(props: Props) {
             <CardHeader>
               <CardTitle className="text-base">Part B: capital gains</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3">
-              <Field label="Does the Capital Gains section have an “AMIT CGT gross up amount” line?" htmlFor="au-st-style">
-                <NativeSelect id="au-st-style" value={style} onChange={(v) => v && setStyle(v)} options={GROSS_UP_OPTIONS} />
-              </Field>
+            <CardContent>
               <div>
                 {money('discounted', 'Discounted capital gains', 'Add up every “Discounted capital gains” line.')}
                 {money('otherMethod', 'Capital gains – other method', 'Add up every “other method” line.')}
-                {style === 'post_discount' && money('amitGrossUp', 'AMIT CGT gross up amount')}
+                {money('amitGrossUp', 'AMIT CGT gross up amount', 'Leave blank if your statement has no such line.')}
               </div>
             </CardContent>
           </Card>

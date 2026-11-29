@@ -24,6 +24,18 @@ export interface StatementCheck {
 
 const v = (n: number | undefined) => n ?? 0;
 
+/**
+ * How the statement shows discounted gains, read from the AMIT gross-up line.
+ * Statements that show discounted gains after the trust's 50% discount add an
+ * "AMIT CGT gross up amount" line to restore it (Vanguard); statements that show
+ * them before the discount have no such line (s 115-215(3); ATO, Guide to capital
+ * gains tax 2025, "Distributions from managed funds"). If a gross-up line is
+ * missed by mistake, the 18A/18H checks fail, so nothing is lost by not asking.
+ */
+export function discountStyleFrom(amitGrossUp: number | undefined): 'post_discount' | 'grossed_up' {
+  return (amitGrossUp ?? 0) > 0 ? 'post_discount' : 'grossed_up';
+}
+
 /** Grossed-up discounted gain: what the trust made before its 50% discount (s 115-215(3)). */
 export function grossedUpDiscounted(s: DistributionAnnotation): number {
   const cg = s.capitalGains;

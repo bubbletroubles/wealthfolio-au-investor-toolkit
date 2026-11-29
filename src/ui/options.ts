@@ -32,10 +32,6 @@ export const ISSUER_OPTIONS = [
  * How an issuer prints discounted capital gains, where known. Vanguard prints the
  * gain after the discount plus an "AMIT CGT gross up amount" line.
  */
-export const ISSUER_DISCOUNT_STYLE: Record<string, 'post_discount' | 'grossed_up'> = {
-  vanguard: 'post_discount',
-};
-
 export const nameOf = (options: readonly { value: string; label: string }[], value: string | undefined) =>
   options.find((o) => o.value === value)?.label;
 

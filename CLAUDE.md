@@ -20,6 +20,10 @@ Full design: [docs/design-spec.md](docs/design-spec.md). Legislation and sources
 - Never commit real financial data. Spreadsheets, AMMA PDFs, payment advices, backups and personal notes live in `private/` (git-ignored).
 - Test fixtures are synthetic or built from published worked examples (ATO guides, the Tax Reform No. 1 Explanatory Memorandum).
 
+## UI styling
+
+The add-on ships no CSS: it uses the Tailwind classes Wealthfolio compiles from its own source. Use only classes the host already uses (check `apps/frontend/src` in the Wealthfolio checkout); arbitrary values like `grid-cols-[1fr_9rem]` silently do nothing. Use `@wealthfolio/ui` components and native elements.
+
 ## Not tax advice
 
 The add-on is a calculation aid. Keep the disclaimer (first-run dialog, report banner, export footer) intact, and never present an estimate as confirmed.

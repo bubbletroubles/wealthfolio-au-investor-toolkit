@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
-import { checkStatement, grossedUpDiscounted, statementStatus, suggestPayments } from './statements';
+import { checkStatement, discountStyleFrom, grossedUpDiscounted, statementStatus, suggestPayments } from './statements';
 import { act, buy, sell } from './test-helpers';
 import type { AssetDefaults, DistributionAnnotation, TaxActivity } from './types';
 
@@ -124,6 +124,34 @@ describe('AMMA statements in the tax year', () => {
     });
     expect(r.statements[0]!.status).toBe('needs_review');
     expect(r.issues.map((i) => i.code)).toContain('statement_payments_changed');
+  });
+});
+
+describe('discountStyleFrom (s 115-215(3): gross-up line means gains shown after the discount)', () => {
+  it('a gross-up amount means discounted gains are shown after the discount', () => {
+    expect(discountStyleFrom(30)).toBe('post_discount');
+  });
+  it('no gross-up line means discounted gains are already grossed up', () => {
+    expect(discountStyleFrom(undefined)).toBe('grossed_up');
+    expect(discountStyleFrom(0)).toBe('grossed_up');
+  });
+  it('a missed gross-up line is caught by the 18H check', () => {
+    // Statement printed after the discount: 18A 40 (= 30 + 10), 18H 70 (= 60 + 10), gross-up 30 left blank.
+    const s = {
+      kind: 'distribution',
+      accountId: 'acc',
+      assetId: 'A',
+      fy: 2026,
+      status: 'confirmed',
+      updatedAt: '',
+      labels: { '18A': 40, '18H': 70 },
+      capitalGains: { discounted: 30, otherMethod: 10, discountedShownAs: discountStyleFrom(undefined) },
+      cash: {},
+      amit: {},
+      payments: [],
+    } satisfies DistributionAnnotation;
+    const total = checkStatement(s, []).find((c) => c.id === 'total_capital_gains');
+    expect(total?.ok).toBe(false);
   });
 });
 

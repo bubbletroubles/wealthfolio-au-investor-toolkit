@@ -386,6 +386,8 @@ Entered on the **Tax statements** tab: one card per trust holding per account, o
 Checks, each within 5 cents:
 
 - Net cash = gross cash − TFN withheld − non-resident withholding.
+How discounted gains are shown is not asked: a gross-up amount means they are printed after the discount (Vanguard), a blank gross-up means they are printed before it. If the user misses a gross-up line, the 18A/18H checks fail.
+
 - 18A = discounted gains after the discount + other method; 18H = discounted gains grossed up + other method.
 - AMIT cost base net amount (ITAA 1997 s 104-107B): shortfall − excess = (13U + 13C + 18H + 20E + NANE) − 13Q − 20O − gross cash. (13C and 20E already include their offsets.)
 - Net cash = the linked Wealthfolio payments.
