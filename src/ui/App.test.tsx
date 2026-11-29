@@ -20,6 +20,7 @@ async function renderApp() {
       activity({ type: 'BUY', date: '2025-01-10', assetId: 'ETF', symbol: 'ETF', quantity: 10, unitPrice: 50, amount: 500, fee: 0 }),
       activity({ type: 'DIVIDEND', date: '2025-10-15', assetId: 'ETF', symbol: 'ETF', amount: 12 }),
     ],
+    drafts: [],
     shapes: { activityTypes: [], subtypes: [], currencies: [], samples: [] } as unknown as PortfolioData['shapes'],
     timeZone: 'Australia/Sydney',
     fyStart: '07-01',
@@ -99,7 +100,8 @@ describe('Taxpayers and register filters (design spec, "Taxpayers and filters")'
     const portfolio: PortfolioData = {
       accounts: ['acc1', 'acc2', 'acc3'].map((id) => ({ id, name: `Account ${id}` }) as PortfolioData['accounts'][number]),
       activities: [div('acc1', 'CO', 10), div('acc2', 'KID', 20), div('acc3', 'CO', 30)],
-      shapes: { activityTypes: [], subtypes: [], currencies: [], samples: [] } as unknown as PortfolioData['shapes'],
+      drafts: [],
+    shapes: { activityTypes: [], subtypes: [], currencies: [], samples: [] } as unknown as PortfolioData['shapes'],
       timeZone: 'Australia/Sydney',
       fyStart: '07-01',
     };
@@ -126,5 +128,61 @@ describe('Taxpayers and register filters (design spec, "Taxpayers and filters")'
     fireEvent.change(screen.getByLabelText('Taxpayer'), { target: { value: screen.getByRole('option', { name: 'Kid' }).getAttribute('value') } });
     expect((await screen.findAllByText('$20.00')).length).toBeGreaterThan(0);
     expect(screen.queryAllByText('$10.00')).toHaveLength(0);
+  });
+});
+
+describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
+  it('confirms, then creates one DRAFT adjustment for the shortfall', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
+    await store.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
+    const pay = activity({ type: 'DIVIDEND', date: '2025-10-15', assetId: 'ETF', symbol: 'ETF', amount: 12 });
+    await store.save(
+      {
+        kind: 'distribution',
+        accountId: 'acc1',
+        assetId: 'ETF',
+        fy: 2026,
+        status: 'confirmed',
+        updatedAt: '',
+        labels: { '13U': 12 },
+        capitalGains: { discountedShownAs: 'grossed_up' },
+        cash: {},
+        amit: { shortfall: 5 },
+        payments: [{ activityId: pay.id, fingerprint: 'x' }],
+      },
+      2026,
+    );
+    const created: unknown[] = [];
+    const portfolio: PortfolioData = {
+      accounts: [{ id: 'acc1', name: 'Broker' } as PortfolioData['accounts'][number]],
+      activities: [activity({ type: 'BUY', date: '2025-01-10', assetId: 'ETF', symbol: 'ETF', quantity: 10, unitPrice: 50, amount: 500, fee: 0 }), pay],
+      drafts: [],
+      shapes: { activityTypes: [], subtypes: [], currencies: [], samples: [] } as unknown as PortfolioData['shapes'],
+      timeZone: 'Australia/Sydney',
+      fyStart: '07-01',
+    };
+    const adapter = {
+      store,
+      load: async () => portfolio,
+      onPortfolioUpdated: async () => () => undefined,
+      saveFile: async () => undefined,
+      createAmitDraft: async (d: unknown) => void created.push(d),
+      log: () => undefined,
+    } as unknown as DataAdapter;
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <App adapter={adapter} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tax statements' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Draft cost base change' }));
+    expect(created).toHaveLength(0); // nothing until confirmed
+    fireEvent.click(await screen.findByRole('button', { name: 'Add draft' }));
+    await screen.findByRole('tab', { name: 'Tax statements' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(created).toEqual([
+      expect.objectContaining({ subtype: 'NOTIONAL_DISTRIBUTION', amount: 5, date: '2026-06-30', accountId: 'acc1', assetId: 'ETF' }),
+    ]);
   });
 });

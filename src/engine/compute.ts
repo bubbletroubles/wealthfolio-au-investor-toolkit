@@ -8,7 +8,7 @@ import { statementKey } from './keys';
 import { roundCents } from './money';
 import { buildParcels } from './parcels';
 import { EXCLUDED_TAXPAYER_ID } from './settings';
-import { amitPosted, checkStatement, statementStatus, trustGainItems, type StatementCheck } from './statements';
+import { amitDraftsNeeded, amitPosted, checkStatement, type AmitDraft, statementStatus, trustGainItems, type StatementCheck } from './statements';
 import { worstStatus } from './status';
 import type {
   Annotation,
@@ -40,6 +40,8 @@ export interface ComputeInput {
    * for stale and orphaned entries (design spec, "Integrity").
    */
   fingerprint?: (a: TaxActivity) => string;
+  /** DRAFT activities in Wealthfolio (never counted), to tell whether an AMIT adjustment is already drafted. */
+  draftActivities?: TaxActivity[];
 }
 
 export interface IncomeLine extends IncomeItem {
@@ -65,6 +67,10 @@ export interface StatementResult {
   /** A linked payment changed or was deleted since the statement was saved. */
   paymentsChanged: boolean;
   amitPosted: { excess: boolean; shortfall: boolean };
+  /** A matching DRAFT activity exists in Wealthfolio, waiting to be posted. */
+  amitDrafted: { excess: boolean; shortfall: boolean };
+  /** Draft activities still to create for the AMIT cost base net amount. */
+  amitDrafts: AmitDraft[];
   status: Status;
 }
 
@@ -128,7 +134,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const taxpayerFor = (accountId: string): Taxpayer =>
     taxpayerById.get(accountTaxpayer.get(accountId) ?? '') ?? fallbackTaxpayer;
 
-  const { statements, issues: statementIssues } = evaluateStatements(annotations, activities, activityById, fyStart, input.fingerprint);
+  const { statements, issues: statementIssues } = evaluateStatements(annotations, activities, activityById, fyStart, input.fingerprint, input.draftActivities ?? []);
   const statementByPayment = new Map<string, StatementResult>();
   for (const st of statements) for (const p of st.statement.payments) statementByPayment.set(p.activityId, st);
 
@@ -277,6 +283,7 @@ function evaluateStatements(
   activityById: Map<string, TaxActivity>,
   fyStart: string,
   fingerprint: ((a: TaxActivity) => string) | undefined,
+  drafts: TaxActivity[],
 ): { statements: StatementResult[]; issues: Issue[] } {
   const issues: Issue[] = [];
   const statements = annotations
@@ -289,7 +296,11 @@ function evaluateStatements(
         return !a || (fingerprint != null && fingerprint(a) !== p.fingerprint);
       });
       const checks = checkStatement(s, payments);
-      const posted = amitPosted(s, activities, fyRange(s.fy, fyStart).start);
+      const range = fyRange(s.fy, fyStart);
+      const posted = amitPosted(s, activities, range.start);
+      const drafted = amitPosted(s, drafts, range.start);
+      const currency = payments[0]?.currency ?? 'AUD';
+      const amitDrafts = amitDraftsNeeded(s, posted, drafted, range.end, currency, fyLabel(s.fy));
       const ref = { assetId: s.assetId, accountId: s.accountId, fy: s.fy, annotationKey: key };
       const title = fyLabel(s.fy) + ' annual tax statement: ';
       if (checks.some((c) => !c.ok)) {
@@ -306,7 +317,11 @@ function evaluateStatements(
         issues.push({
           code: 'amit_adjustment_not_posted',
           ...ref,
-          message: title + 'its AMIT cost base change is not in Wealthfolio yet, so later sales use the wrong cost base.',
+          message:
+            title +
+            (amitDrafts.length === 0
+              ? 'its AMIT cost base change is drafted in Wealthfolio. Approve the draft in Activities to post it.'
+              : 'its AMIT cost base change is not in Wealthfolio yet, so later sales use the wrong cost base.'),
         });
       }
       return {
@@ -316,6 +331,8 @@ function evaluateStatements(
         checks,
         paymentsChanged,
         amitPosted: posted,
+        amitDrafted: drafted,
+        amitDrafts,
         status: statementStatus(s, checks, paymentsChanged),
       };
     });

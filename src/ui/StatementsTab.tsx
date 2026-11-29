@@ -1,6 +1,8 @@
 import type { Account } from '@wealthfolio/addon-sdk';
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
 import { fyLabel, type ComputeResult, type StatementResult } from '../engine';
+import type { DataAdapter } from '../sdk/adapter';
+import { AmitDraftButton } from './AmitDraftButton';
 import { Money, StatusChip } from './bits';
 
 export interface StatementTarget {
@@ -20,12 +22,43 @@ interface Row {
  * Trust holdings by account (HIN) and year, with whether each year's annual tax
  * statement is entered (design spec, "AMMA statements").
  */
+/** Where a statement's AMIT cost base change stands in Wealthfolio. */
+function CostBaseCell({
+  st,
+  adapter,
+  accountName,
+  symbol,
+  onRefresh,
+}: {
+  st: StatementResult;
+  adapter: DataAdapter;
+  accountName: string;
+  symbol: string;
+  onRefresh: () => void;
+}) {
+  const { amit } = st.statement;
+  if (!amit.excess && !amit.shortfall) return <span className="text-muted-foreground text-sm">None</span>;
+  if (st.amitDrafts.length > 0) {
+    return <AmitDraftButton adapter={adapter} statement={st} accountName={accountName} symbol={symbol} onDone={onRefresh} />;
+  }
+  const posted = (!amit.excess || st.amitPosted.excess) && (!amit.shortfall || st.amitPosted.shortfall);
+  return posted ? (
+    <span className="text-sm">In Wealthfolio</span>
+  ) : (
+    <span className="text-sm">Drafted: approve it in Activities</span>
+  );
+}
+
 export function StatementsTab({
+  adapter,
+  onRefresh,
   result,
   accounts,
   include,
   onOpen,
 }: {
+  adapter: DataAdapter;
+  onRefresh: () => void;
   result: ComputeResult;
   accounts: Account[];
   /** Taxpayer and register filter. */
@@ -90,6 +123,7 @@ export function StatementsTab({
                     <TableHead className="text-right">Payments</TableHead>
                     <TableHead className="text-right">Cash received</TableHead>
                     <TableHead>Statement</TableHead>
+                    <TableHead>Cost base change</TableHead>
                     <TableHead />
                   </TableRow>
                 </TableHeader>
@@ -105,6 +139,19 @@ export function StatementsTab({
                         </TableCell>
                         <TableCell>
                           {r.statement ? <StatusChip status={r.statement.status} /> : <span className="text-muted-foreground text-sm">Not entered</span>}
+                        </TableCell>
+                        <TableCell>
+                          {r.statement ? (
+                            <CostBaseCell
+                              st={r.statement}
+                              adapter={adapter}
+                              accountName={accountName(g.accountId)}
+                              symbol={g.symbol}
+                              onRefresh={onRefresh}
+                            />
+                          ) : (
+                            <span className="text-muted-foreground text-sm">—</span>
+                          )}
                         </TableCell>
                         <TableCell className="text-right">
                           <Button

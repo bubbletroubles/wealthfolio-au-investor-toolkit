@@ -192,6 +192,61 @@ export function suggestPayments(input: {
  * income year started (design spec: the add-on links an existing adjustment instead
  * of drafting a duplicate). Matching and drafting proper come with the draft step.
  */
+/**
+ * A DRAFT ADJUSTMENT activity for Wealthfolio, created from an AMMA's AMIT cost
+ * base net amount. The user reviews and posts it in Wealthfolio; the add-on never
+ * posts it itself (CLAUDE.md, "Core rules").
+ */
+export interface AmitDraft {
+  accountId: string;
+  assetId: string;
+  /** NOTIONAL_DISTRIBUTION raises the cost base (shortfall); RETURN_OF_CAPITAL lowers it (excess). */
+  subtype: typeof SUBTYPE_RETURN_OF_CAPITAL | typeof SUBTYPE_NOTIONAL_DISTRIBUTION;
+  amount: number;
+  /** Last day of the statement's income year. */
+  date: string;
+  currency: string;
+  comment: string;
+  /** Which side of the AMIT net amount it records. */
+  side: 'excess' | 'shortfall';
+}
+
+/**
+ * Draft activities still needed for a statement's AMIT cost base net amount.
+ * ITAA 1997 s 104-107B: an AMIT cost base net amount — excess reduces the cost
+ * base, a shortfall increases it, for the income year. The draft is dated the
+ * last day of that year. Sides already posted or drafted in Wealthfolio are skipped.
+ */
+export function amitDraftsNeeded(
+  s: DistributionAnnotation,
+  posted: { excess: boolean; shortfall: boolean },
+  drafted: { excess: boolean; shortfall: boolean },
+  fyEnd: string,
+  currency: string,
+  fyText: string,
+): AmitDraft[] {
+  const out: AmitDraft[] = [];
+  const add = (side: 'excess' | 'shortfall', amount: number | undefined) => {
+    if (!amount || posted[side] || drafted[side]) return;
+    out.push({
+      accountId: s.accountId,
+      assetId: s.assetId,
+      subtype: side === 'excess' ? SUBTYPE_RETURN_OF_CAPITAL : SUBTYPE_NOTIONAL_DISTRIBUTION,
+      amount: roundCents(amount),
+      date: fyEnd,
+      currency,
+      side,
+      comment:
+        'AMIT cost base net amount – ' +
+        (side === 'excess' ? 'excess (reduce cost base)' : 'shortfall (increase cost base)') +
+        ', from the ' + fyText + ' annual tax statement. Drafted by AU Tax Tracker.',
+    });
+  };
+  add('excess', s.amit.excess);
+  add('shortfall', s.amit.shortfall);
+  return out;
+}
+
 export function amitPosted(s: DistributionAnnotation, activities: TaxActivity[], fyStartDate: string): { excess: boolean; shortfall: boolean } {
   const found = (subtype: string, amount: number | undefined) =>
     !amount ||

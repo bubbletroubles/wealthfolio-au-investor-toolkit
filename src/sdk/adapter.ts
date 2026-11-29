@@ -1,13 +1,16 @@
 // The only module that calls the Wealthfolio SDK (CLAUDE.md, "Core rules").
 import type { Account, AddonContext } from '@wealthfolio/addon-sdk';
+import type { AmitDraft } from '../engine/statements';
 import type { TaxActivity } from '../engine/types';
 import { AnnotationStore } from '../store/annotations';
-import { DEFAULT_TIMEZONE, normaliseActivities } from './normalise';
+import { DEFAULT_TIMEZONE, normaliseActivities, normaliseDrafts } from './normalise';
 import { describeShapes, type ShapeReport } from './shapes';
 
 export interface PortfolioData {
   accounts: Account[];
   activities: TaxActivity[];
+  /** DRAFT activities (not counted anywhere). */
+  drafts: TaxActivity[];
   shapes: ShapeReport;
   timeZone: string;
   /** Wealthfolio's tax year start (MM-DD) once PR #2805 ships; 07-01 until then. */
@@ -30,7 +33,26 @@ export class DataAdapter {
     const timeZone = settings?.timezone || DEFAULT_TIMEZONE;
     const taxYearStart = (settings as { taxYearStart?: string } | undefined)?.taxYearStart;
     const fyStart = taxYearStart && /^\d{2}-\d{2}$/.test(taxYearStart) ? taxYearStart : '07-01';
-    return { accounts, activities: normaliseActivities(rows, timeZone), shapes: describeShapes(rows), timeZone, fyStart };
+    return { accounts, activities: normaliseActivities(rows, timeZone), drafts: normaliseDrafts(rows, timeZone), shapes: describeShapes(rows), timeZone, fyStart };
+  }
+
+  /**
+   * Create a DRAFT ADJUSTMENT activity from an AMMA (the only write to core; the
+   * user reviews and posts it in Wealthfolio's Activities page).
+   */
+  async createAmitDraft(d: AmitDraft): Promise<void> {
+    await this.ctx.api.activities.create({
+      accountId: d.accountId,
+      activityType: 'ADJUSTMENT',
+      subtype: d.subtype,
+      activityDate: d.date,
+      asset: { id: d.assetId },
+      amount: d.amount,
+      currency: d.currency,
+      status: 'DRAFT',
+      needsReview: true,
+      comment: d.comment,
+    });
   }
 
   onPortfolioUpdated(handler: () => void): Promise<() => void> {

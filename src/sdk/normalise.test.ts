@@ -1,6 +1,6 @@
 import type { ActivityDetails } from '@wealthfolio/addon-sdk';
 import { describe, expect, it } from 'vitest';
-import { normaliseActivities, toLocalDate, toNumber } from './normalise';
+import { normaliseActivities, normaliseDrafts, toLocalDate, toNumber } from './normalise';
 
 describe('toLocalDate (design spec: dates arrive as ISO strings)', () => {
   it('keeps a UTC-midnight row on the same day in Sydney', () => {
@@ -48,6 +48,10 @@ describe('normaliseActivities', () => {
       accountCurrency: 'AUD',
       assetSymbol: 'ABC',
     }) as ActivityDetails;
+
+  it('drafts are kept apart, only to spot an AMIT adjustment already drafted', () => {
+    expect(normaliseDrafts([row('POSTED'), row('DRAFT')]).map((a) => a.id)).toEqual(['x-DRAFT']);
+  });
 
   it('keeps only POSTED rows (design spec: DRAFT, PENDING and VOID are returned too)', () => {
     const out = normaliseActivities([row('POSTED'), row('VOID'), row('DRAFT'), row('PENDING')]);

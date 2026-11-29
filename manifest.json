@@ -40,8 +40,8 @@
     },
     {
       "category": "activities",
-      "functions": ["getAll"],
-      "purpose": "Read transactions for CGT and income"
+      "functions": ["getAll", "create"],
+      "purpose": "Read transactions for CGT and income, and create draft cost base adjustments from your annual tax statements for you to review and post"
     },
     {
       "category": "settings",

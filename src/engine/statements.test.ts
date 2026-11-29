@@ -63,6 +63,34 @@ describe('AMMA statement checks (design spec, "AMMA statements")', () => {
 describe('AMMA statements in the tax year', () => {
   const activities = [buy('2024-01-10', 100, 10), paymentA, paymentB];
 
+  it('a shortfall needs one NOTIONAL_DISTRIBUTION draft dated the last day of the year (s 104-107B)', () => {
+    const r = computeTax({ activities, annotations: [statement()], assetDefaults: [etf], fingerprint: activityFingerprint });
+    expect(r.statements[0]!.amitDrafts).toEqual([
+      expect.objectContaining({ subtype: 'NOTIONAL_DISTRIBUTION', amount: 10, date: '2026-06-30', accountId: 'acc1', assetId: 'VAS', side: 'shortfall' }),
+    ]);
+  });
+
+  it('an excess needs a RETURN_OF_CAPITAL draft (s 104-107B: excess reduces the cost base)', () => {
+    const st = statement();
+    const r = computeTax({ activities, annotations: [{ ...st, amit: { excess: 7 } }], assetDefaults: [etf] });
+    expect(r.statements[0]!.amitDrafts.map((d) => [d.subtype, d.amount])).toEqual([['RETURN_OF_CAPITAL', 7]]);
+  });
+
+  it('no draft is offered once a matching DRAFT activity exists, and the issue says to approve it', () => {
+    const draft = act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2026-06-30', amount: 10 });
+    const r = computeTax({ activities, annotations: [statement()], assetDefaults: [etf], draftActivities: [draft] });
+    expect(r.statements[0]!.amitDrafts).toEqual([]);
+    expect(r.statements[0]!.amitDrafted.shortfall).toBe(true);
+    expect(r.issues.find((i) => i.code === 'amit_adjustment_not_posted')?.message).toMatch(/Approve the draft/);
+  });
+
+  it('a posted adjustment needs no draft and clears the issue', () => {
+    const posted = act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2026-06-30', amount: 10 });
+    const r = computeTax({ activities: [...activities, posted], annotations: [statement()], assetDefaults: [etf] });
+    expect(r.statements[0]!.amitDrafts).toEqual([]);
+    expect(r.issues.some((i) => i.code === 'amit_adjustment_not_posted')).toBe(false);
+  });
+
   it('a linked July payment counts in the statement year and the labels come from Part A', () => {
     const r = computeTax({ activities, annotations: [statement()], assetDefaults: [etf], fingerprint: activityFingerprint });
     const y = r.years.find((x) => x.fy === 2026)!;

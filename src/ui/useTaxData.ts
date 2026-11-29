@@ -53,6 +53,7 @@ export function useTaxData(adapter: DataAdapter) {
         settings: saved,
         fyStart: portfolio.fyStart,
         fingerprint: activityFingerprint,
+        draftActivities: portfolio.drafts,
       });
       return { portfolio, result, annotations, assetDefaults, settings, hasSettings: saved != null, ack };
     },

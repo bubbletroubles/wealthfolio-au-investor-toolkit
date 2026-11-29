@@ -33,12 +33,14 @@ import {
   type Issue,
   type IssueCode,
   type Parcel,
+  type StatementResult,
   type TaxActivity,
   type TaxYearResult,
 } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import type { ShapeReport } from '../sdk/shapes';
 import { DISCLAIMER_VERSION, DisclaimerBanner, formatUnits, Money, StatusChip } from './bits';
+import { AmitDraftButton } from './AmitDraftButton';
 import { DividendSheet } from './DividendSheet';
 import { FirstRunDialog } from './FirstRunDialog';
 import { isFiltered, matchesFilter, NO_FILTER, RegisterFilters, type RegisterFilter } from './filters';
@@ -232,7 +234,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               </TabsContent>
               <TabsContent value="statements" className="space-y-3">
                 {filters}
-                <StatementsTab result={data.result} accounts={data.portfolio.accounts} include={shown} onOpen={setStatementTarget} />
+                <StatementsTab adapter={adapter} onRefresh={refresh} result={data.result} accounts={data.portfolio.accounts} include={shown} onOpen={setStatementTarget} />
               </TabsContent>
               <TabsContent value="parcels" className="space-y-3">
                 {filters}
@@ -242,6 +244,10 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 <Inbox
                   issues={issues}
                   activities={data.portfolio.activities}
+                  statements={data.result.statements}
+                  accounts={data.portfolio.accounts}
+                  adapter={adapter}
+                  onRefresh={refresh}
                   onEdit={setEditing}
                   onOpenStatement={setStatementTarget}
                   onOpenSettings={() => setTab('settings')}
@@ -542,9 +548,17 @@ function Inbox({
   onOpenStatement,
   onOpenSettings,
   onDeleteAnnotation,
+  statements,
+  accounts,
+  adapter,
+  onRefresh,
 }: {
   issues: Issue[];
   activities: TaxActivity[];
+  statements: StatementResult[];
+  accounts: { id: string; name: string }[];
+  adapter: DataAdapter;
+  onRefresh: () => void;
   onEdit: (activityId: string) => void;
   onOpenStatement: (target: StatementTarget) => void;
   onOpenSettings: () => void;
@@ -592,6 +606,19 @@ function Inbox({
                         <div className="text-xs">{i.message}</div>
                       </TableCell>
                       <TableCell className="w-28 text-right">
+                        {code === 'amit_adjustment_not_posted' &&
+                          (() => {
+                            const st = statements.find((x) => x.key === i.annotationKey);
+                            return st ? (
+                              <AmitDraftButton
+                                adapter={adapter}
+                                statement={st}
+                                accountName={accounts.find((x) => x.id === st.statement.accountId)?.name ?? 'Account'}
+                                symbol={st.payments[0]?.symbol ?? st.statement.assetId}
+                                onDone={onRefresh}
+                              />
+                            ) : null;
+                          })()}
                         {statementTarget && (
                           <Button variant="outline" size="sm" onClick={() => onOpenStatement(statementTarget)}>
                             {code === 'trust_statement_missing' ? 'Enter' : 'Open'}
