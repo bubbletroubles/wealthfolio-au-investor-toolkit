@@ -211,6 +211,27 @@ describe('carried-forward losses and trust statements (s 102-15)', () => {
   });
 });
 
+describe('carried-forward losses and statements in review (s 102-15)', () => {
+  it('a loss carried from a year whose statement does not add up is not Confirmed in the next year', () => {
+    const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 5 });
+    const r = computeTax({
+      activities: [
+        buy('2024-01-10', 10, 20, { assetId: 'X', symbol: 'X' }),
+        sell('2025-10-10', 10, 10, { assetId: 'X', symbol: 'X' }), // FY2026 loss 100
+        pay,
+        buy('2024-01-10', 10, 10, { assetId: 'Y', symbol: 'Y' }),
+        sell('2026-10-10', 10, 30, { assetId: 'Y', symbol: 'Y' }), // FY2027 gain 200
+      ],
+      // 18H 200 with no gains entered: the gain check fails, so the statement is in review.
+      annotations: [amma([pay], { labels: { '13U': 5, '18H': 200 }, capitalGains: { discounted: 0, otherMethod: 0, discountedShownAs: 'grossed_up' } })],
+      assetDefaults: [etf],
+      settings: settings(),
+    });
+    expect(r.statements[0]!.status).toBe('needs_review');
+    expect(label(r, 2027, '18A').status).toBe('needs_review');
+  });
+});
+
 describe('one payment, one statement', () => {
   it('a payment listed on two statements (e.g. from an edited backup) leaves both in review', () => {
     const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 10 });

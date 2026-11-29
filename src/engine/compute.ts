@@ -263,7 +263,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
       // can't be Confirmed while a trust payment has no statement.
       const linkedHere = new Set(b.statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)));
       const trustGainsMissing = b.income.some((i) => isTrustStructure(i.structure) && !linkedHere.has(i.activityId));
-      carriedStatus = worstStatus(cgt.status, trustGainsMissing ? 'needs_review' : undefined);
+      // Likewise a statement in review (figures that don't add up, say): its gains may be wrong.
+      carriedStatus = worstStatus(cgt.status, trustGainsMissing ? 'needs_review' : undefined, ...b.statements.map((st) => st.status));
 
       const incomeLines = applyFrankingRules(b.income, b.statements, dividendAnn, settings, tpId, fy);
       const interestLines = b.interest.map((i) => ({
