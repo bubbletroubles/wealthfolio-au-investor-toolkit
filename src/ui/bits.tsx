@@ -60,8 +60,7 @@ export function DisclaimerParagraphs() {
       </p>
       <p>
         Figures are worked out from the transactions in Wealthfolio and the details you enter. They are only as complete and
-        accurate as that data. The rules are applied as written in the add-on, which may be wrong or out of date. Tax rules last
-        reviewed: {RULES_REVIEWED.date} for the {RULES_REVIEWED.fy} financial year.
+        accurate as that data. The rules are applied as written in the add-on, which may be wrong or out of date.
       </p>
       <div className="space-y-1">
         <p>
@@ -87,6 +86,9 @@ export function DisclaimerParagraphs() {
       <p>
         Provided as is, without warranty of any kind. To the extent the law allows, the authors aren’t liable for any loss from
         using it, including tax shortfalls, penalties or interest.
+      </p>
+      <p>
+        Tax rules last reviewed: {RULES_REVIEWED.date} for the {RULES_REVIEWED.fy} financial year.
       </p>
     </>
   );
