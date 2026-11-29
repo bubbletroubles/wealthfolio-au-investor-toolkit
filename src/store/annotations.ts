@@ -66,6 +66,37 @@ export interface BackupFile {
   values: Record<string, unknown>;
 }
 
+const isObj = (v: unknown): v is Record<string, unknown> => v != null && typeof v === 'object' && !Array.isArray(v);
+const isStr = (v: unknown) => typeof v === 'string' && v !== '';
+const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+
+/** The fields the add-on reads without checking, per saved record type. */
+function validRecord(r: Record<string, unknown>): boolean {
+  switch (r.kind) {
+    case 'dividend':
+    case 'parcel_selection':
+      return isStr(r.activityId) && typeof r.fingerprint === 'string' && isStr(r.status);
+    case 'opening_parcel':
+      return isStr(r.activityId) && isStr(r.parcelId) && isNum(r.units) && isNum(r.costBaseAud);
+    case 'distribution':
+      return isStr(r.accountId) && isStr(r.assetId) && isNum(r.fy) && isObj(r.labels) && isObj(r.capitalGains) && isObj(r.cash) && isObj(r.amit) && Array.isArray(r.payments) && r.payments.every((x) => isObj(x) && isStr(x.activityId));
+    default:
+      return false;
+  }
+}
+
+/** Settings fields that are read as lists of objects. */
+function validSettings(v: Record<string, unknown>): boolean {
+  const list = (x: unknown, ok: (o: Record<string, unknown>) => boolean, optional = false) =>
+    (optional && x === undefined) || (Array.isArray(x) && x.every((o) => isObj(o) && ok(o)));
+  return (
+    list(v.taxpayers, (t) => isStr(t.id) && typeof t.name === 'string' && isStr(t.entity)) &&
+    list(v.accounts, (a) => isStr(a.accountId) && isStr(a.taxpayerId) && isNum(a.ownershipPct)) &&
+    list(v.carriedLosses, (c) => isStr(c.taxpayerId) && isNum(c.fy) && isNum(c.amountAud)) &&
+    list(v.relatedPaymentsDeclaration, (d) => isStr(d.taxpayerId) && isNum(d.fy) && typeof d.noneMade === 'boolean', true)
+  );
+}
+
 /** Check a backup file before anything is overwritten. Throws with a readable message. */
 export function parseBackup(text: string): BackupFile {
   let data: unknown;
@@ -83,8 +114,7 @@ export function parseBackup(text: string): BackupFile {
     if (/^au:v1:ann:/.test(key)) {
       if (value == null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`Backup entry ${key} is damaged.`);
       for (const [k, rec] of Object.entries(value as Record<string, unknown>)) {
-        const r = rec as { kind?: unknown } | null;
-        if (r == null || typeof r !== 'object' || Array.isArray(r) || typeof r.kind !== 'string') {
+        if (!isObj(rec) || !validRecord(rec)) {
           throw new Error(`Backup entry ${key} has a damaged record: ${k}.`);
         }
       }
@@ -94,14 +124,14 @@ export function parseBackup(text: string): BackupFile {
   for (const key of [KEYS.settings, KEYS.assetDefaults, KEYS.ack, KEYS.index]) {
     if (key in b.values && !isPlainObject(b.values[key])) throw new Error(`Backup entry ${key} is damaged.`);
   }
-  const settings = b.values[KEYS.settings] as { taxpayers?: unknown; accounts?: unknown } | undefined;
-  if (settings && (!Array.isArray(settings.taxpayers) || !Array.isArray(settings.accounts))) {
+  const settings = b.values[KEYS.settings] as Record<string, unknown> | undefined;
+  if (settings && !validSettings(settings)) {
     throw new Error(`Backup entry ${KEYS.settings} is damaged.`);
   }
   const defaults = b.values[KEYS.assetDefaults] as Record<string, unknown> | undefined;
   if (defaults) {
     for (const [k, d] of Object.entries(defaults)) {
-      if (d == null || typeof d !== 'object' || Array.isArray(d)) throw new Error(`Backup entry ${KEYS.assetDefaults} has a damaged record: ${k}.`);
+      if (!isObj(d) || d.assetId !== k || !isStr(d.structure)) throw new Error(`Backup entry ${KEYS.assetDefaults} has a damaged record: ${k}.`);
     }
   }
   const index = b.values[KEYS.index] as Partial<StorageIndex> | undefined;

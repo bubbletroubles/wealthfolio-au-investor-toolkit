@@ -245,7 +245,7 @@ describe('shard keys', () => {
     const file = JSON.stringify({
       format: 'au-tax-tracker-backup',
       version: 1,
-      values: { [KEYS.settings]: { taxpayers: [], accounts: [] }, [KEYS.index]: { version: 1, shards: [{ key: KEYS.settings, fy: 2026, bytes: 1 }] } },
+      values: { [KEYS.settings]: { taxpayers: [], accounts: [], carriedLosses: [] }, [KEYS.index]: { version: 1, shards: [{ key: KEYS.settings, fy: 2026, bytes: 1 }] } },
     });
     expect(() => parseBackup(file)).toThrow(/not saved details/);
   });
@@ -256,5 +256,38 @@ describe('shard keys', () => {
     await kv.set(KEYS.settings, JSON.stringify({ taxpayers: [], accounts: [] }));
     await kv.set(KEYS.index, JSON.stringify({ version: 1, shards: [{ key: KEYS.settings, fy: 2026, bytes: 1 }] }));
     expect(await store.loadAll()).toEqual([]);
+  });
+});
+
+describe('backup validation of nested fields', () => {
+  const file = (values: Record<string, unknown>) => JSON.stringify({ format: 'au-tax-tracker-backup', version: 1, values });
+  const goodSettings = { taxpayers: [{ id: 'me', name: 'Me', entity: 'individual' }], accounts: [{ accountId: 'a', taxpayerId: 'me', ownershipPct: 100 }], carriedLosses: [] };
+
+  it('rejects settings lists holding something other than records', () => {
+    expect(() => parseBackup(file({ [KEYS.settings]: { ...goodSettings, accounts: [null] } }))).toThrow(/damaged/);
+    expect(() => parseBackup(file({ [KEYS.settings]: { ...goodSettings, taxpayers: [{ name: 'No id' }] } }))).toThrow(/damaged/);
+  });
+
+  it('rejects saved details missing the fields they are read by', () => {
+    expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'dividend:x': { kind: 'dividend' } } }))).toThrow(/damaged record/);
+    expect(() => parseBackup(file({ [KEYS.assetDefaults]: { CBA: { assetId: 'CBA' } } }))).toThrow(/damaged record/);
+  });
+
+  it('accepts a backup the add-on exported', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.saveSettings({ ...goodSettings, schemaVersion: 1 } as never);
+    await store.saveAssetDefaults({ assetId: 'CBA', structure: 'ordinary_share' });
+    await store.save(divAnn('a'), 2026);
+    const exported = await store.exportBackup();
+    expect(() => parseBackup(JSON.stringify(exported))).not.toThrow();
+  });
+
+  it('a refused backup leaves saved data unchanged', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.save(divAnn('keep'), 2026);
+    await store.saveAssetDefaults({ assetId: 'CBA', structure: 'ordinary_share' });
+    await expect(store.importBackup(file({ [KEYS.settings]: { ...goodSettings, accounts: [null] } }))).rejects.toThrow();
+    expect((await store.loadAll()).length).toBe(1);
+    expect((await store.loadAssetDefaults()).length).toBe(1);
   });
 });
