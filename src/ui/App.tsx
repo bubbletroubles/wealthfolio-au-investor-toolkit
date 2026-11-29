@@ -47,6 +47,7 @@ import { isFiltered, matchesFilter, NO_FILTER, RegisterFilters, type RegisterFil
 import { SettingsTab } from './SettingsTab';
 import { StatementEditor } from './StatementEditor';
 import { StatementsTab, type StatementTarget } from './StatementsTab';
+import { backupReminderDue } from '../store/annotations';
 import { useRefresh, useTaxData } from './useTaxData';
 
 export function App({ adapter }: { adapter: DataAdapter }) {
@@ -204,7 +205,23 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 <TabsTrigger value="settings">Settings</TabsTrigger>
                 <TabsTrigger value="diagnostics">Diagnostics</TabsTrigger>
               </TabsList>
-              <TabsContent value="summary">
+              <TabsContent value="summary" className="space-y-3">
+                {backupReminderDue(data.lastBackupAt, data.annotations.length > 0 || data.hasSettings) && (
+                  <Alert>
+                    <AlertTitle>
+                      {data.lastBackupAt ? 'Time to back up your tax details' : 'Back up your tax details'}
+                    </AlertTitle>
+                    <AlertDescription>
+                      {data.lastBackupAt
+                        ? `Last exported ${data.lastBackupAt.slice(0, 10)}. `
+                        : 'You haven’t exported a backup yet. '}
+                      Wealthfolio’s own backups include them, but uninstalling the add-on deletes them.{' '}
+                      <Button variant="outline" size="sm" onClick={() => setTab('settings')}>
+                        Export in Settings
+                      </Button>
+                    </AlertDescription>
+                  </Alert>
+                )}
                 {yearResults.length === 0 ? <Empty /> : yearResults.map((y) => <Summary key={y.taxpayer.id} year={y} />)}
               </TabsContent>
               <TabsContent value="cgt" className="space-y-3">

@@ -15,6 +15,7 @@ export interface TaxData {
   settings: Settings;
   hasSettings: boolean;
   ack: Acknowledgement | undefined;
+  lastBackupAt: string | undefined;
 }
 
 /** Load activities and annotations, then recalculate everything in memory (design spec, "Derived, not stored"). */
@@ -37,12 +38,13 @@ export function useTaxData(adapter: DataAdapter) {
   return useQuery<TaxData>({
     queryKey: TAX_QUERY_KEY,
     queryFn: async () => {
-      const [portfolio, annotations, saved, assetDefaults, ack] = await Promise.all([
+      const [portfolio, annotations, saved, assetDefaults, ack, lastBackupAt] = await Promise.all([
         adapter.load(),
         adapter.store.loadAll(),
         adapter.store.loadSettings(),
         adapter.store.loadAssetDefaults(),
         adapter.store.loadAck(),
+        adapter.store.loadLastBackup(),
       ]);
       const accountIds = portfolio.accounts.map((a) => a.id);
       const settings = saved ? withAccounts(saved, accountIds) : defaultSettings(accountIds);
@@ -55,7 +57,7 @@ export function useTaxData(adapter: DataAdapter) {
         fingerprint: activityFingerprint,
         draftActivities: portfolio.drafts,
       });
-      return { portfolio, result, annotations, assetDefaults, settings, hasSettings: saved != null, ack };
+      return { portfolio, result, annotations, assetDefaults, settings, hasSettings: saved != null, ack, lastBackupAt };
     },
     // Never show stale numbers after a failure (design spec, "States").
     retry: 1,

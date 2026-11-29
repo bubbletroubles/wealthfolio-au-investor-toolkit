@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { divAnn } from '../engine/test-helpers';
 import type { OpeningParcel } from '../engine/types';
-import { AnnotationStore, KEYS, MemoryStore, SHARD_LIMIT_BYTES, annotationKey } from './annotations';
+import { AnnotationStore, KEYS, MemoryStore, SHARD_LIMIT_BYTES, annotationKey, backupReminderDue } from './annotations';
 
 describe('annotation storage (design spec, "Storage keys")', () => {
   it('saves into an FY shard and records it in the index', async () => {
@@ -106,5 +106,25 @@ describe('removeByKey', () => {
     await store.removeByKey('dividend:d1');
     expect((await store.loadAll()).map((a) => ('activityId' in a ? a.activityId : ''))).toEqual(['d2']);
     expect(kv.data.has(KEYS.shard(2024))).toBe(false);
+  });
+});
+
+describe('backup reminder (design spec, "Integrity": every 30 days)', () => {
+  const now = new Date('2026-11-29T00:00:00Z');
+  it('not shown before anything is saved', () => {
+    expect(backupReminderDue(undefined, false, now)).toBe(false);
+  });
+  it('shown when details are saved and never exported', () => {
+    expect(backupReminderDue(undefined, true, now)).toBe(true);
+  });
+  it('quiet for 30 days after an export, shown after', () => {
+    expect(backupReminderDue('2026-10-30T00:00:00Z', true, now)).toBe(false); // 30 days
+    expect(backupReminderDue('2026-10-29T00:00:00Z', true, now)).toBe(true); // 31 days
+  });
+  it('the last-export date is not part of the backup', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.saveLastBackup('2026-11-01T00:00:00Z');
+    const b = await store.exportBackup();
+    expect(Object.keys(b.values)).not.toContain(KEYS.lastBackup);
   });
 });

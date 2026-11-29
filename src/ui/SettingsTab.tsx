@@ -366,7 +366,7 @@ function FrankingInput({ label, value, onSave }: { label: string; value: number 
     const pct = n == null ? undefined : Math.min(100, Math.max(0, n)) / 100;
     if (pct !== value) onSave(pct);
   };
-  return <Input aria-label={label} inputMode="decimal" placeholder="—" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} />;
+  return <Input aria-label={label} inputMode="decimal" autoComplete="off" placeholder="—" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} />;
 }
 
 function fyChoices(years: number[]): number[] {
@@ -425,7 +425,7 @@ function LossesCard({ adapter, settings, taxpayerId, years, onSaved }: Props) {
           </div>
           <div className="w-40">
             <Field label="Amount" htmlFor="au-loss-amount">
-              <Input id="au-loss-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <Input id="au-loss-amount" inputMode="decimal" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </Field>
           </div>
           <Button
@@ -488,6 +488,8 @@ function BackupCard({ adapter, onSaved }: Props) {
     try {
       const backup = await adapter.store.exportBackup();
       await adapter.saveFile(JSON.stringify(backup, null, 2), `au-tax-backup-${backup.exportedAt.slice(0, 10)}.json`);
+      await adapter.store.saveLastBackup(backup.exportedAt);
+      onSaved();
     } catch (e) {
       setMessage({ kind: 'error', text: `Export failed: ${e instanceof Error ? e.message : String(e)}` });
     }

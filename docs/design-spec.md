@@ -302,6 +302,7 @@ A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it.
 
 - **Stale:** the activity's current fingerprint differs from the saved one → Needs review.
 - **Orphaned:** the activity id no longer exists → listed in the inbox to delete or keep.
+- **Backup reminder:** once anything is saved, the Summary shows a reminder when no backup has been exported, or the last export was more than 30 days ago. The export date is kept in `au:v1:lastbackup`, which is not itself in backups.
 - **Migrations:** `schemaVersion` bump runs a migration on load and writes a backup copy first.
 - **Backup:** Settings → Export saves a single JSON (`{ format: "au-tax-tracker-backup", version: 1, exportedAt, values }`, every `au:v1:*` key) via `files.openSaveDialog`. Restore reads the file with a browser file picker (the SDK has no file-open dialog that returns content), validates it (format, version, only `au:v1:*` keys, every indexed shard present) before writing, writes shards before the index, and deletes keys the backup lacks. A reminder appears after 30 days without a backup (not built yet).
 

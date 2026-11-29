@@ -256,13 +256,13 @@ export function DividendSheet(props: Props) {
 
               <div className="grid gap-4 sm:grid-cols-3">
                 <Field label="Franked amount" htmlFor="au-franked">
-                  <Input id="au-franked" inputMode="decimal" value={franked} onChange={(e) => setFranked(e.target.value)} />
+                  <Input id="au-franked" inputMode="decimal" autoComplete="off" value={franked} onChange={(e) => setFranked(e.target.value)} />
                 </Field>
                 <Field label="Unfranked amount" htmlFor="au-unfranked">
-                  <Input id="au-unfranked" inputMode="decimal" value={unfranked} onChange={(e) => setUnfranked(e.target.value)} />
+                  <Input id="au-unfranked" inputMode="decimal" autoComplete="off" value={unfranked} onChange={(e) => setUnfranked(e.target.value)} />
                 </Field>
                 <Field label="Franking credit" htmlFor="au-credit" help="Blank: calculated.">
-                  <Input id="au-credit" inputMode="decimal" value={credit} onChange={(e) => setCredit(e.target.value)} />
+                  <Input id="au-credit" inputMode="decimal" autoComplete="off" value={credit} onChange={(e) => setCredit(e.target.value)} />
                 </Field>
               </div>
 

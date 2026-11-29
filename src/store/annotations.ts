@@ -13,8 +13,24 @@ export const KEYS = {
   index: 'au:v1:index',
   assetDefaults: 'au:v1:assetdefaults',
   ack: 'au:v1:ack',
+  /** When a backup was last exported (not itself backed up). */
+  lastBackup: 'au:v1:lastbackup',
   shard: (fy: number, part = 1) => (part === 1 ? `au:v1:ann:fy${fy}` : `au:v1:ann:fy${fy}:${part}`),
 } as const;
+
+/** Days between backup reminders (design spec, "Integrity"). */
+export const BACKUP_REMINDER_DAYS = 30;
+
+/**
+ * Whether to remind the user to export a backup: they have saved something, and
+ * never exported or last exported more than BACKUP_REMINDER_DAYS ago.
+ */
+export function backupReminderDue(lastBackupAt: string | undefined, hasSavedData: boolean, now = new Date()): boolean {
+  if (!hasSavedData) return false;
+  if (!lastBackupAt) return true;
+  const days = (now.getTime() - new Date(lastBackupAt).getTime()) / 86_400_000;
+  return !(days <= BACKUP_REMINDER_DAYS);
+}
 
 /** Storage holds values up to about 250 KB; shards split above this. */
 export const SHARD_LIMIT_BYTES = 200_000;
@@ -200,6 +216,14 @@ export class AnnotationStore {
   }
 
   /** Every stored value, for Settings → Export (design spec, "Integrity"). */
+  async loadLastBackup(): Promise<string | undefined> {
+    return (await this.kv.get(KEYS.lastBackup)) ?? undefined;
+  }
+
+  async saveLastBackup(at: string): Promise<void> {
+    await this.kv.set(KEYS.lastBackup, at);
+  }
+
   async exportBackup(now = new Date()): Promise<BackupFile> {
     const keys = await this.allKeys();
     const values: Record<string, unknown> = {};
