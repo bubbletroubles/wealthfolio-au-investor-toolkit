@@ -66,7 +66,7 @@ export function parseBackup(text: string): BackupFile {
     throw new Error('Not a backup file: it is not valid JSON.');
   }
   const b = data as Partial<BackupFile> | null;
-  if (!b || b.format !== BACKUP_FORMAT) throw new Error('Not an AU Tax Tracker backup file.');
+  if (!b || b.format !== BACKUP_FORMAT) throw new Error('Not an Australian Tax Tracker backup file.');
   if (b.version !== 1) throw new Error(`Backup version ${String(b.version)} is not supported by this version of the add-on.`);
   if (!b.values || typeof b.values !== 'object') throw new Error('Backup file has no values.');
   for (const [key, value] of Object.entries(b.values)) {

@@ -1,10 +1,10 @@
-# AU Tax Tracker for Wealthfolio — Design Spec
+# Australian Tax Tracker for Wealthfolio — Design Spec
 
 _Last updated 28 November 2026 · Status: Phase 0 spike and core engine built (see Phase 0 findings)_
 
 ## Overview
 
-AU Tax Tracker is a Wealthfolio add-on that turns the transactions already in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, trust distribution components, and figures by tax return label for each financial year (1 Jul - 30 Jun).
+Australian Tax Tracker is a Wealthfolio add-on that turns the transactions already in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, trust distribution components, and figures by tax return label for each financial year (1 Jul - 30 Jun).
 
 **Principles**
 
@@ -109,7 +109,7 @@ flowchart LR
     Q[Price history]
     E[Portfolio events]
   end
-  subgraph addon["AU Tax Tracker add-on (sandboxed)"]
+  subgraph addon["Australian Tax Tracker add-on (sandboxed)"]
     D["Data adapter<br/>only code using the SDK<br/>keeps POSTED rows"]
     S["Annotation store<br/>ctx.api.storage<br/>franking, AMMA, parcel choices, settings"]
     T["Tax engine<br/>pure TypeScript, no SDK<br/>parcels, gains, franking, 2027 rules"]
@@ -149,7 +149,7 @@ Only the dashed path writes to core, and only as drafts the user posts. Recalcul
 ```json
 {
   "id": "au-tax",
-  "name": "AU Tax Tracker",
+  "name": "Australian Tax Tracker",
   "version": "0.1.0",
   "main": "dist/addon.js",
   "sdkVersion": "3.13.0",
@@ -400,7 +400,7 @@ When a check fails, the figures it uses that no passing check also uses are mark
 
 In the year's results: 13U, 13C, 13Q, 13R, 13A, 20E, 20M and 20O are summed from the statements (lines shown only when the taxpayer has trust holdings); trust capital gains enter the s 102-5 method statement grossed up (discounted gains discountable, other-method not), so the taxpayer's own losses and discount apply to them; 13Q counts toward the $5,000 small shareholder threshold. Trust payments in a year with no statement raise one "statement not entered" item per account, holding and year, and keep the trust labels Needs review. A linked payment edited or deleted in Wealthfolio flags the statement. While a statement's AMIT excess or shortfall has no matching `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activity in Wealthfolio (same account and holding, same amount, dated in or after the year), sales of that holding after the year stay Needs review.
 
-**Drafting the cost base change** (permission `activities.create`). The Tax statements row and the Needs data item offer "Draft cost base change" while a side is neither posted nor drafted. After a confirmation listing what will be added, the add-on creates one `ADJUSTMENT` per side, as DRAFT by default or POSTED when Settings → Adding to Wealthfolio is "straight in" (`Settings.coreActivityStatus`, for people who don't want a second approval step): `NOTIONAL_DISTRIBUTION` for the shortfall, `RETURN_OF_CAPITAL` for the excess, for the statement's account and holding, dated the last day of the statement's year, in the currency of its payments, flagged for review when a draft, with a comment naming the statement and "Created by AU Tax Tracker" (true whether draft or approved; a record of where the figure came from, not advice). It is not created on save: the user asks for it. DRAFT rows are loaded only to spot a draft already made (same matching as posted ones), so the button is not offered twice; the Needs data item then says to approve the draft on Wealthfolio's Activities page, where approving posts it. Drafts never count in any figure. Non-AMIT tax-deferred amounts are not drafted yet.
+**Drafting the cost base change** (permission `activities.create`). The Tax statements row and the Needs data item offer "Draft cost base change" while a side is neither posted nor drafted. After a confirmation listing what will be added, the add-on creates one `ADJUSTMENT` per side, as DRAFT by default or POSTED when Settings → Adding to Wealthfolio is "straight in" (`Settings.coreActivityStatus`, for people who don't want a second approval step): `NOTIONAL_DISTRIBUTION` for the shortfall, `RETURN_OF_CAPITAL` for the excess, for the statement's account and holding, dated the last day of the statement's year, in the currency of its payments, flagged for review when a draft, with a comment naming the statement and "Created by Australian Tax Tracker" (true whether draft or approved; a record of where the figure came from, not advice). It is not created on save: the user asks for it. DRAFT rows are loaded only to spot a draft already made (same matching as posted ones), so the button is not offered twice; the Needs data item then says to approve the draft on Wealthfolio's Activities page, where approving posts it. Drafts never count in any figure. Non-AMIT tax-deferred amounts are not drafted yet.
 
 ### 45-day holding period rule
 
@@ -514,7 +514,7 @@ One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 buil
 
 **When the tax rules are reviewed:** update `RULES_REVIEWED` in `src/ui/bits.tsx` (the review date and the financial year the rules cover) in the same change, so the disclaimer's "Tax rules last reviewed" line stays true. A new date alone does not bump `DISCLAIMER_VERSION`, because what the user agrees to is unchanged; any change to the disclaimer's other wording does.
 
-**Disclaimer placement:** first-run acknowledgement dialog, a one-line banner on every report page, footer on every export, full text in Settings. The text (version 3) says: general information only from a free tool; the authors are not registered tax agents (TPB) and hold no AFS licence; not tax or financial product advice; no lodging or sending anything to the ATO; not affiliated with or endorsed by the ATO; personal circumstances not considered and no buy/sell/hold recommendations; figures only as good as the data and the rules as written, with the date the tax rules were last reviewed and the financial year (`RULES_REVIEWED` in `src/ui/bits.tsx`, update it with each rules review); what each status means; the user is legally responsible for their return, should check every figure and get advice from a registered tax agent (registration checkable at tpb.gov.au); provided as is without warranty, liability excluded to the extent the law allows. Acceptance is once per text version (`DISCLAIMER_VERSION`), recorded with its date and shown in Settings; there is no periodic re-prompt, because the banner and export footer keep the reminder in view.
+**Disclaimer placement:** first-run acknowledgement dialog, a one-line banner on every report page, footer on every export, full text in Settings. The text (version 3) says: general information only from a free tool; the authors are not registered tax agents (TPB) and hold no AFS licence; not tax or financial product advice; no lodging or sending anything to the ATO; not affiliated with or endorsed by the ATO; personal circumstances not considered and no buy/sell/hold recommendations; figures only as good as the data and the rules as written, with the date the tax rules were last reviewed and the financial year (`RULES_REVIEWED` in `src/ui/bits.tsx`, update it with each rules review); what each status means; the user is legally responsible for their return, should check every figure and get advice from a registered tax agent (registration checkable at tpb.gov.au); provided as is without warranty, liability excluded to the extent the law allows. Acceptance is once per text version (`DISCLAIMER_VERSION`, 4 since the rename to Australian Tax Tracker), recorded with its date and shown in Settings; there is no periodic re-prompt, because the banner and export footer keep the reminder in view.
 
 **Look:** built with `@wealthfolio/ui` components and the host theme, so it matches Wealthfolio. Charts use host-provided recharts.
 
@@ -623,7 +623,7 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 | AMMA cost base adjustments | Saving an AMMA creates DRAFT ADJUSTMENT activities in Wealthfolio: for an AMIT, `RETURN_OF_CAPITAL` for the AMIT excess and `NOTIONAL_DISTRIBUTION` for the AMIT shortfall (tax-deferred amounts are already in these); for a non-AMIT, `RETURN_OF_CAPITAL` for tax-deferred amounts and returns of capital. An existing matching adjustment in core is linked instead of duplicated. The user reviews and posts the drafts. Needs `activities.create` |
 | Parcel matching | FIFO per account, with per-sale parcel selection within that account |
 | AMMA entry | Manual form laid out like the statement; PDF import later if needed |
-| Name and repo | AU Tax Tracker; repo `au-tax-tracker-wealthfolio`; MIT licence |
+| Name and repo | Australian Tax Tracker; repo `au-tax-tracker-wealthfolio`; MIT licence |
 | Stale annotations | Still applied, but the figures they feed become Needs review until saved again; checked by fingerprint on every load |
 | Holding type in the dividend editor | Setting it there saves the holding's AssetDefaults, so it applies to every payment from that holding |
 | First run | Figures stay hidden until the disclaimer is accepted; then Settings opens if none are saved |

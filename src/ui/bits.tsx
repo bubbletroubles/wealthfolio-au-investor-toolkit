@@ -38,7 +38,7 @@ export function DisclaimerBanner() {
 }
 
 /** Bump to ask everyone to accept the disclaimer again after a material change. */
-export const DISCLAIMER_VERSION = 3;
+export const DISCLAIMER_VERSION = 4;
 
 /** Full text: first-run dialog and Settings (design spec, "Disclaimer placement"). */
 /** When the tax rules in the add-on were last reviewed, and for which financial year (shown in the disclaimer). */
@@ -49,7 +49,7 @@ export function DisclaimerParagraphs() {
   return (
     <>
       <p>
-        AU Tax Tracker is a free calculation tool that gives general information only. Its authors are not registered tax agents
+        Australian Tax Tracker is a free calculation tool that gives general information only. Its authors are not registered tax agents
         with the Tax Practitioners Board and do not hold an Australian financial services licence. It is not tax advice or
         financial product advice, and it does not lodge anything for you or send anything to the ATO. It is not affiliated with or
         endorsed by the ATO.

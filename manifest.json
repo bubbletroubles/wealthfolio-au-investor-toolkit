@@ -1,6 +1,6 @@
 {
   "id": "au-tax",
-  "name": "AU Tax Tracker",
+  "name": "Australian Tax Tracker",
   "version": "0.1.0",
   "description": "Australian tax records from your Wealthfolio transactions: CGT parcels and gains, franking credits and tax return label totals per financial year. A calculation aid, not tax advice.",
   "author": "bubbletroubles",

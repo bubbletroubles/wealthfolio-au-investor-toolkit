@@ -1,4 +1,4 @@
-# AU Tax Tracker for Wealthfolio
+# Australian Tax Tracker for Wealthfolio
 
 A [Wealthfolio](https://wealthfolio.app) add-on that turns the transactions already in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits and tax return label totals for each financial year (1 July - 30 June).
 

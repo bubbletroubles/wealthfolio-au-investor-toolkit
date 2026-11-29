@@ -1,4 +1,4 @@
-# AU Tax Tracker for Wealthfolio
+# Australian Tax Tracker for Wealthfolio
 
 A Wealthfolio add-on (TypeScript/React, `@wealthfolio/addon-sdk`) that turns the transactions in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, AMMA trust distribution components, and myTax label totals per financial year (1 Jul - 30 Jun), including the CGT changes from 1 July 2027.
 

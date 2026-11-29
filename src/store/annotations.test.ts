@@ -81,7 +81,7 @@ describe('backup and restore (design spec, "Integrity": Settings → Export / Im
   it('rejects a file that is not a backup, or has foreign keys, before writing anything', async () => {
     const { kv, store } = await seed();
     const snapshot = new Map(kv.data);
-    await expect(store.importBackup('{"hello":1}')).rejects.toThrow('Not an AU Tax Tracker backup');
+    await expect(store.importBackup('{"hello":1}')).rejects.toThrow('Not an Australian Tax Tracker backup');
     await expect(
       store.importBackup(JSON.stringify({ format: 'au-tax-tracker-backup', version: 1, exportedAt: '', values: { other: 1 } })),
     ).rejects.toThrow('does not own');
