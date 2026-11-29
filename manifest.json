@@ -1,0 +1,64 @@
+{
+  "id": "au-tax",
+  "name": "Australian Tax Tracker",
+  "version": "0.1.0",
+  "description": "Australian tax records from your Wealthfolio transactions: CGT parcels and gains, franking credits and tax return label totals per financial year. A calculation aid, not tax advice.",
+  "author": "bubbletroubles",
+  "main": "dist/addon.js",
+  "sdkVersion": "3.13.1",
+  "minWealthfolioVersion": "3.13.0",
+  "enabled": true,
+  "contributes": {
+    "routes": [{ "id": "au-tax" }],
+    "links": {
+      "sidebar": [
+        {
+          "id": "au-tax",
+          "route": "au-tax",
+          "label": "AU Tax",
+          "icon": "receipt",
+          "order": 100
+        }
+      ]
+    }
+  },
+  "hostDependencies": {
+    "@tanstack/react-query": "^5.90.0",
+    "@wealthfolio/addon-sdk": "^3.13.1",
+    "@wealthfolio/ui": "^3.13.1",
+    "date-fns": "^4.1.0",
+    "lucide-react": "^1.70.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "recharts": "^3.7.0"
+  },
+  "permissions": [
+    {
+      "category": "accounts",
+      "functions": ["getAll"],
+      "purpose": "Map accounts to taxpayers"
+    },
+    {
+      "category": "activities",
+      "functions": ["getAll", "create"],
+      "purpose": "Read transactions for CGT and income, and create draft cost base adjustments from your annual tax statements for you to review and post"
+    },
+    {
+      "category": "settings",
+      "functions": ["get"],
+      "purpose": "Read your timezone so transaction dates fall on the right day"
+    },
+    {
+      "category": "files",
+      "functions": ["openSaveDialog"],
+      "purpose": "Save a backup of your tax details"
+    },
+    {
+      "category": "events",
+      "functions": ["onUpdateComplete"],
+      "purpose": "Recalculate after your portfolio changes"
+    }
+  ],
+  "keywords": ["wealthfolio", "addon", "australia", "tax", "cgt"],
+  "license": "MIT"
+}

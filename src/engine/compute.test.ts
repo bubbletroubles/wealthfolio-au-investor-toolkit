@@ -1,0 +1,246 @@
+import { describe, expect, it } from 'vitest';
+import { computeTax } from './compute';
+import { act, buy, divAnn, sell } from './test-helpers';
+import type { AssetDefaults, Settings } from './types';
+import { activityFingerprint } from './fingerprint';
+import type { DistributionAnnotation, TaxActivity } from './types';
+
+const etf: AssetDefaults = { assetId: 'VAS', structure: 'etf_amit' };
+// A minimal synthetic annual tax statement.
+const amma = (payments: TaxActivity[], extra: Partial<DistributionAnnotation> = {}): DistributionAnnotation => ({
+  kind: 'distribution',
+  accountId: 'acc1',
+  assetId: 'VAS',
+  fy: 2026,
+  status: 'confirmed',
+  updatedAt: '',
+  labels: { '13U': 10 },
+  capitalGains: { discountedShownAs: 'grossed_up' },
+  cash: {},
+  amit: {},
+  payments: payments.map((p) => ({ activityId: p.id, fingerprint: activityFingerprint(p) })),
+  ...extra,
+});
+
+const settings = (extra: Partial<Settings> = {}): Settings => ({
+  schemaVersion: 1,
+  taxpayers: [{ id: 'me', name: 'Me', entity: 'individual' }],
+  accounts: [{ accountId: 'acc1', taxpayerId: 'me', ownershipPct: 100 }],
+  matching: 'fifo_account',
+  amitApportionment: 'record_date_weighted',
+  cgtRules: { version: '2026.1', smsfDiscount: 1 / 3, withinCategoryLossOrder: 'largest_gain_first' },
+  cpi: { source: 'abs' },
+  carriedLosses: [],
+  ...extra,
+});
+
+const label = (r: ReturnType<typeof computeTax>, fy: number, code: string) =>
+  r.years.find((y) => y.fy === fy)!.labels.find((l) => l.label === code)!;
+
+describe('computeTax', () => {
+  it('splits results into one return per taxpayer by account, and leaves excluded accounts out', () => {
+    const r = computeTax({
+      activities: [
+        buy('2024-01-10', 10, 10, { accountId: 'acc1' }),
+        sell('2025-03-01', 10, 20, { accountId: 'acc1' }), // gain 100 for Me
+        buy('2024-01-10', 10, 10, { accountId: 'acc2', assetId: 'X', symbol: 'X' }),
+        sell('2025-03-01', 10, 40, { accountId: 'acc2', assetId: 'X', symbol: 'X' }), // gain 300 for Kid
+        buy('2024-01-10', 10, 10, { accountId: 'acc3', assetId: 'Y', symbol: 'Y' }),
+        sell('2025-03-01', 10, 90, { accountId: 'acc3', assetId: 'Y', symbol: 'Y' }), // excluded
+      ],
+      annotations: [],
+      assetDefaults: [],
+      settings: settings({
+        taxpayers: [
+          { id: 'me', name: 'Me', entity: 'individual' },
+          { id: 'kid', name: 'Kid', entity: 'individual' },
+        ],
+        accounts: [
+          { accountId: 'acc1', taxpayerId: 'me', ownershipPct: 100 },
+          { accountId: 'acc2', taxpayerId: 'kid', ownershipPct: 100 },
+          { accountId: 'acc3', taxpayerId: 'excluded', ownershipPct: 100 },
+        ],
+      }),
+    });
+    const year = (tp: string) => r.years.find((y) => y.fy === 2025 && y.taxpayer.id === tp)!;
+    expect(year('me').labels.find((l) => l.label === '18H')!.amountAud).toBe(100);
+    expect(year('kid').labels.find((l) => l.label === '18H')!.amountAud).toBe(300);
+    expect(r.years.some((y) => y.taxpayer.id === 'excluded')).toBe(false);
+    expect(r.parcels.some((p) => p.accountId === 'acc3')).toBe(false);
+  });
+
+  it('rolls an unused capital loss into the next year (s 102-15)', () => {
+    const r = computeTax({
+      activities: [
+        buy('2023-01-10', 100, 10),
+        sell('2024-03-01', 50, 4), // FY2024: loss 300
+        sell('2025-03-01', 50, 30), // FY2025: gain 1000, discountable
+      ],
+      annotations: [],
+      assetDefaults: [],
+      settings: settings(),
+    });
+    expect(label(r, 2024, '18V').amountAud).toBe(300);
+    // 1000 − 300 carried = 700, × 50% = 350.
+    expect(label(r, 2025, '18A').amountAud).toBe(350);
+    expect(label(r, 2025, '18H').amountAud).toBe(1000);
+  });
+
+  it('a carried-forward balance entered for a year overrides the roll-forward', () => {
+    const r = computeTax({
+      activities: [buy('2023-01-10', 100, 10), sell('2025-03-01', 100, 20)],
+      annotations: [],
+      assetDefaults: [],
+      settings: settings({ carriedLosses: [{ taxpayerId: 'me', fy: 2025, amountAud: 200 }] }),
+    });
+    expect(label(r, 2025, '18A').amountAud).toBe(400);
+  });
+
+  it('small shareholder exemption confirms the credit when no related payments are declared (former ITAA 1936 s 160APHT; s 207-145)', () => {
+    const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' });
+    const r = computeTax({
+      activities: [d],
+      annotations: [divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 })],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+    });
+    expect(label(r, 2026, '11U')).toMatchObject({ amountAud: 300, status: 'confirmed' });
+    expect(label(r, 2026, '11T').amountAud).toBe(700);
+  });
+
+  it('a credit with unknown related payments status stays Needs review (design spec, related payments rule)', () => {
+    const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' });
+    const r = computeTax({
+      activities: [d],
+      annotations: [divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 })],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+      settings: settings(),
+    });
+    expect(label(r, 2026, '11U').status).toBe('needs_review');
+  });
+
+  it('credits above $5,000 need the holding period test, not yet implemented, so stay Needs review', () => {
+    const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 14000, id: 'd1' });
+    const r = computeTax({
+      activities: [d],
+      annotations: [divAnn('d1', { frankedAud: 14000, unfrankedAud: 0, frankingCreditAud: 6000 })],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+    });
+    expect(label(r, 2026, '11U').status).toBe('needs_review');
+  });
+
+  it('TFN withheld in the activity tax field reaches 11V when the asset default says tfn', () => {
+    const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 53, tax: 47 });
+    const r = computeTax({
+      activities: [d],
+      annotations: [],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share', frankingPct: 0, taxFieldMeans: 'tfn' }],
+      settings: settings(),
+    });
+    expect(label(r, 2026, '11V').amountAud).toBe(47);
+    expect(label(r, 2026, '11S').amountAud).toBe(100);
+  });
+
+  it('an ETF distribution counts in the year its period ends and adds nothing to 11S/11T', () => {
+    const etf: AssetDefaults = { assetId: 'VAS', structure: 'etf_amit' };
+    const d = act({ type: 'DIVIDEND', date: '2026-07-16', amount: 88, id: 'd1' });
+    const r = computeTax({
+      activities: [d],
+      annotations: [divAnn('d1', { periodEnd: '2026-06-30', recordDate: '2026-07-02' })],
+      assetDefaults: [etf],
+      settings: settings(),
+    });
+    expect(r.years.map((y) => y.fy)).toEqual([2026]);
+    expect(label(r, 2026, '11S').amountAud).toBe(0);
+  });
+
+  it('works without settings, using one default individual taxpayer', () => {
+    const r = computeTax({ activities: [buy('2023-01-10', 1, 10), sell('2024-03-01', 1, 20)], annotations: [], assetDefaults: [] });
+    expect(r.years[0]!.taxpayer.entity).toBe('individual');
+    expect(label(r, 2024, '18A').amountAud).toBe(5);
+  });
+});
+
+describe('trust franking credits (13Q) follow the franking eligibility rules', () => {
+  const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 14000 });
+  const big = amma([pay], { labels: { '13C': 20000, '13Q': 6000 } });
+  it('above the $5,000 small shareholder threshold (former ITAA 1936 s 160APHT) 13Q needs review', () => {
+    const r = computeTax({
+      activities: [pay],
+      annotations: [big],
+      assetDefaults: [etf],
+      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+    });
+    expect(label(r, 2026, '13Q').status).toBe('needs_review');
+  });
+  it('under the threshold with no related payments declared, 13Q follows the statement', () => {
+    const small = amma([pay], { labels: { '13C': 70, '13Q': 21 } });
+    const r = computeTax({
+      activities: [pay],
+      annotations: [small],
+      assetDefaults: [etf],
+      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+    });
+    expect(label(r, 2026, '13Q').status).toBe('confirmed');
+  });
+});
+
+describe('CGT labels with a trust statement missing', () => {
+  it('18H, 18A and 18V need review, since the trust gains are not in yet', () => {
+    const r = computeTax({ activities: [act({ type: 'DIVIDEND', date: '2026-01-16', amount: 50 })], annotations: [], assetDefaults: [etf] });
+    for (const code of ['18H', '18A', '18V']) expect(label(r, 2026, code).status).toBe('needs_review');
+  });
+});
+
+describe('carried-forward losses and trust statements (s 102-15)', () => {
+  it('a loss carried from a year whose trust gains are missing is not Confirmed in the next year', () => {
+    const r = computeTax({
+      activities: [
+        buy('2024-01-10', 10, 20, { assetId: 'X', symbol: 'X' }),
+        sell('2025-10-10', 10, 10, { assetId: 'X', symbol: 'X' }), // FY2026 loss 100
+        act({ type: 'DIVIDEND', date: '2026-01-16', amount: 5 }), // VAS trust payment, no statement
+        buy('2024-01-10', 10, 10, { assetId: 'Y', symbol: 'Y' }),
+        sell('2026-10-10', 10, 30, { assetId: 'Y', symbol: 'Y' }), // FY2027 gain 200
+      ],
+      annotations: [],
+      assetDefaults: [etf],
+      settings: settings(),
+    });
+    expect(label(r, 2027, '18A').status).toBe('needs_review');
+  });
+});
+
+describe('carried-forward losses and statements in review (s 102-15)', () => {
+  it('a loss carried from a year whose statement does not add up is not Confirmed in the next year', () => {
+    const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 5 });
+    const r = computeTax({
+      activities: [
+        buy('2024-01-10', 10, 20, { assetId: 'X', symbol: 'X' }),
+        sell('2025-10-10', 10, 10, { assetId: 'X', symbol: 'X' }), // FY2026 loss 100
+        pay,
+        buy('2024-01-10', 10, 10, { assetId: 'Y', symbol: 'Y' }),
+        sell('2026-10-10', 10, 30, { assetId: 'Y', symbol: 'Y' }), // FY2027 gain 200
+      ],
+      // 18H 200 with no gains entered: the gain check fails, so the statement is in review.
+      annotations: [amma([pay], { labels: { '13U': 5, '18H': 200 }, capitalGains: { discounted: 0, otherMethod: 0, discountedShownAs: 'grossed_up' } })],
+      assetDefaults: [etf],
+      settings: settings(),
+    });
+    expect(r.statements[0]!.status).toBe('needs_review');
+    expect(label(r, 2027, '18A').status).toBe('needs_review');
+  });
+});
+
+describe('one payment, one statement', () => {
+  it('a payment listed on two statements (e.g. from an edited backup) leaves both in review', () => {
+    const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 10 });
+    const r = computeTax({
+      activities: [pay],
+      annotations: [amma([pay]), amma([pay], { accountId: 'acc1', assetId: 'VAS', fy: 2027 })],
+      assetDefaults: [etf],
+    });
+    expect(r.statements.every((st) => st.status === 'needs_review')).toBe(true);
+    expect(r.issues.some((i) => i.code === 'statement_payments_changed' && /also on another statement/.test(i.message))).toBe(true);
+  });
+});

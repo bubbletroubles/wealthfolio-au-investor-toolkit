@@ -1,0 +1,751 @@
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Page,
+  PageContent,
+  PageHeader,
+  Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@wealthfolio/ui';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  fyLabel,
+  fyOf,
+  worstStatus,
+  type Disposal,
+  type DividendAnnotation,
+  type Issue,
+  type IssueCode,
+  type Parcel,
+  type StatementResult,
+  type TaxActivity,
+  type TaxYearResult,
+} from '../engine';
+import type { DataAdapter } from '../sdk/adapter';
+import type { ShapeReport } from '../sdk/shapes';
+import { DISCLAIMER_VERSION, DisclaimerBanner, formatUnits, Money, StatusChip } from './bits';
+import { AmitDraftButton } from './AmitDraftButton';
+import { DividendSheet } from './DividendSheet';
+import { FirstRunDialog } from './FirstRunDialog';
+import { isFiltered, matchesFilter, NO_FILTER, ScopeBar, type RegisterFilter, type YearMode, type YearScope } from './filters';
+import { SettingsTab } from './SettingsTab';
+import { StatementEditor } from './StatementEditor';
+import { StatementsTab, type StatementTarget } from './StatementsTab';
+import { backupReminderDue } from '../store/annotations';
+import { useRefresh, useTaxData } from './useTaxData';
+
+export function App({ adapter }: { adapter: DataAdapter }) {
+  const { data, error, isLoading, refetch } = useTaxData(adapter);
+  const refresh = useRefresh();
+  const [selectedFy, setSelectedFy] = useState<number | null>(null);
+  const [tab, setTab] = useState('summary');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [statementTarget, setStatementTarget] = useState<StatementTarget | null>(null);
+
+  const [selectedTaxpayer, setSelectedTaxpayer] = useState<string | null>(null);
+  const [filter, setFilter] = useState<RegisterFilter>(NO_FILTER);
+  // Years filter: Tax statements default to the header year, Needs data to all years.
+  const [statementYears, setStatementYears] = useState<YearScope>('one');
+  const [inboxYears, setInboxYears] = useState<YearScope>('all');
+
+  // One tax return per taxpayer (design spec, "Taxpayers and filters").
+  const taxpayers = data?.settings.taxpayers ?? [];
+  const taxpayerId =
+    (selectedTaxpayer && taxpayers.some((t) => t.id === selectedTaxpayer) ? selectedTaxpayer : null) ??
+    taxpayers.find((t) => data?.result.years.some((y) => y.taxpayer.id === t.id))?.id ??
+    taxpayers[0]?.id ??
+    'default';
+  const taxpayerAccountIds = useMemo(
+    () => new Set((data?.settings.accounts ?? []).filter((a) => a.taxpayerId === taxpayerId).map((a) => a.accountId)),
+    [data, taxpayerId],
+  );
+  const taxpayerAccounts = (data?.portfolio.accounts ?? []).filter((a) => taxpayerAccountIds.has(a.id));
+  const holdings = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const a of data?.portfolio.activities ?? []) if (a.assetId && taxpayerAccountIds.has(a.accountId)) m.set(a.assetId, a.symbol ?? a.assetId);
+    return [...m].map(([assetId, symbol]) => ({ assetId, symbol })).sort((a, b) => a.symbol.localeCompare(b.symbol));
+  }, [data, taxpayerAccountIds]);
+  useEffect(() => setFilter(NO_FILTER), [taxpayerId]);
+  const shown = (accountId: string, assetId: string | null | undefined) =>
+    taxpayerAccountIds.has(accountId) && matchesFilter(filter, accountId, assetId);
+
+  const years = useMemo(
+    () => [...new Set(data?.result.years.filter((y) => y.taxpayer.id === taxpayerId).map((y) => y.fy) ?? [])].sort((a, b) => b - a),
+    [data, taxpayerId],
+  );
+  const fyStart = data?.portfolio.fyStart ?? '07-01';
+  // Default to the latest completed year that has data (design spec, "UI and screens").
+  const currentFy = fyOf(new Date().toISOString().slice(0, 10), fyStart);
+  const fy = (selectedFy != null && years.includes(selectedFy) ? selectedFy : null) ?? years.find((y) => y < currentFy) ?? years[0] ?? null;
+  const yearResults = data?.result.years.filter((y) => y.fy === fy && y.taxpayer.id === taxpayerId) ?? [];
+  const byActivity = useMemo(() => new Map((data?.portfolio.activities ?? []).map((a) => [a.id, a])), [data]);
+  // Issues for this taxpayer; ones not tied to an account (e.g. a holding without a type) always show.
+  const issues = (data?.result.issues ?? []).filter((i) => {
+    const accountId = i.accountId ?? (i.activityId ? byActivity.get(i.activityId)?.accountId : undefined);
+    return accountId == null || taxpayerAccountIds.has(accountId);
+  });
+  // The toolbar above the tabs: what each tab offers (design spec, "Taxpayers and filters").
+  const yearMode: YearMode = TAB_YEAR_MODE[tab] ?? 'none';
+  const showListFilters = LIST_TABS.has(tab);
+  const yearScope: YearScope = tab === 'statements' ? statementYears : tab === 'inbox' ? inboxYears : 'one';
+  const setYearScope = (v: YearScope) => (tab === 'statements' ? setStatementYears(v) : tab === 'inbox' ? setInboxYears(v) : undefined);
+  const canReset =
+    showListFilters &&
+    (isFiltered(filter) || (tab === 'statements' && statementYears !== 'one') || (tab === 'inbox' && inboxYears !== 'all'));
+  const resetFilters = () => {
+    setFilter(NO_FILTER);
+    setStatementYears('one');
+    setInboxYears('all');
+  };
+  // Needs data, narrowed by the filter bar. An item with no account, holding or year shows whatever is chosen.
+  const inboxIssues = issues.filter((i) => {
+    const a = i.activityId ? byActivity.get(i.activityId) : undefined;
+    const accountId = i.accountId ?? a?.accountId;
+    const assetId = i.assetId ?? a?.assetId;
+    if (filter.accountId && accountId != null && accountId !== filter.accountId) return false;
+    if (filter.assetId && assetId != null && assetId !== filter.assetId) return false;
+    if (inboxYears === 'one' && fy != null) {
+      const itemFy = i.fy ?? (a ? fyOf(a.date, fyStart) : undefined);
+      if (itemFy != null && itemFy !== fy) return false;
+    }
+    return true;
+  });
+  const needsAck = data != null && (data.ack == null || data.ack.textVersion < DISCLAIMER_VERSION);
+  const editingActivity = editing ? data?.portfolio.activities.find((a) => a.id === editing) : undefined;
+
+  return (
+    <Page>
+      <PageHeader
+        heading="AU Tax"
+        text="Australian tax figures from your Wealthfolio transactions"
+      />
+      <PageContent>
+        <div className="space-y-4">
+          <DisclaimerBanner />
+          {error ? (
+            <Alert variant="destructive">
+              <AlertTitle>Could not load your transactions</AlertTitle>
+              <AlertDescription>
+                {error instanceof Error ? error.message : String(error)}{' '}
+                <Button variant="outline" size="sm" onClick={() => refetch()}>
+                  Retry
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : isLoading || !data ? (
+            <Skeleton className="h-64 w-full" />
+          ) : needsAck ? (
+            <FirstRunDialog
+              adapter={adapter}
+              onAccepted={() => {
+                // First run continues in Settings (design spec, "Flows" 1).
+                if (!data.hasSettings) setTab('settings');
+                refresh();
+              }}
+            />
+          ) : statementTarget ? (
+            <StatementEditor
+              key={statementTarget.accountId + statementTarget.assetId + statementTarget.fy}
+              adapter={adapter}
+              accountId={statementTarget.accountId}
+              accountName={data.portfolio.accounts.find((a) => a.id === statementTarget.accountId)?.name ?? 'Account'}
+              assetId={statementTarget.assetId}
+              symbol={
+                data.portfolio.activities.find((a) => a.assetId === statementTarget.assetId)?.symbol ?? statementTarget.assetId
+              }
+              fy={statementTarget.fy}
+              existing={data.result.statements.find(
+                (st) =>
+                  st.statement.accountId === statementTarget.accountId &&
+                  st.statement.assetId === statementTarget.assetId &&
+                  st.statement.fy === statementTarget.fy,
+              )}
+              allStatements={data.result.statements}
+              activities={data.portfolio.activities}
+              dividendAnnotations={data.annotations.filter((a): a is DividendAnnotation => a.kind === 'dividend')}
+              defaults={data.assetDefaults.find((d) => d.assetId === statementTarget.assetId)}
+              fyStart={fyStart}
+              onClose={() => setStatementTarget(null)}
+              onSaved={refresh}
+            />
+          ) : (
+            <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
+              <TabsList>
+                <TabsTrigger value="summary">Summary</TabsTrigger>
+                <TabsTrigger value="cgt">Capital gains</TabsTrigger>
+                <TabsTrigger value="income">Income</TabsTrigger>
+                <TabsTrigger value="statements">Tax statements</TabsTrigger>
+                <TabsTrigger value="parcels">Parcels</TabsTrigger>
+                <TabsTrigger value="inbox">
+                  Needs data{' '}
+                  {issues.length > 0 && <Badge variant="warning-subtle">{issues.length}</Badge>}
+                </TabsTrigger>
+                <TabsTrigger value="settings">Settings</TabsTrigger>
+                <TabsTrigger value="diagnostics">Diagnostics</TabsTrigger>
+              </TabsList>
+              {!NO_TOOLBAR_TABS.has(tab) && (
+                <div className="pt-3 pb-1">
+                <ScopeBar
+                  taxpayers={taxpayers}
+                  taxpayerId={taxpayerId}
+                  onTaxpayer={setSelectedTaxpayer}
+                  years={years}
+                  fy={fy}
+                  onFy={setSelectedFy}
+                  yearMode={yearMode}
+                  yearScope={yearScope}
+                  onYearScope={setYearScope}
+                  showListFilters={showListFilters}
+                  filter={filter}
+                  onFilter={setFilter}
+                  accounts={taxpayerAccounts}
+                  holdings={holdings}
+                  canReset={canReset}
+                  onReset={resetFilters}
+                />
+                </div>
+              )}
+              <TabsContent value="summary" className="space-y-3">
+                {backupReminderDue(data.lastBackupAt, data.annotations.length > 0 || data.hasSettings) && (
+                  <Alert>
+                    <AlertTitle>
+                      {data.lastBackupAt ? 'Time to back up your tax details' : 'Back up your tax details'}
+                    </AlertTitle>
+                    <AlertDescription>
+                      {data.lastBackupAt
+                        ? `Last exported ${data.lastBackupAt.slice(0, 10)}. `
+                        : 'You haven’t exported a backup yet. '}
+                      Wealthfolio’s own backups include them, but uninstalling the add-on deletes them.{' '}
+                      <Button variant="outline" size="sm" onClick={() => setTab('settings')}>
+                        Export in Settings
+                      </Button>
+                    </AlertDescription>
+                  </Alert>
+                )}
+                {yearResults.length === 0 ? <Empty /> : yearResults.map((y) => <Summary key={y.taxpayer.id} year={y} />)}
+              </TabsContent>
+              <TabsContent value="cgt" className="space-y-3">
+                {yearResults.length === 0 ? (
+                  <Empty />
+                ) : (
+                  yearResults.map((y) => (
+                    <CapitalGains
+                      key={y.taxpayer.id}
+                      year={y}
+                      disposals={y.disposals.filter((d) => shown(d.accountId, d.assetId))}
+                      filtered={isFiltered(filter)}
+                    />
+                  ))
+                )}
+              </TabsContent>
+              <TabsContent value="income" className="space-y-3">
+                {yearResults.length === 0 ? (
+                  <Empty />
+                ) : (
+                  yearResults.map((y) => (
+                    <Income key={y.taxpayer.id} income={y.income.filter((i) => shown(i.accountId, i.assetId))} onEdit={setEditing} />
+                  ))
+                )}
+              </TabsContent>
+              <TabsContent value="statements" className="space-y-3">
+                <StatementsTab
+                  adapter={adapter}
+                  onRefresh={refresh}
+                  postDirectly={data.settings.coreActivityStatus === 'posted'}
+                  result={data.result}
+                  accounts={data.portfolio.accounts}
+                  include={shown}
+                  fy={fy}
+                  allYears={statementYears === 'all'}
+                  onOpen={setStatementTarget}
+                />
+              </TabsContent>
+              <TabsContent value="parcels" className="space-y-3">
+                <Parcels parcels={data.result.parcels.filter((p) => p.units > 1e-9 && shown(p.accountId, p.assetId))} />
+              </TabsContent>
+              <TabsContent value="inbox" className="space-y-3">
+                <Inbox
+                  issues={inboxIssues}
+                  activities={data.portfolio.activities}
+                  statements={data.result.statements}
+                  accounts={data.portfolio.accounts}
+                  adapter={adapter}
+                  onRefresh={refresh}
+                  postDirectly={data.settings.coreActivityStatus === 'posted'}
+                  onEdit={setEditing}
+                  onOpenStatement={setStatementTarget}
+                  onOpenSettings={() => setTab('settings')}
+                  onDeleteAnnotation={async (key) => {
+                    await adapter.store.removeByKey(key);
+                    refresh();
+                  }}
+                />
+              </TabsContent>
+              <TabsContent value="settings">
+                <SettingsTab
+                  adapter={adapter}
+                  settings={data.settings}
+                  taxpayerId={taxpayerId}
+                  onSelectTaxpayer={setSelectedTaxpayer}
+                  accounts={data.portfolio.accounts}
+                  activities={data.portfolio.activities}
+                  assetDefaults={data.assetDefaults}
+                  years={years}
+                  ack={data.ack}
+                  onSaved={refresh}
+                />
+              </TabsContent>
+              <TabsContent value="diagnostics">
+                <Diagnostics shapes={data.portfolio.shapes} timeZone={data.portfolio.timeZone} fyStart={fyStart} />
+              </TabsContent>
+            </Tabs>
+          )}
+          {/* Hidden while a reload has failed, so stale figures can't be edited or saved. */}
+          {data && !error && editingActivity && (
+            <DividendSheet
+              key={editingActivity.id}
+              adapter={adapter}
+              activity={editingActivity}
+              annotation={data.annotations.find(
+                (a): a is DividendAnnotation => a.kind === 'dividend' && a.activityId === editingActivity.id,
+              )}
+              defaults={data.assetDefaults.find((d) => d.assetId === editingActivity.assetId)}
+              statement={data.result.statements.find((st) => st.statement.payments.some((p) => p.activityId === editingActivity.id))}
+              resident={
+                (data.settings.taxpayers.find(
+                  (t) => t.id === data.settings.accounts.find((a) => a.accountId === editingActivity.accountId)?.taxpayerId,
+                ) ?? data.settings.taxpayers[0])?.residency !== 'foreign_resident'
+              }
+              fyStart={fyStart}
+              onOpenStatements={() => {
+                setEditing(null);
+                setTab('statements');
+              }}
+              onClose={() => setEditing(null)}
+              onSaved={refresh}
+            />
+          )}
+        </div>
+      </PageContent>
+    </Page>
+  );
+}
+
+function Empty() {
+  return <p className="text-muted-foreground p-6 text-sm">No tax events in this financial year.</p>;
+}
+
+function Summary({ year }: { year: TaxYearResult }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          {year.taxpayer.name} · {fyLabel(year.fy)}
+          <Badge variant={year.status === 'confirmed' ? 'success-subtle' : 'warning'}>
+            {year.status === 'confirmed' ? 'Ready' : 'Draft'}
+          </Badge>
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Label</TableHead>
+              <TableHead>Description</TableHead>
+              <TableHead className="text-right">Amount</TableHead>
+              <TableHead>Status</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {year.labels.map((l) => (
+              <TableRow key={l.label}>
+                <TableCell className="font-medium">{l.label}</TableCell>
+                <TableCell>{l.description}</TableCell>
+                <TableCell className="text-right">
+                  <Money value={l.amountAud} />
+                </TableCell>
+                <TableCell>
+                  <StatusChip status={l.status} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <p className="text-muted-foreground mt-3 text-xs">
+          Items 13 and 20, and trust capital gains in 18H and 18A, come from the annual tax statements entered in Tax statements.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function CapitalGains({ year, disposals, filtered }: { year: TaxYearResult; disposals: Disposal[]; filtered: boolean }) {
+  if (disposals.length === 0) return <Empty />;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          {filtered ? (
+            <>
+              CGT events shown · gains less losses <Money value={disposals.reduce((t, d) => t + d.gainOrLoss, 0)} />
+            </>
+          ) : (
+            <>
+              CGT events · net capital gain <Money value={year.cgt.netCapitalGain} />
+            </>
+          )}
+        </CardTitle>
+        {filtered && (
+          <p className="text-muted-foreground text-sm">
+            Before carried-forward losses and the CGT discount, which apply to all your holdings together. The net capital gain for
+            the year is on the Summary.
+          </p>
+        )}
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Asset</TableHead>
+              <TableHead>Acquired</TableHead>
+              <TableHead>Disposed</TableHead>
+              <TableHead className="text-right">Units</TableHead>
+              <TableHead className="text-right">Cost base</TableHead>
+              <TableHead className="text-right">Proceeds</TableHead>
+              <TableHead className="text-right">Gain / loss</TableHead>
+              <TableHead>Discount</TableHead>
+              <TableHead>Status</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {disposals.map((d) => (
+              <TableRow key={`${d.activityId}-${d.parcelId}`}>
+                <TableCell>{d.symbol}</TableCell>
+                <TableCell>{d.acquired}</TableCell>
+                <TableCell>{d.disposed}</TableCell>
+                <TableCell className="text-right">{formatUnits(d.units)}</TableCell>
+                <TableCell className="text-right">
+                  <Money value={d.costBase} />
+                </TableCell>
+                <TableCell className="text-right">
+                  <Money value={d.proceeds} />
+                </TableCell>
+                <TableCell className="text-right">
+                  <Money value={d.gainOrLoss} />
+                </TableCell>
+                <TableCell>{d.discountEligible ? `Yes (${d.heldDays} days)` : 'No'}</TableCell>
+                <TableCell>
+                  <StatusChip status={d.status} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Income({ income, onEdit }: { income: TaxYearResult['income']; onEdit: (activityId: string) => void }) {
+  if (income.length === 0) return <Empty />;
+  return (
+    <Card>
+      <CardContent className="pt-6">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Paid</TableHead>
+              <TableHead>Asset</TableHead>
+              <TableHead>Period end</TableHead>
+              <TableHead className="text-right">Cash</TableHead>
+              <TableHead className="text-right">Franked</TableHead>
+              <TableHead className="text-right">Unfranked</TableHead>
+              <TableHead className="text-right">Credit</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {income.map((i) => (
+              <TableRow key={i.activityId}>
+                <TableCell>{i.paymentDate}</TableCell>
+                <TableCell>{i.symbol}</TableCell>
+                <TableCell>{i.periodEnd ?? '—'}</TableCell>
+                <TableCell className="text-right">
+                  <Money value={i.cashAud} />
+                </TableCell>
+                <TableCell className="text-right">
+                  <Money value={i.frankedAud} />
+                </TableCell>
+                <TableCell className="text-right">
+                  <Money value={i.unfrankedAud} />
+                </TableCell>
+                <TableCell className="text-right" title={i.creditNote ?? undefined}>
+                  <Money value={i.frankingCreditAud} />
+                </TableCell>
+                <TableCell>
+                  <StatusChip status={worstStatus(i.amountsStatus, i.fyStatus, i.creditStatus)} />
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button variant="ghost" size="sm" onClick={() => onEdit(i.activityId)}>
+                    Edit
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Parcels({ parcels }: { parcels: Parcel[] }) {
+  if (parcels.length === 0) return <p className="text-muted-foreground p-6 text-sm">No open parcels.</p>;
+  return (
+    <Card>
+      <CardContent className="pt-6">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Asset</TableHead>
+              <TableHead>Acquired</TableHead>
+              <TableHead className="text-right">Units</TableHead>
+              <TableHead className="text-right">Cost base</TableHead>
+              <TableHead className="text-right">Adjustments</TableHead>
+              <TableHead>Status</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {parcels.map((p) => (
+              <TableRow key={p.id}>
+                <TableCell>{p.symbol}</TableCell>
+                <TableCell>{p.acquired}</TableCell>
+                <TableCell className="text-right">{formatUnits(p.units)}</TableCell>
+                <TableCell className="text-right">
+                  <Money value={p.costBase} />
+                </TableCell>
+                <TableCell className="text-right">{p.adjustments.length}</TableCell>
+                <TableCell>
+                  <StatusChip status={worstStatus(p.status, ...p.adjustments.map((a) => a.status))} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Group titles for the Needs data inbox (design spec, "UI and screens"). */
+const INBOX_TITLES: Partial<Record<IssueCode, string>> = {
+  asset_structure_unknown: 'Holdings without a type (company share, ETF or managed fund)',
+  dividend_without_franking: 'Dividends without franking details',
+  trust_distribution_without_period_end: 'Trust distributions without a period end (year is estimated)',
+  tax_field_unknown: 'Payments with tax withheld of an unknown kind',
+  tax_field_inferred: 'Payments with tax taken out: confirm what it was',
+  trust_statement_missing: 'Annual tax statements (AMMA) not entered',
+  statement_does_not_add_up: 'Annual tax statements whose figures don’t add up',
+  statement_payments_changed: 'Annual tax statements whose payments changed in Wealthfolio',
+  amit_adjustment_not_posted: 'AMIT cost base changes not yet in Wealthfolio',
+  annotation_stale: 'Saved details for activities changed in Wealthfolio',
+  annotation_orphaned: 'Saved details for activities that no longer exist',
+};
+
+/** Codes fixed in the dividend editor. */
+const DIVIDEND_CODES = new Set<IssueCode>([
+  'asset_structure_unknown',
+  'dividend_without_franking',
+  'trust_distribution_without_period_end',
+  'tax_field_unknown',
+  'tax_field_inferred',
+  'annotation_stale',
+]);
+
+/**
+ * The Year slot per tab: one year required (figures belong to a year), optional
+ * ("All years" offered), "Held now" for what is held today, or none.
+ */
+const TAB_YEAR_MODE: Record<string, YearMode> = {
+  summary: 'required',
+  cgt: 'required',
+  income: 'required',
+  statements: 'optional',
+  parcels: 'now',
+  inbox: 'optional',
+};
+
+/** Tabs with no toolbar: Settings covers the whole profile, Diagnostics the raw data. */
+const NO_TOOLBAR_TABS = new Set(['settings', 'diagnostics']);
+
+/** Tabs with lists, which get the Account and Holding filters. */
+const LIST_TABS = new Set(['cgt', 'income', 'statements', 'parcels', 'inbox']);
+
+/** Codes fixed in the statement form. */
+const STATEMENT_CODES = new Set<IssueCode>(['trust_statement_missing', 'statement_does_not_add_up', 'statement_payments_changed']);
+
+function Inbox({
+  issues,
+  activities,
+  onEdit,
+  onOpenStatement,
+  onOpenSettings,
+  onDeleteAnnotation,
+  statements,
+  accounts,
+  adapter,
+  onRefresh,
+  postDirectly,
+}: {
+  postDirectly: boolean;
+  issues: Issue[];
+  activities: TaxActivity[];
+  statements: StatementResult[];
+  accounts: { id: string; name: string }[];
+  adapter: DataAdapter;
+  onRefresh: () => void;
+  onEdit: (activityId: string) => void;
+  onOpenStatement: (target: StatementTarget) => void;
+  onOpenSettings: () => void;
+  onDeleteAnnotation: (key: string) => void;
+}) {
+  if (issues.length === 0) return <p className="text-muted-foreground p-6 text-sm">Nothing needs attention.</p>;
+  const byId = new Map(activities.map((a) => [a.id, a]));
+  const groups = new Map<IssueCode, Issue[]>();
+  for (const i of issues) groups.set(i.code, [...(groups.get(i.code) ?? []), i]);
+  return (
+    <div className="space-y-3">
+      {[...groups].map(([code, list]) => (
+        <Card key={code}>
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+              {INBOX_TITLES[code] ?? list[0]!.message} <Badge variant="secondary">{list.length}</Badge>
+              {code === 'asset_structure_unknown' && (
+                <Button variant="link" size="sm" onClick={onOpenSettings}>
+                  Set holding types in Settings
+                </Button>
+              )}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableBody>
+                {list.map((i) => {
+                  const a = i.activityId ? byId.get(i.activityId) : undefined;
+                  const fixable = a?.type === 'DIVIDEND' && DIVIDEND_CODES.has(code);
+                  const statementTarget =
+                    STATEMENT_CODES.has(code) && i.accountId && i.assetId && i.fy != null
+                      ? { accountId: i.accountId, assetId: i.assetId, fy: i.fy }
+                      : null;
+                  return (
+                    <TableRow key={`${i.activityId ?? ''}-${i.annotationKey ?? ''}-${i.assetId ?? ''}-${i.fy ?? ''}`}>
+                      <TableCell className="w-28">{a?.date ?? '—'}</TableCell>
+                      <TableCell className="w-28 font-medium">{a?.symbol ?? '—'}</TableCell>
+                      <TableCell className="text-muted-foreground text-sm">
+                        {a && (
+                          <>
+                            {a.type} {a.amount != null && <Money value={Math.abs(a.amount)} />}
+                          </>
+                        )}
+                        {!a && i.activityId && <span className="font-mono text-xs">{i.activityId}</span>}
+                        <div className="text-xs">{i.message}</div>
+                      </TableCell>
+                      <TableCell className="w-28 text-right">
+                        {code === 'amit_adjustment_not_posted' &&
+                          (() => {
+                            const st = statements.find((x) => x.key === i.annotationKey);
+                            return st ? (
+                              <AmitDraftButton
+                                adapter={adapter}
+                                statement={st}
+                                accountName={accounts.find((x) => x.id === st.statement.accountId)?.name ?? 'Account'}
+                                symbol={st.payments[0]?.symbol ?? st.statement.assetId}
+                                onDone={onRefresh}
+                                posted={postDirectly}
+                              />
+                            ) : null;
+                          })()}
+                        {statementTarget && (
+                          <Button variant="outline" size="sm" onClick={() => onOpenStatement(statementTarget)}>
+                            {code === 'trust_statement_missing' ? 'Enter' : 'Open'}
+                          </Button>
+                        )}
+                        {fixable && !statementTarget && (
+                          <Button variant="outline" size="sm" onClick={() => onEdit(a.id)}>
+                            Fix
+                          </Button>
+                        )}
+                        {code === 'annotation_orphaned' && i.annotationKey && (
+                          <Button variant="ghost" size="sm" onClick={() => onDeleteAnnotation(i.annotationKey!)}>
+                            Delete
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function Diagnostics({ shapes, timeZone, fyStart }: { shapes: ShapeReport; timeZone: string; fyStart: string }) {
+  const section = (title: string, map: Record<string, number>) => (
+    <Card key={title}>
+      <CardHeader>
+        <CardTitle className="text-base">{title}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableBody>
+            {Object.entries(map)
+              .sort((a, b) => b[1] - a[1])
+              .map(([k, v]) => (
+                <TableRow key={k}>
+                  <TableCell className="font-mono text-xs">{k}</TableCell>
+                  <TableCell className="text-right">{v}</TableCell>
+                </TableRow>
+              ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+  return (
+    <div className="space-y-3">
+      <p className="text-muted-foreground text-sm">
+        Phase 0 check of the data Wealthfolio returns: counts only, no amounts. {shapes.total} activities · timezone{' '}
+        {timeZone} · tax year starts {fyStart}.
+      </p>
+      <div className="grid gap-3 md:grid-cols-2">
+        {section('Status', shapes.byStatus)}
+        {section('Type / subtype', shapes.byTypeSubtype)}
+        {section('Date encodings', shapes.dateEncodings)}
+        {section('Currencies', shapes.currencies)}
+        {section('Fields filled', shapes.fieldFill)}
+        {section('Metadata keys', shapes.metadataKeys)}
+      </div>
+    </div>
+  );
+}

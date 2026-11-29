@@ -1,0 +1,317 @@
+// Dividends and distributions: amounts, franking, withholding, and the financial
+// year each belongs to (design spec, "Financial year attribution", "Franking
+// credits and dividends").
+import { fyOf, parseIsoDate } from './dates';
+import { frankingCreditFor } from './franking';
+import { roundCents } from './money';
+import { SUBTYPE_RETURN_OF_CAPITAL } from './parcels';
+import { worstStatus } from './status';
+import type {
+  AssetDefaults,
+  AssetStructure,
+  DividendAnnotation,
+  IsoDate,
+  Issue,
+  Status,
+  TaxActivity,
+  TaxFieldMeans,
+} from './types';
+
+export interface IncomeItem {
+  activityId: string;
+  accountId: string;
+  assetId: string | null;
+  symbol: string | null;
+  paymentDate: IsoDate;
+  periodEnd: IsoDate | null;
+  recordDate: IsoDate | null;
+  fy: number;
+  fyStatus: Status;
+  structure: AssetStructure | 'unknown';
+  /** Cash received, from the activity amount. */
+  cashAud: number;
+  /**
+   * Company dividends only. Trust and ETF distributions are taxed on the AMMA
+   * statement components, not on the cash, so these stay zero for them.
+   */
+  frankedAud: number;
+  unfrankedAud: number;
+  frankingCreditAud: number;
+  /** The activity's tax field as entered, whatever it means. */
+  taxWithheldAud: number;
+  taxFieldMeans: TaxFieldMeans | null;
+  /**
+   * TFN withheld. For a company dividend it is reported at 11V. For a trust
+   * distribution it only checks the AMMA's 13R and is never added to it.
+   */
+  tfnWithheldAud: number;
+  /** Foreign tax withheld (20O for directly held foreign shares; trusts use the AMMA FITO). */
+  foreignTaxAud: number;
+  nonResidentWithheldAud: number;
+  amountsStatus: Status;
+  issues: Issue[];
+}
+
+export interface IncomeOptions {
+  fyStart?: string;
+  /** The taxpayer is an Australian resident for tax (default true). */
+  resident?: boolean;
+  /** Income year of the AMMA statement this trust payment is linked to. */
+  statementFy?: number;
+  /** Status of that statement; trust amounts take it once linked. */
+  statementStatus?: Status;
+}
+
+/** A July record date relates to the June period (design spec, "Missing period end"). */
+const EARLY_RECORD_DATE_DAYS = 15;
+
+const isTrust = (s: AssetStructure | 'unknown') => s === 'etf_amit' || s === 'managed_fund';
+
+/** True for DIVIDEND rows that are income (not returns of capital). */
+export function isIncomeDividend(a: TaxActivity): boolean {
+  return a.type === 'DIVIDEND' && a.subtype !== SUBTYPE_RETURN_OF_CAPITAL;
+}
+
+/**
+ * Financial year of a payment. Company dividends: payment date. Trust and ETF
+ * distributions: the year the distribution period ends, because a beneficiary is
+ * assessed on their share of the trust's net income for that income year
+ * (ITAA 1936 s 97; AMIT members ITAA 1997 s 276-80). The period ending 30 June 2026
+ * is FY 2025/26 even when its record date and payment fall in July.
+ */
+export function attributeFy(
+  a: TaxActivity,
+  structure: AssetStructure | 'unknown',
+  annotation: (Pick<DividendAnnotation, 'periodEnd' | 'recordDate'> & { status?: Status }) | undefined,
+  opts: IncomeOptions = {},
+): { fy: number; status: Status; issue?: Issue } {
+  const fyStart = opts.fyStart ?? '07-01';
+  if (!isTrust(structure)) return { fy: fyOf(a.date, fyStart), status: 'confirmed' };
+  // The annual statement says which income year it covers.
+  if (opts.statementFy != null) return { fy: opts.statementFy, status: 'confirmed' };
+  // A period end saved on details whose activity has since changed needs checking again.
+  if (annotation?.periodEnd) {
+    return { fy: fyOf(annotation.periodEnd, fyStart), status: annotation.status === 'needs_review' ? 'needs_review' : 'confirmed' };
+  }
+
+  const startMonth = Number(fyStart.slice(0, 2));
+  const inFirstMonth = (date: IsoDate, maxDay = 31) => {
+    const { m, d } = parseIsoDate(date);
+    return m === startMonth && d <= maxDay;
+  };
+  // The issue carries the estimated year, so the Needs data year filter shows it with the payment.
+  const issue = (message: string, fy: number): Issue => ({
+    code: 'trust_distribution_without_period_end',
+    activityId: a.id,
+    assetId: a.assetId,
+    fy,
+    message,
+  });
+
+  const recordDate = annotation?.recordDate;
+  if (recordDate) {
+    const early = inFirstMonth(recordDate, EARLY_RECORD_DATE_DAYS);
+    const fy = fyOf(recordDate, fyStart) - (early ? 1 : 0);
+    return {
+      fy,
+      status: 'estimated',
+      issue: issue(
+        early
+          ? 'No distribution period end: an early-July record date is taken as the June period, so the previous year.'
+          : 'No distribution period end: the year is taken from the record date.',
+        fy,
+      ),
+    };
+  }
+
+  // Paid in July: the June-quarter distribution, paid as late as 20 July or later.
+  const paidFirstMonth = inFirstMonth(a.date);
+  const paidFy = fyOf(a.date, fyStart) - (paidFirstMonth ? 1 : 0);
+  return {
+    fy: paidFy,
+    status: 'estimated',
+    issue: issue(
+      paidFirstMonth
+        ? 'No distribution period end: paid in July, so taken as the June period of the previous year.'
+        : 'No distribution period end: the year is taken from the payment date.',
+      paidFy,
+    ),
+  };
+}
+
+/**
+ * What kind of tax a company dividend's tax field most likely holds (design spec,
+ * "Franking credits and dividends"): paid in a foreign currency, foreign tax; to a
+ * foreign resident, non-resident withholding (ITAA 1936 s 128B); otherwise TFN
+ * withholding, because no TFN or ABN was quoted (TAA 1953 Sch 1 s 12-140).
+ */
+export function inferTaxField(a: TaxActivity, resident: boolean): TaxFieldMeans {
+  if (a.currency !== 'AUD') return 'foreign';
+  return resident ? 'tfn' : 'non_resident';
+}
+
+/**
+ * Split the activity's tax field by what it means: the annotation's answer, else an
+ * old asset default, else inferred (Estimated until confirmed on the payment).
+ * Trust payments ask nothing: the AMMA's 13R and 13A are the figures that count.
+ */
+function withholding(
+  a: TaxActivity,
+  annotation: DividendAnnotation | undefined,
+  defaults: AssetDefaults | undefined,
+  structure: AssetStructure | 'unknown',
+  resident: boolean,
+) {
+  const taxField = Math.abs(a.tax ?? 0);
+  const stated = annotation?.taxFieldMeans ?? defaults?.taxFieldMeans ?? null;
+  const inferred = taxField > 0 && stated == null && !isTrust(structure);
+  const means = stated ?? (inferred ? inferTaxField(a, resident) : null);
+  const fromField = (kind: TaxFieldMeans) => (means === kind ? taxField : 0);
+  const label = { tfn: 'TFN withholding', foreign: 'foreign tax', non_resident: 'non-resident withholding', none: '' };
+  const issue: Issue | undefined = inferred
+    ? {
+        code: 'tax_field_inferred',
+        activityId: a.id,
+        assetId: a.assetId,
+        message: `Tax taken from this payment is assumed to be ${label[means!]}: confirm it on the payment.`,
+      }
+    : undefined;
+  return {
+    taxField,
+    means,
+    inferred,
+    tfn: annotation?.tfnWithheldAud ?? fromField('tfn'),
+    foreign: fromField('foreign'),
+    nonResident: fromField('non_resident'),
+    issue,
+  };
+}
+
+export function incomeItem(
+  a: TaxActivity,
+  annotation: DividendAnnotation | undefined,
+  defaults: AssetDefaults | undefined,
+  opts: IncomeOptions = {},
+): IncomeItem {
+  const item = incomeItemAud(a, annotation, defaults, opts);
+  // Amounts are used as entered; foreign currency conversion is not supported yet,
+  // so a non-AUD payment never reaches the AUD labels as Confirmed.
+  if (!a.currency || a.currency === 'AUD') return item;
+  return {
+    ...item,
+    amountsStatus: 'needs_review',
+    issues: [
+      ...item.issues,
+      {
+        code: 'non_aud_currency',
+        activityId: a.id,
+        assetId: a.assetId,
+        accountId: a.accountId,
+        fy: item.fy,
+        message: `Payment in ${a.currency}: foreign currency conversion is not supported yet, so the amount is used as entered.`,
+      },
+    ],
+  };
+}
+
+function incomeItemAud(
+  a: TaxActivity,
+  annotation: DividendAnnotation | undefined,
+  defaults: AssetDefaults | undefined,
+  opts: IncomeOptions = {},
+): IncomeItem {
+  const issues: Issue[] = [];
+  const structure: AssetStructure | 'unknown' = defaults?.structure ?? 'unknown';
+  if (structure === 'unknown') {
+    issues.push({
+      code: 'asset_structure_unknown',
+      activityId: a.id,
+      assetId: a.assetId,
+      message: 'Set whether this holding is a company share, ETF or managed fund: it decides how the payment is taxed.',
+    });
+  }
+  const fy = attributeFy(a, structure, annotation, opts);
+  if (fy.issue) issues.push(fy.issue);
+  const wh = withholding(a, annotation, defaults, structure, opts.resident ?? true);
+  if (wh.issue) issues.push(wh.issue);
+  const withholdingStatus: Status | undefined = wh.inferred ? 'estimated' : undefined;
+
+  const cash = Math.abs(a.amount ?? 0);
+  const base = {
+    activityId: a.id,
+    accountId: a.accountId,
+    assetId: a.assetId,
+    symbol: a.symbol,
+    paymentDate: a.date,
+    periodEnd: annotation?.periodEnd ?? null,
+    recordDate: annotation?.recordDate ?? null,
+    fy: fy.fy,
+    fyStatus: fy.status,
+    structure,
+    cashAud: roundCents(cash),
+    taxWithheldAud: roundCents(wh.taxField),
+    taxFieldMeans: wh.means,
+    tfnWithheldAud: roundCents(wh.tfn),
+    foreignTaxAud: roundCents(wh.foreign),
+    nonResidentWithheldAud: roundCents(wh.nonResident),
+  };
+
+  if (isTrust(structure)) {
+    // Taxable components, 13R and 13A come from the AMMA statement, not the cash.
+    const amountsStatus: Status = opts.statementStatus ?? 'needs_review';
+    return { ...base, frankedAud: 0, unfrankedAud: 0, frankingCreditAud: 0, amountsStatus, issues };
+  }
+
+  // The gross dividend is the cash plus whatever tax was withheld from it; an
+  // amount the user says isn't tax (a fee, say) is not part of the dividend.
+  const gross = cash + (wh.means === 'none' ? 0 : wh.taxField);
+
+  if (annotation && (annotation.frankedAud != null || annotation.unfrankedAud != null)) {
+    const rate = annotation.companyTaxRate ?? defaults?.companyTaxRate ?? 0.3;
+    const franked = annotation.frankedAud ?? 0;
+    const unfranked = annotation.unfrankedAud ?? Math.max(0, gross - franked);
+    // A statement figure always wins over the calculated one.
+    const credit = annotation.frankingCreditAud ?? frankingCreditFor(franked, rate);
+    // TFN withheld entered on the annotation but not in the activity's tax field.
+    const tfnOutsideField = wh.means === 'tfn' || annotation.tfnWithheldAud == null ? 0 : annotation.tfnWithheldAud;
+    const mismatch = Math.abs(franked + unfranked - (gross + tfnOutsideField)) > 0.02;
+    return {
+      ...base,
+      frankedAud: roundCents(franked),
+      unfrankedAud: roundCents(unfranked),
+      frankingCreditAud: roundCents(credit),
+      amountsStatus: worstStatus(annotation.status, withholdingStatus, mismatch ? 'needs_review' : undefined),
+      issues,
+    };
+  }
+
+  if (defaults?.frankingPct != null) {
+    const rate = defaults.companyTaxRate ?? 0.3;
+    const franked = gross * defaults.frankingPct;
+    return {
+      ...base,
+      frankedAud: roundCents(franked),
+      unfrankedAud: roundCents(gross - franked),
+      // A credit copied from a statement wins over the estimate from the default %.
+      frankingCreditAud: annotation?.frankingCreditAud != null ? roundCents(annotation.frankingCreditAud) : frankingCreditFor(franked, rate),
+      // A saved credit on details whose activity changed needs checking again.
+      amountsStatus: worstStatus('estimated', withholdingStatus, annotation?.frankingCreditAud != null ? annotation.status : undefined),
+      issues,
+    };
+  }
+
+  issues.push({
+    code: 'dividend_without_franking',
+    activityId: a.id,
+    assetId: a.assetId,
+    message: 'Dividend has no franking details: enter them from the payment advice.',
+  });
+  return {
+    ...base,
+    frankedAud: 0,
+    unfrankedAud: roundCents(gross),
+    frankingCreditAud: annotation?.frankingCreditAud != null ? roundCents(annotation.frankingCreditAud) : 0,
+    amountsStatus: 'needs_review',
+    issues,
+  };
+}

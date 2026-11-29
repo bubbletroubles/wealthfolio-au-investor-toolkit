@@ -1,0 +1,13 @@
+diff --git a/dev-server.js b/dev-server.js
+index 771679fdd418e5326b98c2a62b16ea689ed45b09..33045106c493c1be512ad3aa793e329b9fefcc03 100644
+--- a/dev-server.js
++++ b/dev-server.js
+@@ -585,6 +585,8 @@ class AddonDevServer {
+     this.viteWatcher = spawn("pnpm", ["run", "dev"], {
+       cwd: this.config.addonPath,
+       stdio: ["ignore", "pipe", "pipe"],
++      // Windows: pnpm is pnpm.cmd, which spawn() only finds through a shell.
++      shell: process.platform === "win32",
+     });
+ 
+     this.viteWatcher.stdout.on("data", (data) => {

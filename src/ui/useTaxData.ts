@@ -1,0 +1,71 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect } from 'react';
+import { activityFingerprint, computeTax, defaultSettings, withAccounts, type Annotation, type AssetDefaults, type ComputeResult, type Settings } from '../engine';
+import type { DataAdapter, PortfolioData } from '../sdk/adapter';
+import type { Acknowledgement } from '../store/annotations';
+
+export const TAX_QUERY_KEY = ['au-tax', 'result'] as const;
+
+export interface TaxData {
+  portfolio: PortfolioData;
+  result: ComputeResult;
+  annotations: Annotation[];
+  assetDefaults: AssetDefaults[];
+  /** Saved settings with every current account present, or defaults when none are saved. */
+  settings: Settings;
+  hasSettings: boolean;
+  ack: Acknowledgement | undefined;
+  lastBackupAt: string | undefined;
+}
+
+/** Load activities and annotations, then recalculate everything in memory (design spec, "Derived, not stored"). */
+export function useTaxData(adapter: DataAdapter) {
+  const client = useQueryClient();
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    adapter
+      .onPortfolioUpdated(() => client.invalidateQueries({ queryKey: TAX_QUERY_KEY }))
+      .then((fn) => (cancelled ? fn() : (unlisten = fn)))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [adapter, client]);
+
+  return useQuery<TaxData>({
+    queryKey: TAX_QUERY_KEY,
+    queryFn: async () => {
+      const [portfolio, annotations, saved, assetDefaults, ack, lastBackupAt] = await Promise.all([
+        adapter.load(),
+        adapter.store.loadAll(),
+        adapter.store.loadSettings(),
+        adapter.store.loadAssetDefaults(),
+        adapter.store.loadAck(),
+        adapter.store.loadLastBackup(),
+      ]);
+      const accountIds = portfolio.accounts.map((a) => a.id);
+      const settings = saved ? withAccounts(saved, accountIds) : defaultSettings(accountIds);
+      const result = computeTax({
+        activities: portfolio.activities,
+        annotations,
+        assetDefaults,
+        settings: saved,
+        fyStart: portfolio.fyStart,
+        fingerprint: activityFingerprint,
+        draftActivities: portfolio.drafts,
+      });
+      return { portfolio, result, annotations, assetDefaults, settings, hasSettings: saved != null, ack, lastBackupAt };
+    },
+    // Never show stale numbers after a failure (design spec, "States").
+    retry: 1,
+  });
+}
+
+/** Re-read storage and recalculate after a save. */
+export function useRefresh() {
+  const client = useQueryClient();
+  return useCallback(() => client.invalidateQueries({ queryKey: TAX_QUERY_KEY }), [client]);
+}
