@@ -14,6 +14,9 @@
   ],
   "license": "MIT",
   "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
   "scripts": {
     "build": "vite build",
     "dev": "vite build --watch",

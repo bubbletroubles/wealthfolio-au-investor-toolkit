@@ -87,6 +87,7 @@ if (Test-Url 'http://localhost:1420/') {
 # 3. Wealthfolio app
 if (Get-Process -Name 'wealthfolio-app' -ErrorAction SilentlyContinue) {
   Write-Host 'Wealthfolio dev app already running. Reload it (Ctrl+R) if AU Tax is missing from the sidebar.'
+  Write-Host 'Still missing? The frontend on :1420 was started without add-on dev mode: close its window and run pnpm dev:host again.'
 } else {
   Start-Process -FilePath $exe -WorkingDirectory $WealthfolioDir | Out-Null
   Write-Host 'Started Wealthfolio (Development). AU Tax should appear in the sidebar.'
