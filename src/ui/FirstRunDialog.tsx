@@ -36,7 +36,8 @@ export function FirstRunDialog({ adapter, onAccepted }: { adapter: DataAdapter; 
 
   return (
     <AlertDialog open>
-      <AlertDialogContent>
+      {/* Wider on larger screens so a short landscape window needs less scrolling. */}
+      <AlertDialogContent className="sm:max-w-2xl lg:max-w-3xl">
         <AlertDialogHeader>
           <AlertDialogTitle>Before you start: not tax advice</AlertDialogTitle>
           <AlertDialogDescription render={<div className="space-y-2 text-left" />}>

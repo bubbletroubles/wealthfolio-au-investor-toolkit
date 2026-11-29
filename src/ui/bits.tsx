@@ -52,12 +52,22 @@ export function DisclaimerParagraphs() {
         Figures are worked out from the transactions in Wealthfolio and the details you enter. They are only as complete and
         accurate as that data, and the rules are applied as written in the add-on, which may be wrong or out of date.
       </p>
-      <p>
-        Every figure is marked <StatusChip status="confirmed" />, <StatusChip status="estimated" /> or{' '}
-        <StatusChip status="needs_review" />. <StatusChip status="estimated" /> and <StatusChip status="needs_review" /> figures are
-        guesses or have missing information, and must not be lodged as they are. <StatusChip status="confirmed" /> means the add-on
-        has the data it needs, not that the figure is correct for your circumstances.
-      </p>
+      <div className="space-y-1">
+        <p>
+          Every figure is marked <StatusChip status="confirmed" />, <StatusChip status="estimated" /> or{' '}
+          <StatusChip status="needs_review" />:
+        </p>
+        <ul className="list-disc space-y-1 ps-5">
+          <li>
+            <StatusChip status="estimated" /> and <StatusChip status="needs_review" /> figures are guesses or have missing
+            information, and must not be lodged as they are.
+          </li>
+          <li>
+            <StatusChip status="confirmed" /> means the add-on has the data it needs, not that the figure is correct for your
+            circumstances.
+          </li>
+        </ul>
+      </div>
       <p>
         Check every figure against your statements (payment advices, AMMA statements, contract notes) and get advice from a
         registered tax agent before you lodge.
