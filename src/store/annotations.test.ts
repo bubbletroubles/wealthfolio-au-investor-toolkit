@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { divAnn } from '../engine/test-helpers';
 import type { OpeningParcel } from '../engine/types';
-import { AnnotationStore, KEYS, MemoryStore, SHARD_LIMIT_BYTES, annotationKey, backupReminderDue } from './annotations';
+import { AnnotationStore, KEYS, MemoryStore, SHARD_LIMIT_BYTES, annotationKey, backupReminderDue, parseBackup } from './annotations';
 
 describe('annotation storage (design spec, "Storage keys")', () => {
   it('saves into an FY shard and records it in the index', async () => {
@@ -160,5 +160,64 @@ describe('one copy per key across year shards (design spec, "Storage keys")', ()
     const x = (await store.loadAll()).filter((a) => 'activityId' in a && a.activityId === 'x');
     expect(x).toHaveLength(1);
     expect(x[0]).toMatchObject({ frankingCreditAud: 3 });
+  });
+});
+
+describe('storage survives a stale or broken index and failed writes (review, 29 Nov 2026)', () => {
+  it('a year missing from the index (e.g. lost in a device sync) is still found, and the next save keeps it', async () => {
+    const kv = new MemoryStore();
+    const store = new AnnotationStore(kv);
+    await store.save(divAnn('old'), 2025);
+    await store.save(divAnn('other'), 2026);
+    // Another device's index wins the sync and lists only FY2026.
+    const index = JSON.parse((await kv.get(KEYS.index))!);
+    index.shards = index.shards.filter((s: { fy: number }) => s.fy === 2026);
+    await kv.set(KEYS.index, JSON.stringify(index));
+    expect((await store.loadAll()).length).toBe(2);
+    await store.save(divAnn('new'), 2025);
+    expect(Object.keys(await store.loadFy(2025)).sort()).toEqual(['dividend:new', 'dividend:old']);
+  });
+
+  it('a backup exported with a dangling index entry restores', async () => {
+    const kv = new MemoryStore();
+    const store = new AnnotationStore(kv);
+    await store.save(divAnn('a'), 2026);
+    const index = JSON.parse((await kv.get(KEYS.index))!);
+    index.shards.push({ key: KEYS.shard(2024), fy: 2024, bytes: 10 });
+    await kv.set(KEYS.index, JSON.stringify(index));
+    const backup = await store.exportBackup();
+    const restored = new AnnotationStore(new MemoryStore());
+    await restored.importBackup(JSON.stringify(backup));
+    expect((await restored.loadAll()).length).toBe(1);
+  });
+
+  it('a backup with a damaged index or defaults is refused before anything is overwritten', () => {
+    const file = (values: Record<string, unknown>) => JSON.stringify({ format: 'au-tax-tracker-backup', version: 1, values });
+    expect(() => parseBackup(file({ [KEYS.index]: null }))).toThrow(/damaged/);
+    expect(() => parseBackup(file({ [KEYS.assetDefaults]: 'x' }))).toThrow(/damaged/);
+    expect(() => parseBackup(file({ [KEYS.index]: { version: 1 } }))).toThrow(/damaged/);
+  });
+
+  it('if writing the new copy fails, the old copy in the other year is kept', async () => {
+    const kv = new MemoryStore();
+    const store = new AnnotationStore(kv);
+    await store.save(divAnn('a'), 2026);
+    const failing = new AnnotationStore({
+      get: (k) => kv.get(k),
+      delete: (k) => kv.delete(k),
+      set: async (k, v) => {
+        if (k === KEYS.shard(2025)) throw new Error('write failed');
+        return kv.set(k, v);
+      },
+    });
+    await expect(failing.save(divAnn('a'), 2025)).rejects.toThrow();
+    expect((await store.loadAll()).length).toBe(1);
+  });
+
+  it('two quick changes to one holding are both kept', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' });
+    await Promise.all([store.updateAssetDefaults('CO', { registry: 'computershare' }), store.updateAssetDefaults('CO', { frankingPct: 1 })]);
+    expect((await store.loadAssetDefaults())[0]).toMatchObject({ registry: 'computershare', frankingPct: 1 });
   });
 });

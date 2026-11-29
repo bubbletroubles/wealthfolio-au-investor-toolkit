@@ -268,13 +268,7 @@ function HoldingsCard({ adapter, activities, assetDefaults, onSaved }: Props) {
   const saveDefaults = async (assetId: string, patch: Partial<AssetDefaults>) => {
     setError(null);
     try {
-      const current = byId.get(assetId);
-      const structure = patch.structure ?? current?.structure;
-      if (!structure) return;
-      const next: AssetDefaults = { ...current, ...patch, assetId, structure };
-      for (const k of Object.keys(next) as (keyof AssetDefaults)[]) if (next[k] === undefined) delete next[k];
-      await adapter.store.saveAssetDefaults(next);
-      onSaved();
+      if (await adapter.store.updateAssetDefaults(assetId, patch)) onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -535,7 +529,8 @@ function BackupCard({ adapter, onSaved }: Props) {
     setMessage(null);
     try {
       const backup = await adapter.store.exportBackup();
-      await adapter.saveFile(JSON.stringify(backup, null, 2), `au-tax-backup-${backup.exportedAt.slice(0, 10)}.json`);
+      const saved = await adapter.saveFile(JSON.stringify(backup, null, 2), `au-tax-backup-${backup.exportedAt.slice(0, 10)}.json`);
+      if (!saved) return; // cancelled: no backup was made, so keep the reminder
       await adapter.store.saveLastBackup(backup.exportedAt);
       onSaved();
     } catch (e) {

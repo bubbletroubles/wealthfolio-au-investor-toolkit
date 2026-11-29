@@ -70,7 +70,7 @@ Core already models dividends, withholding tax, return of capital, AMIT-style co
 | Tax lots / parcels | Core keeps `lots` and `lot_disposals` tables, FIFO/LIFO/HIFO/WAC per account | `crates/storage-sqlite/src/schema.rs` | **Not in add-on SDK** (`Holding.lots` is always null) — rebuild parcels |
 | Specific parcel identification | **No** | — | Add-on annotation |
 | 12-month discount, holding period | **No** (source comment reserves this for "future tax-overlay tables") | `crates/core/src/lots/mod.rs` | Add-on engine |
-| Financial-year income | **Not yet**: `getIncomeSummary` is calendar years only, no subtype split. Open [PR #2805](https://github.com/wealthfolio/wealthfolio/pull/2805) adds a tax year start setting (`Settings.taxYearStart`, `MM-DD`) and tax-year income periods | `crates/core/src/portfolio/income/income_service.rs` | Read `taxYearStart` when available (default `07-01`); still compute FY figures from activities, because income summaries do not split by franking or record date |
+| Financial-year income | **Not yet**: `getIncomeSummary` is calendar years only, no subtype split. Open [PR #2805](https://github.com/wealthfolio/wealthfolio/pull/2805) adds a tax year start setting (`Settings.taxYearStart`, `MM-DD`) and tax-year income periods | `crates/core/src/portfolio/income/income_service.rs` | Ignore `taxYearStart`: an Australian individual's income year is always 1 July to 30 June (ITAA 1997 s 995-1), so the add-on always uses `07-01`; compute FY figures from activities, because income summaries do not split by franking or record date |
 | ASX / ETF detection | Partly: `exchangeMic` (`XASX`), `instrumentType`, taxonomy `instrument_type` (ETF, STOCK_COMMON) | `crates/core/src/assets/auto_classification.rs` | Read |
 | Historical FX | Yes: `exchangeRates.getRatesForDates` | `packages/addon-sdk/src/host-api.ts` | Read |
 | Distribution period end (FY attribution) and record date (AMIT weighting) | No: activityDate is the payment date | — | Add-on annotation |
@@ -138,7 +138,7 @@ Only the dashed path writes to core, and only as drafts the user posts. Recalcul
 | portfolio | `getHoldings` | Reconcile cost base with core |
 | currency | `getRatesForDates` | AUD values on trade dates |
 | assets | `getProfile` | Detect ASX shares, ETFs and trusts |
-| settings | `get` | Read the tax year start (`taxYearStart`, once PR #2805 is released) |
+| settings | `get` | Read the timezone (dates fall on the right day) |
 | events | `portfolio.onUpdateComplete` | Recalculate after changes |
 | files | `openSaveDialog`, `openCsvDialog` | Export reports, import AMMA and backups |
 | quotes | `getHistory` | 30 June 2027 closing prices |
@@ -186,7 +186,7 @@ Annotations are tax facts that core cannot hold: franking, AMMA components, ex-d
 | Syncs across devices | Yes: the `addon_storage` table is a device-sync entity | Yes |
 | In Wealthfolio backups | Yes: `.wfbackup` keeps `addon_storage` | Yes |
 
-Storage is a table in Wealthfolio's own database (checked in Wealthfolio 3.13 source: `addon_storage`, included in device sync and portable backups, cleared on uninstall). Everything the add-on saves goes there, never in browser-only storage, so it follows the user's data. Values are whole keys, so two devices editing the same FY shard at once is last-write-wins for that shard.
+Storage is a table in Wealthfolio's own database (checked in Wealthfolio 3.13 source: `addon_storage`, included in device sync and portable backups, cleared on uninstall). Everything the add-on saves goes there, never in browser-only storage, so it follows the user's data. Values are whole keys, so two devices editing the same FY shard at once is last-write-wins for that shard. The index key is never trusted alone: a stale index synced from another device could otherwise hide a whole year, so loads probe each year's shard keys (`au:v1:ann:fy<Y>`, then `:2`, `:3` … until one is missing, years 2000 to two years ahead). Within a device, store writes are queued. Saving writes the new copy before removing old copies. Notes are capped at 2,000 characters so no single entry nears the ~250 KB value limit. Export builds its index from the shards actually found, leaves out unreadable values, and checks the file passes restore's own validation before it is saved; restore also rejects a backup whose settings, holding defaults, acceptance or index is not an object. A cancelled save dialog records no backup. Holding defaults are patched against the stored record, like settings.
 
 Start with storage. Revisit metadata once a test shows that editing an activity in the Wealthfolio UI keeps `metadata.addons` intact.
 

@@ -12,6 +12,22 @@ import type { StatementResult } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { Money } from './bits';
 
+/**
+ * Changes created in the last minute, by statement key, side and amount. Hides
+ * the button until the refreshed figures show the new activity, so a second
+ * click can't create it again.
+ */
+const recentlyCreated = new Map<string, number>();
+const RECENT_MS = 60_000;
+const createdKey = (statementKey: string, d: { side: string; amount: number }) => `${statementKey}|${d.side}|${d.amount}`;
+const wasJustCreated = (k: string) => {
+  const at = recentlyCreated.get(k);
+  return at != null && Date.now() - at < RECENT_MS;
+};
+
+/** Tests only: clear the record of recently created changes. */
+export const forgetRecentlyCreated = () => recentlyCreated.clear();
+
 const WHAT = {
   NOTIONAL_DISTRIBUTION: 'Adjustment · Notional distribution (raises the cost base)',
   RETURN_OF_CAPITAL: 'Adjustment · Return of capital (lowers the cost base)',
@@ -43,14 +59,17 @@ export function AmitDraftButton({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const drafts = statement.amitDrafts;
+  const drafts = statement.amitDrafts.filter((d) => !wasJustCreated(createdKey(statement.key, d)));
   if (drafts.length === 0) return null;
 
   const create = async () => {
     setBusy(true);
     setError(null);
     try {
-      for (const d of drafts) await adapter.createAmitDraft(d, posted ? 'posted' : 'draft');
+      for (const d of drafts) {
+        await adapter.createAmitDraft(d, posted ? 'posted' : 'draft');
+        recentlyCreated.set(createdKey(statement.key, d), Date.now());
+      }
       setOpen(false);
       onDone();
     } catch (e) {
@@ -64,7 +83,7 @@ export function AmitDraftButton({
 
   return (
     <>
-      <Button variant="outline" size={size} onClick={() => setOpen(true)}>
+      <Button variant="outline" size={size} disabled={busy} onClick={() => setOpen(true)}>
         {posted ? 'Add cost base change' : 'Draft cost base change'}
       </Button>
       {open && (

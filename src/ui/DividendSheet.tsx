@@ -154,10 +154,7 @@ export function DividendSheet(props: Props) {
     setError(null);
     try {
       if (activity.assetId && structure && (structure !== defaults?.structure || (registry || undefined) !== defaults?.registry)) {
-        const next: AssetDefaults = { ...defaults, assetId: activity.assetId, structure };
-        if (registry) next.registry = registry;
-        else delete next.registry;
-        await adapter.store.saveAssetDefaults(next);
+        await adapter.store.updateAssetDefaults(activity.assetId, { structure, registry: registry || undefined });
       }
       await adapter.store.save(draft, shardFy);
       onSaved();
@@ -307,7 +304,7 @@ export function DividendSheet(props: Props) {
           )}
 
           <Field label="Notes" htmlFor="au-notes">
-            <Textarea id="au-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <Textarea id="au-notes" rows={2} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </Field>
 
           {structure && (

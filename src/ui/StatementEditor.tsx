@@ -192,13 +192,10 @@ export function StatementEditor(props: Props) {
     setSaving(true);
     setError(null);
     try {
-      const nextDefaults: AssetDefaults = {
-        ...defaults,
-        assetId,
+      await adapter.store.updateAssetDefaults(assetId, {
         structure: defaults?.structure ?? 'etf_amit',
-      };
-      if (issuer) nextDefaults.issuer = issuer;
-      await adapter.store.saveAssetDefaults(nextDefaults);
+        ...(issuer && { issuer }),
+      });
       await adapter.store.save(draft, fy);
       onSaved();
       onClose();
@@ -317,7 +314,7 @@ export function StatementEditor(props: Props) {
           <Card>
             <CardContent className="pt-6">
               <Field label="Notes" htmlFor="au-st-notes">
-                <Textarea id="au-st-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
+                <Textarea id="au-st-notes" rows={2} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
               </Field>
             </CardContent>
           </Card>

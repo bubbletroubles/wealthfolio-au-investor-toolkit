@@ -73,8 +73,13 @@ export function parseBackup(text: string): BackupFile {
     if (!key.startsWith('au:v1:')) throw new Error(`Backup contains a key this add-on does not own: ${key}`);
     if (/^au:v1:ann:/.test(key) && (value == null || typeof value !== 'object')) throw new Error(`Backup entry ${key} is damaged.`);
   }
+  const isPlainObject = (v: unknown) => v != null && typeof v === 'object' && !Array.isArray(v);
+  for (const key of [KEYS.settings, KEYS.assetDefaults, KEYS.ack, KEYS.index]) {
+    if (key in b.values && !isPlainObject(b.values[key])) throw new Error(`Backup entry ${key} is damaged.`);
+  }
   const index = b.values[KEYS.index] as Partial<StorageIndex> | undefined;
-  if (index && Array.isArray(index.shards)) {
+  if (index) {
+    if (!Array.isArray(index.shards)) throw new Error(`Backup entry ${KEYS.index} is damaged.`);
     for (const shard of index.shards) {
       if (!(shard.key in b.values)) throw new Error(`Backup index lists ${shard.key}, which is missing from the file.`);
     }
@@ -98,16 +103,64 @@ function parse<T>(raw: string | null, fallback: T): T {
   }
 }
 
+/** First income year probed for shards (storage has no key listing). */
+export const FIRST_PROBED_FY = 2000;
+
+interface FoundShard {
+  key: string;
+  fy: number;
+  raw: string;
+}
+
 export class AnnotationStore {
+  /** Writes run one at a time, so overlapping saves and deletes can't undo each other. */
+  private queue: Promise<unknown> = Promise.resolve();
+
   constructor(private readonly kv: KeyValueStore) {}
 
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
   async readIndex(): Promise<StorageIndex> {
-    return parse(await this.kv.get(KEYS.index), { version: 1, shards: [] });
+    const index = parse<Partial<StorageIndex> | null>(await this.kv.get(KEYS.index), null);
+    return index && Array.isArray(index.shards) ? { version: 1, shards: index.shards } : { version: 1, shards: [] };
+  }
+
+  /**
+   * Every stored shard. The index is a hint only: with device sync, an index
+   * written on another device can miss a year, so each year's keys are also
+   * probed directly (part 1, then 2, 3 … until one is missing).
+   */
+  private async findShards(onlyFy?: number): Promise<FoundShard[]> {
+    const index = await this.readIndex();
+    const lastFy = new Date().getUTCFullYear() + 2;
+    const years = new Set<number>(index.shards.map((sh) => sh.fy));
+    if (onlyFy != null) {
+      years.clear();
+      years.add(onlyFy);
+    } else {
+      for (let fy = FIRST_PROBED_FY; fy <= lastFy; fy++) years.add(fy);
+    }
+    const perYear = await Promise.all(
+      [...years].map(async (fy) => {
+        const found: FoundShard[] = [];
+        for (let part = 1; ; part++) {
+          const key = KEYS.shard(fy, part);
+          const raw = await this.kv.get(key);
+          if (raw == null) break;
+          found.push({ key, fy, raw });
+        }
+        return found;
+      }),
+    );
+    return perYear.flat();
   }
 
   async loadAll(): Promise<Annotation[]> {
-    const index = await this.readIndex();
-    const maps = await Promise.all(index.shards.map(async (s) => parse<AnnotationMap>(await this.kv.get(s.key), {})));
+    const maps = (await this.findShards()).map((sh) => parse<AnnotationMap>(sh.raw, {}));
     // A key should live in one shard; if an older version left copies, keep the newest.
     const byKey = new Map<string, Annotation>();
     for (const m of maps) {
@@ -120,10 +173,7 @@ export class AnnotationStore {
   }
 
   async loadFy(fy: number): Promise<AnnotationMap> {
-    const index = await this.readIndex();
-    const maps = await Promise.all(
-      index.shards.filter((s) => s.fy === fy).map(async (s) => parse<AnnotationMap>(await this.kv.get(s.key), {})),
-    );
+    const maps = (await this.findShards(fy)).map((sh) => parse<AnnotationMap>(sh.raw, {}));
     return Object.assign({}, ...maps);
   }
 
@@ -133,22 +183,29 @@ export class AnnotationStore {
    * to another year in Wealthfolio since it was last saved.
    */
   async save(annotation: Annotation, fy: number): Promise<void> {
-    const key = annotationKey(annotation);
-    await this.removeByKey(key, fy);
-    const map = await this.loadFy(fy);
-    map[key] = annotation;
-    await this.writeFy(fy, map);
+    return this.serial(async () => {
+      const key = annotationKey(annotation);
+      // New copy first: if a write fails, the old copy is still there (loadAll keeps the newest).
+      const map = await this.loadFy(fy);
+      map[key] = annotation;
+      await this.writeFy(fy, map);
+      await this.removeKey(key, fy);
+    });
   }
 
   /** Remove an annotation wherever it is stored (`fy` is kept for callers; every shard is checked). */
   async remove(key: string, _fy?: number): Promise<void> {
-    await this.removeByKey(key);
+    return this.serial(() => this.removeKey(key));
   }
 
   /** Remove an annotation from whichever FY holds it (orphans: the activity, and so its FY, is gone). */
-  async removeByKey(key: string, exceptFy?: number): Promise<void> {
-    const index = await this.readIndex();
-    for (const fy of new Set(index.shards.map((s) => s.fy))) {
+  async removeByKey(key: string): Promise<void> {
+    return this.serial(() => this.removeKey(key));
+  }
+
+  private async removeKey(key: string, exceptFy?: number): Promise<void> {
+    const years = new Set((await this.findShards()).map((sh) => sh.fy));
+    for (const fy of years) {
       if (fy === exceptFy) continue;
       const map = await this.loadFy(fy);
       if (key in map) {
@@ -173,7 +230,7 @@ export class AnnotationStore {
     }
 
     const index = await this.readIndex();
-    const oldKeys = index.shards.filter((s) => s.fy === fy).map((s) => s.key);
+    const oldKeys = (await this.findShards(fy)).map((sh) => sh.key);
     const written: StorageIndex['shards'] = [];
     const isEmpty = Object.keys(map).length === 0;
     if (!isEmpty) {
@@ -212,6 +269,23 @@ export class AnnotationStore {
     await this.kv.set(KEYS.assetDefaults, JSON.stringify(map));
   }
 
+  /**
+   * Change one holding's defaults, applied to the record as stored now (not to a
+   * copy a screen was drawn with), one change at a time. Fields set to undefined
+   * are removed. Returns false, saving nothing, when the result has no structure.
+   */
+  async updateAssetDefaults(assetId: string, patch: Partial<AssetDefaults>): Promise<boolean> {
+    return this.serial(async () => {
+      const map = parse<Record<string, AssetDefaults>>(await this.kv.get(KEYS.assetDefaults), {});
+      const next = { ...map[assetId], ...patch, assetId } as AssetDefaults;
+      for (const k of Object.keys(next) as (keyof AssetDefaults)[]) if (next[k] === undefined) delete next[k];
+      if (!next.structure) return false;
+      map[assetId] = next;
+      await this.kv.set(KEYS.assetDefaults, JSON.stringify(map));
+      return true;
+    });
+  }
+
   async deleteAssetDefaults(assetId: string): Promise<void> {
     const map = parse<Record<string, AssetDefaults>>(await this.kv.get(KEYS.assetDefaults), {});
     if (!(assetId in map)) return;
@@ -238,13 +312,24 @@ export class AnnotationStore {
   }
 
   async exportBackup(now = new Date()): Promise<BackupFile> {
-    const keys = await this.allKeys();
     const values: Record<string, unknown> = {};
-    for (const key of keys) {
+    for (const key of [KEYS.settings, KEYS.assetDefaults, KEYS.ack]) {
       const raw = await this.kv.get(key);
-      if (raw != null) values[key] = parse<unknown>(raw, raw);
+      const value = raw == null ? undefined : parse<unknown>(raw, undefined);
+      if (value !== undefined) values[key] = value;
     }
-    return { format: BACKUP_FORMAT, version: 1, exportedAt: now.toISOString(), values };
+    const shards = await this.findShards();
+    const index: StorageIndex = { version: 1, shards: [] };
+    for (const sh of shards) {
+      const value = parse<unknown>(sh.raw, undefined);
+      if (value == null || typeof value !== 'object') continue; // unreadable: leave it out rather than break the file
+      values[sh.key] = value;
+      index.shards.push({ key: sh.key, fy: sh.fy, bytes: byteLength(sh.raw) });
+    }
+    values[KEYS.index] = index;
+    const backup: BackupFile = { format: BACKUP_FORMAT, version: 1, exportedAt: now.toISOString(), values };
+    parseBackup(JSON.stringify(backup)); // never hand over a file that restore would refuse
+    return backup;
   }
 
   /**
@@ -252,6 +337,10 @@ export class AnnotationStore {
    * before the index, and removes keys the backup does not have.
    */
   async importBackup(text: string): Promise<{ keys: number }> {
+    return this.serial(() => this.importBackupNow(text));
+  }
+
+  private async importBackupNow(text: string): Promise<{ keys: number }> {
     const backup = parseBackup(text);
     const before = await this.allKeys();
     const entries = Object.entries(backup.values);
@@ -263,8 +352,8 @@ export class AnnotationStore {
 
   /** Every key this add-on owns, for backup (storage has no key listing). */
   async allKeys(): Promise<string[]> {
-    const index = await this.readIndex();
-    return [KEYS.settings, KEYS.index, KEYS.assetDefaults, KEYS.ack, ...index.shards.map((s) => s.key)];
+    const shards = await this.findShards();
+    return [KEYS.settings, KEYS.index, KEYS.assetDefaults, KEYS.ack, ...shards.map((sh) => sh.key)];
   }
 }
 

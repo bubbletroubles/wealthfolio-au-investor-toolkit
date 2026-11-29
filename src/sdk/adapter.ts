@@ -13,7 +13,7 @@ export interface PortfolioData {
   drafts: TaxActivity[];
   shapes: ShapeReport;
   timeZone: string;
-  /** Wealthfolio's tax year start (MM-DD) once PR #2805 ships; 07-01 until then. */
+  /** Income year start (MM-DD): always 07-01 for Australian individuals. */
   fyStart: string;
 }
 
@@ -31,8 +31,9 @@ export class DataAdapter {
       this.ctx.api.settings.get().catch(() => undefined),
     ]);
     const timeZone = settings?.timezone || DEFAULT_TIMEZONE;
-    const taxYearStart = (settings as { taxYearStart?: string } | undefined)?.taxYearStart;
-    const fyStart = taxYearStart && /^\d{2}-\d{2}$/.test(taxYearStart) ? taxYearStart : '07-01';
+    // An Australian individual's income year is always 1 July to 30 June (ITAA 1997
+    // s 995-1, "income year"), whatever tax year Wealthfolio is set to.
+    const fyStart = '07-01';
     return { accounts, activities: normaliseActivities(rows, timeZone), drafts: normaliseDrafts(rows, timeZone), shapes: describeShapes(rows), timeZone, fyStart };
   }
 
@@ -60,9 +61,9 @@ export class DataAdapter {
     return this.ctx.api.events.portfolio.onUpdateComplete(() => handler());
   }
 
-  /** Save a file through the host's save dialog (Settings → Export). */
-  async saveFile(content: string, fileName: string): Promise<void> {
-    await this.ctx.api.files.openSaveDialog(content, fileName);
+  /** Save a file through the host's save dialog (Settings → Export). False when the user cancelled. */
+  async saveFile(content: string, fileName: string): Promise<boolean> {
+    return (await this.ctx.api.files.openSaveDialog(content, fileName)) === true;
   }
 
   log(message: string): void {

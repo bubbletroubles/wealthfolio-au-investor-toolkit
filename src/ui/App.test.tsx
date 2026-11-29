@@ -8,6 +8,7 @@ import { act as activity } from '../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../store/annotations';
 import { DISCLAIMER_VERSION } from './bits';
+import { forgetRecentlyCreated } from './AmitDraftButton';
 import { App } from './App';
 
 async function renderApp() {
@@ -43,7 +44,10 @@ async function renderApp() {
   await screen.findByText(/annual tax statement · year ended 30 June 2026/);
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  forgetRecentlyCreated();
+});
 
 describe('Statement editor navigation', () => {
   it('Cancel goes back to the Tax statements tab', async () => {
@@ -191,6 +195,14 @@ describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
     ]);
   });
 
+  it('the button is not offered again straight after creating the change, so it cannot be added twice', async () => {
+    await addCostBaseChange('draft');
+    // The mock adapter doesn't add the activity, so the figures still say it's needed.
+    await screen.findByRole('tab', { name: 'Tax statements' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole('button', { name: 'Draft cost base change' })).toBeNull();
+  });
+
   it('with Settings → Adding to Wealthfolio set to straight in, creates it posted', async () => {
     expect(await addCostBaseChange('posted')).toEqual([[expect.objectContaining({ subtype: 'NOTIONAL_DISTRIBUTION', amount: 5 }), 'posted']]);
   });
@@ -301,5 +313,41 @@ describe('review fixes on screens (29 Nov 2026)', () => {
     expect((await screen.findAllByText('$11.00')).length).toBeGreaterThan(0);
     fireEvent.change(screen.getByLabelText('Taxpayer'), { target: { value: kid } });
     expect((await screen.findAllByText('$13.00')).length).toBeGreaterThan(0);
+  });
+});
+
+describe('backup export', () => {
+  it('a cancelled save dialog does not count as a backup', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
+    await store.saveSettings(defaultSettings(['acc1']));
+    let asked = 0;
+    const adapter = {
+      store,
+      load: async () => ({
+        accounts: [{ id: 'acc1', name: 'Broker' }],
+        activities: [],
+        drafts: [],
+        shapes: { activityTypes: [], subtypes: [], currencies: [], samples: [] },
+        timeZone: 'Australia/Sydney',
+        fyStart: '07-01',
+      }),
+      onPortfolioUpdated: async () => () => undefined,
+      saveFile: async () => {
+        asked += 1;
+        return false;
+      },
+      log: () => undefined,
+    } as unknown as DataAdapter;
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <App adapter={adapter} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Settings' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Export backup' }));
+    await waitFor(() => expect(asked).toBe(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await store.loadLastBackup()).toBeUndefined();
   });
 });
