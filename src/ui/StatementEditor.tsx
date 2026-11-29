@@ -226,7 +226,10 @@ export function StatementEditor(props: Props) {
   // Typed text that isn't a number of zero or more: never saved, never silently dropped.
   const invalid = Object.keys(amounts).filter((k) => !amountOk(amounts[k] ?? ''));
   const suspect = (k: string) => hasFigures && suspects.has(k as StatementField);
-  const hasFigures = Object.keys(draft.labels).length > 0;
+  // Any amount on the form, Part A or Part B: a statement can be all Part B (a
+  // distribution that is entirely a return of capital), and the user decides when
+  // it is ready to save.
+  const hasFigures = FIELD_ORDER.some((k) => n(k) != null);
   // A blank field a skipped check needs turns amber once the user has moved past it:
   // a field further down the form has a value. Fields not reached yet stay plain, so
   // nothing nags mid-entry. A saved statement being reopened has been finished.

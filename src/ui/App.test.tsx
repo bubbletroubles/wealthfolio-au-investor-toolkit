@@ -176,6 +176,27 @@ describe('Statement editor navigation', () => {
     }
   });
 
+  it('a Part B figure entered first starts the checks: the Not checked list shows', async () => {
+    await renderApp();
+    fireEvent.change(screen.getByLabelText(/Cash Distribution column/), { target: { value: '12' } });
+    expect(screen.queryByText(/Fill in the figures and the cash section/)).toBeNull();
+    expect(screen.getByText('Not checked')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Net cash = gross cash .*: enter the net cash/ })).toBeTruthy();
+  });
+
+  it('a statement with only Part B figures can be saved (a distribution that is all return of capital)', async () => {
+    await renderApp();
+    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    type(/^Non-assessable non-exempt amount/, '12');
+    type(/Cash Distribution column/, '12');
+    type(/excess/, '12');
+    type(/^Net Cash Distribution/, '12');
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    expect(await screen.findByRole('button', { name: 'Open' })).toBeTruthy();
+  });
+
   it('a saved statement reopened shows its blank needed fields amber straight away', async () => {
     await renderApp();
     fireEvent.change(screen.getByLabelText(/^13U/), { target: { value: '5' } });
