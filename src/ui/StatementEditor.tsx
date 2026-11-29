@@ -424,7 +424,7 @@ export function StatementEditor(props: Props) {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-1.5">
-              {(!hasFigures || checks.length === 0) && (
+              {!hasFigures && (
                 <p className="text-muted-foreground text-xs">Fill in the figures and the cash section to check the statement.</p>
               )}
               {hasFigures &&
@@ -441,7 +441,7 @@ export function StatementEditor(props: Props) {
                     )}
                   </p>
                 ))}
-              {hasFigures && checks.length > 0 && unchecked.length > 0 && (
+              {hasFigures && unchecked.length > 0 && (
                 <>
                   <p className="pt-2 text-xs font-medium">Not checked</p>
                   {unchecked.map((u) =>

@@ -40,7 +40,7 @@ pnpm (esbuild's build script is allowed in `pnpm-workspace.yaml`).
 
 - Dev server: `pnpm dev:server` (Wealthfolio add-on developer mode; `pnpm dev` rebuilds on change)
 - Local dev host (Windows): `pnpm dev:host` (`scripts/dev-host.ps1`; reuses the debug build from `pnpm tauri dev` in the Wealthfolio checkout)
-- Tests: `pnpm test` (Vitest; `src/**/*.test.ts` and `*.test.tsx`; screens in jsdom). Tests are organised by feature: a test goes in the file for the area it covers, named for the behaviour, never in a file per review or PR
+- Tests: `pnpm test` (Vitest; `src/**/*.test.ts` and `*.test.tsx`; screens in jsdom). Tests are organised by feature: a test goes in the file for the area it covers, named for the behaviour, never in a file per review or PR. When a test fails or is awkward to write, fix the root cause in the code; never change the test's inputs or expectations just to make it pass. Change a test only when the behaviour it describes is meant to change, and say why
 - Type check: `pnpm type-check`
 - Package add-on zip: `pnpm bundle` → `dist/au-tax-tracker-wealthfolio-<version>.zip` (versions in `package.json` and `manifest.json` must match)
 

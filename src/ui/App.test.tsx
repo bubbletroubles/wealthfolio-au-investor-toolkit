@@ -153,9 +153,27 @@ describe('Statement editor navigation', () => {
   it('clicking a Not checked line goes to the field it needs', async () => {
     await renderApp();
     fireEvent.change(screen.getByLabelText(/^13U/), { target: { value: '10' } });
-    fireEvent.change(screen.getByLabelText(/^Net Cash Distribution/), { target: { value: '12' } });
     fireEvent.click(screen.getByRole('button', { name: /^Attribution total: enter the attribution total/ }));
     expect(document.activeElement?.id).toBe('au-st-attributionTotal');
+  });
+
+  it('before any check can run, the Not checked list already explains every amber field', async () => {
+    await renderApp();
+    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    // 13U, then a figure near the bottom: no check can run yet.
+    type(/^13U/, '10');
+    type(/^Less TFN amounts withheld/, '0');
+    expect(screen.queryByText(/Fill in the figures and the cash section/)).toBeNull();
+    expect(screen.getByText('Not checked')).toBeTruthy();
+    const listed = screen.getAllByRole('button').map((b) => b.textContent ?? '');
+    for (const [field, line] of [
+      [/Cash Distribution column/, /enter the gross cash/],
+      [/Attribution column/, /enter the attribution total/],
+      [/excess/, /AMIT excess or shortfall/],
+    ] as const) {
+      expect(screen.getByLabelText(field).className).toContain('border-warning');
+      expect(listed.some((t) => line.test(t))).toBe(true);
+    }
   });
 
   it('a saved statement reopened shows its blank needed fields amber straight away', async () => {
