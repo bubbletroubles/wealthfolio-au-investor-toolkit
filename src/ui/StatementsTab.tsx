@@ -1,5 +1,6 @@
 import type { Account } from '@wealthfolio/addon-sdk';
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
+import { useState } from 'react';
 import { fyLabel, type ComputeResult, type StatementResult } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { AmitDraftButton } from './AmitDraftButton';
@@ -58,8 +59,11 @@ export function StatementsTab({
   result,
   accounts,
   include,
+  fy,
   onOpen,
 }: {
+  /** Year chosen at the top of the page; rows show only that year unless "Show all years" is on. */
+  fy: number | null;
   adapter: DataAdapter;
   onRefresh: () => void;
   /** Settings → Adding to Wealthfolio is "straight in". */
@@ -97,6 +101,10 @@ export function StatementsTab({
     row(group(s.accountId, s.assetId, symbol), s.fy).statement = st;
   }
 
+  const [allYears, setAllYears] = useState(false);
+  const visibleRows = (g: { rows: Map<number, Row> }) =>
+    [...g.rows.values()].filter((r) => allYears || fy == null || r.fy === fy).sort((a, b) => b.fy - a.fy);
+
   if (groups.size === 0) {
     return (
       <p className="text-muted-foreground p-6 text-sm">
@@ -112,7 +120,17 @@ export function StatementsTab({
         ETFs and managed funds send an annual tax statement (AMMA) each year, usually in July or August. Enter it here: trust
         income, capital gains and offsets come from it, not from the payments.
       </p>
+      <div className="flex items-center gap-2">
+        <Button variant="outline" size="sm" onClick={() => setAllYears((v) => !v)}>
+          {allYears ? (fy != null ? `Show ${fyLabel(fy)} only` : 'Show one year') : 'Show all years'}
+        </Button>
+        {!allYears && fy != null && <span className="text-muted-foreground text-sm">Showing {fyLabel(fy)}</span>}
+      </div>
+      {[...groups.values()].every((g) => visibleRows(g).length === 0) && (
+        <p className="text-muted-foreground p-6 text-sm">No ETF or trust payments in this year.</p>
+      )}
       {[...groups.values()]
+        .filter((g) => visibleRows(g).length > 0)
         .sort((a, b) => a.symbol.localeCompare(b.symbol))
         .map((g) => (
           <Card key={`${g.accountId}|${g.assetId}`}>
@@ -133,9 +151,7 @@ export function StatementsTab({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {[...g.rows.values()]
-                    .sort((a, b) => b.fy - a.fy)
-                    .map((r) => (
+                  {visibleRows(g).map((r) => (
                       <TableRow key={r.fy}>
                         <TableCell>{fyLabel(r.fy)}</TableCell>
                         <TableCell className="text-right">{r.payments}</TableCell>

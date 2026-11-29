@@ -351,3 +351,37 @@ describe('backup export', () => {
     expect(await store.loadLastBackup()).toBeUndefined();
   });
 });
+
+describe('year picker on Tax statements', () => {
+  it('shows only the chosen year, with a switch for all years; hidden where a year means nothing', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
+    await store.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
+    const div = (date: string, amount: number) => activity({ type: 'DIVIDEND', date, assetId: 'ETF', symbol: 'ETF', amount });
+    const adapter = {
+      store,
+      load: async () => ({
+        accounts: [{ id: 'acc1', name: 'Broker' }],
+        activities: [div('2024-10-15', 11), div('2025-10-15', 12)],
+        drafts: [],
+        shapes: { activityTypes: [], subtypes: [], currencies: [], samples: [] },
+        timeZone: 'Australia/Sydney',
+        fyStart: '07-01',
+      }),
+      onPortfolioUpdated: async () => () => undefined,
+      saveFile: async () => true,
+      log: () => undefined,
+    } as unknown as DataAdapter;
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <App adapter={adapter} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tax statements' }));
+    expect(await screen.findAllByRole('button', { name: 'Enter statement' })).toHaveLength(1); // FY 2025/26 only
+    fireEvent.click(screen.getByRole('button', { name: 'Show all years' }));
+    expect(await screen.findAllByRole('button', { name: 'Enter statement' })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('tab', { name: 'Parcels' }));
+    expect(screen.queryByLabelText('Financial year')).toBeNull();
+  });
+});

@@ -472,7 +472,7 @@ The changes are law: the [Treasury Laws Amendment (Tax Reform No. 1) Act 2026](h
 
 ## UI and screens
 
-One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 builds them as tabs on the one route: Summary, Capital gains, Income, Parcels, Needs data, Settings, plus a Diagnostics tab; Reports comes with exports.) A financial year picker sits at the top of every page and defaults to the latest completed year.
+One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 builds them as tabs on the one route: Summary, Capital gains, Income, Parcels, Needs data, Settings, plus a Diagnostics tab; Reports comes with exports.) A financial year picker sits at the top of the page and defaults to the latest completed year. It applies to Summary, Capital gains, Income and Tax statements (which has a "Show all years" switch to spot years with no statement); it is hidden on Parcels, Needs data, Settings and Diagnostics, where a year means nothing.
 
 ### Taxpayers and filters
 

@@ -123,7 +123,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   ))}
                 </select>
               )}
-              {years.length > 0 && (
+              {/* The year applies to Summary, Capital gains, Income and Tax statements only. */}
+              {years.length > 0 && !YEARLESS_TABS.has(tab) && (
             <select
               aria-label="Financial year"
               className="border-input bg-background h-9 rounded-md border px-3 text-sm"
@@ -255,7 +256,12 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   adapter={adapter}
                   onRefresh={refresh}
                   postDirectly={data.settings.coreActivityStatus === 'posted'}
-                  result={data.result} accounts={data.portfolio.accounts} include={shown} onOpen={setStatementTarget} />
+                  result={data.result}
+                  accounts={data.portfolio.accounts}
+                  include={shown}
+                  fy={fy}
+                  onOpen={setStatementTarget}
+                />
               </TabsContent>
               <TabsContent value="parcels" className="space-y-3">
                 {filters}
@@ -559,6 +565,9 @@ const DIVIDEND_CODES = new Set<IssueCode>([
   'tax_field_inferred',
   'annotation_stale',
 ]);
+
+/** Tabs where the year picker means nothing, so it is hidden. */
+const YEARLESS_TABS = new Set(['parcels', 'inbox', 'settings', 'diagnostics']);
 
 /** Codes fixed in the statement form. */
 const STATEMENT_CODES = new Set<IssueCode>(['trust_statement_missing', 'statement_does_not_add_up', 'statement_payments_changed']);
