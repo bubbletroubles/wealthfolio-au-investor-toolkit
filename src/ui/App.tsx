@@ -43,7 +43,7 @@ import { DISCLAIMER_VERSION, DisclaimerBanner, formatUnits, Money, StatusChip } 
 import { AmitDraftButton } from './AmitDraftButton';
 import { DividendSheet } from './DividendSheet';
 import { FirstRunDialog } from './FirstRunDialog';
-import { isFiltered, matchesFilter, NO_FILTER, RegisterFilters, type RegisterFilter } from './filters';
+import { isFiltered, matchesFilter, NO_FILTER, RegisterFilters, type RegisterFilter, type YearScope } from './filters';
 import { SettingsTab } from './SettingsTab';
 import { StatementEditor } from './StatementEditor';
 import { StatementsTab, type StatementTarget } from './StatementsTab';
@@ -60,6 +60,9 @@ export function App({ adapter }: { adapter: DataAdapter }) {
 
   const [selectedTaxpayer, setSelectedTaxpayer] = useState<string | null>(null);
   const [filter, setFilter] = useState<RegisterFilter>(NO_FILTER);
+  // Years filter: Tax statements default to the header year, Needs data to all years.
+  const [statementYears, setStatementYears] = useState<YearScope>('one');
+  const [inboxYears, setInboxYears] = useState<YearScope>('all');
 
   // One tax return per taxpayer (design spec, "Taxpayers and filters").
   const taxpayers = data?.settings.taxpayers ?? [];
@@ -97,7 +100,22 @@ export function App({ adapter }: { adapter: DataAdapter }) {
     const accountId = i.accountId ?? (i.activityId ? byActivity.get(i.activityId)?.accountId : undefined);
     return accountId == null || taxpayerAccountIds.has(accountId);
   });
-  const filters = <RegisterFilters value={filter} onChange={setFilter} accounts={taxpayerAccounts} holdings={holdings} />;
+  const filterBar = (extra: { yearScope?: YearScope; onYearScope?: (s: YearScope) => void; yearText?: string } = {}) => (
+    <RegisterFilters value={filter} onChange={setFilter} accounts={taxpayerAccounts} holdings={holdings} fy={fy} {...extra} />
+  );
+  // Needs data, narrowed by the filter bar. An item with no account, holding or year shows whatever is chosen.
+  const inboxIssues = issues.filter((i) => {
+    const a = i.activityId ? byActivity.get(i.activityId) : undefined;
+    const accountId = i.accountId ?? a?.accountId;
+    const assetId = i.assetId ?? a?.assetId;
+    if (filter.accountId && accountId != null && accountId !== filter.accountId) return false;
+    if (filter.assetId && assetId != null && assetId !== filter.assetId) return false;
+    if (inboxYears === 'one' && fy != null) {
+      const itemFy = i.fy ?? (a ? fyOf(a.date, fyStart) : undefined);
+      if (itemFy != null && itemFy !== fy) return false;
+    }
+    return true;
+  });
   const needsAck = data != null && (data.ack == null || data.ack.textVersion < DISCLAIMER_VERSION);
   const editingActivity = editing ? data?.portfolio.activities.find((a) => a.id === editing) : undefined;
 
@@ -226,7 +244,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 {yearResults.length === 0 ? <Empty /> : yearResults.map((y) => <Summary key={y.taxpayer.id} year={y} />)}
               </TabsContent>
               <TabsContent value="cgt" className="space-y-3">
-                {filters}
+                {filterBar()}
                 {yearResults.length === 0 ? (
                   <Empty />
                 ) : (
@@ -241,7 +259,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 )}
               </TabsContent>
               <TabsContent value="income" className="space-y-3">
-                {filters}
+                {filterBar()}
                 {yearResults.length === 0 ? (
                   <Empty />
                 ) : (
@@ -251,7 +269,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 )}
               </TabsContent>
               <TabsContent value="statements" className="space-y-3">
-                {filters}
+                {filterBar({ yearScope: statementYears, onYearScope: setStatementYears })}
                 <StatementsTab
                   adapter={adapter}
                   onRefresh={refresh}
@@ -260,16 +278,18 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   accounts={data.portfolio.accounts}
                   include={shown}
                   fy={fy}
+                  allYears={statementYears === 'all'}
                   onOpen={setStatementTarget}
                 />
               </TabsContent>
               <TabsContent value="parcels" className="space-y-3">
-                {filters}
+                {filterBar({ yearText: 'what you hold now' })}
                 <Parcels parcels={data.result.parcels.filter((p) => p.units > 1e-9 && shown(p.accountId, p.assetId))} />
               </TabsContent>
-              <TabsContent value="inbox">
+              <TabsContent value="inbox" className="space-y-3">
+                {filterBar({ yearScope: inboxYears, onYearScope: setInboxYears })}
                 <Inbox
-                  issues={issues}
+                  issues={inboxIssues}
                   activities={data.portfolio.activities}
                   statements={data.result.statements}
                   accounts={data.portfolio.accounts}

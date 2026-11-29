@@ -353,7 +353,7 @@ describe('backup export', () => {
 });
 
 describe('year picker on Tax statements', () => {
-  it('shows only the chosen year, with a switch for all years; hidden where a year means nothing', async () => {
+  it('shows only the chosen year, with All years in the filter bar; header year hidden where a year means nothing', async () => {
     const store = new AnnotationStore(new MemoryStore());
     await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
     await store.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
@@ -379,9 +379,13 @@ describe('year picker on Tax statements', () => {
     );
     fireEvent.click(await screen.findByRole('tab', { name: 'Tax statements' }));
     expect(await screen.findAllByRole('button', { name: 'Enter statement' })).toHaveLength(1); // FY 2025/26 only
-    fireEvent.click(screen.getByRole('button', { name: 'Show all years' }));
+    expect(screen.getByText('Showing FY 2025/26 · all accounts · all holdings')).toBeTruthy(); // filter bar shows even with one account
+    fireEvent.change(screen.getByLabelText('Years'), { target: { value: 'all' } });
     expect(await screen.findAllByRole('button', { name: 'Enter statement' })).toHaveLength(2);
     fireEvent.click(screen.getByRole('tab', { name: 'Parcels' }));
     expect(screen.queryByLabelText('Financial year')).toBeNull();
+    // Needs data lists every year by default.
+    fireEvent.click(screen.getByRole('tab', { name: /Needs data/ }));
+    expect((await screen.findAllByLabelText('Years')).some((el) => (el as HTMLSelectElement).value === 'all')).toBe(true);
   });
 });

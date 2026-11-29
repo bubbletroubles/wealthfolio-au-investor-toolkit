@@ -1,6 +1,5 @@
 import type { Account } from '@wealthfolio/addon-sdk';
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
-import { useState } from 'react';
 import { fyLabel, type ComputeResult, type StatementResult } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { AmitDraftButton } from './AmitDraftButton';
@@ -60,10 +59,13 @@ export function StatementsTab({
   accounts,
   include,
   fy,
+  allYears,
   onOpen,
 }: {
-  /** Year chosen at the top of the page; rows show only that year unless "Show all years" is on. */
+  /** Year chosen at the top of the page; rows show only that year unless allYears. */
   fy: number | null;
+  /** Filter bar's Years set to "All years". */
+  allYears: boolean;
   adapter: DataAdapter;
   onRefresh: () => void;
   /** Settings → Adding to Wealthfolio is "straight in". */
@@ -101,7 +103,6 @@ export function StatementsTab({
     row(group(s.accountId, s.assetId, symbol), s.fy).statement = st;
   }
 
-  const [allYears, setAllYears] = useState(false);
   const visibleRows = (g: { rows: Map<number, Row> }) =>
     [...g.rows.values()].filter((r) => allYears || fy == null || r.fy === fy).sort((a, b) => b.fy - a.fy);
 
@@ -120,12 +121,6 @@ export function StatementsTab({
         ETFs and managed funds send an annual tax statement (AMMA) each year, usually in July or August. Enter it here: trust
         income, capital gains and offsets come from it, not from the payments.
       </p>
-      <div className="flex items-center gap-2">
-        <Button variant="outline" size="sm" onClick={() => setAllYears((v) => !v)}>
-          {allYears ? (fy != null ? `Show ${fyLabel(fy)} only` : 'Show one year') : 'Show all years'}
-        </Button>
-        {!allYears && fy != null && <span className="text-muted-foreground text-sm">Showing {fyLabel(fy)}</span>}
-      </div>
       {[...groups.values()].every((g) => visibleRows(g).length === 0) && (
         <p className="text-muted-foreground p-6 text-sm">No ETF or trust payments in this year.</p>
       )}
