@@ -5,6 +5,9 @@ import {
   attributeFy,
   checkStatement,
   discountStyleFrom,
+  looksTransposed,
+  suspectFields,
+  type StatementField,
   fyLabel,
   statementKey,
   suggestPayments,
@@ -32,10 +35,24 @@ function scrollToTop(el: HTMLElement | null) {
 }
 
 /** One statement line: the label or wording on the left, the amount on the right (as printed). */
-function Line({ id, code, text, help, children }: { id: string; code?: string; text: string; help?: string; children: ReactNode }) {
+function Line({
+  id,
+  code,
+  text,
+  help,
+  invalid,
+  children,
+}: {
+  id: string;
+  code?: string;
+  text: string;
+  help?: string;
+  invalid?: boolean;
+  children: ReactNode;
+}) {
   return (
     <div className="flex items-center justify-between gap-4 border-b py-2 last:border-b-0">
-      <label htmlFor={id} className="flex-1 text-sm">
+      <label htmlFor={id} className={invalid ? 'text-destructive flex-1 text-sm' : 'flex-1 text-sm'}>
         {code && <span className="mr-2 inline-block w-9 font-mono font-medium">{code}</span>}
         {text}
         {help && <span className="text-muted-foreground block text-xs">{help}</span>}
@@ -89,6 +106,7 @@ export function StatementEditor(props: Props) {
     nonResidentWithheld: amountText(s?.cash.nonResidentWithheld),
     net: amountText(s?.cash.net),
     nane: amountText(s?.nane),
+    attributionTotal: amountText(s?.attributionTotal),
     excess: amountText(s?.amit.excess),
     shortfall: amountText(s?.amit.shortfall),
   }));
@@ -144,6 +162,7 @@ export function StatementEditor(props: Props) {
       },
       cash: pick('gross', 'tfnWithheld', 'nonResidentWithheld', 'net'),
       ...(n('nane') != null && { nane: n('nane') }),
+      ...(n('attributionTotal') != null && { attributionTotal: n('attributionTotal') }),
       amit: pick('excess', 'shortfall'),
       payments: selectedPayments.map((a) => ({ activityId: a.id, fingerprint: activityFingerprint(a) })),
     };
@@ -152,6 +171,8 @@ export function StatementEditor(props: Props) {
 
   const checks = useMemo(() => checkStatement(draft, selectedPayments), [draft, selectedPayments]);
   const allOk = checks.length > 0 && checks.every((c) => c.ok);
+  const suspects = useMemo(() => suspectFields(checks), [checks]);
+  const suspect = (k: string) => hasFigures && suspects.has(k as StatementField);
   const hasFigures = Object.keys(draft.labels).length > 0;
 
   const [saving, setSaving] = useState(false);
@@ -198,14 +219,16 @@ export function StatementEditor(props: Props) {
     <Input
       id={`au-st-${k}`}
       inputMode="decimal"
+      autoComplete="off"
       placeholder="0.00"
-      className="text-right tabular-nums"
+      aria-invalid={suspect(k) || undefined}
+      className={suspect(k) ? 'border-destructive text-right tabular-nums' : 'text-right tabular-nums'}
       value={amounts[k] ?? ''}
       onChange={set(k)}
     />
   );
   const money = (k: string, text: string, help?: string) => (
-    <Line id={`au-st-${k}`} text={text} help={help}>
+    <Line id={`au-st-${k}`} text={text} help={help} invalid={suspect(k)}>
       {amountInput(k)}
     </Line>
   );
@@ -245,7 +268,7 @@ export function StatementEditor(props: Props) {
             </CardHeader>
             <CardContent>
               {PART_A.map((p) => (
-                <Line key={p.label} id={`au-st-${p.label}`} code={p.label} text={p.text}>
+                <Line key={p.label} id={`au-st-${p.label}`} code={p.label} text={p.text} invalid={suspect(p.label)}>
                   {amountInput(p.label)}
                 </Line>
               ))}
@@ -270,8 +293,9 @@ export function StatementEditor(props: Props) {
               <CardTitle className="text-base">Part B: cash and cost base</CardTitle>
             </CardHeader>
             <CardContent>
-              {money('gross', 'Gross amount (Cash Distribution column)')}
               {money('nane', 'Non-assessable non-exempt amount')}
+              {money('gross', 'Gross Amount – Cash Distribution column')}
+              {money('attributionTotal', 'Gross Amount – Attribution column', 'Optional. Helps find a mistyped figure if the checks don’t add up.')}
               {money('excess', 'AMIT cost base net amount – excess', 'Reduces the cost base.')}
               {money('shortfall', 'AMIT cost base net amount – shortfall', 'Increases the cost base.')}
               {money('tfnWithheld', 'Less TFN amounts withheld')}
@@ -341,11 +365,16 @@ export function StatementEditor(props: Props) {
                     {!c.ok && (
                       <>
                         {' '}
-                        — expected <Money value={c.expected} />, got <Money value={c.actual} />
+                        — expected <Money value={c.expected} />, got <Money value={c.actual} /> (off by{' '}
+                        <Money value={Math.abs(c.expected - c.actual)} />)
+                        {looksTransposed(c.expected - c.actual) && ': a difference that divides by 9 often means two digits were swapped'}
                       </>
                     )}
                   </p>
                 ))}
+              {hasFigures && suspects.size > 0 && (
+                <p className="text-destructive text-xs">Check the figures marked in red against the statement.</p>
+              )}
               {hasFigures && !allOk && checks.length > 0 && (
                 <p className="text-xs">You can still save; the statement stays Needs review until the figures add up.</p>
               )}

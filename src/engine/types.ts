@@ -137,6 +137,8 @@ export interface DistributionAnnotation extends SavedBase {
   cash: { gross?: number; tfnWithheld?: number; nonResidentWithheld?: number; net?: number };
   /** Non-assessable non-exempt amount. */
   nane?: number;
+  /** Part B "Gross Amount" row, Attribution column: 13U + 13C + 18H + 20E + NANE. Optional; narrows down a failed check. */
+  attributionTotal?: number;
   /** AMIT cost base net amount (s 104-107B); kept separate, never netted. */
   amit: { excess?: number; shortfall?: number };
   /** The Wealthfolio payments this statement covers, with their fingerprints at save time. */

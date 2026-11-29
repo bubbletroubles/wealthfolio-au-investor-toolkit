@@ -391,6 +391,9 @@ How discounted gains are shown is not asked: a gross-up amount means they are pr
 - 18A = discounted gains after the discount + other method; 18H = discounted gains grossed up + other method.
 - AMIT cost base net amount (ITAA 1997 s 104-107B): shortfall − excess = (13U + 13C + 18H + 20E + NANE) − 13Q − 20O − gross cash. (13C and 20E already include their offsets.)
 - Net cash = the linked Wealthfolio payments.
+- Optional: Part B Gross Amount, Attribution column = 13U + 13C + 18H + 20E + NANE.
+
+When a check fails, the figures it uses that no passing check also uses are marked in red (if none, all its figures), with the difference; a difference divisible by 9 cents is flagged as likely swapped digits. Amount fields have browser autofill turned off.
 
 In the year's results: 13U, 13C, 13Q, 13R, 13A, 20E, 20M and 20O are summed from the statements (lines shown only when the taxpayer has trust holdings); trust capital gains enter the s 102-5 method statement grossed up (discounted gains discountable, other-method not), so the taxpayer's own losses and discount apply to them; 13Q counts toward the $5,000 small shareholder threshold. Trust payments in a year with no statement raise one "statement not entered" item per account, holding and year, and keep the trust labels Needs review. A linked payment edited or deleted in Wealthfolio flags the statement. While a statement's AMIT excess or shortfall has no matching `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activity in Wealthfolio (same account and holding, same amount, dated in or after the year), sales of that holding after the year stay Needs review; drafting those activities is the next step and needs `activities.create`.
 

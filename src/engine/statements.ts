@@ -5,12 +5,28 @@ import type { GainItem } from './cgt';
 import { attributeFy } from './income';
 import { roundCents } from './money';
 import { SUBTYPE_NOTIONAL_DISTRIBUTION, SUBTYPE_RETURN_OF_CAPITAL } from './parcels';
-import type { DistributionAnnotation, DividendAnnotation, Status, TaxActivity } from './types';
+import type { DistributionAnnotation, DividendAnnotation, StatementLabel, Status, TaxActivity } from './types';
 
 /** Statements round each line to the cent; allow a few cents across sums. */
 const TOLERANCE = 0.05;
 
-export type StatementCheckId = 'net_cash' | 'net_capital_gain' | 'total_capital_gains' | 'amit_balance' | 'payments';
+export type StatementCheckId = 'net_cash' | 'net_capital_gain' | 'total_capital_gains' | 'attribution_total' | 'amit_balance' | 'payments';
+
+/** A figure typed from the statement (Part A labels plus the Part B fields), or the ticked payments. */
+export type StatementField =
+  | StatementLabel
+  | 'discounted'
+  | 'otherMethod'
+  | 'amitGrossUp'
+  | 'gross'
+  | 'attributionTotal'
+  | 'tfnWithheld'
+  | 'nonResidentWithheld'
+  | 'net'
+  | 'nane'
+  | 'excess'
+  | 'shortfall'
+  | 'payments';
 
 export interface StatementCheck {
   id: StatementCheckId;
@@ -20,6 +36,8 @@ export interface StatementCheck {
   /** What the statement (or Wealthfolio) shows. */
   actual: number;
   ok: boolean;
+  /** The figures the check uses. */
+  fields: StatementField[];
 }
 
 const v = (n: number | undefined) => n ?? 0;
@@ -49,44 +67,82 @@ export function grossedUpDiscounted(s: DistributionAnnotation): number {
  */
 export function checkStatement(s: DistributionAnnotation, payments: TaxActivity[]): StatementCheck[] {
   const checks: StatementCheck[] = [];
-  const add = (id: StatementCheckId, label: string, expected: number, actual: number) =>
+  const { cash, labels, capitalGains: cg } = s;
+  const add = (id: StatementCheckId, label: string, expected: number, actual: number, fields: StatementField[]) =>
     checks.push({
       id,
       label,
       expected: roundCents(expected),
       actual: roundCents(actual),
       ok: Math.abs(expected - actual) <= TOLERANCE,
+      fields,
     });
-  const { cash, labels, capitalGains: cg } = s;
+  const gainFields: StatementField[] = ['discounted', 'otherMethod', ...(cg.discountedShownAs === 'post_discount' ? (['amitGrossUp'] as const) : [])];
+  const attributedFields: StatementField[] = ['13U', '13C', '18H', '20E', 'nane'];
 
   if (cash.gross != null && cash.net != null) {
-    add('net_cash', 'Net cash = gross cash − TFN − non-resident withholding', cash.gross - v(cash.tfnWithheld) - v(cash.nonResidentWithheld), cash.net);
+    add('net_cash', 'Net cash = gross cash − TFN − non-resident withholding', cash.gross - v(cash.tfnWithheld) - v(cash.nonResidentWithheld), cash.net, [
+      'gross',
+      'tfnWithheld',
+      'nonResidentWithheld',
+      'net',
+    ]);
   }
 
   if (cg.discounted != null || cg.otherMethod != null) {
     const discountedAfter = cg.discountedShownAs === 'post_discount' ? v(cg.discounted) : v(cg.discounted) / 2;
-    if (labels['18A'] != null) add('net_capital_gain', '18A = discounted gains (after discount) + other method gains', discountedAfter + v(cg.otherMethod), labels['18A']);
-    if (labels['18H'] != null) add('total_capital_gains', '18H = discounted gains grossed up + other method gains', grossedUpDiscounted(s) + v(cg.otherMethod), labels['18H']);
+    if (labels['18A'] != null) add('net_capital_gain', '18A = discounted gains (after discount) + other method gains', discountedAfter + v(cg.otherMethod), labels['18A'], [...gainFields, '18A']);
+    if (labels['18H'] != null) add('total_capital_gains', '18H = discounted gains grossed up + other method gains', grossedUpDiscounted(s) + v(cg.otherMethod), labels['18H'], [...gainFields, '18H']);
   }
 
   // AMIT cost base net amount (ITAA 1997 s 104-107B): the excess of what was paid
   // (cash plus tax offsets) over what was attributed lowers the cost base, a
   // shortfall raises it. Rearranged: shortfall − excess = attributed − offsets − cash.
+  const attributed = v(labels['13U']) + v(labels['13C']) + v(labels['18H']) + v(labels['20E']) + v(s.nane);
+  if (s.attributionTotal != null) {
+    add('attribution_total', 'Attribution total = 13U + 13C + 18H + 20E + non-assessable non-exempt', attributed, s.attributionTotal, [
+      ...attributedFields,
+      'attributionTotal',
+    ]);
+  }
   if (cash.gross != null && (s.amit.excess != null || s.amit.shortfall != null)) {
-    const attributed = v(labels['13U']) + v(labels['13C']) + v(labels['18H']) + v(labels['20E']) + v(s.nane);
     add(
       'amit_balance',
       'AMIT shortfall − excess = attributed income − franking and foreign tax offsets − gross cash',
       attributed - v(labels['13Q']) - v(labels['20O']) - cash.gross,
       v(s.amit.shortfall) - v(s.amit.excess),
+      [...attributedFields, '13Q', '20O', 'gross', 'excess', 'shortfall'],
     );
   }
 
   if (cash.net != null) {
     const received = payments.reduce((t, p) => t + Math.abs(p.amount ?? 0), 0);
-    add('payments', 'Net cash = payments recorded in Wealthfolio', cash.net, received);
+    add('payments', 'Net cash = payments recorded in Wealthfolio', cash.net, received, ['net', 'payments']);
   }
   return checks;
+}
+
+/**
+ * Figures to look at when checks fail: those used by a failing check and by no
+ * passing one (a figure that makes another check add up is probably right). If
+ * every such figure is also in a passing check, all the failing checks' figures.
+ */
+export function suspectFields(checks: StatementCheck[]): Set<StatementField> {
+  const failing = checks.filter((c) => !c.ok);
+  if (failing.length === 0) return new Set();
+  const trusted = new Set(checks.filter((c) => c.ok).flatMap((c) => c.fields));
+  const all = failing.flatMap((c) => c.fields);
+  const narrowed = all.filter((f) => !trusted.has(f));
+  return new Set(narrowed.length > 0 ? narrowed : all);
+}
+
+/**
+ * A difference that divides by 9 (in cents) is the classic sign of two digits
+ * swapped when copying, e.g. 18.31 typed as 18.13 is off by 0.18.
+ */
+export function looksTransposed(difference: number): boolean {
+  const cents = Math.round(Math.abs(difference) * 100);
+  return cents > 0 && cents % 9 === 0;
 }
 
 /** Saved status, downgraded to Needs review when any check fails. */

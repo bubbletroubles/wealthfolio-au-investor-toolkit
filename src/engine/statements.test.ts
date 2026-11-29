@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
-import { checkStatement, discountStyleFrom, grossedUpDiscounted, statementStatus, suggestPayments } from './statements';
+import { checkStatement, discountStyleFrom, grossedUpDiscounted, looksTransposed, suspectFields, statementStatus, suggestPayments } from './statements';
 import { act, buy, sell } from './test-helpers';
 import type { AssetDefaults, DistributionAnnotation, TaxActivity } from './types';
 
@@ -124,6 +124,50 @@ describe('AMMA statements in the tax year', () => {
     });
     expect(r.statements[0]!.status).toBe('needs_review');
     expect(r.issues.map((i) => i.code)).toContain('statement_payments_changed');
+  });
+});
+
+describe('suspectFields: which figures to highlight when a check fails', () => {
+  // Synthetic statement that adds up: attributed 13U 50 + 13C 70 + 18H 70 + 20E 40 + NANE 5 = 235;
+  // offsets 13Q 21 + 20O 4; gross cash 200; shortfall = 235 − 25 − 200 = 10.
+  const base = {
+    kind: 'distribution',
+    accountId: 'acc',
+    assetId: 'A',
+    fy: 2026,
+    status: 'confirmed',
+    updatedAt: '',
+    labels: { '13U': 50, '13C': 70, '13Q': 21, '18A': 40, '18H': 70, '20E': 40, '20M': 40, '20O': 4 },
+    capitalGains: { discounted: 30, otherMethod: 10, amitGrossUp: 30, discountedShownAs: 'post_discount' },
+    cash: { gross: 200, net: 200 },
+    nane: 5,
+    amit: { shortfall: 10 },
+    payments: [],
+  } satisfies DistributionAnnotation;
+
+  it('nothing to highlight when every check passes', () => {
+    expect(suspectFields(checkStatement(base, []).filter((c) => c.id !== 'payments'))).toEqual(new Set());
+  });
+
+  it('a mistyped 13Q (s 104-107B balance off) is narrowed to the figures no passing check vouches for', () => {
+    const s = { ...base, labels: { ...base.labels, '13Q': 12 } };
+    const checks = checkStatement(s, []).filter((c) => c.id !== 'payments');
+    const suspects = suspectFields(checks);
+    expect(suspects.has('13Q')).toBe(true);
+    expect(suspects.has('18H')).toBe(false); // vouched for by the 18H check
+    expect(suspects.has('gross')).toBe(false); // vouched for by the net cash check
+  });
+
+  it('the attribution total narrows it further to the offsets and cost base figures', () => {
+    const s = { ...base, attributionTotal: 235, labels: { ...base.labels, '13Q': 12 } };
+    const suspects = suspectFields(checkStatement(s, []).filter((c) => c.id !== 'payments'));
+    expect([...suspects].sort()).toEqual(['13Q', '20O', 'excess', 'shortfall']);
+  });
+
+  it('a difference divisible by 9 cents looks like swapped digits', () => {
+    expect(looksTransposed(0.18)).toBe(true);
+    expect(looksTransposed(0.1)).toBe(false);
+    expect(looksTransposed(0)).toBe(false);
   });
 });
 

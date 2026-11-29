@@ -51,6 +51,30 @@ describe('Statement editor navigation', () => {
     expect(screen.getByRole('tab', { name: 'Tax statements' }).getAttribute('aria-selected')).toBe('true');
   });
 
+  it('a mistyped figure is marked in red (s 104-107B balance check fails)', async () => {
+    await renderApp();
+    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    // Synthetic statement that adds up with 13Q = 21; typed as 12.
+    type(/^13U/, '50');
+    type(/^13C/, '70');
+    type(/^13Q/, '12');
+    type(/^18A/, '40');
+    type(/^18H/, '70');
+    type(/^20E/, '40');
+    type(/^20O/, '4');
+    type(/^Discounted capital gains/, '30');
+    type(/^Capital gains – other method/, '10');
+    type(/^AMIT CGT gross up amount/, '30');
+    type(/^Non-assessable non-exempt amount/, '5');
+    type(/Cash Distribution column/, '200');
+    type(/Attribution column/, '235');
+    type(/shortfall/, '10');
+    type(/^Net Cash Distribution/, '200');
+    expect(screen.getByLabelText(/^13Q/).getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByLabelText(/^18H/).getAttribute('aria-invalid')).toBeNull();
+    expect(screen.getByText(/two digits were swapped/)).toBeTruthy();
+  });
+
   it('Save goes back to the Tax statements tab', async () => {
     await renderApp();
     fireEvent.change(screen.getByLabelText(/13U/), { target: { value: '5' } });
