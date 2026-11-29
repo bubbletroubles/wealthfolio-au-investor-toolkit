@@ -270,7 +270,13 @@ export function DividendSheet(props: Props) {
                 <Field
                   label={`Wealthfolio shows $${taxTaken.toFixed(2)} taken out of this payment as tax. What was it?`}
                   htmlFor="au-tax-taken"
-                  help={taxMeans ? undefined : `If you don’t say, it’s treated as: ${nameOf(TAX_TAKEN_OPTIONS, guess)} (Estimated).`}
+                  help={
+                    taxMeans ? undefined : (
+                      <>
+                        If you don’t say, it’s treated as: {nameOf(TAX_TAKEN_OPTIONS, guess)} <StatusChip status="estimated" />
+                      </>
+                    )
+                  }
                 >
                   <NativeSelect id="au-tax-taken" value={taxMeans} onChange={setTaxMeans} options={TAX_TAKEN_OPTIONS} placeholder="Choose…" />
                 </Field>

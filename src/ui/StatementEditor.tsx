@@ -19,7 +19,7 @@ import {
   type TaxActivity,
 } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
-import { Money } from './bits';
+import { Money, StatusChip } from './bits';
 import { amountText, Field, NativeSelect, parseAmount } from './forms';
 
 /** Scroll the nearest scrolling ancestor (overflow auto/scroll only) back to the top. */
@@ -376,7 +376,9 @@ export function StatementEditor(props: Props) {
                 <p className="text-destructive text-xs">Check the figures marked in red against the statement.</p>
               )}
               {hasFigures && !allOk && checks.length > 0 && (
-                <p className="text-xs">You can still save; the statement stays Needs review until the figures add up.</p>
+                <p className="text-xs">
+                  You can still save; the statement stays <StatusChip status="needs_review" /> until the figures add up.
+                </p>
               )}
             </CardContent>
           </Card>

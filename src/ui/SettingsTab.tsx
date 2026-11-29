@@ -31,7 +31,7 @@ import {
 } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import type { Acknowledgement } from '../store/annotations';
-import { DISCLAIMER_PARAGRAPHS, Money } from './bits';
+import { DISCLAIMER_PARAGRAPHS, Money, StatusChip } from './bits';
 import { Field, NativeSelect, parseAmount } from './forms';
 import { ISSUER_OPTIONS, REGISTRY_OPTIONS, STRUCTURE_OPTIONS } from './options';
 
@@ -172,7 +172,7 @@ function HoldingsCard({ adapter, activities, assetDefaults, onSaved }: Props) {
         <CardTitle className="text-base">Holdings</CardTitle>
         <CardDescription>
           Defaults for every payment from a holding. Details entered on a single dividend override them. Payments that use a
-          default franking % are Estimated until you enter the payment advice.
+          default franking % are <StatusChip status="estimated" /> until you enter the payment advice.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -357,7 +357,7 @@ function RelatedPaymentsCard({ adapter, settings, years, onSaved }: Props) {
         <CardTitle className="text-base">Related payments</CardTitle>
         <CardDescription>
           A related payment passes a dividend's benefit to someone else, for example under a derivative or an arrangement to
-          pay it on. Most people make none. Until you declare a year, its franking credits stay Needs review.
+          pay it on. Most people make none. Until you declare a year, its franking credits stay <StatusChip status="needs_review" />.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
