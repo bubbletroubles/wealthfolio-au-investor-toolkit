@@ -299,3 +299,67 @@ describe('backup validation of nested fields', () => {
     expect((await store.loadAssetDefaults()).length).toBe(1);
   });
 });
+
+describe('replacing a transfer’s opening parcels (design spec, "Onboarding existing holdings")', () => {
+  const op = (parcelId: string, activityId = 'tin') => ({
+    kind: 'opening_parcel' as const,
+    activityId,
+    fingerprint: 'fp',
+    parcelId,
+    acquired: '2020-01-01',
+    units: 10,
+    costBaseAud: 100,
+    status: 'confirmed' as const,
+    updatedAt: '2026-01-01T00:00:00Z',
+  });
+
+  it('leaves exactly the submitted parcels, removing any left by an earlier failed save', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    // A, B and C were saved one by one before a save failed; the retry submits only A.
+    for (const id of ['op_tin_1', 'op_tin_2', 'op_tin_3']) await store.save(op(id), 2026);
+    await store.save(op('op_other_1', 'other'), 2026);
+    await store.replaceOpeningParcels('tin', [op('op_tin_1')], 2026);
+    const ids = (await store.loadAll()).filter((a) => a.kind === 'opening_parcel').map((a) => (a as { parcelId: string }).parcelId).sort();
+    expect(ids).toEqual(['op_other_1', 'op_tin_1']);
+  });
+
+  it('also removes copies in another year’s shard', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.save(op('op_tin_1'), 2025);
+    await store.replaceOpeningParcels('tin', [op('op_tin_2')], 2026);
+    const ids = (await store.loadAll()).filter((a) => a.kind === 'opening_parcel').map((a) => (a as { parcelId: string }).parcelId);
+    expect(ids).toEqual(['op_tin_2']);
+  });
+});
+
+describe('replacing opening parcels when a write fails', () => {
+  it('old copies elsewhere go first, so a failed save never leaves old and new parcels together', async () => {
+    class FailingStore extends MemoryStore {
+      failKey: string | null = null;
+      override async set(key: string, value: string) {
+        if (key === this.failKey) throw new Error('disk full');
+        return super.set(key, value);
+      }
+    }
+    const kv = new FailingStore();
+    const store = new AnnotationStore(kv);
+    const op = (parcelId: string) => ({
+      kind: 'opening_parcel' as const,
+      activityId: 'tin',
+      fingerprint: 'fp',
+      parcelId,
+      acquired: '2020-01-01',
+      units: 10,
+      costBaseAud: 100,
+      status: 'confirmed' as const,
+      updatedAt: '2026-01-01T00:00:00Z',
+    });
+    // The old set is in FY2025; the transfer now dates in FY2026, whose write fails.
+    await store.save(op('op_tin_1'), 2025);
+    await store.save(op('op_tin_2'), 2025);
+    kv.failKey = KEYS.shard(2026);
+    await expect(store.replaceOpeningParcels('tin', [op('op_tin_1')], 2026)).rejects.toThrow('disk full');
+    const left = (await store.loadAll()).filter((a) => a.kind === 'opening_parcel').map((a) => (a as { parcelId: string }).parcelId);
+    expect(left).not.toContain('op_tin_2');
+  });
+});

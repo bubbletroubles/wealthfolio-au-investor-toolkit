@@ -2,9 +2,10 @@
 // 2026, "Holding period rule"). Synthetic fixtures, plus the ATO's worked examples.
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
+import { activityFingerprint } from './fingerprint';
 import { holdingPeriodTest, qualifyingDays } from './holding-period';
 import { act, buy, divAnn, sell } from './test-helpers';
-import type { OpeningParcel, Settings } from './types';
+import type { DistributionAnnotation, OpeningParcel, Settings } from './types';
 
 const settings = (extra: Partial<Settings> = {}): Settings => ({
   schemaVersion: 1,
@@ -289,5 +290,174 @@ describe('holding period test across taxpayers (You and your shares 2026, "Holdi
     const me = r.years.find((y) => y.fy === 2026 && y.taxpayer.id === 'me')!;
     expect(me.labels.find((l) => l.label === '11U')!.amountAud).toBe(0);
     expect(me.income[0]!.holdingPeriod?.outcome).toBe('fail');
+  });
+});
+
+describe('last in, first out across the taxpayer’s accounts (ATO, "Last in first out method for the holding period requirement")', () => {
+  it('a sale from one account takes the newest units held in any account', () => {
+    // Account A: 100 bought in January. Account B: 100 bought 1 June. Ex-date 2 June; A sells
+    // 100 on 5 June. The newest units (B's) are taken as sold: they fail; A's pass.
+    const r = holdingPeriodTest({
+      activities: [buy('2026-01-02', 100, 10, { accountId: 'accA' }), buy('2026-06-01', 100, 10, { accountId: 'accB' }), sell('2026-06-05', 100, 10, { accountId: 'accA' })],
+      accountId: 'accA',
+      assetId: 'VAS',
+      exDate: '2026-06-02',
+      asOf: '2026-11-30',
+    });
+    expect(r).toMatchObject({ outcome: 'partial', unitsAtEx: 200, qualifyingUnits: 100 });
+  });
+
+  it('a split while units are between accounts: the transfer in carries the new count', () => {
+    // 100 old units move, arriving as 200 after a 2:1 split; 100 recent units bought before the
+    // ex-date are sold soon after it (last in, first out): 200 of 300 pass.
+    const r = holdingPeriodTest({
+      activities: [
+        buy('2025-01-02', 100, 10, { accountId: 'acc1' }),
+        act({ type: 'TRANSFER_OUT', date: '2026-03-01', quantity: 100, accountId: 'acc1', sourceGroupId: 'g' }),
+        act({ type: 'TRANSFER_IN', date: '2026-03-05', quantity: 200, accountId: 'acc2', sourceGroupId: 'g' }),
+        buy('2026-03-06', 100, 5, { accountId: 'acc2' }),
+        sell('2026-03-20', 100, 5, { accountId: 'acc2' }),
+      ],
+      accountId: 'acc2',
+      assetId: 'VAS',
+      exDate: '2026-03-10',
+      asOf: '2026-11-30',
+    });
+    expect(r).toMatchObject({ outcome: 'partial', unitsAtEx: 300, qualifyingUnits: 200 });
+  });
+});
+
+describe('who gets the small shareholder exemption, and how sure (former ITAA 1936 s 160APHT)', () => {
+  const share = [{ assetId: 'VAS', structure: 'ordinary_share' as const }];
+
+  it('only individuals: a super fund account gets the 45-day rule even under $5,000 (s 160APHT(1)(a))', () => {
+    const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' });
+    const r = computeTax({
+      activities: [buy('2025-01-10', 100, 10), d],
+      annotations: [divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 })],
+      assetDefaults: share,
+      settings: settings({ taxpayers: [{ id: 'me', name: 'Fund', entity: 'super_member_direct' }] }),
+      asOf: '2026-11-30',
+    });
+    expect(r.years.find((y) => y.fy === 2026)!.labels.find((l) => l.label === '11U')!.status).toBe('needs_review');
+    expect(r.issues.some((i) => i.code === 'ex_date_missing' && i.activityId === 'd1')).toBe(true);
+  });
+
+  it('a credit relying on the exemption is Estimated while a statement in the $5,000 total is in review', () => {
+    const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 7000, id: 'd1' });
+    const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 50, assetId: 'ETF', symbol: 'ETF' });
+    // Net cash doesn't match gross cash less withholding: the statement fails a check.
+    const st: DistributionAnnotation = {
+      kind: 'distribution',
+      accountId: 'acc1',
+      assetId: 'ETF',
+      fy: 2026,
+      status: 'confirmed',
+      updatedAt: '',
+      labels: { '13U': 10, '13Q': 500 },
+      capitalGains: { discountedShownAs: 'grossed_up' },
+      cash: { gross: 100, net: 50 },
+      amit: {},
+      payments: [{ activityId: pay.id, fingerprint: activityFingerprint(pay) }],
+    };
+    const r = computeTax({
+      activities: [d, pay],
+      annotations: [divAnn('d1', { frankedAud: 7000, unfrankedAud: 0, frankingCreditAud: 3000 }), st],
+      assetDefaults: [...share, { assetId: 'ETF', structure: 'etf_amit' }],
+      settings: settings(),
+      asOf: '2026-11-30',
+    });
+    const line = r.years.find((y) => y.fy === 2026)!.income.find((i) => i.activityId === 'd1')!;
+    expect(line.creditStatus).toBe('estimated');
+  });
+
+  it('a 45-day pass that relies on an estimated opening parcel date is Estimated', () => {
+    const tin = act({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 1000, id: 'tin' });
+    const d = act({ type: 'DIVIDEND', date: '2026-03-25', amount: 14000, id: 'd1' });
+    const op: OpeningParcel = {
+      kind: 'opening_parcel',
+      activityId: 'tin',
+      fingerprint: 'fp',
+      parcelId: 'op_tin_1',
+      acquired: '2020-01-01',
+      units: 1000,
+      costBaseAud: 10000,
+      status: 'estimated',
+      updatedAt: '',
+    };
+    const r = computeTax({
+      activities: [tin, d],
+      annotations: [op, divAnn('d1', { frankedAud: 14000, unfrankedAud: 0, frankingCreditAud: 6000, exDate: '2026-03-10' })],
+      assetDefaults: share,
+      settings: settings(),
+      asOf: '2026-11-30',
+    });
+    expect(r.years.find((y) => y.fy === 2026)!.labels.find((l) => l.label === '11U')).toMatchObject({ amountAud: 6000, status: 'estimated' });
+  });
+});
+
+describe('pooled 45-day test keeps each account’s count right (ATO, "Last in first out method")', () => {
+  it('a sale that takes another account’s newer units leaves every account with the units it really holds', () => {
+    // A buys 100 in January, B 100 in March. A sells 50 in April: B's March units are taken
+    // as sold. B then moves 100 to C. The taxpayer holds 150, not 200.
+    const r = holdingPeriodTest({
+      activities: [
+        buy('2026-01-05', 100, 10, { accountId: 'accA' }),
+        buy('2026-03-02', 100, 10, { accountId: 'accB' }),
+        sell('2026-04-01', 50, 10, { accountId: 'accA' }),
+        act({ type: 'TRANSFER_OUT', date: '2026-04-10', quantity: 100, accountId: 'accB', sourceGroupId: 'g' }),
+        act({ type: 'TRANSFER_IN', date: '2026-04-10', quantity: 100, accountId: 'accC', sourceGroupId: 'g' }),
+      ],
+      accountId: 'accA',
+      assetId: 'VAS',
+      exDate: '2026-05-10',
+      asOf: '2026-11-30',
+    });
+    expect(r.unitsAtEx).toBeCloseTo(150, 6);
+  });
+
+  it('opening parcels that don’t add up to the transfer make the result Needs review', () => {
+    const tin = act({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' });
+    const op: OpeningParcel = { kind: 'opening_parcel', activityId: 'tin', fingerprint: 'fp', parcelId: 'op_tin_1', acquired: '2020-01-01', units: 80, costBaseAud: 800, status: 'confirmed', updatedAt: '' };
+    const r = holdingPeriodTest({ activities: [tin], openingParcels: [op], accountId: 'acc1', assetId: 'VAS', exDate: '2026-03-10', asOf: '2026-11-30' });
+    expect(r.acquisitionStatus).toBe('needs_review');
+  });
+
+  it('no units in any account: the message says any of your accounts', () => {
+    const d = act({ type: 'DIVIDEND', date: '2026-03-25', amount: 14000, id: 'd1' });
+    const r = computeTax({
+      activities: [buy('2026-04-01', 100, 10), d],
+      annotations: [divAnn('d1', { frankedAud: 14000, unfrankedAud: 0, frankingCreditAud: 6000, exDate: '2026-03-10' })],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+      settings: settings(),
+      asOf: '2026-11-30',
+    });
+    expect(r.issues.find((i) => i.code === 'holding_period_no_units')!.message).toMatch(/any of your accounts/);
+  });
+
+  it('a statement in review with no franking credits doesn’t make exempt credits Estimated', () => {
+    const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' });
+    const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 50, assetId: 'ETF', symbol: 'ETF' });
+    const st: DistributionAnnotation = {
+      kind: 'distribution',
+      accountId: 'acc1',
+      assetId: 'ETF',
+      fy: 2026,
+      status: 'confirmed',
+      updatedAt: '',
+      labels: { '13U': 10 },
+      capitalGains: { discountedShownAs: 'grossed_up' },
+      cash: { gross: 100, net: 50 },
+      amit: {},
+      payments: [{ activityId: pay.id, fingerprint: activityFingerprint(pay) }],
+    };
+    const r = computeTax({
+      activities: [d, pay],
+      annotations: [divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 }), st],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }, { assetId: 'ETF', structure: 'etf_amit' }],
+      settings: settings(),
+      asOf: '2026-11-30',
+    });
+    expect(r.years.find((y) => y.fy === 2026)!.income.find((i) => i.activityId === 'd1')!.creditStatus).toBe('confirmed');
   });
 });

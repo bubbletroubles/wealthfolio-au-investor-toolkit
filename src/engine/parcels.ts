@@ -122,6 +122,18 @@ function easterSunday(y: number): IsoDate {
   return `${y}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+/**
+ * Calendar days before a record date in which a trade makes the exact ex-date matter.
+ * A judgement, not a rule: the ex-date is one business day before the record date (ASX
+ * T+2 settlement), and the worst calendar cases put it 5 calendar days earlier (a record
+ * date on the Tuesday after Easter has its ex-date on the Thursday before Good Friday;
+ * Christmas and Boxing Day near a weekend, with a substitute holiday, are similar). Seven
+ * covers those with a margin for one unforeseen closure (such as the National Day of
+ * Mourning, 22 September 2022). A trade earlier than this is before any possible
+ * ex-date, so it can't change who was on the register.
+ */
+const EX_DATE_WINDOW_DAYS = 7;
+
 /** Core subtypes that move the cost base (Wealthfolio portfolio-engine-rules R7.4). */
 export const SUBTYPE_RETURN_OF_CAPITAL = 'RETURN_OF_CAPITAL';
 export const SUBTYPE_NOTIONAL_DISTRIBUTION = 'NOTIONAL_DISTRIBUTION';
@@ -363,15 +375,29 @@ export function buildParcels(input: ParcelInput): ParcelResult {
   for (const a of ordered) {
     const w = input.amitWeighting?.get(a.id);
     if (!w || stepOf(a) !== 'cost' || a.type !== 'ADJUSTMENT') continue;
-    // An ex-date entered from the payment advice wins; one worked out may be an estimate.
-    const exDates = w.recordDates?.map((r) => (r.exDate ? { date: r.exDate, certain: true } : exDateForRecordDate(r.recordDate)));
-    const snapshots = exDates ? [...new Set(exDates.map((e) => e.date))].sort() : [addDays(w.fyEnd, 1)];
-    const datesCertain = exDates?.every((e) => e.certain) ?? false;
-    const totals = unitsHeldBefore(
-      ordered.filter((x) => x.accountId === a.accountId && x.assetId === a.assetId),
-      snapshots,
-      sortKey,
+    const holdingActs = ordered.filter((x) => x.accountId === a.accountId && x.assetId === a.assetId);
+    // An ex-date entered from the payment advice wins. One worked out (one business day
+    // before the record date) can be wrong: a substitute holiday, or an exchange closure
+    // no calendar rule knows. It only matters if units changed in the days just before the
+    // record date; with none, every candidate day sees the same units.
+    const changedNear = (recordDate: IsoDate) =>
+      holdingActs.some((x) => {
+        const step = stepOf(x);
+        const d = sortKey(x);
+        return step !== 'cost' && step !== 'split' && d >= addDays(recordDate, -EX_DATE_WINDOW_DAYS) && d <= recordDate;
+      });
+    const exDates = w.recordDates?.map((r) =>
+      r.exDate ? { date: r.exDate, certain: true } : { date: exDateForRecordDate(r.recordDate).date, certain: !changedNear(r.recordDate) },
     );
+    // One snapshot per distribution, even when two share an ex-date: each counts.
+    const snapshots = exDates ? exDates.map((e) => e.date).sort() : [addDays(w.fyEnd, 1)];
+    const datesCertain = exDates?.every((e) => e.certain) ?? false;
+    const totals = unitsHeldBefore(holdingActs, snapshots, sortKey, (x) => {
+      // A paired transfer moves parcels; only an unpaired one is made of opening parcels.
+      if (pairs.has(x.id)) return undefined;
+      const ops = openings.get(x.id);
+      return ops?.length ? ops.reduce((t, op) => t + op.units, 0) : undefined;
+    });
     weighted.push({
       activity: a,
       w,
@@ -408,7 +434,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         activityId: a.id,
         assetId: a.assetId,
         message:
-          'A record date for this AMIT cost base change falls near a possible substitute holiday, so its ex-date is estimated: enter the ex-date from the payment advice to confirm it.',
+          'Units changed in the days before a record date for this AMIT cost base change, so the exact ex-date decides who was on the register: enter the ex-date from the payment advice to confirm it.',
       });
     }
     if (w.yearEstimated) {
@@ -439,12 +465,18 @@ export function buildParcels(input: ParcelInput): ParcelResult {
   const captureHeldAtTransition = () => {
     if (heldAtTransition) return;
     heldAtTransition = [];
-    for (const list of open.values()) {
-      for (const p of list) {
-        if (p.units > 1e-9 && !heldAtTransition.some((h) => h.accountId === p.accountId && h.assetId === p.assetId)) {
-          heldAtTransition.push({ accountId: p.accountId, assetId: p.assetId, symbol: p.symbol });
-        }
+    const held = heldAtTransition;
+    const note = (accountId: string, p: Parcel) => {
+      if (p.units > 1e-9 && !held.some((h) => h.accountId === accountId && h.assetId === p.assetId)) {
+        held.push({ accountId, assetId: p.assetId, symbol: p.symbol });
       }
+    };
+    for (const list of open.values()) for (const p of list) note(p.accountId, p);
+    // On their way to the taxpayer's other account: listed under the account they arrive in.
+    for (const [outId, moving] of inTransit) {
+      const inId = pairs.get(outId)?.inId;
+      const to = activities.find((x) => x.id === inId)?.accountId;
+      for (const p of moving) note(to ?? p.accountId, p);
     }
   };
 
@@ -581,7 +613,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
               continue;
             }
             const arrived = open.get(holdingKey(a.accountId, assetId))?.find((q) => q.id === id);
-            if (arrived && m.x.totalWeight > 0) applyShare(arrived, (m.x.amount * m.weight) / m.x.totalWeight, m.x.increase, m.x.activity, m.x.status);
+            if (arrived && m.x.totalWeight > 0) applyShare(arrived, (m.x.amount * m.weight) / m.x.totalWeight, m.x.increase, m.x.activity, m.x.status, m.x.w.fyEnd);
           }
         }
         inTransit.delete(pair.outId);
@@ -644,6 +676,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       }
       p.costBase -= p.costBase * fraction;
       p.reducedCostBase -= p.reducedCostBase * fraction;
+      p.adjustments = p.adjustments.map((adj) => ({ ...adj, amountAud: adj.amountAud * (1 - fraction) }));
       p.units -= take;
       remaining -= take;
     }
@@ -729,7 +762,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         const wgt = x.weights.get(p.id) ?? 0;
         if (!(wgt > 0)) continue;
         x.weights.set(p.id, 0);
-        applyShare(p, (x.amount * wgt) / x.totalWeight, x.increase, x.activity, x.status);
+        applyShare(p, (x.amount * wgt) / x.totalWeight, x.increase, x.activity, x.status, x.w.fyEnd);
       }
     }
   }
@@ -755,10 +788,9 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     p: Parcel,
     take: number,
     sale: TaxActivity,
-  ): { amount: number; status: Status | undefined; notes: string[]; reducedBy: TaxActivity | undefined } {
-    let amount = 0;
+  ): { shares: { amount: number; x: Weighted }[]; status: Status | undefined; notes: string[] } {
+    const shares: { amount: number; x: Weighted }[] = [];
     let status: Status | undefined;
-    let reducedBy: TaxActivity | undefined;
     const notes: string[] = [];
     for (const x of weighted) {
       if (x.applied || x.assetId !== p.assetId) continue;
@@ -767,8 +799,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         const sold = (wgt * take) / p.units;
         x.weights.set(p.id, wgt - sold);
         const share = (x.amount * sold) / x.totalWeight;
-        amount += x.increase ? share : -share;
-        if (!x.increase) reducedBy = x.activity;
+        shares.push({ amount: x.increase ? share : -share, x });
         status = worstStatus(status, x.status);
         notes.push('Includes its share of the AMIT cost base change for the year, applied before the sale');
       } else if (x.accountId === sale.accountId && !x.w.recordDates && !x.w.unitsSteady && sale.date >= x.w.fyStart && sale.date <= x.w.fyEnd) {
@@ -784,11 +815,17 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         });
       }
     }
-    return { amount, status, notes, reducedBy };
+    shares.sort((m, n) => (m.x.w.fyEnd < n.x.w.fyEnd ? -1 : m.x.w.fyEnd > n.x.w.fyEnd ? 1 : 0));
+    return { shares, status, notes };
   }
 
-  /** Raise or lower one parcel's cost base by its share of an adjustment. */
-  function applyShare(p: Parcel, share: number, increase: boolean, a: TaxActivity, status: Status) {
+  /**
+   * Raise or lower one parcel's cost base by its share of an adjustment. `eventDate`:
+   * when a gain from a reduction larger than the cost base happens; for an AMIT excess,
+   * just before the end of the fund year (s 104-107B(4)), whatever date the adjustment
+   * carries in Wealthfolio.
+   */
+  function applyShare(p: Parcel, share: number, increase: boolean, a: TaxActivity, status: Status, eventDate: IsoDate = a.date) {
     if (increase) {
       // AMIT cost base net amount shortfall raises cost base and reduced cost base
       // (ITAA 1997 s 104-107B(3)-(4)).
@@ -807,8 +844,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     p.reducedCostBase = Math.max(0, p.reducedCostBase - share);
     p.adjustments.push({ activityId: a.id, date: a.date, amountAud: -applied, status });
     if (!isZeroAmount(excess)) {
-      const dt = discountTest(p.acquired, a.date);
-      const post2027 = requiresPost2027Rules(a.date);
+      const dt = discountTest(p.acquired, eventDate);
+      const post2027 = requiresPost2027Rules(eventDate);
       disposals.push({
         activityId: a.id,
         kind: 'capital_return_excess',
@@ -817,7 +854,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         symbol: p.symbol,
         parcelId: p.id,
         acquired: p.acquired,
-        disposed: a.date,
+        disposed: eventDate,
         units: 0,
         proceeds: excess,
         costBase: 0,
@@ -939,32 +976,39 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     for (const { parcel: p, units: take } of picks) {
       const fraction = take / p.units;
       const amit = amitShareBeforeSale(p, take, a);
-      const adjustedCost = p.costBase * fraction + amit.amount;
-      const costBase = Math.max(0, adjustedCost);
-      const reducedCostBase = Math.max(0, p.reducedCostBase * fraction + amit.amount);
-      // An AMIT excess share larger than the sold units' cost base: the extra is a capital
-      // gain, CGT event E10 (s 104-107E), happening just before the sale (s 104-107A(4)).
-      if (adjustedCost < 0 && !isZeroAmount(-adjustedCost) && amit.reducedBy) {
-        const dt = discountTest(p.acquired, a.date);
-        const post2027 = requiresPost2027Rules(a.date);
+      // Each year's share in turn (s 104-107A(4)): an excess larger than the cost base at
+      // that point is a capital gain, CGT event E10 (s 104-107E), and the base stays at 0.
+      // It happens just before the sale, or at the end of the fund year if that was earlier.
+      let costBase = p.costBase * fraction;
+      let reducedCostBase = p.reducedCostBase * fraction;
+      for (const sh of amit.shares) {
+        costBase += sh.amount;
+        reducedCostBase = Math.max(0, reducedCostBase + sh.amount);
+        if (costBase >= 0) continue;
+        const gain = -costBase;
+        costBase = 0;
+        if (isZeroAmount(gain)) continue;
+        const when = a.date < sh.x.w.fyEnd ? a.date : sh.x.w.fyEnd;
+        const dt = discountTest(p.acquired, when);
+        const post2027 = requiresPost2027Rules(when);
         disposals.push({
-          activityId: amit.reducedBy.id,
+          activityId: sh.x.activity.id,
           kind: 'capital_return_excess',
           accountId: a.accountId,
           assetId,
           symbol: p.symbol,
           parcelId: p.id,
           acquired: p.acquired,
-          disposed: a.date,
+          disposed: when,
           units: 0,
-          proceeds: -adjustedCost,
+          proceeds: gain,
           costBase: 0,
           reducedCostBase: 0,
-          gainOrLoss: -adjustedCost,
+          gainOrLoss: gain,
           heldDays: dt.heldDays,
           discountEligible: dt.eligible && !post2027,
           matching: 'FIFO',
-          status: worstStatus(amit.status, p.status, post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined),
+          status: worstStatus(sh.x.status, p.status, post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined),
           notes: ['AMIT excess exceeded the cost base of the units sold'],
         });
       }
@@ -1001,6 +1045,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       });
       p.costBase -= p.costBase * fraction;
       p.reducedCostBase -= p.reducedCostBase * fraction;
+      p.adjustments = p.adjustments.map((adj) => ({ ...adj, amountAud: adj.amountAud * (1 - fraction) }));
       p.units -= take;
       matched += take;
     }
@@ -1044,7 +1089,13 @@ export function buildParcels(input: ParcelInput): ParcelResult {
  * disposals, scaled by splits. Used for the AMIT weighting's total, which doesn't depend
  * on which parcels a sale takes.
  */
-function unitsHeldBefore(activities: TaxActivity[], dates: IsoDate[], dateOf: (a: TaxActivity) => IsoDate): number[] {
+function unitsHeldBefore(
+  activities: TaxActivity[],
+  dates: IsoDate[],
+  dateOf: (a: TaxActivity) => IsoDate,
+  /** Units a transfer in adds when the parcels use other figures (its opening parcels). */
+  unitsIn: (a: TaxActivity) => number | undefined = () => undefined,
+): number[] {
   const out: number[] = [];
   let total = 0;
   let i = 0;
@@ -1054,8 +1105,10 @@ function unitsHeldBefore(activities: TaxActivity[], dates: IsoDate[], dateOf: (a
       const units = Math.abs(a.quantity ?? 0);
       switch (stepOf(a)) {
         case 'add':
-        case 'transfer_in':
           total += units;
+          break;
+        case 'transfer_in':
+          total += unitsIn(a) ?? units;
           break;
         case 'sell':
         case 'transfer_out':

@@ -125,7 +125,7 @@ export function incomeScheduleReport(year: TaxYearResult, ctx: ReportContext): C
   const unconfirmed = year.income.filter((i) => statusOf(i) !== 'confirmed').length + year.interest.filter((i) => i.status !== 'confirmed').length;
   const rows: Cell[][] = [
     ...header('Income schedule', year, unconfirmed),
-    ['date', 'account', 'symbol', 'kind', 'period_end', 'record_date', 'cash_aud', 'franked_aud', 'unfranked_aud', 'franking_credit_aud', 'credit_allowed_aud', 'tfn_withheld_aud', 'foreign_tax_aud', 'holding_period', 'status', 'note'],
+    ['date', 'account', 'symbol', 'kind', 'period_end', 'record_date', 'cash_aud', 'franked_aud', 'unfranked_aud', 'franking_credit_aud', 'credit_allowed_aud', 'tfn_withheld_aud', 'foreign_tax_aud', 'non_resident_withheld_aud', 'holding_period', 'status', 'note'],
     ...year.income.map((i) => [
       i.paymentDate,
       ctx.accountName(i.accountId),
@@ -140,11 +140,12 @@ export function incomeScheduleReport(year: TaxYearResult, ctx: ReportContext): C
       money(i.eligibleCreditAud),
       money(i.tfnWithheldAud),
       money(i.foreignTaxAud),
+      money(i.nonResidentWithheldAud),
       i.holdingPeriod ? HOLDING_TEXT[i.holdingPeriod.outcome] : '',
       STATUS_TEXT[statusOf(i)],
       i.creditNote ?? '',
     ]),
-    ...year.interest.map((i) => [i.date, ctx.accountName(i.accountId), '', 'Interest', '', '', money(i.amountAud), '', '', '', '', money(i.tfnWithheldAud), '', '', STATUS_TEXT[i.status], '']),
+    ...year.interest.map((i) => [i.date, ctx.accountName(i.accountId), '', 'Interest', '', '', money(i.amountAud), '', '', '', '', money(i.tfnWithheldAud), '', '', '', STATUS_TEXT[i.status], '']),
     ...footer(ctx, year),
   ];
   return { fileName: fileName(year, 'income-schedule'), csv: csv(rows) };

@@ -259,6 +259,32 @@ export class AnnotationStore {
     });
   }
 
+  /**
+   * Replace every opening parcel of one transfer in with `parcels`, in one write to the
+   * transfer's year shard, so a failed or repeated save never leaves a mix of old and new
+   * parcels: whatever was stored for the transfer before, only `parcels` remain.
+   */
+  async replaceOpeningParcels(activityId: string, parcels: Annotation[], fy: number): Promise<void> {
+    return this.serial(async () => {
+      const ofTransfer = (a: Annotation) => a.kind === 'opening_parcel' && a.activityId === activityId;
+      // Copies in other years' shards go first (the transfer's date may have moved): if a
+      // later write fails, nothing of the old set is left to load beside the new one.
+      for (const other of new Set((await this.findShards()).map((sh) => sh.fy))) {
+        if (other === fy) continue;
+        const m = await this.loadFy(other);
+        const stale = Object.entries(m).filter(([, a]) => ofTransfer(a));
+        if (stale.length === 0) continue;
+        for (const [k] of stale) delete m[k];
+        await this.writeFy(other, m);
+      }
+      // Then the whole set in one write to the transfer's year.
+      const map = await this.loadFy(fy);
+      for (const [k, a] of Object.entries(map)) if (ofTransfer(a)) delete map[k];
+      for (const p of parcels) map[annotationKey(p)] = p;
+      await this.writeFy(fy, map);
+    });
+  }
+
   /** Remove an annotation wherever it is stored (`fy` is kept for callers; every shard is checked). */
   async remove(key: string, _fy?: number): Promise<void> {
     return this.serial(() => this.removeKey(key));

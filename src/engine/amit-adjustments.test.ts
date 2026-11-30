@@ -6,7 +6,7 @@ import { activityFingerprint } from './fingerprint';
 import { exDateForRecordDate } from './parcels';
 import { amitDraftsNeeded, amitPosted, checkStatement } from './statements';
 import { act, buy, divAnn, sell } from './test-helpers';
-import type { AssetDefaults, DistributionAnnotation, TaxActivity } from './types';
+import type { AssetDefaults, DistributionAnnotation, OpeningParcel, TaxActivity } from './types';
 
 const etf: AssetDefaults = { assetId: 'VAS', structure: 'etf_amit' };
 // A minimal synthetic annual tax statement.
@@ -318,10 +318,16 @@ describe('ex-date for a record date: one business day before, under ASX T+2 sett
 describe('AMIT weighting with an estimated ex-date (CLAUDE.md: never present an estimate as confirmed)', () => {
   const recordDates = ['2022-10-03', '2022-12-28', '2023-04-03', '2023-07-03'];
   const payDates = ['2022-10-17', '2023-01-16', '2023-04-17', '2023-07-17'];
-  const run = (exDateOnSecond?: string) => {
+  // A buy just before the 28 December record date: which day was the ex-date now matters.
+  const run = (exDateOnSecond?: string, tradeNear = true) => {
     const pays = recordDates.map((_, i) => act({ type: 'DIVIDEND', date: payDates[i]!, amount: 5 }));
     return computeTax({
-      activities: [buy('2022-07-01', 100, 10), ...pays, act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2023-06-30', amount: 30 })],
+      activities: [
+        buy('2022-07-01', 100, 10),
+        ...(tradeNear ? [buy('2022-12-22', 10, 10)] : []),
+        ...pays,
+        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2023-06-30', amount: 30 }),
+      ],
       annotations: [
         amma(pays, { fy: 2023, amit: { shortfall: 30 } }),
         ...pays.map((p, i) => divAnn(p.id, { recordDate: recordDates[i], ...(i === 1 && exDateOnSecond && { exDate: exDateOnSecond }) })),
@@ -330,9 +336,30 @@ describe('AMIT weighting with an estimated ex-date (CLAUDE.md: never present an 
     });
   };
 
-  it('a record date after a possible substitute holiday: Estimated, with a Needs data item', () => {
+  it('a trade in the days before a record date: the worked-out ex-date is Estimated, with a Needs data item', () => {
     const r = run();
     expect(r.parcels[0]!.adjustments[0]!.status).toBe('estimated');
+    expect(r.issues.some((i) => i.code === 'amit_ex_date_estimated')).toBe(true);
+  });
+
+  it('no trade near the record date: the exact ex-date can’t matter, so it is Confirmed even next to a holiday', () => {
+    const r = run(undefined, false);
+    expect(r.parcels[0]!.adjustments[0]!.status).toBe('confirmed');
+    expect(r.issues.some((i) => i.code === 'amit_ex_date_estimated')).toBe(false);
+  });
+
+  it('an exchange closure no calendar rule knows (22 September 2022) is covered: a trade near it makes the ex-date Estimated', () => {
+    const pays = [act({ type: 'DIVIDEND', date: '2022-10-10', amount: 5 })];
+    const r = computeTax({
+      activities: [
+        buy('2022-07-01', 100, 10),
+        buy('2022-09-21', 10, 10),
+        ...pays,
+        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2023-06-30', amount: 30 }),
+      ],
+      annotations: [amma(pays, { fy: 2023, amit: { shortfall: 30 } }), divAnn(pays[0]!.id, { recordDate: '2022-09-23' })],
+      assetDefaults: [etf],
+    });
     expect(r.issues.some((i) => i.code === 'amit_ex_date_estimated')).toBe(true);
   });
 
@@ -365,5 +392,139 @@ describe('AMIT weighting from saved details whose activity changed (CLAUDE.md: f
 
   it('with every detail current it is Confirmed', () => {
     expect(run(false).parcels[0]!.adjustments[0]!.status).toBe('confirmed');
+  });
+});
+
+describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () => {
+  it('two distributions sharing an ex-date each count', () => {
+    // A: 100 units all year. B: 100 bought in May. Record dates: one in April, two sharing a
+    // June ex-date. Units on the register: 100, 200, 200 (500). A held 300, B 200: $30 and $20.
+    const pays = [
+      act({ type: 'DIVIDEND', date: '2026-04-16', amount: 5 }),
+      act({ type: 'DIVIDEND', date: '2026-07-10', amount: 5 }),
+      act({ type: 'DIVIDEND', date: '2026-07-12', amount: 5 }),
+    ];
+    const recordDates = ['2026-04-01', '2026-06-26', '2026-06-26'];
+    const r = computeTax({
+      activities: [
+        buy('2025-07-01', 100, 10),
+        buy('2026-05-01', 100, 10),
+        ...pays,
+        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2026-06-30', amount: 50 }),
+      ],
+      annotations: [amma(pays, { amit: { shortfall: 50 } }), ...pays.map((p, i) => divAnn(p.id, { recordDate: recordDates[i] }))],
+      assetDefaults: [etf],
+    });
+    const byAcquired = Object.fromEntries(r.parcels.map((p) => [p.acquired, p.costBase]));
+    expect(byAcquired['2025-07-01']).toBeCloseTo(1030, 6);
+    expect(byAcquired['2026-05-01']).toBeCloseTo(1020, 6);
+  });
+
+  it('an AMIT excess over the cost base is a gain at the end of the fund year, even when posted later (s 104-107B(4))', () => {
+    // $10 parcel held all year; a $100 excess posted in August: a $90 E10 gain in FY 2025/26.
+    const pays = [act({ type: 'DIVIDEND', date: '2026-01-16', amount: 5 })];
+    const r = computeTax({
+      activities: [buy('2024-07-01', 10, 1), ...pays, act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2026-08-15', amount: 100 })],
+      annotations: [amma(pays, { amit: { excess: 100 } })],
+      assetDefaults: [etf],
+    });
+    const e10 = r.years.find((y) => y.fy === 2026)!.disposals.find((d) => d.kind === 'capital_return_excess')!;
+    expect(e10).toMatchObject({ disposed: '2026-06-30' });
+    expect(e10.gainOrLoss).toBeCloseTo(90, 6);
+    expect(r.years.find((y) => y.fy === 2027)?.disposals.some((d) => d.kind === 'capital_return_excess') ?? false).toBe(false);
+  });
+
+  it('two years’ shares pending at a sale are applied in turn: an excess first makes an E10 gain, then a shortfall raises the base', () => {
+    // $10 parcel. FY2025: $100 excess, posted in October 2025. FY2026: $100 shortfall, with an
+    // early-July record date. Sold 20 July 2025, after both record dates, before both postings.
+    const p25 = [act({ type: 'DIVIDEND', date: '2025-01-16', amount: 5 })];
+    const p26 = [act({ type: 'DIVIDEND', date: '2025-07-16', amount: 5 })];
+    const r = computeTax({
+      activities: [
+        buy('2024-07-01', 10, 1),
+        ...p25,
+        ...p26,
+        sell('2025-07-20', 10, 12),
+        act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2025-10-01', amount: 100 }),
+        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2026-06-30', amount: 100 }),
+      ],
+      annotations: [
+        amma(p25, { fy: 2025, amit: { excess: 100 } }),
+        amma(p26, { fy: 2026, amit: { shortfall: 100 } }),
+        divAnn(p25[0]!.id, { recordDate: '2025-01-02' }),
+        divAnn(p26[0]!.id, { recordDate: '2025-07-08' }),
+      ],
+      assetDefaults: [etf],
+    });
+    const e10 = r.years.find((y) => y.fy === 2025)!.disposals.find((d) => d.kind === 'capital_return_excess')!;
+    expect(e10.gainOrLoss).toBeCloseTo(90, 6);
+    expect(e10.disposed).toBe('2025-06-30');
+    const sale = r.years.find((y) => y.fy === 2026)!.disposals.find((d) => d.kind === 'sale')!;
+    expect(sale.costBase).toBeCloseTo(100, 6);
+  });
+
+  it('opening parcels that don’t match the transfer in: the split uses the parcels’ units, so the whole change is applied', () => {
+    // Transfer in of 100 units, opening parcels for 50; another 50 bought. $150 shared by 100 units.
+    const tin = act({ type: 'TRANSFER_IN', date: '2024-08-01', quantity: 100, id: 'tin' });
+    const pays = [act({ type: 'DIVIDEND', date: '2026-01-16', amount: 5 })];
+    const op: OpeningParcel = {
+      kind: 'opening_parcel',
+      activityId: 'tin',
+      fingerprint: 'fp',
+      parcelId: 'op_tin_1',
+      acquired: '2020-01-01',
+      units: 50,
+      costBaseAud: 500,
+      status: 'confirmed',
+      updatedAt: '',
+    };
+    const r = computeTax({
+      activities: [tin, buy('2024-09-01', 50, 10), ...pays, act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2026-06-30', amount: 150 })],
+      annotations: [op, amma(pays, { amit: { shortfall: 150 } })],
+      assetDefaults: [etf],
+    });
+    const applied = r.parcels.flatMap((p) => p.adjustments).reduce((t, a) => t + a.amountAud, 0);
+    expect(applied).toBeCloseTo(150, 6);
+  });
+
+  it('units counted as moving on the day a paired transfer actually moves them (the earlier leg)', () => {
+    // Transfer out dated 20 July, in dated 14 July: the units moved on 14 July, inside the
+    // year's record-date window, so units weren't steady and record dates are needed.
+    const pays = [act({ type: 'DIVIDEND', date: '2026-01-16', amount: 5 })];
+    const r = computeTax({
+      activities: [
+        buy('2024-07-01', 100, 10),
+        act({ type: 'TRANSFER_OUT', date: '2026-07-20', quantity: 100, accountId: 'acc1', sourceGroupId: 'g' }),
+        act({ type: 'TRANSFER_IN', date: '2026-07-14', quantity: 100, accountId: 'acc2', sourceGroupId: 'g' }),
+        ...pays,
+        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2026-06-30', amount: 30 }),
+      ],
+      annotations: [amma(pays, { amit: { shortfall: 30 } })],
+      assetDefaults: [etf],
+    });
+    expect(r.issues.some((i) => i.code === 'record_date_missing')).toBe(true);
+  });
+});
+
+describe('AMIT totals use the same units as the parcels (s 104-107A)', () => {
+  it('opening parcels saved for a transfer later paired are ignored, as the parcels ignore them', () => {
+    // Opening parcels for 90 units were saved while the 100-unit transfer in was unpaired;
+    // once paired, the parcels hold the 100 units moved. The whole $30 is still shared out.
+    const tin = act({ type: 'TRANSFER_IN', date: '2024-08-01', quantity: 100, accountId: 'acc2', id: 'tin' });
+    const pays = [act({ type: 'DIVIDEND', date: '2026-01-16', amount: 5, accountId: 'acc2' })];
+    const op: OpeningParcel = { kind: 'opening_parcel', activityId: 'tin', fingerprint: 'fp', parcelId: 'op_tin_1', acquired: '2020-01-01', units: 90, costBaseAud: 900, status: 'confirmed', updatedAt: '' };
+    const r = computeTax({
+      activities: [
+        buy('2024-07-01', 100, 10, { accountId: 'acc1' }),
+        act({ type: 'TRANSFER_OUT', date: '2024-08-01', quantity: 100, accountId: 'acc1' }),
+        tin,
+        ...pays,
+        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2026-06-30', amount: 30, accountId: 'acc2' }),
+      ],
+      annotations: [op, amma(pays, { accountId: 'acc2', amit: { shortfall: 30 } })],
+      assetDefaults: [etf],
+    });
+    const applied = r.parcels.flatMap((p) => p.adjustments).reduce((t, a) => t + a.amountAud, 0);
+    expect(applied).toBeCloseTo(30, 6);
   });
 });

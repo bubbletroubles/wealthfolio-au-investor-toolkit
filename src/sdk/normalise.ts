@@ -36,6 +36,13 @@ export function toLocalDate(value: string | Date, timeZone = DEFAULT_TIMEZONE): 
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
+/** A quote's day: Wealthfolio buckets daily quotes by UTC day. Null when unparseable. */
+export function quoteDay(value: string | Date): IsoDate | null {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = typeof value === 'string' ? new Date(value) : value;
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+}
+
 /** SDK numbers come as decimal strings, sometimes as numbers. */
 export function toNumber(value: unknown): number | null {
   if (value == null || value === '') return null;

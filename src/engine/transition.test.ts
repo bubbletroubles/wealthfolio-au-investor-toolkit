@@ -86,3 +86,19 @@ describe('the 30 June 2027 close among quotes in more than one currency', () => 
     ).toEqual({ date: '2027-06-30', close: 101 });
   });
 });
+
+describe('units between the taxpayer’s accounts on 30 June 2027', () => {
+  it('are still listed, under the account they arrive in', () => {
+    const r = computeTax({
+      activities: [
+        buy('2025-01-10', 10, 10, { assetId: 'A', symbol: 'A', accountId: 'acc1' }),
+        act({ type: 'TRANSFER_OUT', date: '2027-06-29', quantity: 10, assetId: 'A', symbol: 'A', accountId: 'acc1' }),
+        act({ type: 'TRANSFER_IN', date: '2027-07-02', quantity: 10, assetId: 'A', symbol: 'A', accountId: 'acc2' }),
+      ],
+      annotations: [],
+      assetDefaults: [],
+      asOf: '2027-09-01',
+    });
+    expect(r.transition.map((h) => ({ assetId: h.assetId, accountIds: h.accountIds }))).toEqual([{ assetId: 'A', accountIds: ['acc2'] }]);
+  });
+});

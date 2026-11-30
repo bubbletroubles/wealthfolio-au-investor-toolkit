@@ -291,13 +291,16 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 />
               </TabsContent>
               <TabsContent value="parcels" className="space-y-3">
-                <Parcels parcels={data.result.parcels.filter((p) => p.units > 1e-9 && shown(p.accountId, p.assetId))} />
+                <Parcels
+                  parcels={data.result.parcels.filter((p) => p.units > 1e-9 && shown(p.accountId, p.assetId))}
+                  openingFor={new Set(data.annotations.filter((a) => a.kind === 'opening_parcel').map((a) => (a as OpeningParcel).activityId))}
+                  onEditOpening={setOpeningFor}
+                />
                 <TransitionCard
                   key={data.result.transition.map((h) => h.assetId).join('|')}
                   adapter={adapter}
                   holdings={data.result.transition.filter((h) => h.accountIds.some((id) => shown(id, h.assetId)))}
                   asOf={localToday(data.portfolio.timeZone)}
-                  timeZone={data.portfolio.timeZone}
                   onSaved={refresh}
                 />
               </TabsContent>
@@ -578,7 +581,8 @@ function Income({ income, onEdit }: { income: TaxYearResult['income']; onEdit: (
 /** The 45-day result per payment (design spec, "UI and screens": Income). */
 const HOLDING_LABEL = { pass: 'Passed', fail: 'Failed', partial: 'Part passed', no_units: 'No units', none: '-' } as const;
 
-function Parcels({ parcels }: { parcels: Parcel[] }) {
+/** Open parcels; ones from saved opening parcels can be reopened (e.g. to replace estimates with statement figures). */
+function Parcels({ parcels, openingFor, onEditOpening }: { parcels: Parcel[]; openingFor: Set<string>; onEditOpening: (activityId: string) => void }) {
   if (parcels.length === 0) return <p className="text-muted-foreground p-6 text-sm">No open parcels.</p>;
   return (
     <Card>
@@ -592,6 +596,7 @@ function Parcels({ parcels }: { parcels: Parcel[] }) {
               <TableHead className="text-right">Cost base</TableHead>
               <TableHead className="text-right">Adjustments</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -606,6 +611,13 @@ function Parcels({ parcels }: { parcels: Parcel[] }) {
                 <TableCell className="text-right">{p.adjustments.length}</TableCell>
                 <TableCell>
                   <StatusChip status={worstStatus(p.status, ...p.adjustments.map((a) => a.status))} />
+                </TableCell>
+                <TableCell className="text-right">
+                  {openingFor.has(p.sourceActivityId) && (
+                    <Button variant="ghost" size="sm" onClick={() => onEditOpening(p.sourceActivityId)}>
+                      Edit
+                    </Button>
+                  )}
                 </TableCell>
               </TableRow>
             ))}

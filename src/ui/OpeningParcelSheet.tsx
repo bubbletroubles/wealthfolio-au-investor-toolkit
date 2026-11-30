@@ -95,10 +95,8 @@ export function OpeningParcelSheet({ adapter, activity, existing, fyStart, onClo
         ...(notes.trim() && { notes: notes.trim() }),
         updatedAt: now,
       }));
-      for (const p of parcels) await adapter.store.save(p, fy);
-      // Rows removed since the last save.
-      const kept = new Set(parcels.map((p) => p.parcelId));
-      for (const old of existing) if (!kept.has(old.parcelId)) await adapter.store.remove(`opening_parcel:${old.parcelId}`);
+      // The whole set in one write: a retry after a failed save leaves exactly these rows.
+      await adapter.store.replaceOpeningParcels(activity.id, parcels, fy);
       onSaved();
       onClose();
     } catch (e) {
@@ -110,7 +108,7 @@ export function OpeningParcelSheet({ adapter, activity, existing, fyStart, onClo
   const removeAll = async () => {
     setSaving(true);
     try {
-      for (const old of existing) await adapter.store.remove(`opening_parcel:${old.parcelId}`);
+      await adapter.store.replaceOpeningParcels(activity.id, [], fyOf(activity.date, fyStart));
       onSaved();
       onClose();
     } catch (e) {

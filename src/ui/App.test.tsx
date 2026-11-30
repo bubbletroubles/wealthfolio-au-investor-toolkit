@@ -3,7 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { addTaxpayer, assignAccount, defaultSettings } from '../engine';
+import { activityFingerprint, addTaxpayer, assignAccount, defaultSettings } from '../engine';
 import { act as activity, divAnn } from '../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../store/annotations';
@@ -778,5 +778,31 @@ describe('the related payments question is asked where the franking credits are 
     fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     await screen.findByText('Taxpayers');
     expect(screen.queryByText('Related payments')).toBeNull();
+  });
+});
+
+describe('saved opening parcels can be reopened from Parcels', () => {
+  it('an estimated opening parcel has Edit, which opens its form with the saved figures', async () => {
+    const transfer = activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' });
+    await renderWith([transfer], async (store) => {
+      await store.save(
+        {
+          kind: 'opening_parcel',
+          activityId: 'tin',
+          fingerprint: activityFingerprint(transfer),
+          parcelId: 'op_tin_1',
+          acquired: '2020-05-04',
+          units: 100,
+          costBaseAud: 1000,
+          status: 'estimated',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+        2026,
+      );
+    });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(((await screen.findByLabelText('Bought on')) as HTMLInputElement).value).toBe('2020-05-04');
+    expect((screen.getByLabelText('Cost base (AUD)') as HTMLInputElement).value).toBe('1000');
   });
 });

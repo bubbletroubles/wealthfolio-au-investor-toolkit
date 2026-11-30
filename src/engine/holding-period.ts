@@ -2,11 +2,13 @@
 // rule"). ITAA 1997 s 207-145(1)(a) denies the gross-up and tax offset to an entity
 // that is "not a qualified person in relation to the distribution for the purposes of
 // Division 1A of former Part IIIAA" of ITAA 1936. Division 1A is no longer printed in
-// the ITAA 1936 compilations, so the rule below follows the ATO's statement of it:
-// ATO, You and your shares 2026, "Holding period rule", and ATO, "Franking credit trading", "Qualified person test".
+// current compilations; its text is in the compilation of 1 July 2006 (s 160APHO,
+// s 160APHT), and the ATO states it in You and your shares 2026, "Holding period rule",
+// and "Franking credit trading", "Qualified person test".
 //
-// - Shares must be held at risk for a continuous period of at least 45 days, not
-//   counting the day of acquisition or the day of disposal.
+// - Shares must be held for "a continuous period ... of not less than 45 days", not
+//   counting the day of acquisition or the day of disposal (former s 160APHO(2)).
+//   Days of materially diminished risk don't count (s 160APHO(3)): not modelled.
 // - Primary qualification period: from the day after acquisition to 45 days after the
 //   ex-dividend date. Because it starts at acquisition, the test is met once per parcel
 //   and then holds for later dividends on those shares.
@@ -19,9 +21,10 @@
 import { addDays, daysBetween } from './dates';
 import { isZeroUnits } from './money';
 import { pairTransfers, SUBTYPE_DRIP } from './parcels';
-import type { IsoDate, OpeningParcel, TaxActivity } from './types';
+import { worstStatus } from './status';
+import type { IsoDate, OpeningParcel, Status, TaxActivity } from './types';
 
-/** Days required for ordinary shares (ATO, You and your shares 2026, "Holding period rule"). */
+/** Days required for shares that are not preference shares (former ITAA 1936 s 160APHO(2)(a)(i)). */
 export const HOLDING_PERIOD_DAYS = 45;
 
 export interface HoldingPeriodResult {
@@ -32,6 +35,8 @@ export interface HoldingPeriodResult {
   qualifyingUnits: number;
   /** Units still held whose 45 days haven't run yet: a sale before then would change the result. */
   pending: boolean;
+  /** Least certain acquisition date used (an estimated opening parcel makes it estimated). */
+  acquisitionStatus: Status;
 }
 
 export interface HoldingPeriodInput {
@@ -48,6 +53,10 @@ export interface HoldingPeriodInput {
 }
 
 interface Lot {
+  /** The account the units are in (for splits and transfers); qualification ignores it. */
+  accountId: string;
+  /** Where acquired came from: an opening parcel carries its own status. */
+  status: Status;
   acquired: IsoDate;
   units: number;
   seq: number;
@@ -58,6 +67,7 @@ interface Lot {
 }
 
 interface TaggedPortion {
+  status: Status;
   acquired: IsoDate;
   /** In units as at the ex-dividend date. */
   units: number;
@@ -79,6 +89,14 @@ export function qualifyingDays(acquired: IsoDate, disposed: IsoDate | undefined,
  * Run the holding period test for one dividend: which units were held at the
  * ex-dividend date, which of them were later disposed of (last in, first out), and
  * whether each was held for 45 qualifying days.
+ *
+ * Last in, first out applies to the shareholder, across all their substantially
+ * identical shares, not to the account a sale came from (ATO, "Last in first out method
+ * for the holding period requirement"; You and your shares 2026, Example 7). So the
+ * units are one pool for qualification: every unit the taxpayer held at the ex-date is
+ * tested, a sale from any account takes the most recently acquired units, and the
+ * share of units that pass applies to this dividend. Accounts are kept only to apply
+ * splits and transfers to the right units.
  */
 export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResult {
   const { exDate, assetId, secondary = false } = input;
@@ -92,26 +110,14 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
     if (!pair) return a.date;
     return a.id === pair.outId ? pair.outDate : pair.inDate;
   };
-  // Where each paired transfer's units arrive, and on which day.
-  const arrivalAccount = new Map<string, string>();
-  const arrivals = new Set<string>();
-  for (const a of activities) {
-    const pair = pairs.get(a.id);
-    if (a.type !== 'TRANSFER_IN' || !pair) continue;
-    arrivalAccount.set(pair.outId, a.accountId);
-    arrivals.add(`${pair.inDate}|${a.accountId}`);
-  }
-  // Same-day order as the parcels (buildParcels): additions, splits, sales, then transfers
-  // out before in; a sale in the account units arrive in that day comes after the arrival.
+  // Same-day order as the parcels (buildParcels): additions, splits, sales, then transfers out before in.
   const rank = (a: TaxActivity) =>
     a.type === 'BUY' || (a.type === 'DIVIDEND' && a.subtype === SUBTYPE_DRIP)
       ? 0
       : a.type === 'SPLIT'
       ? 2
       : a.type === 'SELL'
-      ? arrivals.has(`${dateOf(a)}|${a.accountId}`)
-        ? 5.5
-        : 3
+      ? 3
       : a.type === 'TRANSFER_OUT'
       ? 4
       : a.type === 'TRANSFER_IN'
@@ -127,44 +133,74 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
       return x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0;
     });
 
-  const holdings = new Map<string, Lot[]>();
-  const lotsIn = (accountId: string) => {
-    let l = holdings.get(accountId);
-    if (!l) holdings.set(accountId, (l = []));
-    return l;
-  };
+  let lots: Lot[] = [];
+  /** Units of a paired transfer between leaving one account and arriving in the other. */
   const inTransit = new Map<string, Lot[]>();
+  /** Paired transfers whose out leg found all its units (only those can carry a split). */
+  const completeOut = new Set<string>();
   const portions: TaggedPortion[] = [];
   let seq = 0;
   let tagged = false;
+  const add = (lot: Omit<Lot, 'seq' | 'tagged' | 'scale'>) => lots.push({ ...lot, seq: seq++, tagged: false, scale: 1 });
+  const byAcquired = (x: Lot, y: Lot) => (x.acquired === y.acquired ? x.seq - y.seq : x.acquired < y.acquired ? -1 : 1);
 
-  // Units on their way between the taxpayer's own accounts are still held; those arriving
-  // in the dividend's account carry it.
+  // Every unit held at the start of the ex-date carries a dividend, wherever it is.
   const tag = () => {
     tagged = true;
-    for (const lot of lotsIn(input.accountId)) lot.tagged = true;
-    for (const [outId, lots] of inTransit) if (arrivalAccount.get(outId) === input.accountId) for (const lot of lots) lot.tagged = true;
+    for (const lot of lots) lot.tagged = true;
+    for (const list of inTransit.values()) for (const lot of list) lot.tagged = true;
   };
 
-  /** Remove units last in, first out; tagged units removed are recorded as disposed on `date`. */
-  const takeLifo = (accountId: string, units: number, date: IsoDate | undefined): Lot[] => {
-    const list = lotsIn(accountId);
-    list.sort((x, y) => (x.acquired === y.acquired ? x.seq - y.seq : x.acquired < y.acquired ? -1 : 1));
-    const taken: Lot[] = [];
+  /**
+   * A disposal from `seller`'s account: the taxpayer's most recently acquired units go
+   * first, from any account. The units physically left the seller's account, so when the
+   * units taken were labelled with another account, the same number of the seller's units
+   * take that label: each account still holds the right count for its later transfers and
+   * splits.
+   */
+  const dispose = (units: number, date: IsoDate, seller: string) => {
+    lots.sort(byAcquired);
     let remaining = units;
-    for (let i = list.length - 1; i >= 0 && !isZeroUnits(remaining); i--) {
-      const lot = list[i]!;
+    const takenFrom = new Map<string, number>();
+    for (let i = lots.length - 1; i >= 0 && !isZeroUnits(remaining); i--) {
+      const lot = lots[i]!;
       const take = Math.min(lot.units, remaining);
-      taken.push({ ...lot, units: take });
-      if (lot.tagged && date) portions.push({ acquired: lot.acquired, units: take / lot.scale, disposed: date });
+      if (lot.tagged) portions.push({ status: lot.status, acquired: lot.acquired, units: take / lot.scale, disposed: date });
+      if (lot.accountId !== seller) takenFrom.set(lot.accountId, (takenFrom.get(lot.accountId) ?? 0) + take);
       lot.units -= take;
       remaining -= take;
     }
-    holdings.set(
-      accountId,
-      list.filter((l) => !isZeroUnits(l.units)),
-    );
-    return taken;
+    lots = lots.filter((l) => !isZeroUnits(l.units));
+    for (const [account, count] of takenFrom) {
+      let left = count;
+      const own = lots.filter((l) => l.accountId === seller).sort(byAcquired);
+      for (let i = own.length - 1; i >= 0 && !isZeroUnits(left); i--) {
+        const lot = own[i]!;
+        const move = Math.min(lot.units, left);
+        if (isZeroUnits(move - lot.units)) lot.accountId = account;
+        else {
+          lot.units -= move;
+          lots.push({ ...lot, accountId: account, units: move, seq: seq++ });
+        }
+        left -= move;
+      }
+    }
+  };
+
+  /** Units leaving one account for another of the taxpayer's: still held, dates kept. */
+  const moveOut = (accountId: string, units: number): { lots: Lot[]; complete: boolean } => {
+    const own = lots.filter((l) => l.accountId === accountId).sort(byAcquired);
+    const moved: Lot[] = [];
+    let remaining = units;
+    for (let i = own.length - 1; i >= 0 && !isZeroUnits(remaining); i--) {
+      const lot = own[i]!;
+      const take = Math.min(lot.units, remaining);
+      moved.push({ ...lot, units: take });
+      lot.units -= take;
+      remaining -= take;
+    }
+    lots = lots.filter((l) => !isZeroUnits(l.units));
+    return { lots: moved, complete: isZeroUnits(remaining) };
   };
 
   for (const a of ordered) {
@@ -173,12 +209,13 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
     switch (a.type) {
       case 'BUY':
       case 'DIVIDEND':
-        if (!isZeroUnits(units)) lotsIn(a.accountId).push({ acquired: a.date, units, seq: seq++, tagged: false, scale: 1 });
+        if (!isZeroUnits(units)) add({ accountId: a.accountId, status: 'confirmed', acquired: a.date, units });
         break;
       case 'SPLIT': {
         const ratio = a.amount ?? a.quantity;
         if (ratio != null && ratio > 0) {
-          for (const lot of lotsIn(a.accountId)) {
+          for (const lot of lots) {
+            if (lot.accountId !== a.accountId) continue;
             lot.units *= ratio;
             if (lot.tagged) lot.scale *= ratio;
           }
@@ -186,45 +223,53 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
         break;
       }
       case 'SELL':
-        takeLifo(a.accountId, units, a.date);
+        dispose(units, a.date, a.accountId);
         break;
       case 'TRANSFER_OUT': {
-        // Between the taxpayer's own accounts the shares are still held: they move with
-        // their dates. An unpaired transfer out is a disposal.
-        const pair = pairs.get(a.id);
-        const moved = takeLifo(a.accountId, units, pair ? undefined : a.date);
-        if (pair) inTransit.set(a.id, moved);
+        // Between the taxpayer's own accounts the shares are still held. An unpaired
+        // transfer out (the units left the taxpayer) is a disposal.
+        if (pairs.get(a.id)) {
+          const out = moveOut(a.accountId, units);
+          inTransit.set(a.id, out.lots);
+          if (out.complete) completeOut.add(a.id);
+        } else dispose(units, a.date, a.accountId);
         break;
       }
       case 'TRANSFER_IN': {
         const pair = pairs.get(a.id);
         const moved = pair ? inTransit.get(pair.outId) : undefined;
         if (moved) {
-          for (const lot of moved) lotsIn(a.accountId).push({ ...lot, seq: seq++ });
+          // A split while the units were on their way: the transfer in carries the new count.
+          // Only when the out leg found all its units; otherwise the counts differ for
+          // another reason, and scaling would invent units.
+          const out = moved.reduce((t, l) => t + l.units, 0);
+          const ratio = completeOut.has(pair!.outId) && out > 0 && units > 0 && !isZeroUnits(units - out) ? units / out : 1;
+          for (const lot of moved) {
+            lots.push({ ...lot, accountId: a.accountId, units: lot.units * ratio, scale: lot.tagged ? lot.scale * ratio : lot.scale, seq: seq++ });
+          }
           inTransit.delete(pair!.outId);
           break;
         }
         const ops = openings.get(a.id);
         if (ops?.length) {
-          for (const op of ops) lotsIn(a.accountId).push({ acquired: op.acquired, units: op.units, seq: seq++, tagged: false, scale: 1 });
+          // Opening parcels that don't add up to the transfer are Needs review, as the parcels are.
+          const mismatch = !isZeroUnits(ops.reduce((t, op) => t + op.units, 0) - units);
+          for (const op of ops) add({ accountId: a.accountId, status: mismatch ? 'needs_review' : op.status, acquired: op.acquired, units: op.units });
         } else if (!isZeroUnits(units)) {
-          lotsIn(a.accountId).push({ acquired: a.date, units, seq: seq++, tagged: false, scale: 1 });
+          add({ accountId: a.accountId, status: 'confirmed', acquired: a.date, units });
         }
         break;
       }
     }
   }
   if (!tagged) tag();
-  // Tagged units still held, in whichever of the taxpayer's accounts they are now.
-  for (const list of holdings.values()) {
-    for (const lot of list) if (lot.tagged) portions.push({ acquired: lot.acquired, units: lot.units / lot.scale });
-  }
-  for (const list of inTransit.values()) {
-    for (const lot of list) if (lot.tagged) portions.push({ acquired: lot.acquired, units: lot.units / lot.scale });
+  // Tagged units still held, in whichever account (or on their way between accounts).
+  for (const lot of [...lots, ...[...inTransit.values()].flat()]) {
+    if (lot.tagged) portions.push({ status: lot.status, acquired: lot.acquired, units: lot.units / lot.scale });
   }
 
   const unitsAtEx = portions.reduce((t, p) => t + p.units, 0);
-  if (isZeroUnits(unitsAtEx)) return { outcome: 'no_units', unitsAtEx: 0, qualifyingUnits: 0, pending: false };
+  if (isZeroUnits(unitsAtEx)) return { outcome: 'no_units', unitsAtEx: 0, qualifyingUnits: 0, pending: false, acquisitionStatus: 'confirmed' };
   let qualifyingUnits = 0;
   let pending = false;
   for (const p of portions) {
@@ -237,5 +282,5 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
     }
   }
   const outcome = isZeroUnits(qualifyingUnits) ? 'fail' : isZeroUnits(unitsAtEx - qualifyingUnits) ? 'pass' : 'partial';
-  return { outcome, unitsAtEx, qualifyingUnits, pending };
+  return { outcome, unitsAtEx, qualifyingUnits, pending, acquisitionStatus: worstStatus(...portions.map((p) => p.status)) };
 }

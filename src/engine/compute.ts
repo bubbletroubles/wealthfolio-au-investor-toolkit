@@ -9,7 +9,7 @@ import { roundCents } from './money';
 import { fingerprintMatches } from './fingerprint';
 import { holdingPeriodTest, type HoldingPeriodResult } from './holding-period';
 import { transitionHoldings, transitionIssues, type TransitionHolding } from './transition';
-import { buildParcels, SUBTYPE_DRIP, SUBTYPE_NOTIONAL_DISTRIBUTION, SUBTYPE_RETURN_OF_CAPITAL, type AmitWeighting } from './parcels';
+import { buildParcels, pairTransfers, SUBTYPE_DRIP, SUBTYPE_NOTIONAL_DISTRIBUTION, SUBTYPE_RETURN_OF_CAPITAL, type AmitWeighting } from './parcels';
 import { EXCLUDED_TAXPAYER_ID } from './settings';
 import { AMIT_MATCH_MONTHS_AFTER, amitDraftsNeeded, amitPosted, checkStatement, nzCreditConfirmed, nzCreditInE, nzCreditShort20M, returnLabel20E, type AmitDraft, statementStatus, trustGainItems, type StatementCheck } from './statements';
 import { worstStatus } from './status';
@@ -19,6 +19,7 @@ import type {
   Disposal,
   DistributionAnnotation,
   DividendAnnotation,
+  EntityType,
   Issue,
   OpeningParcel,
   Parcel,
@@ -188,6 +189,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
   for (const st of statements) for (const id of st.amitPosted.ids ?? []) adjustmentFy.set(id, st.statement.fy);
   const amitWeighting = new Map<string, AmitWeighting>();
   const recordDateIssues: Issue[] = [];
+  const transferPairs = pairTransfers(activities);
   for (const a of activities) {
     if (a.type !== 'ADJUSTMENT' || !a.assetId) continue;
     if (a.subtype !== SUBTYPE_RETURN_OF_CAPITAL && a.subtype !== SUBTYPE_NOTIONAL_DISTRIBUTION) continue;
@@ -206,12 +208,18 @@ export function computeTax(input: ComputeInput): ComputeResult {
     // units held at 30 June give exactly the record-date split. Splits scale every
     // parcel alike, so they don't change it.
     const steadyUntil = addDays(range.end, EARLY_JULY_RECORD_DAYS);
+    // The days units actually move, as the parcels see them: a paired transfer's units
+    // leave on the earlier of its two dates and arrive on the later one.
+    const movedOn = (x: TaxActivity) => {
+      const pair = transferPairs.get(x.id);
+      return !pair ? x.date : x.id === pair.outId ? pair.outDate : pair.inDate;
+    };
     const unitsSteady = !activities.some(
       (x) =>
         x.accountId === a.accountId &&
         x.assetId === a.assetId &&
-        x.date >= range.start &&
-        x.date <= steadyUntil &&
+        movedOn(x) >= range.start &&
+        movedOn(x) <= steadyUntil &&
         (x.type === 'BUY' || x.type === 'SELL' || x.type === 'TRANSFER_IN' || x.type === 'TRANSFER_OUT' || (x.type === 'DIVIDEND' && x.subtype === SUBTYPE_DRIP)),
     );
     // Units changed: the record dates decide each parcel's share, so they are required.
@@ -363,7 +371,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
       carriedStatus = worstStatus(cgt.status, trustGainsMissing ? 'needs_review' : undefined, ...b.statements.map((st) => st.status));
 
       const ownActivities = activities.filter((a) => taxpayerFor(a.accountId).id === tpId);
-      const franking = applyFrankingRules(b.income, b.statements, dividendAnn, settings, tpId, fy, { activities: ownActivities, openingParcels, asOf });
+      const franking = applyFrankingRules(b.income, b.statements, dividendAnn, settings, tpId, fy, { activities: ownActivities, openingParcels, asOf, entity: taxpayer.entity });
       const incomeLines = franking.lines;
       const interestLines = b.interest.map((i) => ({
         activityId: i.id,
@@ -383,8 +391,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
           fy,
           message: `Interest in ${i.currency}: foreign currency conversion is not supported yet, so the amount is used as entered.`,
         }));
-      const trustCreditStatus = trustFrankingStatus(b.income, b.statements, settings, tpId, fy);
-      const yearIssues = yearLevelIssues(incomeLines, b.statements, dividendAnn, settings, tpId, fy);
+      const trustCreditStatus = trustFrankingStatus(b.income, b.statements, settings, tpId, fy, taxpayer.entity);
+      const yearIssues = yearLevelIssues(incomeLines, b.statements, dividendAnn, settings, tpId, fy, taxpayer.entity);
       const labels = buildLabels(cgt, incomeLines, interestLines, b.statements, trustCreditStatus);
       const issues = [
         ...b.issues,
@@ -521,10 +529,10 @@ function applyFrankingRules(
   settings: Settings | undefined,
   taxpayerId: string,
   fy: number,
-  holding: { activities: TaxActivity[]; openingParcels: OpeningParcel[]; asOf: string },
+  holding: { activities: TaxActivity[]; openingParcels: OpeningParcel[]; asOf: string; entity: EntityType },
 ): { lines: IncomeLine[]; issues: Issue[] } {
   const issues: Issue[] = [];
-  const lines = frankingLines(items, statements, annotations, settings, taxpayerId, fy, (i, secondary) => {
+  const lines = frankingLines(items, statements, annotations, settings, taxpayerId, fy, holding.entity, (i, secondary) => {
     const exDate = annotations.get(i.activityId)?.exDate;
     if (!i.assetId) {
       issues.push({
@@ -563,7 +571,7 @@ function applyFrankingRules(
         assetId: i.assetId,
         accountId: i.accountId,
         fy,
-        message: 'No units of this holding were held in the account on the ex-dividend date: check the date and the trades in Wealthfolio.',
+        message: 'No units of this holding were held in any of your accounts on the ex-dividend date: check the date and the trades in Wealthfolio.',
       });
     }
     return result;
@@ -578,6 +586,7 @@ function frankingLines(
   settings: Settings | undefined,
   taxpayerId: string,
   fy: number,
+  entity: EntityType,
   test: (i: IncomeItem, secondary: boolean) => HoldingPeriodResult | null,
 ): IncomeLine[] {
   const companyItems = items.filter((i) => !isTrustStructure(i.structure));
@@ -590,7 +599,19 @@ function frankingLines(
   // A trust payment without its statement may hide credits that break the threshold.
   const trustsMissing = items.some((i) => isTrustStructure(i.structure) && !linked.has(i.activityId));
   const declaration = settings?.relatedPaymentsDeclaration?.find((d) => d.taxpayerId === taxpayerId && d.fy === fy);
-  const exemptionApplies = totalCredits <= SMALL_SHAREHOLDER_THRESHOLD_AUD;
+  // The exemption is for individuals only, with credits that "do not exceed $5000"
+  // (former ITAA 1936 s 160APHT(1)(a), (b)).
+  const exemptionApplies = entity === 'individual' && totalCredits <= SMALL_SHAREHOLDER_THRESHOLD_AUD;
+  // The total decides whether the 45-day rule applies, so a credit relying on the
+  // exemption is only as certain as the figures in that total: a statement in review or
+  // an estimated dividend could move it over $5,000.
+  // Only the figures that are credit amounts: statements with 13Q or 20F, and dividends
+  // with a credit (a statement in review for another reason doesn't move the total).
+  const thresholdStatus = worstStatus(
+    ...statements.filter((st) => (st.statement.labels['13Q'] ?? 0) !== 0 || (st.statement.labels['20F'] ?? 0) !== 0).map((st) => st.status),
+    ...companyItems.filter((c) => c.frankingCreditAud > 0).map((c) => c.amountsStatus),
+  );
+  const exemptionStatus: Status | undefined = thresholdStatus === 'confirmed' ? undefined : 'estimated';
 
   return items.map((i): IncomeLine => {
     const base = { ...i, eligibleCreditAud: i.frankingCreditAud, holdingPeriod: null };
@@ -610,7 +631,7 @@ function frankingLines(
     if (related === 'none' && exemptionApplies) {
       return {
         ...base,
-        creditStatus: worstStatus(i.amountsStatus, trustsMissing ? 'estimated' : undefined),
+        creditStatus: worstStatus(i.amountsStatus, trustsMissing ? 'estimated' : undefined, exemptionStatus),
         creditNote: trustsMissing
           ? 'Small shareholder exemption assumed; trust franking credits from statements not yet entered are not counted toward the $5,000 limit.'
           : 'Small shareholder exemption applies, so the 45-day holding period rule is not applied.',
@@ -644,7 +665,8 @@ function frankingLines(
       ...base,
       eligibleCreditAud: eligible,
       holdingPeriod: result,
-      creditStatus: worstStatus(i.amountsStatus, result.pending ? 'estimated' : undefined),
+      // An estimated purchase date (an opening parcel) makes the result an estimate too.
+      creditStatus: worstStatus(i.amountsStatus, result.pending ? 'estimated' : undefined, result.acquisitionStatus),
       creditNote: note,
     };
   });
@@ -675,6 +697,7 @@ function yearLevelIssues(
   settings: Settings | undefined,
   taxpayerId: string,
   fy: number,
+  entity: EntityType,
 ): Issue[] {
   const issues: Issue[] = [];
   const declared = settings?.relatedPaymentsDeclaration?.some((d) => d.taxpayerId === taxpayerId && d.fy === fy && d.noneMade) ?? false;
@@ -702,12 +725,12 @@ function yearLevelIssues(
     });
   }
   const companyCredits = income.filter((i) => !isTrustStructure(i.structure)).reduce((t, i) => t + i.frankingCreditAud, 0);
-  if (trustCredits > 0 && companyCredits + trustCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD) {
+  if (trustCredits > 0 && (entity !== 'individual' || companyCredits + trustCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD)) {
     issues.push({
       code: 'trust_credits_over_threshold',
       taxpayerId,
       fy,
-      message: `Your franking credits for ${fyLabel(fy)} are over $5,000, so the 45-day holding period rule applies to your ETF and managed fund credits (13Q, 20F) too. The add-on doesn't check it for trust units yet: check you held the units for 45 days around each ex-date, and confirm with your tax agent.`,
+      message: `${entity === 'individual' ? `Your franking credits for ${fyLabel(fy)} are over $5,000` : 'The small shareholder exemption is for individuals only'}, so the 45-day holding period rule applies to your ETF and managed fund credits (13Q, 20F) too. The add-on doesn't check it for trust units yet: check you held the units for 45 days around each ex-date, and confirm with your tax agent.`,
     });
   }
   return issues;
@@ -726,6 +749,7 @@ function trustFrankingStatus(
   settings: Settings | undefined,
   taxpayerId: string,
   fy: number,
+  entity: EntityType,
 ): Status | undefined {
   // Australian franking credits from a NZ franking company (20F) are franking credits
   // like any other: Part 3-6 applies to an NZ franking company as if it were an
@@ -736,7 +760,8 @@ function trustFrankingStatus(
   if (trustCredits === 0) return undefined;
   const totalCredits =
     items.filter((i) => !isTrustStructure(i.structure)).reduce((t, i) => t + i.frankingCreditAud, 0) + trustCredits;
-  if (totalCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD) return 'needs_review';
+  // Only individuals get the small shareholder exemption (former ITAA 1936 s 160APHT(1)(a)).
+  if (entity !== 'individual' || totalCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD) return 'needs_review';
   const declaration = settings?.relatedPaymentsDeclaration?.find((d) => d.taxpayerId === taxpayerId && d.fy === fy);
   return declaration?.noneMade ? undefined : 'needs_review';
 }

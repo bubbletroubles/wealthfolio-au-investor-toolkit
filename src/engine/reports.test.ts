@@ -85,3 +85,32 @@ describe('year exports (design spec, "Reports and exports")', () => {
     expect(lines.some((l) => l.startsWith('"Broker, main",VAS,') && l.includes(',60,600,600,0,0,Confirmed'))).toBe(true);
   });
 });
+
+describe('cost base register after units move (design spec, "Other reports")', () => {
+  it('a parcel’s adjustments follow its units: moving half doesn’t count the adjustment twice', () => {
+    const r = computeTax({
+      activities: [
+        buy('2024-07-01', 100, 10),
+        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2025-06-30', amount: 100 }),
+        act({ type: 'TRANSFER_OUT', date: '2025-08-01', quantity: 50, accountId: 'acc1' }),
+        act({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 50, accountId: 'acc2' }),
+      ],
+      annotations: [],
+      assetDefaults: [],
+    });
+    const total = r.parcels.filter((p) => p.units > 0).flatMap((p) => p.adjustments).reduce((t, a) => t + a.amountAud, 0);
+    expect(total).toBeCloseTo(100, 6);
+  });
+
+  it('the income schedule shows non-resident withholding in its own column', () => {
+    const d = act({ type: 'DIVIDEND', date: '2025-04-01', amount: 85, tax: 15, id: 'd1' });
+    const r = computeTax({
+      activities: [d],
+      annotations: [divAnn('d1', { frankedAud: 0, unfrankedAud: 100, frankingCreditAud: 0, taxFieldMeans: 'non_resident' })],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+    });
+    const lines = incomeScheduleReport(r.years.find((y) => y.fy === 2025)!, ctx).csv.split('\r\n');
+    expect(lines.some((l) => l.includes('non_resident_withheld_aud'))).toBe(true);
+    expect(lines.some((l) => l.startsWith('2025-04-01,"Broker, main",VAS,Dividend,,,85,0,100,0,0,0,0,15,'))).toBe(true);
+  });
+});

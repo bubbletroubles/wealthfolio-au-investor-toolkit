@@ -1,5 +1,5 @@
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { fyOf, TRANSITION_DATE, transitionClose, type TransitionHolding, type TransitionSnapshot } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { StatusChip } from './bits';
@@ -10,71 +10,94 @@ interface Props {
   holdings: TransitionHolding[];
   /** Today in the Wealthfolio timezone. */
   asOf: string;
-  timeZone: string;
   onSaved: () => void;
 }
 
-interface Draft {
+/** A value fetched or typed but not saved yet. */
+interface Pending {
   value: string;
   priceDate: string;
   source: 'quote' | 'manual';
-  note?: string;
 }
+
+const fromSnapshot = (s: TransitionSnapshot | undefined): Pending =>
+  s ? { value: String(s.valuePerUnitAud), priceDate: s.priceDate, source: s.valuationSource } : { value: '', priceDate: TRANSITION_DATE, source: 'manual' };
 
 /**
  * 30 June 2027 values (design spec, "CGT changes from 1 July 2027"; ITAA 1997
  * s 112-155): each holding's market value just before 1 July 2027, which the deemed
  * sale and reacquisition use. For listed shares and ETFs it is the 30 June 2027 close.
+ *
+ * Only what the user fetched or typed and hasn't saved is kept here; everything else
+ * shows the saved value, so a value saved elsewhere (another device) or a holding that
+ * appears when the filters change always shows what is stored.
  */
-export function TransitionCard({ adapter, holdings, asOf, timeZone, onSaved }: Props) {
+export function TransitionCard({ adapter, holdings, asOf, onSaved }: Props) {
   const open = asOf > TRANSITION_DATE;
-  const [drafts, setDrafts] = useState<Record<string, Draft>>(() =>
-    Object.fromEntries(
-      holdings.map((h) => [
-        h.assetId,
-        h.snapshot
-          ? { value: String(h.snapshot.valuePerUnitAud), priceDate: h.snapshot.priceDate, source: h.snapshot.valuationSource }
-          : { value: '', priceDate: TRANSITION_DATE, source: 'manual' as const },
-      ]),
-    ),
-  );
+  const [pending, setPending] = useState<Record<string, Pending>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // An entry the store now holds is no longer pending: drop it once the reload shows it,
+  // so the row never flashes the old value after Save, and later saves elsewhere show.
+  useEffect(() => {
+    setPending((p) => {
+      const done = Object.keys(p).filter((id) => {
+        const s = holdings.find((h) => h.assetId === id)?.snapshot;
+        const e = p[id]!;
+        return s != null && parseAmount(e.value) === s.valuePerUnitAud && e.priceDate === s.priceDate && e.source === s.valuationSource;
+      });
+      if (done.length === 0) return p;
+      const next = { ...p };
+      for (const id of done) delete next[id];
+      return next;
+    });
+  }, [holdings]);
   if (holdings.length === 0) return null;
 
-  const setDraft = (assetId: string, patch: Partial<Draft>) =>
-    setDrafts((d) => ({ ...d, [assetId]: { ...(d[assetId] ?? { value: '', priceDate: TRANSITION_DATE, source: 'manual' }), ...patch } }));
+  const shown = (h: TransitionHolding): Pending => pending[h.assetId] ?? fromSnapshot(h.snapshot);
+  const setNote = (assetId: string, note: string | undefined) =>
+    setNotes((n) => {
+      const next = { ...n };
+      if (note) next[assetId] = note;
+      else delete next[assetId];
+      return next;
+    });
 
   const fetchCloses = async () => {
     setBusy(true);
     setError(null);
-    try {
-      // One holding's failed lookup doesn't stop the rest.
-      for (const h of holdings) {
-        if (h.snapshot) continue;
-        try {
-          const close = transitionClose(await adapter.quoteHistory(h.assetId, timeZone));
-          setDraft(
-            h.assetId,
-            close
-              ? { value: String(close.close), priceDate: close.date, source: 'quote', note: undefined }
-              : { note: 'No AUD close in Wealthfolio for the week to 30 June 2027: enter it from the exchange or your broker.' },
-          );
-        } catch (e) {
-          setDraft(h.assetId, { note: `Couldn't read Wealthfolio's prices for this holding (${e instanceof Error ? e.message : String(e)}): enter the close yourself.` });
+    // Price inputs are disabled while this runs, so a lookup never replaces a typed value.
+    for (const h of holdings) {
+      // Saved values, and prices the user typed, are left alone.
+      if (h.snapshot || pending[h.assetId]?.source === 'manual') continue;
+      // One holding's failed lookup doesn't stop the rest; a failed repeat lookup drops
+      // the earlier unsaved quote, so it can't be saved as if it were still current.
+      try {
+        const close = transitionClose(await adapter.quoteHistory(h.assetId));
+        if (close) {
+          setPending((p) => ({ ...p, [h.assetId]: { value: String(close.close), priceDate: close.date, source: 'quote' } }));
+          setNote(h.assetId, undefined);
+          continue;
         }
+        setNote(h.assetId, 'No AUD close in Wealthfolio for the week to 30 June 2027: enter it from the exchange or your broker.');
+      } catch (e) {
+        setNote(h.assetId, `Couldn't read Wealthfolio's prices for this holding (${e instanceof Error ? e.message : String(e)}): enter the close yourself.`);
       }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
+      setPending((p) => {
+        if (p[h.assetId]?.source !== 'quote') return p;
+        const next = { ...p };
+        delete next[h.assetId];
+        return next;
+      });
     }
+    setBusy(false);
   };
 
   const save = async (h: TransitionHolding) => {
-    const d = drafts[h.assetId];
-    const value = d ? parseAmount(d.value) : undefined;
-    if (!d || value == null || !(value > 0)) return;
+    const d = shown(h);
+    const value = parseAmount(d.value);
+    if (value == null || !(value > 0)) return;
     setBusy(true);
     setError(null);
     try {
@@ -88,6 +111,7 @@ export function TransitionCard({ adapter, holdings, asOf, timeZone, onSaved }: P
         updatedAt: new Date().toISOString(),
       };
       await adapter.store.save(snapshot, fyOf(TRANSITION_DATE));
+      // The entry stays until the reload shows it saved (see the effect above).
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -123,9 +147,9 @@ export function TransitionCard({ adapter, holdings, asOf, timeZone, onSaved }: P
             </TableHeader>
             <TableBody>
               {holdings.map((h) => {
-                const d = drafts[h.assetId] ?? { value: '', priceDate: TRANSITION_DATE, source: 'manual' as const };
+                const d = shown(h);
                 const value = parseAmount(d.value);
-                const changed = !h.snapshot || value !== h.snapshot.valuePerUnitAud || d.priceDate !== h.snapshot.priceDate;
+                const changed = !h.snapshot || value !== h.snapshot.valuePerUnitAud || d.priceDate !== h.snapshot.priceDate || d.source !== h.snapshot.valuationSource;
                 return (
                   <TableRow key={h.assetId}>
                     <TableCell className="font-medium">{h.symbol ?? h.assetId}</TableCell>
@@ -134,10 +158,12 @@ export function TransitionCard({ adapter, holdings, asOf, timeZone, onSaved }: P
                         aria-label={`30 June 2027 price for ${h.symbol ?? h.assetId}`}
                         inputMode="decimal"
                         autoComplete="off"
+                        disabled={busy}
                         value={d.value}
-                        onChange={(e) => setDraft(h.assetId, { value: e.target.value, source: 'manual' })}
+                        // A price typed in is the 30 June 2027 close: its date is that day.
+                        onChange={(e) => setPending((p) => ({ ...p, [h.assetId]: { value: e.target.value, priceDate: TRANSITION_DATE, source: 'manual' } }))}
                       />
-                      {d.note && <p className="text-xs text-amber-700 dark:text-amber-400">{d.note}</p>}
+                      {notes[h.assetId] && <p className="text-xs text-amber-700 dark:text-amber-400">{notes[h.assetId]}</p>}
                     </TableCell>
                     <TableCell className="text-sm">
                       {d.priceDate}
@@ -154,7 +180,7 @@ export function TransitionCard({ adapter, holdings, asOf, timeZone, onSaved }: P
               })}
             </TableBody>
           </Table>
-          {error && <p className="text-destructive text-sm">Could not load or save: {error}</p>}
+          {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
         </CardContent>
       )}
     </Card>
