@@ -3,7 +3,7 @@ import type { Account, AddonContext } from '@wealthfolio/addon-sdk';
 import type { AmitDraft } from '../engine/statements';
 import type { TaxActivity } from '../engine/types';
 import { AnnotationStore } from '../store/annotations';
-import { DEFAULT_TIMEZONE, normaliseActivities, normaliseDrafts } from './normalise';
+import { DEFAULT_TIMEZONE, normaliseActivities, normaliseDrafts, toLocalDate, toNumber } from './normalise';
 import { describeShapes, type ShapeReport } from './shapes';
 
 export interface PortfolioData {
@@ -54,6 +54,23 @@ export class DataAdapter {
       status: status === 'posted' ? 'POSTED' : 'DRAFT',
       needsReview: status !== 'posted',
       comment: d.comment,
+    });
+  }
+
+  /**
+   * A holding's price history from Wealthfolio, for its 30 June 2027 close (design spec,
+   * "CGT changes from 1 July 2027"). Days are in the Wealthfolio timezone.
+   */
+  async quoteHistory(assetId: string, timeZone: string): Promise<{ date: string; close: number; currency: string }[]> {
+    const quotes = await this.ctx.api.quotes.getHistory(assetId);
+    return quotes.flatMap((q) => {
+      const close = toNumber(q.close);
+      if (close == null) return [];
+      try {
+        return [{ date: toLocalDate(q.timestamp, timeZone), close, currency: q.currency }];
+      } catch {
+        return [];
+      }
     });
   }
 

@@ -80,6 +80,7 @@ export function DividendSheet(props: Props) {
   const [registry, setRegistry] = useState(defaults?.registry ?? '');
   const [periodEnd, setPeriodEnd] = useState(ann?.periodEnd ?? '');
   const [exDate, setExDate] = useState(ann?.exDate ?? '');
+  const [recordDate, setRecordDate] = useState(ann?.recordDate ?? '');
   const [franked, setFranked] = useState(amountText(ann?.frankedAud));
   const [unfranked, setUnfranked] = useState(amountText(ann?.unfrankedAud));
   const [credit, setCredit] = useState(amountText(ann?.frankingCreditAud));
@@ -115,11 +116,11 @@ export function DividendSheet(props: Props) {
       ...(ann?.drpUnits != null && { drpUnits: ann.drpUnits }),
       ...(ann?.drpPrice != null && { drpPrice: ann.drpPrice }),
       ...(ann?.drpResidualAud != null && { drpResidualAud: ann.drpResidualAud }),
-      ...(ann?.recordDate && { recordDate: ann.recordDate }),
+      ...(trust ? recordDate && { recordDate } : ann?.recordDate && { recordDate: ann.recordDate }),
       // Kept from the saved details: TFN withheld entered from a statement (no field for it here).
       ...(ann?.tfnWithheldAud != null && { tfnWithheldAud: ann.tfnWithheldAud }),
       ...(trust && periodEnd && { periodEnd }),
-      ...(company && exDate && { exDate }),
+      ...(exDate && { exDate }),
       ...(company && parseAmount(franked) != null && { frankedAud: parseAmount(franked) }),
       ...(company && parseAmount(unfranked) != null && { unfrankedAud: parseAmount(unfranked) }),
       ...(company && parseAmount(credit) != null && { frankingCreditAud: parseAmount(credit) }),
@@ -128,7 +129,7 @@ export function DividendSheet(props: Props) {
       ...(company && related && { relatedPayment: related }),
       ...(notes.trim() && { notes: notes.trim() }),
     };
-  }, [activity, ann, trust, sourceDoc, statementDate, periodEnd, exDate, franked, unfranked, credit, rate, taxMeans, taxTaken, related, notes]);
+  }, [activity, ann, trust, sourceDoc, statementDate, periodEnd, exDate, recordDate, franked, unfranked, credit, rate, taxMeans, taxTaken, related, notes]);
 
   const preview = useMemo(
     () =>
@@ -148,7 +149,7 @@ export function DividendSheet(props: Props) {
     .filter(Boolean)
     .join(' · ');
 
-  const datesValid = isDate(periodEnd) && isDate(exDate) && isDate(statementDate);
+  const datesValid = isDate(periodEnd) && isDate(exDate) && isDate(recordDate) && isDate(statementDate);
   // Amounts: blank (work it out) or zero and up. Negative or garbled text can't be saved.
   const amountsValid = [franked, unfranked, credit].every(amountOk);
   const canSave = datesValid && amountsValid && !saving && structure !== '';
@@ -240,6 +241,20 @@ export function DividendSheet(props: Props) {
                   </Field>
                 </>
               )}
+              <Field
+                label="Record date"
+                htmlFor="au-record-date"
+                help="From the payment advice. Spreads the year’s AMIT cost base change across your parcels by the units held at each record date."
+              >
+                <Input id="au-record-date" type="date" value={recordDate} onChange={(e) => setRecordDate(e.target.value)} />
+              </Field>
+              <Field
+                label="Ex-distribution date (optional)"
+                htmlFor="au-ex-date"
+                help="From the payment advice. Without it, the day before the record date is used, skipping weekends and ASX holidays."
+              >
+                <Input id="au-ex-date" type="date" value={exDate} onChange={(e) => setExDate(e.target.value)} />
+              </Field>
             </div>
           )}
 
@@ -268,6 +283,14 @@ export function DividendSheet(props: Props) {
                 </Field>
               </div>
 
+              <Field
+                label="Ex-dividend date"
+                htmlFor="au-ex-date"
+                help="From the payment advice. Needed for the 45-day holding period rule when your franking credits for the year are over $5,000, or you made a related payment."
+              >
+                <Input id="au-ex-date" type="date" value={exDate} onChange={(e) => setExDate(e.target.value)} />
+              </Field>
+
               {taxTaken > 0 && (
                 <Field
                   label={`Wealthfolio shows $${taxTaken.toFixed(2)} taken out of this payment as tax. What was it?`}
@@ -285,7 +308,7 @@ export function DividendSheet(props: Props) {
               )}
 
               <details className="text-sm">
-                <summary className="text-muted-foreground cursor-pointer">More: tax rate, related payments, ex-dividend date</summary>
+                <summary className="text-muted-foreground cursor-pointer">More: tax rate, related payments</summary>
                 <div className="mt-3 space-y-4">
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Company tax rate" htmlFor="au-rate" help="Only used when the credit is blank.">
@@ -299,9 +322,6 @@ export function DividendSheet(props: Props) {
                       <NativeSelect id="au-related" value={related} onChange={setRelated} options={RELATED_OPTIONS} placeholder="Use the year’s answer" />
                     </Field>
                   </div>
-                  <Field label="Ex-dividend date" htmlFor="au-ex-date" help="For the 45-day holding period rule.">
-                    <Input id="au-ex-date" type="date" value={exDate} onChange={(e) => setExDate(e.target.value)} />
-                  </Field>
                 </div>
               </details>
             </>
@@ -323,7 +343,8 @@ export function DividendSheet(props: Props) {
                 <>
                   <p className="text-muted-foreground text-xs">
                     Franked <Money value={preview.frankedAud} />, unfranked <Money value={preview.unfrankedAud} />, credit{' '}
-                    <Money value={preview.frankingCreditAud} />.
+                    <Money value={preview.frankingCreditAud} /> before the 45-day holding period rule, which the Income tab applies
+                    when it’s needed.
                   </p>
                   <p className="text-muted-foreground text-xs">Source: {sourceLabel}</p>
                 </>

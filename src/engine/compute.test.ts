@@ -119,7 +119,7 @@ describe('computeTax', () => {
     expect(label(r, 2026, '11U').status).toBe('needs_review');
   });
 
-  it('credits above $5,000 need the holding period test, not yet implemented, so stay Needs review', () => {
+  it('credits above $5,000 with no ex-dividend date stay Needs review: the 45-day rule needs it (s 207-145)', () => {
     const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 14000, id: 'd1' });
     const r = computeTax({
       activities: [d],

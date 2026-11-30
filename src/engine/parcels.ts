@@ -1,6 +1,6 @@
 // CGT parcels: every event that adds units creates a parcel, every event that
 // removes units consumes parcels (design spec, "CGT parcels").
-import { daysBetween } from './dates';
+import { addDays, daysBetween, parseIsoDate, POST_2027_START } from './dates';
 import { discountTest, requiresPost2027Rules } from './discount';
 import { isZeroAmount, isZeroUnits } from './money';
 import { worstStatus } from './status';
@@ -13,6 +13,7 @@ import type {
   ParcelResult,
   ParcelSelection,
   Settings,
+  IsoDate,
   Status,
   TaxActivity,
 } from './types';
@@ -22,6 +23,100 @@ export interface ParcelInput {
   parcelSelections?: ParcelSelection[];
   openingParcels?: OpeningParcel[];
   settings?: Pick<Settings, 'accounts'>;
+  /**
+   * AMIT cost base adjustments (ADJUSTMENT activity id → fund year and record dates),
+   * spread by the record dates each parcel was on the register for (design spec,
+   * "AMIT apportionment across parcels"). Adjustments not listed are spread by units
+   * held on their own date.
+   */
+  amitWeighting?: Map<string, AmitWeighting>;
+}
+
+/** How one AMIT cost base adjustment is spread across parcels. */
+export interface AmitWeighting {
+  /** First and last day of the fund's income year the adjustment is for. */
+  fyStart: IsoDate;
+  fyEnd: IsoDate;
+  /**
+   * Record dates of that year's distributions. Null when any is missing (or Settings
+   * choose units at 30 June): then units held at 30 June are used, which can't give a
+   * share to a parcel sold during the year.
+   */
+  recordDates: { recordDate: IsoDate; exDate?: IsoDate }[] | null;
+  /** Not matched to an annual tax statement: the fund year is taken from its date. */
+  yearEstimated?: boolean;
+}
+
+/**
+ * The ex-date for a record date: one business day before it under ASX T+2 settlement
+ * (ASX Settlement Operating Rules), so units held at the start of the ex-date are on the
+ * register. Weekends and ASX trading holidays are skipped. `certain` is false when a day
+ * in between might be a substitute holiday (a fixed-date holiday falling on a weekend),
+ * which the ASX calendar decides year by year: the result is then an estimate.
+ */
+export function exDateForRecordDate(recordDate: IsoDate): { date: IsoDate; certain: boolean } {
+  let d = addDays(recordDate, -1);
+  let certain = true;
+  for (;;) {
+    const { y, m, d: day } = parseIsoDate(d);
+    const dow = new Date(Date.UTC(y, m - 1, day)).getUTCDay();
+    const kind = asxHoliday(d);
+    if (dow === 0 || dow === 6 || kind === 'holiday') {
+      d = addDays(d, -1);
+      continue;
+    }
+    if (kind === 'maybe') {
+      certain = false;
+      d = addDays(d, -1);
+      continue;
+    }
+    return { date: d, certain };
+  }
+}
+
+/**
+ * ASX trading holidays: New Year's Day, Australia Day, Good Friday, Easter Monday, Anzac
+ * Day, the King's Birthday (second Monday in June), Christmas Day and Boxing Day. When a
+ * fixed-date one falls on a weekend, the following Monday or Tuesday may be a substitute
+ * holiday: 'maybe'.
+ */
+export function asxHoliday(date: IsoDate): 'holiday' | 'maybe' | null {
+  const { y, m, d } = parseIsoDate(date);
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  const md = date.slice(5);
+  if (['01-01', '01-26', '04-25', '12-25', '12-26'].includes(md)) return 'holiday';
+  const easter = easterSunday(y);
+  if (date === addDays(easter, -2) || date === addDays(easter, 1)) return 'holiday';
+  if (m === 6 && dow === 1 && d >= 8 && d <= 14) return 'holiday';
+  // A Monday or Tuesday within two days after a fixed-date holiday on a weekend.
+  if (dow === 1 || dow === 2) {
+    for (const fixed of ['01-01', '01-26', '04-25', '12-25', '12-26']) {
+      const h = `${y}-${fixed}`;
+      const hd = new Date(Date.UTC(y, Number(fixed.slice(0, 2)) - 1, Number(fixed.slice(3)))).getUTCDay();
+      const gap = daysBetween(h, date);
+      if ((hd === 0 || hd === 6) && gap >= 1 && gap <= 3) return 'maybe';
+    }
+  }
+  return null;
+}
+
+/** Easter Sunday (Gregorian), by the anonymous Gregorian algorithm. */
+function easterSunday(y: number): IsoDate {
+  const a = y % 19;
+  const b = Math.floor(y / 100);
+  const c = y % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${y}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 /** Core subtypes that move the cost base (Wealthfolio portfolio-engine-rules R7.4). */
@@ -237,7 +332,117 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       return x.id < y.id ? -1 : 1;
     });
 
+  // AMIT adjustments spread by record dates (design spec, "AMIT apportionment across
+  // parcels"): each parcel's weight is the units it held at each record date of the fund
+  // year, so a parcel sold during the year still takes its share, applied just before the
+  // sale (s 104-107A: the adjustment is made at the end of the income year or, if earlier,
+  // just before a CGT event happens to the unit).
+  interface Weighted {
+    activity: TaxActivity;
+    w: AmitWeighting;
+    accountId: string;
+    assetId: string;
+    amount: number;
+    increase: boolean;
+    /** Dates before which units are counted: the ex-date of each record date, or 1 July. */
+    snapshots: IsoDate[];
+    taken: number;
+    /** Weight still on each parcel's open units. */
+    weights: Map<string, number>;
+    totalWeight: number;
+    reached: boolean;
+    applied: boolean;
+    status: Status;
+    /** Weight on units that left the taxpayer's accounts (an unpaired transfer out). */
+    lost: number;
+  }
+  const weighted: Weighted[] = [];
   for (const a of ordered) {
+    const w = input.amitWeighting?.get(a.id);
+    if (!w || stepOf(a) !== 'cost' || a.type !== 'ADJUSTMENT') continue;
+    // An ex-date entered from the payment advice wins; one worked out may be an estimate.
+    const exDates = w.recordDates?.map((r) => (r.exDate ? { date: r.exDate, certain: true } : exDateForRecordDate(r.recordDate)));
+    const snapshots = exDates ? [...new Set(exDates.map((e) => e.date))].sort() : [addDays(w.fyEnd, 1)];
+    const datesCertain = exDates?.every((e) => e.certain) ?? false;
+    const totals = unitsHeldBefore(
+      ordered.filter((x) => x.accountId === a.accountId && x.assetId === a.assetId),
+      snapshots,
+      sortKey,
+    );
+    weighted.push({
+      activity: a,
+      w,
+      accountId: a.accountId,
+      assetId: a.assetId!,
+      amount: Math.abs(a.amount ?? 0),
+      increase: a.subtype === SUBTYPE_NOTIONAL_DISTRIBUTION,
+      snapshots,
+      taken: 0,
+      weights: new Map(),
+      totalWeight: totals.reduce((t, u) => t + u, 0),
+      reached: false,
+      applied: false,
+      status: a.currency && a.currency !== 'AUD' ? 'needs_review' : w.recordDates && datesCertain && !w.yearEstimated ? 'confirmed' : 'estimated',
+      lost: 0,
+    });
+    if (exDates && !datesCertain) {
+      issues.push({
+        code: 'amit_ex_date_estimated',
+        activityId: a.id,
+        assetId: a.assetId,
+        message:
+          'A record date for this AMIT cost base change falls near a possible substitute holiday, so its ex-date is estimated: enter the ex-date from the payment advice to confirm it.',
+      });
+    }
+    if (w.yearEstimated) {
+      issues.push({
+        code: 'amit_adjustment_unmatched',
+        activityId: a.id,
+        assetId: a.assetId,
+        message: `AMIT cost base change not matched to an annual tax statement: taken as the change for the year ending ${w.fyEnd}. Enter that year's statement to confirm it.`,
+      });
+    }
+    if (!w.recordDates) {
+      issues.push({
+        code: 'amit_apportionment_estimated',
+        activityId: a.id,
+        assetId: a.assetId,
+        message:
+          'AMIT cost base change spread by units held at 30 June: enter the record date on each of the year’s distributions to spread it by the units held at each record date.',
+      });
+    }
+  }
+  const weightedById = new Map(weighted.map((x) => [x.activity.id, x]));
+  /** AMIT weight on units between a paired transfer out and its transfer in. */
+  const weightsInTransit = new Map<string, { x: Weighted; parcelId: string; weight: number }[]>();
+  const takeSnapshots = (before: IsoDate | null) => {
+    for (const x of weighted) {
+      while (x.taken < x.snapshots.length && (before == null || x.snapshots[x.taken]! <= before)) {
+        for (const p of holding(x.accountId, x.assetId)) x.weights.set(p.id, (x.weights.get(p.id) ?? 0) + p.units);
+        x.taken++;
+      }
+      if (x.reached && !x.applied && x.taken === x.snapshots.length) applyWeighted(x);
+    }
+  };
+
+  // Holdings at the end of 30 June 2027, in the accounts that held them then (design spec,
+  // "CGT changes from 1 July 2027"): taken before the first activity from 1 July 2027.
+  let heldAtTransition: { accountId: string; assetId: string; symbol: string | null }[] | null = null;
+  const captureHeldAtTransition = () => {
+    if (heldAtTransition) return;
+    heldAtTransition = [];
+    for (const list of open.values()) {
+      for (const p of list) {
+        if (p.units > 1e-9 && !heldAtTransition.some((h) => h.accountId === p.accountId && h.assetId === p.assetId)) {
+          heldAtTransition.push({ accountId: p.accountId, assetId: p.assetId, symbol: p.symbol });
+        }
+      }
+    }
+  };
+
+  for (const a of ordered) {
+    takeSnapshots(sortKey(a));
+    if (sortKey(a) >= POST_2027_START) captureHeldAtTransition();
     const assetId = a.assetId!;
     const step = stepOf(a);
     const foreign = flagCurrency(a);
@@ -305,7 +510,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     if (step === 'transfer_out') {
       const pair = pairs.get(a.id);
       const units = Math.abs(a.quantity ?? 0);
-      const moved = takeFifo(a.accountId, assetId, units);
+      const moved = takeFifo(a.accountId, assetId, units, pair ? a.id : undefined);
       if (!pair) {
         issues.push({
           code: 'transfer_unpaired',
@@ -350,22 +555,40 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           });
         }
         // Same owner: no CGT event; parcels keep their dates and cost (Wealthfolio R2.4).
+        const movedWeights = weightsInTransit.get(pair.outId) ?? [];
         for (const p of moved) {
+          const id = `${p.id}@${a.id}`;
           addParcel({
             ...p,
-            id: `${p.id}@${a.id}`,
+            id,
             accountId: a.accountId,
             adjustments: [...p.adjustments],
             status: crossesTaxpayers ? 'needs_review' : worstStatus(p.status, baseStatus),
           });
+          // The units keep the AMIT weight they earned on the source account's record dates.
+          for (const m of movedWeights) {
+            if (m.parcelId !== p.id) continue;
+            if (!m.x.applied) {
+              m.x.weights.set(id, (m.x.weights.get(id) ?? 0) + m.weight);
+              continue;
+            }
+            const arrived = open.get(holdingKey(a.accountId, assetId))?.find((q) => q.id === id);
+            if (arrived && m.x.totalWeight > 0) applyShare(arrived, (m.x.amount * m.weight) / m.x.totalWeight, m.x.increase, m.x.activity, m.x.status);
+          }
         }
         inTransit.delete(pair.outId);
+        weightsInTransit.delete(pair.outId);
         continue;
       }
       openingParcelsFor(a, assetId, baseStatus);
       continue;
     }
   }
+
+  takeSnapshots(null);
+  captureHeldAtTransition();
+  for (const list of weightsInTransit.values()) for (const m of list) m.x.lost += m.weight;
+  for (const x of weighted) if (x.applied && x.lost > 0 && !issues.some((i) => i.code === 'amit_share_unapplied' && i.activityId === x.activity.id)) reportLost(x);
 
   for (const [outId] of inTransit) {
     const pair = pairs.get(outId);
@@ -378,11 +601,12 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     }
   }
 
-  return { parcels, disposals, issues };
+  return { parcels, disposals, issues, heldAtTransition: heldAtTransition ?? [] };
 
   // -------------------------------------------------------------------------
 
-  function takeFifo(accountId: string, assetId: string, units: number): { taken: Parcel[]; shortfall: number } {
+  /** `transferId`: a paired transfer out, whose units carry their AMIT weight to the new account. */
+  function takeFifo(accountId: string, assetId: string, units: number, transferId?: string): { taken: Parcel[]; shortfall: number } {
     const taken: Parcel[] = [];
     let remaining = units;
     for (const p of holding(accountId, assetId)) {
@@ -397,6 +621,19 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         reducedCostBase: p.reducedCostBase * fraction,
         adjustments: p.adjustments.map((adj) => ({ ...adj, amountAud: adj.amountAud * fraction })),
       });
+      // The units' share of AMIT weight goes with them (to the account they arrive in).
+      for (const x of weighted) {
+        const wgt = x.weights.get(p.id);
+        if (!wgt) continue;
+        x.weights.set(p.id, wgt * (1 - fraction));
+        if (transferId) {
+          const list = weightsInTransit.get(transferId) ?? [];
+          list.push({ x, parcelId: p.id, weight: wgt * fraction });
+          weightsInTransit.set(transferId, list);
+        } else {
+          x.lost += wgt * fraction;
+        }
+      }
       p.costBase -= p.costBase * fraction;
       p.reducedCostBase -= p.reducedCostBase * fraction;
       p.units -= take;
@@ -463,7 +700,139 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     });
   }
 
+  /** Apply an AMIT adjustment to the parcels still holding weight for it (at the end of the year). */
+  function applyWeighted(x: Weighted) {
+    x.applied = true;
+    if (isZeroAmount(x.amount)) return;
+    if (!(x.totalWeight > 0)) {
+      issues.push({
+        code: 'cost_adjustment_without_parcels',
+        activityId: x.activity.id,
+        assetId: x.assetId,
+        message: 'AMIT cost base change on a holding with no units in this account on the year’s record dates.',
+      });
+      return;
+    }
+    reportLost(x);
+    // Every open parcel still holding weight, including units since moved to another account.
+    for (const list of open.values()) {
+      for (const p of list) {
+        if (p.assetId !== x.assetId) continue;
+        const wgt = x.weights.get(p.id) ?? 0;
+        if (!(wgt > 0)) continue;
+        x.weights.set(p.id, 0);
+        applyShare(p, (x.amount * wgt) / x.totalWeight, x.increase, x.activity, x.status);
+      }
+    }
+  }
+
+  /** Units that left with no matching transfer in took a share nobody holds now. */
+  function reportLost(x: Weighted) {
+    if (!(x.lost > 0) || !(x.totalWeight > 0)) return;
+    x.status = 'needs_review';
+    const missing = Math.round(((x.amount * x.lost) / x.totalWeight) * 100) / 100;
+    issues.push({
+      code: 'amit_share_unapplied',
+      activityId: x.activity.id,
+      assetId: x.assetId,
+      message: `Units transferred out with no matching transfer in had a share of this AMIT cost base change (about $${missing.toFixed(2)}), which isn't applied to any parcel. If they left your ownership, record the transfer as a sale.`,
+    });
+  }
+
+  /**
+   * The AMIT shares of units about to be sold, applied just before the sale
+   * (s 104-107A(4)): positive raises the sold units' cost base.
+   */
+  function amitShareBeforeSale(
+    p: Parcel,
+    take: number,
+    sale: TaxActivity,
+  ): { amount: number; status: Status | undefined; notes: string[]; reducedBy: TaxActivity | undefined } {
+    let amount = 0;
+    let status: Status | undefined;
+    let reducedBy: TaxActivity | undefined;
+    const notes: string[] = [];
+    for (const x of weighted) {
+      if (x.applied || x.assetId !== p.assetId) continue;
+      const wgt = x.weights.get(p.id) ?? 0;
+      if (wgt > 0 && x.totalWeight > 0) {
+        const sold = (wgt * take) / p.units;
+        x.weights.set(p.id, wgt - sold);
+        const share = (x.amount * sold) / x.totalWeight;
+        amount += x.increase ? share : -share;
+        if (!x.increase) reducedBy = x.activity;
+        status = worstStatus(status, x.status);
+        notes.push('Includes its share of the AMIT cost base change for the year, applied before the sale');
+      } else if (x.accountId === sale.accountId && !x.w.recordDates && sale.date >= x.w.fyStart && sale.date <= x.w.fyEnd) {
+        // Units at 30 June can't give a share to units sold during the year.
+        status = 'needs_review';
+        notes.push('Sold during a year with an AMIT cost base change: enter the record dates of that year’s distributions to work out its share');
+        issues.push({
+          code: 'amit_record_dates_missing',
+          activityId: sale.id,
+          assetId: p.assetId,
+          message:
+            'Sold during a year with an AMIT cost base change. Enter the record date on each of that year’s distributions, so the sold units take their share of it.',
+        });
+      }
+    }
+    return { amount, status, notes, reducedBy };
+  }
+
+  /** Raise or lower one parcel's cost base by its share of an adjustment. */
+  function applyShare(p: Parcel, share: number, increase: boolean, a: TaxActivity, status: Status) {
+    if (increase) {
+      // AMIT cost base net amount shortfall raises cost base and reduced cost base
+      // (ITAA 1997 s 104-107B(3)-(4)).
+      p.costBase += share;
+      p.reducedCostBase += share;
+      p.adjustments.push({ activityId: a.id, date: a.date, amountAud: share, status });
+      return;
+    }
+    // Return of capital / tax-deferred / AMIT excess lowers both bases. Any excess over
+    // the cost base is a capital gain: CGT event G1 (s 104-135) for a company, E4
+    // (s 104-70) for a trust, E10 (s 104-107E) for an AMIT. Discount eligible when held
+    // 12 months (none of these is excluded by s 115-25(3)).
+    const applied = Math.min(share, p.costBase);
+    const excess = share - applied;
+    p.costBase -= applied;
+    p.reducedCostBase = Math.max(0, p.reducedCostBase - share);
+    p.adjustments.push({ activityId: a.id, date: a.date, amountAud: -applied, status });
+    if (!isZeroAmount(excess)) {
+      const dt = discountTest(p.acquired, a.date);
+      const post2027 = requiresPost2027Rules(a.date);
+      disposals.push({
+        activityId: a.id,
+        kind: 'capital_return_excess',
+        accountId: p.accountId,
+        assetId: p.assetId,
+        symbol: p.symbol,
+        parcelId: p.id,
+        acquired: p.acquired,
+        disposed: a.date,
+        units: 0,
+        proceeds: excess,
+        costBase: 0,
+        reducedCostBase: 0,
+        gainOrLoss: excess,
+        heldDays: dt.heldDays,
+        discountEligible: dt.eligible && !post2027,
+        matching: 'FIFO',
+        status: worstStatus(status, p.status, ...p.adjustments.map((x) => x.status), post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined),
+        notes: ['Return of capital exceeded the cost base'],
+      });
+    }
+  }
+
   function applyCostAdjustment(a: TaxActivity, assetId: string, baseStatus: Status) {
+    const weightedAdj = weightedById.get(a.id);
+    if (weightedAdj) {
+      weightedAdj.reached = true;
+      // Applied once the year's last record date has passed (a June-quarter record date
+      // can fall in July, after the adjustment's own date).
+      if (weightedAdj.taken === weightedAdj.snapshots.length) applyWeighted(weightedAdj);
+      return;
+    }
     const amount = Math.abs(a.amount ?? 0);
     if (isZeroAmount(amount)) return;
     const list = holding(a.accountId, assetId);
@@ -478,68 +847,16 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       return;
     }
     const increase = a.subtype === SUBTYPE_NOTIONAL_DISTRIBUTION;
-    // Spread by units held on the activity date. The spec's default weights by the
-    // fund-year's record dates each parcel was held for; until record dates are
-    // captured this is the units-held fallback, so the result is Estimated.
+    // Not tied to a fund year (a cash return of capital, or a holding not set up as a
+    // trust): spread by units held on the activity's date, marked Estimated.
     const status: Status = worstStatus(baseStatus, 'estimated');
     issues.push({
-      code: 'amit_apportionment_estimated',
+      code: 'cost_adjustment_by_units',
       activityId: a.id,
       assetId,
-      message:
-        'Cost base adjustment spread across parcels by units held on the activity date; record-date weighting is not applied yet.',
+      message: 'Cost base adjustment spread across parcels by units held on the activity date. If this holding is an ETF or managed fund, set its type in Settings → Holdings.',
     });
-
-    for (const p of list) {
-      const share = (amount * p.units) / totalUnits;
-      if (increase) {
-        // AMIT cost base net amount shortfall raises cost base and reduced cost base
-        // (ITAA 1997 s 104-107B(3)-(4)).
-        p.costBase += share;
-        p.reducedCostBase += share;
-        p.adjustments.push({ activityId: a.id, date: a.date, amountAud: share, status });
-        continue;
-      }
-      // Return of capital / tax-deferred / AMIT excess lowers both bases. Any excess over
-      // the cost base is a capital gain: CGT event G1 (s 104-135) for a company, E4
-      // (s 104-70) for a trust, E10 (s 104-107E) for an AMIT. Discount eligible when held
-      // 12 months (none of these is excluded by s 115-25(3)).
-      const applied = Math.min(share, p.costBase);
-      const excess = share - applied;
-      p.costBase -= applied;
-      p.reducedCostBase = Math.max(0, p.reducedCostBase - share);
-      const adj: CostAdjustment = { activityId: a.id, date: a.date, amountAud: -applied, status };
-      p.adjustments.push(adj);
-      if (!isZeroAmount(excess)) {
-        const dt = discountTest(p.acquired, a.date);
-        const post2027 = requiresPost2027Rules(a.date);
-        disposals.push({
-          activityId: a.id,
-          kind: 'capital_return_excess',
-          accountId: a.accountId,
-          assetId,
-          symbol: p.symbol,
-          parcelId: p.id,
-          acquired: p.acquired,
-          disposed: a.date,
-          units: 0,
-          proceeds: excess,
-          costBase: 0,
-          reducedCostBase: 0,
-          gainOrLoss: excess,
-          heldDays: dt.heldDays,
-          discountEligible: dt.eligible && !post2027,
-          matching: 'FIFO',
-          status: worstStatus(
-            status,
-            p.status,
-            ...p.adjustments.map((x) => x.status),
-            post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined,
-          ),
-          notes: ['Return of capital exceeded the cost base'],
-        });
-      }
-    }
+    for (const p of list) applyShare(p, (amount * p.units) / totalUnits, increase, a, status);
   }
 
   function sell(a: TaxActivity, assetId: string, activityStatus: Status) {
@@ -613,11 +930,39 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     let matched = 0;
     for (const { parcel: p, units: take } of picks) {
       const fraction = take / p.units;
-      const costBase = p.costBase * fraction;
-      const reducedCostBase = p.reducedCostBase * fraction;
+      const amit = amitShareBeforeSale(p, take, a);
+      const adjustedCost = p.costBase * fraction + amit.amount;
+      const costBase = Math.max(0, adjustedCost);
+      const reducedCostBase = Math.max(0, p.reducedCostBase * fraction + amit.amount);
+      // An AMIT excess share larger than the sold units' cost base: the extra is a capital
+      // gain, CGT event E10 (s 104-107E), happening just before the sale (s 104-107A(4)).
+      if (adjustedCost < 0 && !isZeroAmount(-adjustedCost) && amit.reducedBy) {
+        const dt = discountTest(p.acquired, a.date);
+        const post2027 = requiresPost2027Rules(a.date);
+        disposals.push({
+          activityId: amit.reducedBy.id,
+          kind: 'capital_return_excess',
+          accountId: a.accountId,
+          assetId,
+          symbol: p.symbol,
+          parcelId: p.id,
+          acquired: p.acquired,
+          disposed: a.date,
+          units: 0,
+          proceeds: -adjustedCost,
+          costBase: 0,
+          reducedCostBase: 0,
+          gainOrLoss: -adjustedCost,
+          heldDays: dt.heldDays,
+          discountEligible: dt.eligible && !post2027,
+          matching: 'FIFO',
+          status: worstStatus(amit.status, p.status, post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined),
+          notes: ['AMIT excess exceeded the cost base of the units sold'],
+        });
+      }
       const proceeds = (proceedsTotal * take) / units;
       const dt = discountTest(p.acquired, a.date);
-      const notes: string[] = [];
+      const notes: string[] = [...amit.notes];
       if (dt.leapDayAmbiguous) notes.push('Acquired 29 February; sold the day after the 28 February anniversary');
       disposals.push({
         activityId: a.id,
@@ -640,13 +985,14 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           baseStatus,
           p.status,
           selectionStatus,
+          amit.status,
           ...p.adjustments.map((x) => x.status),
           post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined,
         ),
         notes,
       });
-      p.costBase -= costBase;
-      p.reducedCostBase -= reducedCostBase;
+      p.costBase -= p.costBase * fraction;
+      p.reducedCostBase -= p.reducedCostBase * fraction;
       p.units -= take;
       matched += take;
     }
@@ -683,6 +1029,41 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       });
     }
   }
+}
+
+/**
+ * Units held in one holding before each of `dates` (sorted): additions less
+ * disposals, scaled by splits. Used for the AMIT weighting's total, which doesn't depend
+ * on which parcels a sale takes.
+ */
+function unitsHeldBefore(activities: TaxActivity[], dates: IsoDate[], dateOf: (a: TaxActivity) => IsoDate): number[] {
+  const out: number[] = [];
+  let total = 0;
+  let i = 0;
+  for (const d of dates) {
+    while (i < activities.length && dateOf(activities[i]!) < d) {
+      const a = activities[i]!;
+      const units = Math.abs(a.quantity ?? 0);
+      switch (stepOf(a)) {
+        case 'add':
+        case 'transfer_in':
+          total += units;
+          break;
+        case 'sell':
+        case 'transfer_out':
+          total = Math.max(0, total - units);
+          break;
+        case 'split': {
+          const ratio = a.amount ?? a.quantity;
+          if (ratio != null && ratio > 0) total *= ratio;
+          break;
+        }
+      }
+      i++;
+    }
+    out.push(total);
+  }
+  return out;
 }
 
 /**

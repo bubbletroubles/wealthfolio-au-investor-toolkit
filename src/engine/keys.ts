@@ -6,6 +6,7 @@ import type { Annotation } from './types';
  */
 export function annotationKeyOf(a: Annotation): string {
   if (a.kind === 'distribution') return statementKey(a.accountId, a.assetId, a.fy);
+  if (a.kind === 'transition_snapshot') return `transition_snapshot:${a.assetId}`;
   return a.kind === 'opening_parcel' ? `${a.kind}:${a.parcelId}` : `${a.kind}:${a.activityId}`;
 }
 

@@ -278,8 +278,16 @@ describe('backup validation of nested fields', () => {
     await store.saveSettings({ ...goodSettings, schemaVersion: 1 } as never);
     await store.saveAssetDefaults({ assetId: 'CBA', structure: 'ordinary_share' });
     await store.save(divAnn('a'), 2026);
+    await store.save(
+      { kind: 'transition_snapshot', assetId: 'CBA', valuePerUnitAud: 150, valuationSource: 'quote', priceDate: '2027-06-30', status: 'confirmed', updatedAt: '2027-07-01T00:00:00Z' },
+      2027,
+    );
     const exported = await store.exportBackup();
     expect(() => parseBackup(JSON.stringify(exported))).not.toThrow();
+  });
+
+  it('rejects a 30 June 2027 value missing its price', () => {
+    expect(() => parseBackup(file({ [KEYS.shard(2027)]: { 'transition_snapshot:CBA': { kind: 'transition_snapshot', assetId: 'CBA' } } }))).toThrow(/damaged record/);
   });
 
   it('a refused backup leaves saved data unchanged', async () => {

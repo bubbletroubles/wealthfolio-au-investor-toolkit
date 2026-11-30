@@ -78,6 +78,8 @@ function validRecord(r: Record<string, unknown>): boolean {
       return isStr(r.activityId) && typeof r.fingerprint === 'string' && isStr(r.status);
     case 'opening_parcel':
       return isStr(r.activityId) && isStr(r.parcelId) && isNum(r.units) && isNum(r.costBaseAud);
+    case 'transition_snapshot':
+      return isStr(r.assetId) && isNum(r.valuePerUnitAud) && isStr(r.priceDate);
     case 'distribution':
       return isStr(r.accountId) && isStr(r.assetId) && isNum(r.fy) && isObj(r.labels) && isObj(r.capitalGains) && isObj(r.cash) && isObj(r.amit) && Array.isArray(r.payments) && r.payments.every((x) => isObj(x) && isStr(x.activityId));
     default:

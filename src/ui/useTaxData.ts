@@ -56,12 +56,22 @@ export function useTaxData(adapter: DataAdapter) {
         fyStart: portfolio.fyStart,
         fingerprint: activityFingerprint,
         draftActivities: portfolio.drafts,
+        asOf: localToday(portfolio.timeZone),
       });
       return { portfolio, result, annotations, assetDefaults, settings, hasSettings: saved != null, ack, lastBackupAt };
     },
     // Never show stale numbers after a failure (design spec, "States").
     retry: 1,
   });
+}
+
+/** Today as YYYY-MM-DD in the Wealthfolio timezone. */
+export function localToday(timeZone: string, now = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
 }
 
 /** Re-read storage and recalculate after a save. */

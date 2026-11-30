@@ -680,3 +680,77 @@ describe('adding a taxpayer', () => {
     expect((screen.getByLabelText('Taxpayer') as HTMLSelectElement).value).toBe('default');
   });
 });
+
+/** Render the app with given activities; returns the store and what was saved through the save dialog. */
+async function renderWith(activities: PortfolioData['activities'], setup: (store: AnnotationStore) => Promise<void> = async () => undefined, extra: Partial<DataAdapter> = {}) {
+  const store = new AnnotationStore(new MemoryStore());
+  await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
+  await setup(store);
+  const saved: { content: string; fileName: string }[] = [];
+  const portfolio: PortfolioData = {
+    accounts: [{ id: 'acc1', name: 'Broker' } as PortfolioData['accounts'][number]],
+    activities,
+    drafts: [],
+    shapes: { activityTypes: [], subtypes: [], currencies: [], samples: [] } as unknown as PortfolioData['shapes'],
+    timeZone: 'Australia/Sydney',
+    fyStart: '07-01',
+  };
+  const adapter = {
+    store,
+    load: async () => portfolio,
+    onPortfolioUpdated: async () => () => undefined,
+    saveFile: async (content: string, fileName: string) => {
+      saved.push({ content, fileName });
+      return true;
+    },
+    log: () => undefined,
+    ...extra,
+  } as unknown as DataAdapter;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <App adapter={adapter} />
+    </QueryClientProvider>,
+  );
+  return { store, saved };
+}
+
+describe('Reports (design spec, "Reports and exports")', () => {
+  it('saves the CGT schedule as CSV through the save dialog, with the disclaimer footer', async () => {
+    const { saved } = await renderWith([
+      activity({ type: 'BUY', date: '2024-01-10', quantity: 10, unitPrice: 10, amount: 100, fee: 0 }),
+      activity({ type: 'SELL', date: '2025-03-01', quantity: 10, unitPrice: 20, amount: 200, fee: 0 }),
+    ]);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Reports' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'CGT schedule' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]!.fileName).toBe('au-tax-me-fy2025-cgt-schedule.csv');
+    expect(saved[0]!.content).toContain('Not tax or financial advice.');
+    expect(await screen.findByText('Saved au-tax-me-fy2025-cgt-schedule.csv.')).toBeTruthy();
+  });
+});
+
+describe('Opening parcels (design spec, "Onboarding existing holdings")', () => {
+  it('a transfer in with no history is fixed from Needs data, and the parcel is saved against it', async () => {
+    const transfer = activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' });
+    const { store } = await renderWith([transfer]);
+    fireEvent.click(await screen.findByRole('tab', { name: /Needs data/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add parcels' }));
+    fireEvent.change(await screen.findByLabelText('Bought on'), { target: { value: '2020-05-04' } });
+    fireEvent.change(screen.getByLabelText('Cost base (AUD)'), { target: { value: '1234.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(async () => {
+      const all = await store.loadAll();
+      expect(all).toContainEqual(expect.objectContaining({ kind: 'opening_parcel', activityId: 'tin', acquired: '2020-05-04', units: 100, costBaseAud: 1234.5, status: 'confirmed' }));
+    });
+  });
+
+  it('a date after the transfer cannot be saved', async () => {
+    await renderWith([activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100 })]);
+    fireEvent.click(await screen.findByRole('tab', { name: /Needs data/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add parcels' }));
+    fireEvent.change(await screen.findByLabelText('Bought on'), { target: { value: '2025-09-01' } });
+    fireEvent.change(screen.getByLabelText('Cost base (AUD)'), { target: { value: '100' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
+  });
+});
