@@ -38,11 +38,12 @@ export interface AmitWeighting {
   fyStart: IsoDate;
   fyEnd: IsoDate;
   /**
-   * Record dates of that year's distributions. Null when any is missing (or Settings
-   * choose units at 30 June): then units held at 30 June are used, which can't give a
-   * share to a parcel sold during the year.
+   * Record dates of that year's distributions. Null when any is missing: then units held
+   * at 30 June are used, which is exact only when units didn't change during the year.
    */
   recordDates: { recordDate: IsoDate; exDate?: IsoDate }[] | null;
+  /** No units bought, sold or moved in the account during the year (to just past its end). */
+  unitsSteady: boolean;
   /** Not matched to an annual tax statement: the fund year is taken from its date. */
   yearEstimated?: boolean;
   /** Status of the saved details the dates come from (stale details: needs_review). */
@@ -385,7 +386,18 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       reached: false,
       applied: false,
       status: worstStatus(
-        a.currency && a.currency !== 'AUD' ? 'needs_review' : w.recordDates && datesCertain && !w.yearEstimated ? 'confirmed' : 'estimated',
+        a.currency && a.currency !== 'AUD'
+          ? 'needs_review'
+          : w.recordDates
+          ? datesCertain && !w.yearEstimated
+            ? 'confirmed'
+            : 'estimated'
+          : // No record dates: exact when units were steady all year; otherwise not known.
+          w.unitsSteady
+          ? w.yearEstimated
+            ? 'estimated'
+            : 'confirmed'
+          : 'needs_review',
         w.datesStatus,
       ),
       lost: 0,
@@ -405,15 +417,6 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         activityId: a.id,
         assetId: a.assetId,
         message: `AMIT cost base change not matched to an annual tax statement: taken as the change for the year ending ${w.fyEnd}. Enter that year's statement to confirm it.`,
-      });
-    }
-    if (!w.recordDates) {
-      issues.push({
-        code: 'amit_apportionment_estimated',
-        activityId: a.id,
-        assetId: a.assetId,
-        message:
-          'AMIT cost base change spread by units held at 30 June: enter the record date on each of the year’s distributions to spread it by the units held at each record date.',
       });
     }
   }
@@ -768,7 +771,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         if (!x.increase) reducedBy = x.activity;
         status = worstStatus(status, x.status);
         notes.push('Includes its share of the AMIT cost base change for the year, applied before the sale');
-      } else if (x.accountId === sale.accountId && !x.w.recordDates && sale.date >= x.w.fyStart && sale.date <= x.w.fyEnd) {
+      } else if (x.accountId === sale.accountId && !x.w.recordDates && !x.w.unitsSteady && sale.date >= x.w.fyStart && sale.date <= x.w.fyEnd) {
         // Units at 30 June can't give a share to units sold during the year.
         status = 'needs_review';
         notes.push('Sold during a year with an AMIT cost base change: enter the record dates of that year’s distributions to work out its share');

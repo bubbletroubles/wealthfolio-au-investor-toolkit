@@ -636,7 +636,8 @@ const INBOX_TITLES: Partial<Record<IssueCode, string>> = {
   statement_20f_unconfirmed: 'Annual tax statements whose 20F no check confirms',
   holding_period_no_units: 'Dividends with no units held on the ex-dividend date',
   dividend_without_holding: 'Dividends with no holding in Wealthfolio (the 45-day rule can’t be checked)',
-  amit_apportionment_estimated: 'AMIT cost base changes spread by units at 30 June: enter record dates on the year’s distributions (Income → Edit)',
+  amit_apportionment_estimated: 'AMIT cost base changes for a year with no distributions in that account',
+  record_date_missing: 'Trust distributions needing a record date (units changed during the year)',
   missing_opening_parcel: 'Transfers in with no purchase history: add opening parcels',
   opening_parcel_units_mismatch: 'Opening parcels that don’t add up to the units transferred in',
   transition_value_missing: '30 June 2027 values not recorded (Parcels)',
@@ -658,6 +659,7 @@ const DIVIDEND_CODES = new Set<IssueCode>([
   'ex_date_missing',
   'holding_period_no_units',
   'related_payment_unsure',
+  'record_date_missing',
 ]);
 
 /**

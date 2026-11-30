@@ -73,8 +73,9 @@ describe('sale before its AMIT cost base change is dated (s 104-107A(4), s 104-1
     const d = r.years.find((y) => y.fy === 2027)!.disposals[0]!;
     expect(d.costBase).toBeCloseTo(1010, 6);
     expect(d.notes.join(' ')).not.toMatch(/Sold before the AMIT cost base change/);
-    // No record date on the payment: spread by units at 30 June, so Estimated.
-    expect(d.status).toBe('estimated');
+    // No record date on the payment, and units changed (the sale is within the year's
+    // record-date window), so the share isn't known for sure: Needs review.
+    expect(d.status).toBe('needs_review');
   });
 
   it('is flagged when the change is not spread by record dates (holding type not set)', () => {
@@ -129,38 +130,46 @@ describe('AMIT cost base change spread by record dates (s 104-107A, s 104-107B; 
     expect(total).toBeCloseTo(18, 6);
   });
 
-  it('a record date missing: units held at 30 June are used, Estimated, and the sale during the year is Needs review', () => {
+  it('units changed during the year and a record date missing: Needs review, never a guess, with an item for that payment', () => {
     const r = computeTax({
       activities: activities(),
       annotations: [amma(pays, { amit: { shortfall: 30 } }), ...withRecordDates([recordDates[0], undefined, recordDates[2], recordDates[3]])],
       assetDefaults: [etf],
     });
     const sale = r.years.find((y) => y.fy === 2026)!.disposals[0]!;
-    expect(sale.costBase).toBeCloseTo(1000, 6);
     expect(sale.status).toBe('needs_review');
     expect(r.issues.some((i) => i.code === 'amit_record_dates_missing' && i.activityId === sale.activityId)).toBe(true);
-    const open = r.parcels.find((p) => p.units > 0)!;
-    expect(open.costBase).toBeCloseTo(1030, 6);
-    expect(open.adjustments[0]!.status).toBe('estimated');
+    expect(r.parcels.find((p) => p.units > 0)!.adjustments[0]!.status).toBe('needs_review');
+    // The item points at the payment missing its record date, so Fix opens it.
+    expect(r.issues.filter((i) => i.code === 'record_date_missing').map((i) => i.activityId)).toEqual([pays[1]!.id]);
   });
 
-  it('Settings "units at 30 June" uses the fallback even with record dates', () => {
+  it('units unchanged all year: no record dates needed, since units at 30 June give the same split, and it is Confirmed', () => {
     const r = computeTax({
-      activities: activities(),
-      annotations: [amma(pays, { amit: { shortfall: 30 } }), ...withRecordDates(recordDates)],
+      activities: [buy('2025-01-10', 100, 10), ...pays, act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2026-06-30', amount: 30 })],
+      annotations: [amma(pays, { amit: { shortfall: 30 } }), ...withRecordDates([undefined, undefined, undefined, undefined])],
       assetDefaults: [etf],
-      settings: {
-        schemaVersion: 1,
-        taxpayers: [{ id: 'me', name: 'Me', entity: 'individual' }],
-        accounts: [{ accountId: 'acc1', taxpayerId: 'me', ownershipPct: 100 }],
-        matching: 'fifo_account',
-        amitApportionment: 'units_at_30_june',
-        cgtRules: { version: '2026.1', smsfDiscount: 1 / 3, withinCategoryLossOrder: 'largest_gain_first' },
-        cpi: { source: 'abs' },
-        carriedLosses: [],
-      },
     });
-    expect(r.parcels.find((p) => p.units > 0)!.costBase).toBeCloseTo(1030, 6);
+    const open = r.parcels.find((p) => p.units > 0)!;
+    expect(open.costBase).toBeCloseTo(1030, 6);
+    expect(open.adjustments[0]!.status).toBe('confirmed');
+    expect(r.issues.some((i) => i.code === 'record_date_missing' || i.code === 'amit_record_dates_missing')).toBe(false);
+  });
+
+  it('a DRP allotment during the year counts as units changing, so record dates are needed', () => {
+    const r = computeTax({
+      activities: [
+        buy('2025-01-10', 100, 10),
+        act({ type: 'DIVIDEND', subtype: 'DRIP', date: '2026-01-16', quantity: 1, unitPrice: 5, amount: 5 }),
+        ...pays,
+        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2026-06-30', amount: 30 }),
+      ],
+      annotations: [amma(pays, { amit: { shortfall: 30 } }), ...withRecordDates([undefined, undefined, undefined, undefined])],
+      assetDefaults: [etf],
+    });
+    expect(r.parcels.find((p) => p.units > 0)!.adjustments[0]!.status).toBe('needs_review');
+    // The four distributions and the reinvested one, which is a distribution of the year too.
+    expect(r.issues.filter((i) => i.code === 'record_date_missing')).toHaveLength(5);
   });
 
   it('a sale during the statement year is Needs review while its AMIT change is not posted', () => {

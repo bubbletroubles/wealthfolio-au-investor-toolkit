@@ -1,6 +1,6 @@
 // (activities, annotations, settings) → tax results per taxpayer and income year.
 import { netCapitalGain, type NetCapitalGainResult } from './cgt';
-import { fyLabel, fyOf, fyRange } from './dates';
+import { addDays, fyLabel, fyOf, fyRange } from './dates';
 import { SMALL_SHAREHOLDER_THRESHOLD_AUD } from './franking';
 import { checkAnnotations, type IntegrityResult } from './integrity';
 import { incomeItem, isIncomeDividend, type IncomeItem, type IncomeOptions } from './income';
@@ -9,7 +9,7 @@ import { roundCents } from './money';
 import { fingerprintMatches } from './fingerprint';
 import { holdingPeriodTest, type HoldingPeriodResult } from './holding-period';
 import { transitionHoldings, transitionIssues, type TransitionHolding } from './transition';
-import { buildParcels, SUBTYPE_NOTIONAL_DISTRIBUTION, SUBTYPE_RETURN_OF_CAPITAL, type AmitWeighting } from './parcels';
+import { buildParcels, SUBTYPE_DRIP, SUBTYPE_NOTIONAL_DISTRIBUTION, SUBTYPE_RETURN_OF_CAPITAL, type AmitWeighting } from './parcels';
 import { EXCLUDED_TAXPAYER_ID } from './settings';
 import { AMIT_MATCH_MONTHS_AFTER, amitDraftsNeeded, amitPosted, checkStatement, nzCreditConfirmed, nzCreditInE, nzCreditShort20M, returnLabel20E, type AmitDraft, statementStatus, trustGainItems, type StatementCheck } from './statements';
 import { worstStatus } from './status';
@@ -187,6 +187,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const adjustmentFy = new Map<string, number>();
   for (const st of statements) for (const id of st.amitPosted.ids ?? []) adjustmentFy.set(id, st.statement.fy);
   const amitWeighting = new Map<string, AmitWeighting>();
+  const recordDateIssues: Issue[] = [];
   for (const a of activities) {
     if (a.type !== 'ADJUSTMENT' || !a.assetId) continue;
     if (a.subtype !== SUBTYPE_RETURN_OF_CAPITAL && a.subtype !== SUBTYPE_NOTIONAL_DISTRIBUTION) continue;
@@ -199,11 +200,48 @@ export function computeTax(input: ComputeInput): ComputeResult {
     const fy = matchedFy ?? (a.date <= monthsAfter(fyRange(datedFy - 1, fyStart).end, AMIT_MATCH_MONTHS_AFTER) ? datedFy - 1 : datedFy);
     const range = fyRange(fy, fyStart);
     const payments = income.filter((i) => i.accountId === a.accountId && i.assetId === a.assetId && i.fy === fy);
-    const byRecordDate =
-      settings?.amitApportionment !== 'units_at_30_june' && payments.length > 0 && payments.every((p) => p.recordDate != null);
+    const byRecordDate = payments.length > 0 && payments.every((p) => p.recordDate != null);
+    // Units unchanged from the start of the year to just past its end (a June-quarter
+    // record date can be in early July): every record date then saw the same units, so
+    // units held at 30 June give exactly the record-date split. Splits scale every
+    // parcel alike, so they don't change it.
+    const steadyUntil = addDays(range.end, EARLY_JULY_RECORD_DAYS);
+    const unitsSteady = !activities.some(
+      (x) =>
+        x.accountId === a.accountId &&
+        x.assetId === a.assetId &&
+        x.date >= range.start &&
+        x.date <= steadyUntil &&
+        (x.type === 'BUY' || x.type === 'SELL' || x.type === 'TRANSFER_IN' || x.type === 'TRANSFER_OUT' || (x.type === 'DIVIDEND' && x.subtype === SUBTYPE_DRIP)),
+    );
+    // Units changed: the record dates decide each parcel's share, so they are required.
+    if (!byRecordDate && !unitsSteady) {
+      const missingDates = payments.filter((p) => p.recordDate == null);
+      for (const p of missingDates) {
+        recordDateIssues.push({
+          code: 'record_date_missing',
+          activityId: p.activityId,
+          assetId: p.assetId,
+          accountId: p.accountId,
+          fy,
+          message: `Enter the record date from the payment advice. Your units changed during ${fyLabel(fy)}, so the year's AMIT cost base change is shared by the units held at each record date.`,
+        });
+      }
+      if (payments.length === 0) {
+        recordDateIssues.push({
+          code: 'amit_apportionment_estimated',
+          activityId: a.id,
+          assetId: a.assetId,
+          accountId: a.accountId,
+          fy,
+          message: `AMIT cost base change for ${fyLabel(fy)}, but no distributions from this holding in this account that year, and your units changed during it: it can't be shared by record dates. Check the year and the payments in Wealthfolio.`,
+        });
+      }
+    }
     amitWeighting.set(a.id, {
       fyStart: range.start,
       fyEnd: range.end,
+      unitsSteady,
       recordDates: byRecordDate
         ? payments.map((p) => ({ recordDate: p.recordDate!, ...(dividendAnn.get(p.activityId)?.exDate && { exDate: dividendAnn.get(p.activityId)!.exDate }) }))
         : null,
@@ -289,7 +327,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
   for (const i of income) bucket(taxpayerFor(i.accountId).id, i.fy).income.push(i);
   for (const i of interest) bucket(taxpayerFor(i.accountId).id, fyOf(i.date, fyStart)).interest.push(i);
   for (const st of statements) bucket(taxpayerFor(st.statement.accountId).id, st.statement.fy).statements.push(st);
-  for (const iss of [...statementIssues, ...missing.values()]) {
+  for (const iss of [...statementIssues, ...missing.values(), ...recordDateIssues]) {
     bucket(taxpayerFor(iss.accountId ?? '').id, iss.fy!).issues.push(iss);
   }
   // Carried losses entered for a year with no activity still need a result row.
@@ -382,6 +420,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     ...integrity.issues,
     ...statementIssues,
     ...missing.values(),
+    ...recordDateIssues,
     ...parcelResult.issues,
     ...income.flatMap((i) => i.issues),
     ...years.flatMap((y) => y.issues.filter((i) => YEAR_ISSUE_CODES.has(i.code))),
@@ -777,6 +816,9 @@ function buildLabels(
 }
 
 const v2 = (n: number | undefined) => n ?? 0;
+
+/** Days after a year end a June-quarter record date can fall (design spec, "Missing period end"). */
+const EARLY_JULY_RECORD_DAYS = 15;
 
 /** Units for a sentence: up to 6 decimal places, without floating-point noise. */
 const unitsText = (n: number) => String(Number(n.toFixed(6)));

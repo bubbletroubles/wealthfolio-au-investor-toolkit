@@ -207,6 +207,10 @@ export interface Settings {
   taxpayers: Taxpayer[];
   accounts: { accountId: string; taxpayerId: string; ownershipPct: number }[];
   matching: 'fifo_account';
+  /**
+   * Always record-date weighted. The old 'units_at_30_june' choice is gone: units at 30
+   * June are used only when they give the same split (units steady all year).
+   */
   amitApportionment: 'record_date_weighted' | 'units_at_30_june';
   cgtRules: { version: string; smsfDiscount: number; withinCategoryLossOrder: 'largest_gain_first' | 'manual' };
   cpi: { source: 'abs' | 'manual'; series?: string; table?: { quarter: string; index: number }[] };
@@ -264,6 +268,7 @@ export type IssueCode =
   | 'holding_period_no_units'
   | 'dividend_without_holding'
   | 'amit_record_dates_missing'
+  | 'record_date_missing'
   | 'transition_value_missing';
 
 export interface Issue {
