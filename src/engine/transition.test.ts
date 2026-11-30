@@ -74,3 +74,15 @@ describe('the accounts that held a holding on 30 June 2027', () => {
     expect(r.transition.map((h) => h.accountIds)).toEqual([['acc1']]);
   });
 });
+
+describe('the 30 June 2027 close among quotes in more than one currency', () => {
+  it('takes the newest AUD close, not the newest quote', () => {
+    expect(
+      transitionClose([
+        { date: '2027-06-30', close: 101, currency: 'AUD' },
+        { date: '2027-06-30', close: 70, currency: 'USD' },
+        { date: '2027-06-29', close: 100, currency: 'AUD' },
+      ]),
+    ).toEqual({ date: '2027-06-30', close: 101 });
+  });
+});

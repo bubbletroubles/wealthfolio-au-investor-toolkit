@@ -272,3 +272,95 @@ describe('one payment, one statement', () => {
     expect(r.issues.some((i) => i.code === 'statement_payments_changed' && /also on another statement/.test(i.message))).toBe(true);
   });
 });
+
+describe('Needs data says why a year’s franking credits are Needs review (s 207-145)', () => {
+  const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 100 });
+  const year = { activities: [pay], assetDefaults: [etf] };
+  // A statement that adds up: 13U 10 + 13C 70 − 13Q 21 + 20E 41 = 100 cash.
+  const st = (labels: DistributionAnnotation['labels']) => amma([pay], { labels, cash: { gross: 100, net: 100 } });
+
+  it('no related payments answer for a year with trust franking credits: one item for that taxpayer and year', () => {
+    const r = computeTax({ ...year, annotations: [st({ '13U': 10, '13C': 70, '13Q': 21, '20E': 41 })], settings: settings() });
+    const item = r.issues.find((i) => i.code === 'related_payments_undeclared')!;
+    expect(item).toMatchObject({ taxpayerId: 'me', fy: 2026 });
+    expect(label(r, 2026, '13Q').status).toBe('needs_review');
+  });
+
+  it('answered: no item, and 13Q follows the statement', () => {
+    const r = computeTax({
+      ...year,
+      annotations: [st({ '13U': 10, '13C': 70, '13Q': 21, '20E': 41 })],
+      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+    });
+    expect(r.issues.some((i) => i.code === 'related_payments_undeclared')).toBe(false);
+    expect(r.issues.some((i) => i.code === 'trust_credits_over_threshold')).toBe(false);
+  });
+
+  it('trust credits over $5,000 (former ITAA 1936 s 160APHT; You and your shares 2026): an item explaining the 45-day rule isn’t checked for trust units', () => {
+    const r = computeTax({
+      ...year,
+      annotations: [st({ '13U': 10, '13C': 70, '13Q': 6000, '20E': 41 })],
+      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+    });
+    expect(r.issues.find((i) => i.code === 'trust_credits_over_threshold')).toMatchObject({ taxpayerId: 'me', fy: 2026 });
+    expect(label(r, 2026, '13Q').status).toBe('needs_review');
+  });
+
+  it('a 20F that no check confirms: an item on that statement', () => {
+    // No attribution total, gross cash or AMIT figures: nothing can confirm 20F.
+    const s = amma([pay], { labels: { '13U': 10, '20E': 5, '20F': 1 } });
+    const r = computeTax({ ...year, annotations: [s], settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }) });
+    expect(r.issues.find((i) => i.code === 'statement_20f_unconfirmed')).toMatchObject({ accountId: 'acc1', assetId: 'VAS', fy: 2026 });
+    expect(label(r, 2026, '20F').status).toBe('needs_review');
+  });
+});
+
+describe('related payments answers per taxpayer and per payment (s 207-145)', () => {
+  const twoTaxpayers = settings({
+    taxpayers: [
+      { id: 'me', name: 'Me', entity: 'individual' },
+      { id: 'spouse', name: 'Spouse', entity: 'individual' },
+    ],
+    accounts: [
+      { accountId: 'acc1', taxpayerId: 'me', ownershipPct: 100 },
+      { accountId: 'acc2', taxpayerId: 'spouse', ownershipPct: 100 },
+    ],
+  });
+  const share = [{ assetId: 'VAS', structure: 'ordinary_share' as const }];
+
+  it('each taxpayer with an unanswered year gets their own item', () => {
+    const r = computeTax({
+      activities: [act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' }), act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd2', accountId: 'acc2' })],
+      annotations: [divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 }), divAnn('d2', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 })],
+      assetDefaults: share,
+      settings: twoTaxpayers,
+    });
+    const items = r.issues.filter((i) => i.code === 'related_payments_undeclared').map((i) => i.taxpayerId).sort();
+    expect(items).toEqual(['me', 'spouse']);
+  });
+
+  it('a credit with no answer points to the year’s question, not Settings', () => {
+    const r = computeTax({
+      activities: [act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' })],
+      annotations: [divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 })],
+      assetDefaults: share,
+      settings: settings(),
+    });
+    const note = r.years.find((y) => y.fy === 2026)!.income[0]!.creditNote!;
+    expect(note).toMatch(/Summary or in Needs data/);
+    expect(note).not.toMatch(/Settings/);
+  });
+
+  it('a payment marked "Not sure" stays Needs review with its own item, whatever the year’s answer', () => {
+    const r = computeTax({
+      activities: [act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' })],
+      annotations: [divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300, relatedPayment: 'unknown' })],
+      assetDefaults: share,
+      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+    });
+    expect(label(r, 2026, '11U').status).toBe('needs_review');
+    expect(r.issues.some((i) => i.code === 'related_payment_unsure' && i.activityId === 'd1')).toBe(true);
+    expect(r.issues.some((i) => i.code === 'related_payments_undeclared')).toBe(false);
+    expect(r.years.find((y) => y.fy === 2026)!.income[0]!.creditNote).toMatch(/Not sure/);
+  });
+});

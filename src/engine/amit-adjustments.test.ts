@@ -333,3 +333,28 @@ describe('AMIT weighting with an estimated ex-date (CLAUDE.md: never present an 
     expect(r.issues.some((i) => i.code === 'amit_ex_date_estimated')).toBe(false);
   });
 });
+
+describe('AMIT weighting from saved details whose activity changed (CLAUDE.md: fingerprints)', () => {
+  const recordDates = ['2025-10-01', '2026-01-02', '2026-04-01', '2026-07-01'];
+  const payDates = ['2025-10-15', '2026-01-16', '2026-04-16', '2026-07-16'];
+  const run = (staleFirst: boolean) => {
+    const pays = recordDates.map((_, i) => act({ type: 'DIVIDEND', date: payDates[i]!, amount: 5 }));
+    return computeTax({
+      activities: [buy('2025-07-01', 100, 10), ...pays, act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2026-06-30', amount: 30 })],
+      annotations: [
+        amma(pays, { amit: { shortfall: 30 } }),
+        ...pays.map((p, i) => divAnn(p.id, { recordDate: recordDates[i], fingerprint: staleFirst && i === 0 ? 'changed' : activityFingerprint(p) })),
+      ],
+      assetDefaults: [etf],
+      fingerprint: activityFingerprint,
+    });
+  };
+
+  it('a record date from stale details makes the change Needs review', () => {
+    expect(run(true).parcels[0]!.adjustments[0]!.status).toBe('needs_review');
+  });
+
+  it('with every detail current it is Confirmed', () => {
+    expect(run(false).parcels[0]!.adjustments[0]!.status).toBe('confirmed');
+  });
+});

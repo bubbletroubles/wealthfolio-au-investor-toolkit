@@ -261,3 +261,33 @@ describe('45-day rule messages (s 207-145)', () => {
     expect(note).toMatch(/^Only 66\.666667 of 100 units/);
   });
 });
+
+describe('holding period test across taxpayers (You and your shares 2026, "Holding period rule")', () => {
+  it('units moved to another taxpayer’s account are no longer held by this taxpayer', () => {
+    const d = act({ type: 'DIVIDEND', date: '2026-03-25', amount: 14000, id: 'd1' });
+    const r = computeTax({
+      activities: [
+        buy('2026-03-01', 1000, 10),
+        act({ type: 'TRANSFER_OUT', date: '2026-03-15', quantity: 1000, accountId: 'acc1' }),
+        act({ type: 'TRANSFER_IN', date: '2026-03-15', quantity: 1000, accountId: 'acc2' }),
+        d,
+      ],
+      annotations: [divAnn('d1', { frankedAud: 14000, unfrankedAud: 0, frankingCreditAud: 6000, exDate: '2026-03-10' })],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+      settings: settings({
+        taxpayers: [
+          { id: 'me', name: 'Me', entity: 'individual' },
+          { id: 'spouse', name: 'Spouse', entity: 'individual' },
+        ],
+        accounts: [
+          { accountId: 'acc1', taxpayerId: 'me', ownershipPct: 100 },
+          { accountId: 'acc2', taxpayerId: 'spouse', ownershipPct: 100 },
+        ],
+      }),
+      asOf: '2026-11-30',
+    });
+    const me = r.years.find((y) => y.fy === 2026 && y.taxpayer.id === 'me')!;
+    expect(me.labels.find((l) => l.label === '11U')!.amountAud).toBe(0);
+    expect(me.income[0]!.holdingPeriod?.outcome).toBe('fail');
+  });
+});

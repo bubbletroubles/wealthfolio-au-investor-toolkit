@@ -60,8 +60,10 @@ export function transitionIssues(holdings: TransitionHolding[], asOf: IsoDate): 
  */
 export function transitionClose(quotes: { date: IsoDate; close: number; currency: string }[]): { date: IsoDate; close: number } | null {
   const earliest = addDays(TRANSITION_DATE, -TRANSITION_QUOTE_MAX_AGE_DAYS);
-  const candidates = quotes.filter((q) => q.date <= TRANSITION_DATE && q.date >= earliest && Number.isFinite(q.close) && q.close > 0).sort((a, b) => (a.date < b.date ? 1 : -1));
+  const candidates = quotes
+    .filter((q) => q.date <= TRANSITION_DATE && q.date >= earliest && Number.isFinite(q.close) && q.close > 0 && (!q.currency || q.currency === 'AUD'))
+    .sort((a, b) => (a.date < b.date ? 1 : -1));
   const best = candidates[0];
-  if (!best || (best.currency && best.currency !== 'AUD')) return null;
+  if (!best) return null;
   return { date: best.date, close: best.close };
 }

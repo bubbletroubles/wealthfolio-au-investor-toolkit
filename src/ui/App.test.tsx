@@ -754,3 +754,29 @@ describe('Opening parcels (design spec, "Onboarding existing holdings")', () => 
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
   });
 });
+
+describe('the related payments question is asked where the franking credits are (s 207-145; design spec, "45-day holding period rule")', () => {
+  it('Needs data asks it in place; answering it clears the item', async () => {
+    const d = activity({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' });
+    await renderWith([d], async (store) => {
+      await store.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' });
+      await store.save(divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 }), 2026);
+    });
+    fireEvent.click(await screen.findByRole('tab', { name: /Needs data/ }));
+    expect(await screen.findByText('Years with no answer on related payments (franking credits)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'No related payments were made in FY 2025/26' }));
+    await waitFor(() => expect(screen.queryByText('Years with no answer on related payments (franking credits)')).toBeNull());
+  });
+
+  it('the Summary asks it for a year with franking credits, and Settings no longer does', async () => {
+    const d = activity({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' });
+    await renderWith([d], async (store) => {
+      await store.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' });
+      await store.save(divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 }), 2026);
+    });
+    expect(await screen.findByRole('checkbox', { name: 'No related payments were made in FY 2025/26' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await screen.findByText('Taxpayers');
+    expect(screen.queryByText('Related payments')).toBeNull();
+  });
+});

@@ -16,7 +16,7 @@ import { RULES_REVIEWED, StatusChip } from './bits';
 
 /** Footer on every export (CLAUDE.md, "Not tax advice"; design spec, "Disclaimer placement"). */
 export const EXPORT_FOOTER = [
-  'Not tax or financial advice. Australian Tax Tracker is a free calculation aid that gives general information only. Check every figure against your statements and get advice from a registered tax agent before you lodge.',
+  'Not tax or financial advice. Australian Tax Tracker is a free calculation aid that gives general information only. It is provided as is, with no guarantee that it is complete or correct, and it may contain errors. Check every figure against your statements and get advice from a registered tax agent before you lodge.',
   `Tax rules last reviewed ${RULES_REVIEWED.date} for the ${RULES_REVIEWED.fy} financial year. The CGT rules that start on 1 July 2027 are not applied yet.`,
   'Confirmed means the add-on has the data it needs, not that the figure is right for your circumstances. Estimated and Needs review figures must not be lodged as they are.',
 ];

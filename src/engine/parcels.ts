@@ -45,6 +45,8 @@ export interface AmitWeighting {
   recordDates: { recordDate: IsoDate; exDate?: IsoDate }[] | null;
   /** Not matched to an annual tax statement: the fund year is taken from its date. */
   yearEstimated?: boolean;
+  /** Status of the saved details the dates come from (stale details: needs_review). */
+  datesStatus?: Status;
 }
 
 /**
@@ -382,7 +384,10 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       totalWeight: totals.reduce((t, u) => t + u, 0),
       reached: false,
       applied: false,
-      status: a.currency && a.currency !== 'AUD' ? 'needs_review' : w.recordDates && datesCertain && !w.yearEstimated ? 'confirmed' : 'estimated',
+      status: worstStatus(
+        a.currency && a.currency !== 'AUD' ? 'needs_review' : w.recordDates && datesCertain && !w.yearEstimated ? 'confirmed' : 'estimated',
+        w.datesStatus,
+      ),
       lost: 0,
     });
     if (exDates && !datesCertain) {

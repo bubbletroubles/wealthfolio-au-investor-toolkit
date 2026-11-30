@@ -33,6 +33,7 @@ import {
   type Issue,
   type IssueCode,
   type OpeningParcel,
+  type Settings,
   type Parcel,
   type StatementResult,
   type TaxActivity,
@@ -46,6 +47,7 @@ import { DividendSheet } from './DividendSheet';
 import { FirstRunDialog } from './FirstRunDialog';
 import { OpeningParcelSheet } from './OpeningParcelSheet';
 import { isFiltered, matchesFilter, NO_FILTER, ScopeBar, type RegisterFilter, type YearMode, type YearScope } from './filters';
+import { RelatedPaymentsQuestion } from './RelatedPaymentsQuestion';
 import { ReportsTab } from './ReportsTab';
 import { SettingsTab } from './SettingsTab';
 import { StatementEditor } from './StatementEditor';
@@ -102,6 +104,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   const byActivity = useMemo(() => new Map((data?.portfolio.activities ?? []).map((a) => [a.id, a])), [data]);
   // Issues for this taxpayer; ones not tied to an account (e.g. a holding without a type) always show.
   const issues = (data?.result.issues ?? []).filter((i) => {
+    if (i.taxpayerId) return i.taxpayerId === taxpayerId;
     const accountId = i.accountId ?? (i.activityId ? byActivity.get(i.activityId)?.accountId : undefined);
     return accountId == null || taxpayerAccountIds.has(accountId);
   });
@@ -245,7 +248,11 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                     </AlertDescription>
                   </Alert>
                 )}
-                {yearResults.length === 0 ? <Empty /> : yearResults.map((y) => <Summary key={y.taxpayer.id} year={y} />)}
+                {yearResults.length === 0 ? (
+                  <Empty />
+                ) : (
+                  yearResults.map((y) => <Summary key={y.taxpayer.id} year={y} adapter={adapter} settings={data.settings} onSaved={refresh} />)
+                )}
               </TabsContent>
               <TabsContent value="cgt" className="space-y-3">
                 {yearResults.length === 0 ? (
@@ -307,6 +314,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   onOpeningParcels={setOpeningFor}
                   onOpenStatement={setStatementTarget}
                   onOpenSettings={() => setTab('settings')}
+                  settings={data.settings}
                   onDeleteAnnotation={async (key) => {
                     await adapter.store.removeByKey(key);
                     refresh();
@@ -386,7 +394,9 @@ function Empty() {
   return <p className="text-muted-foreground p-6 text-sm">No tax events in this financial year.</p>;
 }
 
-function Summary({ year }: { year: TaxYearResult }) {
+function Summary({ year, adapter, settings, onSaved }: { year: TaxYearResult; adapter: DataAdapter; settings: Settings; onSaved: () => void }) {
+  // The year's related payments answer is asked wherever it has franking credits (s 207-145).
+  const hasCredits = year.labels.some((l) => ['11U', '13Q', '20F'].includes(l.label) && l.amountAud !== 0) || year.income.some((i) => i.frankingCreditAud > 0);
   return (
     <Card>
       <CardHeader>
@@ -422,6 +432,11 @@ function Summary({ year }: { year: TaxYearResult }) {
             ))}
           </TableBody>
         </Table>
+        {hasCredits && (
+          <div className="mt-4 rounded-md border p-3">
+            <RelatedPaymentsQuestion adapter={adapter} settings={settings} taxpayerId={year.taxpayer.id} fy={year.fy} onSaved={onSaved} />
+          </div>
+        )}
         <p className="text-muted-foreground mt-3 text-xs">
           Items 13 and 20, and trust capital gains in 18H and 18A, come from the annual tax statements entered in Tax statements.
         </p>
@@ -615,6 +630,10 @@ const INBOX_TITLES: Partial<Record<IssueCode, string>> = {
   annotation_stale: 'Saved details for activities changed in Wealthfolio',
   annotation_orphaned: 'Saved details for activities that no longer exist',
   ex_date_missing: 'Dividends needing an ex-dividend date (45-day holding period rule)',
+  related_payments_undeclared: 'Years with no answer on related payments (franking credits)',
+  related_payment_unsure: 'Dividends with related payments marked "Not sure"',
+  trust_credits_over_threshold: 'ETF and managed fund franking credits over $5,000 (45-day rule not checked for trusts)',
+  statement_20f_unconfirmed: 'Annual tax statements whose 20F no check confirms',
   holding_period_no_units: 'Dividends with no units held on the ex-dividend date',
   dividend_without_holding: 'Dividends with no holding in Wealthfolio (the 45-day rule can’t be checked)',
   amit_apportionment_estimated: 'AMIT cost base changes spread by units at 30 June: enter record dates on the year’s distributions (Income → Edit)',
@@ -638,6 +657,7 @@ const DIVIDEND_CODES = new Set<IssueCode>([
   'annotation_stale',
   'ex_date_missing',
   'holding_period_no_units',
+  'related_payment_unsure',
 ]);
 
 /**
@@ -661,7 +681,7 @@ const NO_TOOLBAR_TABS = new Set(['settings', 'diagnostics']);
 const LIST_TABS = new Set(['cgt', 'income', 'statements', 'parcels', 'inbox']);
 
 /** Codes fixed in the statement form. */
-const STATEMENT_CODES = new Set<IssueCode>(['trust_statement_missing', 'statement_does_not_add_up', 'statement_payments_changed']);
+const STATEMENT_CODES = new Set<IssueCode>(['trust_statement_missing', 'statement_does_not_add_up', 'statement_payments_changed', 'statement_20f_unconfirmed']);
 
 function Inbox({
   issues,
@@ -670,6 +690,7 @@ function Inbox({
   onOpeningParcels,
   onOpenStatement,
   onOpenSettings,
+  settings,
   onDeleteAnnotation,
   statements,
   accounts,
@@ -688,6 +709,7 @@ function Inbox({
   onOpeningParcels: (activityId: string) => void;
   onOpenStatement: (target: StatementTarget) => void;
   onOpenSettings: () => void;
+  settings: Settings;
   onDeleteAnnotation: (key: string) => void;
 }) {
   if (issues.length === 0) return <p className="text-muted-foreground p-6 text-sm">Nothing needs attention.</p>;
@@ -720,7 +742,7 @@ function Inbox({
                       : null;
                   return (
                     <TableRow key={`${i.activityId ?? ''}-${i.annotationKey ?? ''}-${i.assetId ?? ''}-${i.fy ?? ''}`}>
-                      <TableCell className="w-28">{a?.date ?? '—'}</TableCell>
+                      <TableCell className="w-28">{a?.date ?? (i.taxpayerId && i.fy != null ? fyLabel(i.fy) : '—')}</TableCell>
                       <TableCell className="w-28 font-medium">{a?.symbol ?? '—'}</TableCell>
                       <TableCell className="text-muted-foreground text-sm">
                         {a && (
@@ -730,6 +752,11 @@ function Inbox({
                         )}
                         {!a && i.activityId && <span className="font-mono text-xs">{i.activityId}</span>}
                         <div className="text-xs">{i.message}</div>
+                        {code === 'related_payments_undeclared' && i.taxpayerId && i.fy != null && (
+                          <div className="pt-2">
+                            <RelatedPaymentsQuestion adapter={adapter} settings={settings} taxpayerId={i.taxpayerId} fy={i.fy} onSaved={onRefresh} />
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell className="w-28 text-right">
                         {code === 'amit_adjustment_not_posted' &&

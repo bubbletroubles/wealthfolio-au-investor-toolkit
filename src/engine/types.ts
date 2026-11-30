@@ -257,6 +257,10 @@ export type IssueCode =
   | 'statement_payments_changed'
   | 'amit_adjustment_not_posted'
   | 'ex_date_missing'
+  | 'related_payments_undeclared'
+  | 'related_payment_unsure'
+  | 'trust_credits_over_threshold'
+  | 'statement_20f_unconfirmed'
   | 'holding_period_no_units'
   | 'dividend_without_holding'
   | 'amit_record_dates_missing'
@@ -270,6 +274,8 @@ export interface Issue {
   annotationKey?: string;
   /** For statement issues. */
   accountId?: string;
+  /** For issues about one taxpayer's year as a whole (not tied to an account). */
+  taxpayerId?: string;
   fy?: number;
   message: string;
 }

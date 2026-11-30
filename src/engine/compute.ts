@@ -208,6 +208,9 @@ export function computeTax(input: ComputeInput): ComputeResult {
         ? payments.map((p) => ({ recordDate: p.recordDate!, ...(dividendAnn.get(p.activityId)?.exDate && { exDate: dividendAnn.get(p.activityId)!.exDate }) }))
         : null,
       ...(matchedFy == null && { yearEstimated: true }),
+      // Dates read from details whose activity changed since they were saved need checking
+      // again (CLAUDE.md, "Saved details that depend on an activity carry its fingerprint").
+      ...(byRecordDate && payments.some((p) => integrity.stale.has(`dividend:${p.activityId}`)) && { datesStatus: 'needs_review' as const }),
     });
   }
 
@@ -321,7 +324,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
       // Likewise a statement in review (figures that don't add up, say): its gains may be wrong.
       carriedStatus = worstStatus(cgt.status, trustGainsMissing ? 'needs_review' : undefined, ...b.statements.map((st) => st.status));
 
-      const franking = applyFrankingRules(b.income, b.statements, dividendAnn, settings, tpId, fy, { activities, openingParcels, asOf });
+      const ownActivities = activities.filter((a) => taxpayerFor(a.accountId).id === tpId);
+      const franking = applyFrankingRules(b.income, b.statements, dividendAnn, settings, tpId, fy, { activities: ownActivities, openingParcels, asOf });
       const incomeLines = franking.lines;
       const interestLines = b.interest.map((i) => ({
         activityId: i.id,
@@ -342,11 +346,13 @@ export function computeTax(input: ComputeInput): ComputeResult {
           message: `Interest in ${i.currency}: foreign currency conversion is not supported yet, so the amount is used as entered.`,
         }));
       const trustCreditStatus = trustFrankingStatus(b.income, b.statements, settings, tpId, fy);
+      const yearIssues = yearLevelIssues(incomeLines, b.statements, dividendAnn, settings, tpId, fy);
       const labels = buildLabels(cgt, incomeLines, interestLines, b.statements, trustCreditStatus);
       const issues = [
         ...b.issues,
         ...interestIssues,
         ...franking.issues,
+        ...yearIssues,
         ...b.income.flatMap((i) => i.issues),
         ...integrity.issues.filter((iss) => b.income.some((i) => i.activityId === iss.activityId)),
         ...parcelResult.issues.filter((iss) => b.disposals.some((d) => d.activityId === iss.activityId)),
@@ -378,7 +384,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     ...missing.values(),
     ...parcelResult.issues,
     ...income.flatMap((i) => i.issues),
-    ...years.flatMap((y) => y.issues.filter((i) => i.code === 'ex_date_missing' || i.code === 'holding_period_no_units' || i.code === 'dividend_without_holding')),
+    ...years.flatMap((y) => y.issues.filter((i) => YEAR_ISSUE_CODES.has(i.code))),
     ...years.flatMap((y) => y.issues.filter((i) => i.code === 'non_aud_currency' && interestIds.has(i.activityId ?? ''))),
   ];
   return { parcels: parcelResult.parcels, years, statements, issues: dedupeIssues(allIssues), integrity, transition };
@@ -417,6 +423,15 @@ function evaluateStatements(
       const title = fyLabel(s.fy) + ' annual tax statement: ';
       if (checks.some((c) => !c.ok)) {
         issues.push({ code: 'statement_does_not_add_up', ...ref, message: title + 'some figures do not add up.' });
+      }
+      if ((s.labels['20F'] ?? 0) !== 0 && (!nzCreditConfirmed(checks) || nzCreditInE(s) === 'unknown')) {
+        issues.push({
+          code: 'statement_20f_unconfirmed',
+          ...ref,
+          message:
+            title +
+            'no check confirms its 20F (Australian franking credits from a New Zealand franking company), so 20E, 20M and 20F can’t be confirmed. Open it and enter what its "Not checked" list asks for: the attribution total, or the gross cash and AMIT excess or shortfall.',
+        });
       }
       if (paymentsChanged) {
         issues.push({
@@ -541,12 +556,16 @@ function frankingLines(
   return items.map((i): IncomeLine => {
     const base = { ...i, eligibleCreditAud: i.frankingCreditAud, holdingPeriod: null };
     if (i.frankingCreditAud === 0) return { ...base, creditStatus: i.amountsStatus, creditNote: null };
-    const related = annotations.get(i.activityId)?.relatedPayment ?? (declaration?.noneMade ? 'none' : 'unknown');
+    const own = annotations.get(i.activityId)?.relatedPayment;
+    const related = own ?? (declaration?.noneMade ? 'none' : 'unknown');
     if (related === 'unknown') {
       return {
         ...base,
         creditStatus: 'needs_review',
-        creditNote: 'Related payments status unknown: declare for the year in Settings or on the dividend.',
+        creditNote:
+          own === 'unknown'
+            ? 'Related payments marked "Not sure" on this payment: change it in the payment’s details (Income → Edit).'
+            : 'No related payments answer for the year: answer it on the Summary or in Needs data.',
       };
     }
     if (related === 'none' && exemptionApplies) {
@@ -590,6 +609,69 @@ function frankingLines(
       creditNote: note,
     };
   });
+}
+
+/** Year issues computed per taxpayer and year, collected into the overall list too. */
+const YEAR_ISSUE_CODES = new Set<Issue['code']>([
+  'ex_date_missing',
+  'holding_period_no_units',
+  'dividend_without_holding',
+  'related_payments_undeclared',
+  'related_payment_unsure',
+  'trust_credits_over_threshold',
+]);
+
+/**
+ * Why a year's franking credits can't be confirmed, when the reason belongs to the
+ * year rather than one payment (design spec, "45-day holding period rule"): no answer
+ * on related payments (s 207-145), or trust credits over the $5,000 small shareholder
+ * threshold (former ITAA 1936 s 160APHT, applied by s 207-145; You and your shares 2026,
+ * "Holding period rule"), where the holding period rule applies to the units in a widely
+ * held trust and isn't checked yet.
+ */
+function yearLevelIssues(
+  income: IncomeLine[],
+  statements: StatementResult[],
+  annotations: Map<string, DividendAnnotation>,
+  settings: Settings | undefined,
+  taxpayerId: string,
+  fy: number,
+): Issue[] {
+  const issues: Issue[] = [];
+  const declared = settings?.relatedPaymentsDeclaration?.some((d) => d.taxpayerId === taxpayerId && d.fy === fy && d.noneMade) ?? false;
+  const trustCredits = statements.reduce((t, st) => t + (st.statement.labels['13Q'] ?? 0) + (st.statement.labels['20F'] ?? 0), 0);
+  const companyCredit = (i: IncomeLine) => !isTrustStructure(i.structure) && i.frankingCreditAud > 0;
+  // A payment's own answer overrides the year's, so only payments without one need it.
+  const companyUnanswered = income.some((i) => companyCredit(i) && annotations.get(i.activityId)?.relatedPayment == null);
+  for (const i of income) {
+    if (!companyCredit(i) || annotations.get(i.activityId)?.relatedPayment !== 'unknown') continue;
+    issues.push({
+      code: 'related_payment_unsure',
+      activityId: i.activityId,
+      assetId: i.assetId,
+      accountId: i.accountId,
+      fy,
+      message: 'Related payments are marked "Not sure" on this payment, so its franking credit can’t be confirmed whatever the year’s answer: change it on the payment.',
+    });
+  }
+  if (!declared && (companyUnanswered || trustCredits > 0)) {
+    issues.push({
+      code: 'related_payments_undeclared',
+      taxpayerId,
+      fy,
+      message: `Say whether you made any related payments in ${fyLabel(fy)}. Until you do, that year's franking credits can't be confirmed.`,
+    });
+  }
+  const companyCredits = income.filter((i) => !isTrustStructure(i.structure)).reduce((t, i) => t + i.frankingCreditAud, 0);
+  if (trustCredits > 0 && companyCredits + trustCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD) {
+    issues.push({
+      code: 'trust_credits_over_threshold',
+      taxpayerId,
+      fy,
+      message: `Your franking credits for ${fyLabel(fy)} are over $5,000, so the 45-day holding period rule applies to your ETF and managed fund credits (13Q, 20F) too. The add-on doesn't check it for trust units yet: check you held the units for 45 days around each ex-date, and confirm with your tax agent.`,
+    });
+  }
+  return issues;
 }
 
 /**
@@ -708,7 +790,7 @@ function monthsAfter(date: string, months: number): string {
 function dedupeIssues(issues: Issue[]): Issue[] {
   const seen = new Set<string>();
   return issues.filter((i) => {
-    const key = `${i.code}|${i.activityId ?? ''}|${i.assetId ?? ''}|${i.annotationKey ?? ''}|${i.fy ?? ''}`;
+    const key = `${i.code}|${i.activityId ?? ''}|${i.assetId ?? ''}|${i.annotationKey ?? ''}|${i.fy ?? ''}|${i.taxpayerId ?? ''}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
