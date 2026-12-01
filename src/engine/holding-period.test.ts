@@ -535,3 +535,20 @@ describe('units a sale took still steer last in, first out (You and your shares 
     expect(r).toMatchObject({ outcome: 'pass', acquisitionStatus: 'confirmed' });
   });
 });
+
+describe('units a sale took stop mattering once nothing is left before the ex-date', () => {
+  it('stand-in units all sold before later purchases: the units held at the ex-date decide the status', () => {
+    const r = holdingPeriodTest({
+      activities: [
+        act({ type: 'TRANSFER_IN', date: '2026-01-01', quantity: 100, id: 'tin' }),
+        sell('2026-01-10', 100, 10),
+        buy('2026-02-01', 100, 10),
+      ],
+      accountId: 'acc1',
+      assetId: 'VAS',
+      exDate: '2026-03-10',
+      asOf: '2026-11-30',
+    });
+    expect(r).toMatchObject({ outcome: 'pass', acquisitionStatus: 'confirmed' });
+  });
+});

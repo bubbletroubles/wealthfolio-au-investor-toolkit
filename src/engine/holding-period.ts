@@ -201,6 +201,9 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
         left -= move;
       }
     }
+    // Before the ex-date, a disposal that leaves no units at all (none in transit either)
+    // means earlier choices can't change which units are held on it: forget their statuses.
+    if (!tagged && lots.length === 0 && [...inTransit.values()].every((list) => list.length === 0)) takenStatuses.length = 0;
   };
 
   /** Units leaving one account for another of the taxpayer's: still held, dates kept. */
