@@ -1,0 +1,116 @@
+// Year exports as CSV (design spec, "Reports and exports"). Synthetic fixtures only.
+import { describe, expect, it } from 'vitest';
+import { computeTax } from './compute';
+import { cgtScheduleReport, costBaseRegisterReport, csvCell, incomeScheduleReport, labelSummaryReport, type ReportContext } from './reports';
+import { act, buy, divAnn, sell } from './test-helpers';
+
+const ctx: ReportContext = {
+  accountName: (id) => (id === 'acc1' ? 'Broker, main' : id),
+  footer: ['Not tax or financial advice.'],
+  generatedAt: '2026-11-30T00:00:00Z',
+};
+
+const result = () =>
+  computeTax({
+    activities: [buy('2024-01-10', 100, 10), sell('2025-03-01', 40, 20), act({ type: 'DIVIDEND', date: '2025-04-01', amount: 70, id: 'd1' })],
+    annotations: [divAnn('d1', { frankedAud: 70, unfrankedAud: 0, frankingCreditAud: 30 })],
+    assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+  });
+
+describe('CSV cells', () => {
+  it('quotes commas, quotes and line breaks', () => {
+    expect(csvCell('Broker, main')).toBe('"Broker, main"');
+    expect(csvCell('say "hi"')).toBe('"say ""hi"""');
+  });
+  it('text a spreadsheet would run as a formula gets a leading apostrophe', () => {
+    expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
+    expect(csvCell('-5')).toBe("'-5");
+  });
+  it('numbers, including negatives, are written as numbers', () => {
+    expect(csvCell(-12.5)).toBe('-12.5');
+  });
+});
+
+describe('year exports (design spec, "Reports and exports")', () => {
+  it('CGT schedule has the spec columns, one row per parcel consumed, and the disclaimer footer', () => {
+    const year = result().years.find((y) => y.fy === 2025)!;
+    const { csv, fileName } = cgtScheduleReport(year, ctx);
+    expect(fileName).toBe('au-tax-me-fy2025-cgt-schedule.csv');
+    const lines = csv.split('\r\n');
+    expect(lines).toContain(
+      'fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,reduced_cost_base_aud,proceeds_aud,gain_aud,held_days,discount_eligible,matching,event,status,notes',
+    );
+    expect(lines.some((l) => l.startsWith('2025,"Broker, main",VAS,') && l.includes(',400,') && l.includes(',800,') && l.includes(',true,FIFO,'))).toBe(true);
+    expect(lines).toContain('Not tax or financial advice.');
+  });
+
+  it('a year with unconfirmed figures is marked DRAFT at the top', () => {
+    // No related payments declaration: the franking credit is Needs review.
+    const year = result().years.find((y) => y.fy === 2025)!;
+    expect(year.status).not.toBe('confirmed');
+    expect(labelSummaryReport(year, ctx).csv.split('\r\n')[1]).toMatch(/^DRAFT - /);
+  });
+
+  it('a file whose own rows are all Confirmed, in a year that isn’t, says so without a count of 0', () => {
+    // The CGT rows are Confirmed; the year is Needs review because of the franking credit.
+    const year = result().years.find((y) => y.fy === 2025)!;
+    const line = cgtScheduleReport(year, ctx).csv.split('\r\n')[1]!;
+    expect(line).toMatch(/^DRAFT - other figures for this year are not Confirmed/);
+    expect(line).not.toMatch(/0 figures/);
+  });
+
+  it('interest rows name their account', () => {
+    const r = computeTax({ activities: [act({ type: 'INTEREST', date: '2025-04-01', amount: 12, assetId: null, symbol: null })], annotations: [], assetDefaults: [] });
+    const lines = incomeScheduleReport(r.years.find((y) => y.fy === 2025)!, ctx).csv.split('\r\n');
+    expect(lines.some((l) => l.startsWith('2025-04-01,"Broker, main",,Interest,'))).toBe(true);
+  });
+
+  it('label summary lists each label with amount and status', () => {
+    const year = result().years.find((y) => y.fy === 2025)!;
+    const lines = labelSummaryReport(year, ctx).csv.split('\r\n');
+    expect(lines).toContain('11T,Franked amount,70,Confirmed');
+    expect(lines.some((l) => l.startsWith('11U,Franking credit,30,'))).toBe(true);
+  });
+
+  it('income schedule shows the credit allowed after the holding period rule', () => {
+    const year = result().years.find((y) => y.fy === 2025)!;
+    const lines = incomeScheduleReport(year, ctx).csv.split('\r\n');
+    expect(lines.some((l) => l.startsWith('2025-04-01,"Broker, main",VAS,Dividend,,,70,70,0,30,30,'))).toBe(true);
+  });
+
+  it('cost base register lists the parcels held now', () => {
+    const r = result();
+    const year = r.years.find((y) => y.fy === 2025)!;
+    const lines = costBaseRegisterReport(year, r.parcels, ctx).csv.split('\r\n');
+    expect(lines.some((l) => l.startsWith('"Broker, main",VAS,') && l.includes(',60,600,600,0,0,Confirmed'))).toBe(true);
+  });
+});
+
+describe('cost base register after units move (design spec, "Other reports")', () => {
+  it('a parcel’s adjustments follow its units: moving half doesn’t count the adjustment twice', () => {
+    const r = computeTax({
+      activities: [
+        buy('2024-07-01', 100, 10),
+        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2025-06-30', amount: 100 }),
+        act({ type: 'TRANSFER_OUT', date: '2025-08-01', quantity: 50, accountId: 'acc1' }),
+        act({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 50, accountId: 'acc2' }),
+      ],
+      annotations: [],
+      assetDefaults: [],
+    });
+    const total = r.parcels.filter((p) => p.units > 0).flatMap((p) => p.adjustments).reduce((t, a) => t + a.amountAud, 0);
+    expect(total).toBeCloseTo(100, 6);
+  });
+
+  it('the income schedule shows non-resident withholding in its own column', () => {
+    const d = act({ type: 'DIVIDEND', date: '2025-04-01', amount: 85, tax: 15, id: 'd1' });
+    const r = computeTax({
+      activities: [d],
+      annotations: [divAnn('d1', { frankedAud: 0, unfrankedAud: 100, frankingCreditAud: 0, taxFieldMeans: 'non_resident' })],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+    });
+    const lines = incomeScheduleReport(r.years.find((y) => y.fy === 2025)!, ctx).csv.split('\r\n');
+    expect(lines.some((l) => l.includes('non_resident_withheld_aud'))).toBe(true);
+    expect(lines.some((l) => l.startsWith('2025-04-01,"Broker, main",VAS,Dividend,,,85,0,100,0,0,0,0,15,'))).toBe(true);
+  });
+});

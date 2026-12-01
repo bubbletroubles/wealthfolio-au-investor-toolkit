@@ -3,7 +3,7 @@ import type { Account, AddonContext } from '@wealthfolio/addon-sdk';
 import type { AmitDraft } from '../engine/statements';
 import type { TaxActivity } from '../engine/types';
 import { AnnotationStore } from '../store/annotations';
-import { DEFAULT_TIMEZONE, normaliseActivities, normaliseDrafts } from './normalise';
+import { DEFAULT_TIMEZONE, normaliseActivities, normaliseDrafts, quoteDay, toNumber } from './normalise';
 import { describeShapes, type ShapeReport } from './shapes';
 
 export interface PortfolioData {
@@ -54,6 +54,20 @@ export class DataAdapter {
       status: status === 'posted' ? 'POSTED' : 'DRAFT',
       needsReview: status !== 'posted',
       comment: d.comment,
+    });
+  }
+
+  /**
+   * A holding's price history from Wealthfolio, for its 30 June 2027 close (design spec,
+   * "CGT changes from 1 July 2027"). Wealthfolio keeps one quote per UTC day, so the day
+   * is the timestamp's UTC date, not the local one (activity dates are local).
+   */
+  async quoteHistory(assetId: string): Promise<{ date: string; close: number; currency: string }[]> {
+    const quotes = await this.ctx.api.quotes.getHistory(assetId);
+    return quotes.flatMap((q) => {
+      const close = toNumber(q.close);
+      const date = quoteDay(q.timestamp);
+      return close == null || !date ? [] : [{ date, close, currency: q.currency }];
     });
   }
 

@@ -468,8 +468,9 @@ export function amitPosted(
   activities: TaxActivity[],
   range: { start: string; end: string },
   claimed: Set<string> = new Set(),
-): { excess: boolean; shortfall: boolean; latestDate?: string } {
+): { excess: boolean; shortfall: boolean; latestDate?: string; ids: string[] } {
   let latestDate: string | undefined;
+  const ids: string[] = [];
   const [y, m, d] = range.end.split('-').map(Number) as [number, number, number];
   const lastDate = new Date(Date.UTC(y, m - 1 + AMIT_MATCH_MONTHS_AFTER, d)).toISOString().slice(0, 10);
   const found = (subtype: string, amount: number | undefined) => {
@@ -487,11 +488,12 @@ export function amitPosted(
     );
     if (hit) {
       claimed.add(hit.id);
+      ids.push(hit.id);
       if (!latestDate || hit.date > latestDate) latestDate = hit.date;
     }
     return hit != null;
   };
   const excess = found(SUBTYPE_RETURN_OF_CAPITAL, s.amit.excess);
   const shortfall = found(SUBTYPE_NOTIONAL_DISTRIBUTION, s.amit.shortfall);
-  return { excess, shortfall, ...(latestDate && { latestDate }) };
+  return { excess, shortfall, ids, ...(latestDate && { latestDate }) };
 }

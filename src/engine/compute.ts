@@ -1,15 +1,17 @@
 // (activities, annotations, settings) → tax results per taxpayer and income year.
 import { netCapitalGain, type NetCapitalGainResult } from './cgt';
-import { fyLabel, fyOf, fyRange } from './dates';
+import { addDays, fyLabel, fyOf, fyRange } from './dates';
 import { SMALL_SHAREHOLDER_THRESHOLD_AUD } from './franking';
 import { checkAnnotations, type IntegrityResult } from './integrity';
 import { incomeItem, isIncomeDividend, type IncomeItem, type IncomeOptions } from './income';
 import { annotationKeyOf, statementKey } from './keys';
 import { roundCents } from './money';
 import { fingerprintMatches } from './fingerprint';
-import { buildParcels } from './parcels';
-import { EXCLUDED_TAXPAYER_ID } from './settings';
-import { amitDraftsNeeded, amitPosted, checkStatement, nzCreditConfirmed, nzCreditInE, nzCreditShort20M, returnLabel20E, type AmitDraft, statementStatus, trustGainItems, type StatementCheck } from './statements';
+import { holdingPeriodTest, type HoldingPeriodResult } from './holding-period';
+import { transitionHoldings, transitionIssues, type TransitionHolding } from './transition';
+import { buildParcels, pairTransfers, SUBTYPE_DRIP, SUBTYPE_NOTIONAL_DISTRIBUTION, SUBTYPE_RETURN_OF_CAPITAL, type AmitWeighting } from './parcels';
+import { EXCLUDED_TAXPAYER_ID, includedActivities } from './settings';
+import { AMIT_MATCH_MONTHS_AFTER, amitDraftsNeeded, amitPosted, checkStatement, nzCreditConfirmed, nzCreditInE, nzCreditShort20M, returnLabel20E, type AmitDraft, statementStatus, trustGainItems, type StatementCheck } from './statements';
 import { worstStatus } from './status';
 import type {
   Annotation,
@@ -17,6 +19,7 @@ import type {
   Disposal,
   DistributionAnnotation,
   DividendAnnotation,
+  EntityType,
   Issue,
   OpeningParcel,
   Parcel,
@@ -26,6 +29,7 @@ import type {
   Status,
   TaxActivity,
   Taxpayer,
+  TransitionSnapshot,
 } from './types';
 
 export const DEFAULT_TAXPAYER: Taxpayer = { id: 'default', name: 'Me', entity: 'individual' };
@@ -43,12 +47,18 @@ export interface ComputeInput {
   fingerprint?: (a: TaxActivity) => string;
   /** DRAFT activities in Wealthfolio (never counted), to tell whether an AMIT adjustment is already drafted. */
   draftActivities?: TaxActivity[];
+  /** Today (YYYY-MM-DD): a 45-day window that hasn't closed can still change. Default: the latest activity date. */
+  asOf?: string;
 }
 
 export interface IncomeLine extends IncomeItem {
   /** Status of the franking credit after the holding period and related payments rules. */
   creditStatus: Status;
   creditNote: string | null;
+  /** The franking credit after the holding period rule: what goes in 11U. */
+  eligibleCreditAud: number;
+  /** The 45-day test, when it applied. */
+  holdingPeriod: HoldingPeriodResult | null;
 }
 
 export interface LabelLine {
@@ -68,7 +78,7 @@ export interface StatementResult {
   /** A linked payment changed or was deleted since the statement was saved. */
   paymentsChanged: boolean;
   /** latestDate: when the matched adjustment is dated (a sale before it used the old cost base). */
-  amitPosted: { excess: boolean; shortfall: boolean; latestDate?: string };
+  amitPosted: { excess: boolean; shortfall: boolean; latestDate?: string; ids?: string[] };
   /** A matching DRAFT activity exists in Wealthfolio, waiting to be posted. */
   amitDrafted: { excess: boolean; shortfall: boolean };
   /** Draft activities still to create for the AMIT cost base net amount. */
@@ -82,7 +92,7 @@ export interface TaxYearResult {
   disposals: Disposal[];
   cgt: NetCapitalGainResult;
   income: IncomeLine[];
-  interest: { activityId: string; date: string; amountAud: number; tfnWithheldAud: number }[];
+  interest: { activityId: string; accountId: string; date: string; amountAud: number; tfnWithheldAud: number; status: Status }[];
   labels: LabelLine[];
   statements: StatementResult[];
   issues: Issue[];
@@ -95,6 +105,8 @@ export interface ComputeResult {
   statements: StatementResult[];
   issues: Issue[];
   integrity: IntegrityResult;
+  /** Holdings that need (or have) a 30 June 2027 value. */
+  transition: TransitionHolding[];
 }
 
 const isTrustStructure = (s: string) => s === 'etf_amit' || s === 'managed_fund';
@@ -102,6 +114,7 @@ const isTrustStructure = (s: string) => s === 'etf_amit' || s === 'managed_fund'
 export function computeTax(input: ComputeInput): ComputeResult {
   const { settings } = input;
   const fyStart = input.fyStart ?? '07-01';
+  const asOf = input.asOf ?? input.activities.reduce((m, a) => (a.date > m ? a.date : m), '0000-00-00');
 
   // Integrity looks at every activity, so details saved for an excluded account
   // are not reported as orphaned.
@@ -113,7 +126,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const excluded = new Set(
     (settings?.accounts ?? []).filter((a) => a.taxpayerId === EXCLUDED_TAXPAYER_ID).map((a) => a.accountId),
   );
-  const activities = excluded.size ? input.activities.filter((a) => !excluded.has(a.accountId)) : input.activities;
+  const activities = includedActivities(input.activities, settings);
   const annotations = excluded.size
     ? input.annotations.filter((a) => !(a.kind === 'distribution' && excluded.has(a.accountId)))
     : input.annotations;
@@ -159,26 +172,6 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const statementByPayment = new Map<string, StatementResult>();
   for (const st of statements) for (const p of st.statement.payments) statementByPayment.set(p.activityId, st);
 
-  const parcelResult = buildParcels({ activities, parcelSelections, openingParcels, settings });
-
-  // A sale after a statement's year uses the wrong cost base until its AMIT
-  // adjustment is posted in Wealthfolio (design spec, "States").
-  // A sale dated before the posted adjustment's own date also used the old cost base.
-  const disposals = parcelResult.disposals.map((d): Disposal => {
-    for (const u of statements) {
-      if (u.statement.accountId !== d.accountId || u.statement.assetId !== d.assetId) continue;
-      if (d.disposed <= fyRange(u.statement.fy, fyStart).end) continue;
-      const posted = u.amitPosted.excess && u.amitPosted.shortfall;
-      const before = posted && u.amitPosted.latestDate != null && d.disposed < u.amitPosted.latestDate;
-      if (posted && !before) continue;
-      const note = posted
-        ? 'Sold before the AMIT cost base change from the ' + fyLabel(u.statement.fy) + ' statement, which is dated ' + u.amitPosted.latestDate + ' in Wealthfolio: date it on or before the sale.'
-        : 'AMIT cost base change from the ' + fyLabel(u.statement.fy) + ' statement is not posted in Wealthfolio.';
-      return { ...d, status: 'needs_review', notes: [...d.notes, note] };
-    }
-    return d;
-  });
-
   const income = activities.filter(isIncomeDividend).map((a) => {
     const st = statementByPayment.get(a.id);
     const opts: IncomeOptions = {
@@ -187,6 +180,117 @@ export function computeTax(input: ComputeInput): ComputeResult {
       ...(st && { statementFy: st.statement.fy, statementStatus: st.status }),
     };
     return incomeItem(a, dividendAnn.get(a.id), a.assetId ? defaultsByAsset.get(a.assetId) : undefined, opts);
+  });
+
+  // AMIT cost base adjustments on trust holdings are spread by the record dates of the
+  // fund year's distributions (design spec, "AMIT apportionment across parcels"). The fund
+  // year is the statement's the adjustment was matched to, else the year it is dated in.
+  const adjustmentFy = new Map<string, number>();
+  for (const st of statements) for (const id of st.amitPosted.ids ?? []) adjustmentFy.set(id, st.statement.fy);
+  const amitWeighting = new Map<string, AmitWeighting>();
+  const recordDateIssues: Issue[] = [];
+  const transferPairs = pairTransfers(activities);
+  for (const a of activities) {
+    if (a.type !== 'ADJUSTMENT' || !a.assetId) continue;
+    if (a.subtype !== SUBTYPE_RETURN_OF_CAPITAL && a.subtype !== SUBTYPE_NOTIONAL_DISTRIBUTION) continue;
+    const structure = defaultsByAsset.get(a.assetId)?.structure;
+    if (!structure || !isTrustStructure(structure)) continue;
+    // Not matched to a statement: one dated in the months after a year end (as drafted
+    // or imported adjustments usually are) is taken as that year's, Estimated.
+    const matchedFy = adjustmentFy.get(a.id);
+    const datedFy = fyOf(a.date, fyStart);
+    const fy = matchedFy ?? (a.date <= monthsAfter(fyRange(datedFy - 1, fyStart).end, AMIT_MATCH_MONTHS_AFTER) ? datedFy - 1 : datedFy);
+    const range = fyRange(fy, fyStart);
+    const payments = income.filter((i) => i.accountId === a.accountId && i.assetId === a.assetId && i.fy === fy);
+    const byRecordDate = payments.length > 0 && payments.every((p) => p.recordDate != null);
+    // Units unchanged from the start of the year to just past its end (a June-quarter
+    // record date can be in early July): every record date then saw the same units, so
+    // units held at 30 June give exactly the record-date split. Splits scale every
+    // parcel alike, so they don't change it.
+    const steadyUntil = addDays(range.end, EARLY_JULY_RECORD_DAYS);
+    // The days units actually move, as the parcels see them: a paired transfer's units
+    // leave on the earlier of its two dates and arrive on the later one.
+    const movedOn = (x: TaxActivity) => {
+      const pair = transferPairs.get(x.id);
+      return !pair ? x.date : x.id === pair.outId ? pair.outDate : pair.inDate;
+    };
+    const unitsSteady = !activities.some(
+      (x) =>
+        x.accountId === a.accountId &&
+        x.assetId === a.assetId &&
+        movedOn(x) >= range.start &&
+        movedOn(x) <= steadyUntil &&
+        (x.type === 'BUY' || x.type === 'SELL' || x.type === 'TRANSFER_IN' || x.type === 'TRANSFER_OUT' || (x.type === 'DIVIDEND' && x.subtype === SUBTYPE_DRIP)),
+    );
+    // Units changed: the record dates decide each parcel's share, so they are required.
+    if (!byRecordDate && !unitsSteady) {
+      const missingDates = payments.filter((p) => p.recordDate == null);
+      for (const p of missingDates) {
+        recordDateIssues.push({
+          code: 'record_date_missing',
+          activityId: p.activityId,
+          assetId: p.assetId,
+          accountId: p.accountId,
+          fy,
+          message: `Enter the record date from the payment advice. Your units changed during ${fyLabel(fy)}, so the year's AMIT cost base change is shared by the units held at each record date.`,
+        });
+      }
+      if (payments.length === 0) {
+        recordDateIssues.push({
+          code: 'amit_apportionment_estimated',
+          activityId: a.id,
+          assetId: a.assetId,
+          accountId: a.accountId,
+          fy,
+          message: `AMIT cost base change for ${fyLabel(fy)}, but no distributions from this holding in this account that year, and your units changed during it: it can't be shared by record dates. Check the year and the payments in Wealthfolio.`,
+        });
+      }
+    }
+    amitWeighting.set(a.id, {
+      fyStart: range.start,
+      fyEnd: range.end,
+      unitsSteady,
+      recordDates: byRecordDate
+        ? payments.map((p) => ({ recordDate: p.recordDate!, ...(dividendAnn.get(p.activityId)?.exDate && { exDate: dividendAnn.get(p.activityId)!.exDate }) }))
+        : null,
+      ...(matchedFy == null && { yearEstimated: true }),
+      // Dates read from details whose activity changed since they were saved need checking
+      // again (CLAUDE.md, "Saved details that depend on an activity carry its fingerprint").
+      ...(byRecordDate && payments.some((p) => integrity.stale.has(`dividend:${p.activityId}`)) && { datesStatus: 'needs_review' as const }),
+    });
+  }
+
+  const parcelResult = buildParcels({ activities, parcelSelections, openingParcels, settings, amitWeighting });
+
+  // A sale after a statement's year uses the wrong cost base until its AMIT
+  // adjustment is posted in Wealthfolio (design spec, "States").
+  // A sale dated before the posted adjustment's own date also used the old cost base.
+  const disposals = parcelResult.disposals.map((d): Disposal => {
+    for (const u of statements) {
+      if (u.statement.accountId !== d.accountId || u.statement.assetId !== d.assetId) continue;
+      const year = fyRange(u.statement.fy, fyStart);
+      if (d.disposed < year.start) continue;
+      const posted = u.amitPosted.excess && u.amitPosted.shortfall;
+      if (d.disposed <= year.end) {
+        if (posted) continue;
+        return {
+          ...d,
+          status: 'needs_review',
+          notes: [...d.notes, 'Sold during the year of the ' + fyLabel(u.statement.fy) + ' statement, whose AMIT cost base change is not posted in Wealthfolio: its share is missing.'],
+        };
+      }
+      const before = posted && u.amitPosted.latestDate != null && d.disposed < u.amitPosted.latestDate;
+      if (posted && !before) continue;
+      // Spread by record dates (or units at 30 June), the sold units already took their
+      // share just before the sale (s 104-107A(4)), whatever date the adjustment carries.
+      const ids = u.amitPosted.ids ?? [];
+      if (posted && ids.length > 0 && ids.every((id) => amitWeighting.has(id))) continue;
+      const note = posted
+        ? 'Sold before the AMIT cost base change from the ' + fyLabel(u.statement.fy) + ' statement, which is dated ' + u.amitPosted.latestDate + ' in Wealthfolio: date it on or before the sale.'
+        : 'AMIT cost base change from the ' + fyLabel(u.statement.fy) + ' statement is not posted in Wealthfolio.';
+      return { ...d, status: 'needs_review', notes: [...d.notes, note] };
+    }
+    return d;
   });
 
   // Trust payments not on any statement: one issue per account, holding and year.
@@ -231,7 +335,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
   for (const i of income) bucket(taxpayerFor(i.accountId).id, i.fy).income.push(i);
   for (const i of interest) bucket(taxpayerFor(i.accountId).id, fyOf(i.date, fyStart)).interest.push(i);
   for (const st of statements) bucket(taxpayerFor(st.statement.accountId).id, st.statement.fy).statements.push(st);
-  for (const iss of [...statementIssues, ...missing.values()]) {
+  for (const iss of [...statementIssues, ...missing.values(), ...recordDateIssues]) {
     bucket(taxpayerFor(iss.accountId ?? '').id, iss.fy!).issues.push(iss);
   }
   // Carried losses entered for a year with no activity still need a result row.
@@ -266,9 +370,12 @@ export function computeTax(input: ComputeInput): ComputeResult {
       // Likewise a statement in review (figures that don't add up, say): its gains may be wrong.
       carriedStatus = worstStatus(cgt.status, trustGainsMissing ? 'needs_review' : undefined, ...b.statements.map((st) => st.status));
 
-      const incomeLines = applyFrankingRules(b.income, b.statements, dividendAnn, settings, tpId, fy);
+      const ownActivities = activities.filter((a) => taxpayerFor(a.accountId).id === tpId);
+      const franking = applyFrankingRules(b.income, b.statements, dividendAnn, settings, tpId, fy, { activities: ownActivities, openingParcels, asOf, entity: taxpayer.entity });
+      const incomeLines = franking.lines;
       const interestLines = b.interest.map((i) => ({
         activityId: i.id,
+        accountId: i.accountId,
         date: i.date,
         amountAud: roundCents(Math.abs(i.amount ?? 0)),
         tfnWithheldAud: roundCents(Math.abs(i.tax ?? 0)),
@@ -284,11 +391,14 @@ export function computeTax(input: ComputeInput): ComputeResult {
           fy,
           message: `Interest in ${i.currency}: foreign currency conversion is not supported yet, so the amount is used as entered.`,
         }));
-      const trustCreditStatus = trustFrankingStatus(b.income, b.statements, settings, tpId, fy);
+      const trustCreditStatus = trustFrankingStatus(b.income, b.statements, settings, tpId, fy, taxpayer.entity);
+      const yearIssues = yearLevelIssues(incomeLines, b.statements, dividendAnn, settings, tpId, fy, taxpayer.entity);
       const labels = buildLabels(cgt, incomeLines, interestLines, b.statements, trustCreditStatus);
       const issues = [
         ...b.issues,
         ...interestIssues,
+        ...franking.issues,
+        ...yearIssues,
         ...b.income.flatMap((i) => i.issues),
         ...integrity.issues.filter((iss) => b.income.some((i) => i.activityId === iss.activityId)),
         ...parcelResult.issues.filter((iss) => b.disposals.some((d) => d.activityId === iss.activityId)),
@@ -309,15 +419,22 @@ export function computeTax(input: ComputeInput): ComputeResult {
   }
   years.sort((a, b) => (a.fy === b.fy ? a.taxpayer.name.localeCompare(b.taxpayer.name) : b.fy - a.fy));
 
+  const transition = transitionHoldings(
+    parcelResult.heldAtTransition,
+    annotations.filter((a): a is TransitionSnapshot => a.kind === 'transition_snapshot'),
+  );
   const allIssues = [
+    ...transitionIssues(transition, asOf),
     ...integrity.issues,
     ...statementIssues,
     ...missing.values(),
+    ...recordDateIssues,
     ...parcelResult.issues,
     ...income.flatMap((i) => i.issues),
+    ...years.flatMap((y) => y.issues.filter((i) => YEAR_ISSUE_CODES.has(i.code))),
     ...years.flatMap((y) => y.issues.filter((i) => i.code === 'non_aud_currency' && interestIds.has(i.activityId ?? ''))),
   ];
-  return { parcels: parcelResult.parcels, years, statements, issues: dedupeIssues(allIssues), integrity };
+  return { parcels: parcelResult.parcels, years, statements, issues: dedupeIssues(allIssues), integrity, transition };
 }
 
 /** Check every AMMA statement and raise its issues (design spec, "AMMA statements"). */
@@ -353,6 +470,15 @@ function evaluateStatements(
       const title = fyLabel(s.fy) + ' annual tax statement: ';
       if (checks.some((c) => !c.ok)) {
         issues.push({ code: 'statement_does_not_add_up', ...ref, message: title + 'some figures do not add up.' });
+      }
+      if ((s.labels['20F'] ?? 0) !== 0 && (!nzCreditConfirmed(checks) || nzCreditInE(s) === 'unknown')) {
+        issues.push({
+          code: 'statement_20f_unconfirmed',
+          ...ref,
+          message:
+            title +
+            'no check confirms its 20F (Australian franking credits from a New Zealand franking company), so 20E, 20M and 20F can’t be confirmed. Open it and enter what its "Not checked" list asks for: the attribution total, or the gross cash and AMIT excess or shortfall.',
+        });
       }
       if (paymentsChanged) {
         issues.push({
@@ -393,8 +519,8 @@ function evaluateStatements(
  * Franking credit eligibility. The small shareholder exemption (total franking
  * offsets of $5,000 or less, former ITAA 1936 s 160APHT) waives the holding period
  * test but not the related payments rule (ITAA 1997 s 207-145; design spec,
- * "45-day holding period rule"). The holding period test itself is not implemented
- * yet, so a credit that depends on it stays Needs review.
+ * "45-day holding period rule"). Where the test applies, a credit on units that fail
+ * it is left out of 11U (s 207-145(1)(a)).
  */
 function applyFrankingRules(
   items: IncomeItem[],
@@ -403,6 +529,65 @@ function applyFrankingRules(
   settings: Settings | undefined,
   taxpayerId: string,
   fy: number,
+  holding: { activities: TaxActivity[]; openingParcels: OpeningParcel[]; asOf: string; entity: EntityType },
+): { lines: IncomeLine[]; issues: Issue[] } {
+  const issues: Issue[] = [];
+  const lines = frankingLines(items, statements, annotations, settings, taxpayerId, fy, holding.entity, (i, secondary) => {
+    const exDate = annotations.get(i.activityId)?.exDate;
+    if (!i.assetId) {
+      issues.push({
+        code: 'dividend_without_holding',
+        activityId: i.activityId,
+        accountId: i.accountId,
+        fy,
+        message: 'This payment has no holding in Wealthfolio, so the 45-day holding period rule can’t be checked: add the holding to the activity in Wealthfolio.',
+      });
+      return null;
+    }
+    if (!exDate) {
+      issues.push({
+        code: 'ex_date_missing',
+        activityId: i.activityId,
+        assetId: i.assetId,
+        accountId: i.accountId,
+        fy,
+        message: 'Enter the ex-dividend date from the payment advice: the 45-day holding period rule applies to this franking credit.',
+      });
+      return null;
+    }
+    const result = holdingPeriodTest({
+      activities: holding.activities,
+      openingParcels: holding.openingParcels,
+      accountId: i.accountId,
+      assetId: i.assetId,
+      exDate,
+      secondary,
+      asOf: holding.asOf,
+    });
+    if (result.outcome === 'no_units') {
+      issues.push({
+        code: 'holding_period_no_units',
+        activityId: i.activityId,
+        assetId: i.assetId,
+        accountId: i.accountId,
+        fy,
+        message: 'No units of this holding were held in any of your accounts on the ex-dividend date: check the date and the trades in Wealthfolio.',
+      });
+    }
+    return result;
+  });
+  return { lines, issues };
+}
+
+function frankingLines(
+  items: IncomeItem[],
+  statements: StatementResult[],
+  annotations: Map<string, DividendAnnotation>,
+  settings: Settings | undefined,
+  taxpayerId: string,
+  fy: number,
+  entity: EntityType,
+  test: (i: IncomeItem, secondary: boolean) => HoldingPeriodResult | null,
 ): IncomeLine[] {
   const companyItems = items.filter((i) => !isTrustStructure(i.structure));
   // Trust franking credits count toward the $5,000 threshold too: 13Q, and 20F, since
@@ -414,33 +599,141 @@ function applyFrankingRules(
   // A trust payment without its statement may hide credits that break the threshold.
   const trustsMissing = items.some((i) => isTrustStructure(i.structure) && !linked.has(i.activityId));
   const declaration = settings?.relatedPaymentsDeclaration?.find((d) => d.taxpayerId === taxpayerId && d.fy === fy);
-  const exemptionApplies = totalCredits <= SMALL_SHAREHOLDER_THRESHOLD_AUD;
+  // The exemption is for individuals only, with credits that "do not exceed $5000"
+  // (former ITAA 1936 s 160APHT(1)(a), (b)).
+  const exemptionApplies = entity === 'individual' && totalCredits <= SMALL_SHAREHOLDER_THRESHOLD_AUD;
+  // The total decides whether the 45-day rule applies, so a credit relying on the
+  // exemption is only as certain as the figures in that total: a statement in review or
+  // an estimated dividend could move it over $5,000.
+  // Only the figures that are credit amounts: statements with 13Q or 20F, and dividends
+  // with a credit (a statement in review for another reason doesn't move the total).
+  const thresholdStatus = worstStatus(
+    ...statements.filter((st) => (st.statement.labels['13Q'] ?? 0) !== 0 || (st.statement.labels['20F'] ?? 0) !== 0).map((st) => st.status),
+    ...companyItems.filter((c) => c.frankingCreditAud > 0).map((c) => c.amountsStatus),
+  );
+  const exemptionStatus: Status | undefined = thresholdStatus === 'confirmed' ? undefined : 'estimated';
 
-  return items.map((i) => {
-    if (i.frankingCreditAud === 0) return { ...i, creditStatus: i.amountsStatus, creditNote: null };
-    const related = annotations.get(i.activityId)?.relatedPayment ?? (declaration?.noneMade ? 'none' : 'unknown');
+  return items.map((i): IncomeLine => {
+    const base = { ...i, eligibleCreditAud: i.frankingCreditAud, holdingPeriod: null };
+    if (i.frankingCreditAud === 0) return { ...base, creditStatus: i.amountsStatus, creditNote: null };
+    const own = annotations.get(i.activityId)?.relatedPayment;
+    const related = own ?? (declaration?.noneMade ? 'none' : 'unknown');
     if (related === 'unknown') {
       return {
-        ...i,
+        ...base,
         creditStatus: 'needs_review',
-        creditNote: 'Related payments status unknown: declare for the year in Settings or on the dividend.',
+        creditNote:
+          own === 'unknown'
+            ? 'Related payments marked "Not sure" on this payment: change it in the payment’s details (Income → Edit).'
+            : 'No related payments answer for the year: answer it on the Summary or in Needs data.',
       };
     }
     if (related === 'none' && exemptionApplies) {
       return {
-        ...i,
-        creditStatus: worstStatus(i.amountsStatus, trustsMissing ? 'estimated' : undefined),
+        ...base,
+        creditStatus: worstStatus(i.amountsStatus, trustsMissing ? 'estimated' : undefined, exemptionStatus),
         creditNote: trustsMissing
           ? 'Small shareholder exemption assumed; trust franking credits from statements not yet entered are not counted toward the $5,000 limit.'
-          : 'Small shareholder exemption applies.',
+          : 'Small shareholder exemption applies, so the 45-day holding period rule is not applied.',
       };
     }
+    // Above the threshold (primary period), or a related payment made, where the
+    // exemption never helps (secondary period; s 207-145; You and your shares 2026,
+    // "Related payments rule").
+    const secondary = related === 'made';
+    const result = test(i, secondary);
+    const period = secondary ? '45 days either side of the ex-dividend date (related payment made)' : '45 days';
+    if (!result) {
+      return {
+        ...base,
+        creditStatus: 'needs_review',
+        creditNote: i.assetId ? 'Ex-dividend date needed for the 45-day holding period rule.' : 'No holding on this payment in Wealthfolio, so the 45-day rule can’t be checked.',
+      };
+    }
+    if (result.outcome === 'no_units') {
+      return { ...base, holdingPeriod: result, creditStatus: 'needs_review', creditNote: 'No units held on the ex-dividend date: check the date.' };
+    }
+    const eligible = roundCents((i.frankingCreditAud * result.qualifyingUnits) / result.unitsAtEx);
+    const pendingNote = result.pending ? ' Units are still inside the 45 days: selling them now would change this.' : '';
+    const note =
+      result.outcome === 'pass'
+        ? `Held for ${period}: credit allowed.${pendingNote}`
+        : result.outcome === 'fail'
+        ? `Not held for ${period}: the credit is left out of 11U.`
+        : `Only ${unitsText(result.qualifyingUnits)} of ${unitsText(result.unitsAtEx)} units were held for ${period}: the credit on the rest is left out of 11U.${pendingNote}`;
     return {
-      ...i,
-      creditStatus: 'needs_review',
-      creditNote: 'Holding period test required (45-day rule); not checked yet.',
+      ...base,
+      eligibleCreditAud: eligible,
+      holdingPeriod: result,
+      // An estimated purchase date (an opening parcel) makes the result an estimate too.
+      creditStatus: worstStatus(i.amountsStatus, result.pending ? 'estimated' : undefined, result.acquisitionStatus),
+      creditNote: note,
     };
   });
+}
+
+/** Year issues computed per taxpayer and year, collected into the overall list too. */
+const YEAR_ISSUE_CODES = new Set<Issue['code']>([
+  'ex_date_missing',
+  'holding_period_no_units',
+  'dividend_without_holding',
+  'related_payments_undeclared',
+  'related_payment_unsure',
+  'trust_credits_over_threshold',
+]);
+
+/**
+ * Why a year's franking credits can't be confirmed, when the reason belongs to the
+ * year rather than one payment (design spec, "45-day holding period rule"): no answer
+ * on related payments (s 207-145), or trust credits over the $5,000 small shareholder
+ * threshold (former ITAA 1936 s 160APHT, applied by s 207-145; You and your shares 2026,
+ * "Holding period rule"), where the holding period rule applies to the units in a widely
+ * held trust and isn't checked yet.
+ */
+function yearLevelIssues(
+  income: IncomeLine[],
+  statements: StatementResult[],
+  annotations: Map<string, DividendAnnotation>,
+  settings: Settings | undefined,
+  taxpayerId: string,
+  fy: number,
+  entity: EntityType,
+): Issue[] {
+  const issues: Issue[] = [];
+  const declared = settings?.relatedPaymentsDeclaration?.some((d) => d.taxpayerId === taxpayerId && d.fy === fy && d.noneMade) ?? false;
+  const trustCredits = statements.reduce((t, st) => t + (st.statement.labels['13Q'] ?? 0) + (st.statement.labels['20F'] ?? 0), 0);
+  const companyCredit = (i: IncomeLine) => !isTrustStructure(i.structure) && i.frankingCreditAud > 0;
+  // A payment's own answer overrides the year's, so only payments without one need it.
+  const companyUnanswered = income.some((i) => companyCredit(i) && annotations.get(i.activityId)?.relatedPayment == null);
+  for (const i of income) {
+    if (!companyCredit(i) || annotations.get(i.activityId)?.relatedPayment !== 'unknown') continue;
+    issues.push({
+      code: 'related_payment_unsure',
+      activityId: i.activityId,
+      assetId: i.assetId,
+      accountId: i.accountId,
+      fy,
+      message: 'Related payments are marked "Not sure" on this payment, so its franking credit can’t be confirmed whatever the year’s answer: change it on the payment.',
+    });
+  }
+  if (!declared && (companyUnanswered || trustCredits > 0)) {
+    issues.push({
+      code: 'related_payments_undeclared',
+      taxpayerId,
+      fy,
+      message: `Say whether you made any related payments in ${fyLabel(fy)}. Until you do, that year's franking credits can't be confirmed.`,
+    });
+  }
+  const companyCredits = income.filter((i) => !isTrustStructure(i.structure)).reduce((t, i) => t + i.frankingCreditAud, 0);
+  if (trustCredits > 0 && (entity !== 'individual' || companyCredits + trustCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD)) {
+    issues.push({
+      code: 'trust_credits_over_threshold',
+      taxpayerId,
+      fy,
+      message: `${entity === 'individual' ? `Your franking credits for ${fyLabel(fy)} are over $5,000` : 'The small shareholder exemption is for individuals only'}, so the 45-day holding period rule applies to your ETF and managed fund credits (13Q, 20F) too. The add-on doesn't check it for trust units yet: check you held the units for 45 days around each ex-date, and confirm with your tax agent.`,
+    });
+  }
+  return issues;
 }
 
 /**
@@ -456,6 +749,7 @@ function trustFrankingStatus(
   settings: Settings | undefined,
   taxpayerId: string,
   fy: number,
+  entity: EntityType,
 ): Status | undefined {
   // Australian franking credits from a NZ franking company (20F) are franking credits
   // like any other: Part 3-6 applies to an NZ franking company as if it were an
@@ -466,7 +760,8 @@ function trustFrankingStatus(
   if (trustCredits === 0) return undefined;
   const totalCredits =
     items.filter((i) => !isTrustStructure(i.structure)).reduce((t, i) => t + i.frankingCreditAud, 0) + trustCredits;
-  if (totalCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD) return 'needs_review';
+  // Only individuals get the small shareholder exemption (former ITAA 1936 s 160APHT(1)(a)).
+  if (entity !== 'individual' || totalCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD) return 'needs_review';
   const declaration = settings?.relatedPaymentsDeclaration?.find((d) => d.taxpayerId === taxpayerId && d.fy === fy);
   return declaration?.noneMade ? undefined : 'needs_review';
 }
@@ -512,7 +807,7 @@ function buildLabels(
     line(
       '11U',
       'Franking credit',
-      company.reduce((t, i) => t + i.frankingCreditAud, 0),
+      company.reduce((t, i) => t + i.eligibleCreditAud, 0),
       worstStatus(...company.map((i) => i.creditStatus)),
     ),
     line('11V', 'TFN amounts withheld from dividends', company.reduce((t, i) => t + i.tfnWithheldAud, 0), statusOf(company)),
@@ -547,10 +842,22 @@ function buildLabels(
 
 const v2 = (n: number | undefined) => n ?? 0;
 
+/** Days after a year end a June-quarter record date can fall (design spec, "Missing period end"). */
+const EARLY_JULY_RECORD_DAYS = 15;
+
+/** Units for a sentence: up to 6 decimal places, without floating-point noise. */
+const unitsText = (n: number) => String(Number(n.toFixed(6)));
+
+/** The same day `months` later (YYYY-MM-DD), as amitPosted's matching window counts it. */
+function monthsAfter(date: string, months: number): string {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1 + months, d)).toISOString().slice(0, 10);
+}
+
 function dedupeIssues(issues: Issue[]): Issue[] {
   const seen = new Set<string>();
   return issues.filter((i) => {
-    const key = `${i.code}|${i.activityId ?? ''}|${i.assetId ?? ''}|${i.annotationKey ?? ''}|${i.fy ?? ''}`;
+    const key = `${i.code}|${i.activityId ?? ''}|${i.assetId ?? ''}|${i.annotationKey ?? ''}|${i.fy ?? ''}|${i.taxpayerId ?? ''}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

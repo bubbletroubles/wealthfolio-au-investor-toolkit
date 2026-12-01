@@ -23,7 +23,7 @@ export function checkAnnotations(
   const issues: Issue[] = [];
   for (const ann of annotations) {
     // Statements cover several payments; compute checks those (statement_payments_changed).
-    if (ann.kind === 'distribution') continue;
+    if (ann.kind === 'distribution' || ann.kind === 'transition_snapshot') continue;
     const activity = byId.get(ann.activityId);
     if (!activity) {
       orphaned.push(ann);

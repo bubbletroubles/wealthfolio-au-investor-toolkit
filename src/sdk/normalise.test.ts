@@ -1,6 +1,6 @@
 import type { ActivityDetails } from '@wealthfolio/addon-sdk';
 import { describe, expect, it } from 'vitest';
-import { normaliseActivities, normaliseDrafts, toLocalDate, toNumber } from './normalise';
+import { normaliseActivities, normaliseDrafts, quoteDay, toLocalDate, toNumber } from './normalise';
 
 describe('toLocalDate (design spec: dates arrive as ISO strings)', () => {
   it('keeps a UTC-midnight row on the same day in Sydney', () => {
@@ -57,5 +57,14 @@ describe('normaliseActivities', () => {
     const out = normaliseActivities([row('POSTED'), row('VOID'), row('DRAFT'), row('PENDING')]);
     expect(out.map((a) => a.id)).toEqual(['x-POSTED']);
     expect(out[0]).toMatchObject({ date: '2026-02-10', quantity: 1, amount: 40.25, symbol: 'ABC' });
+  });
+});
+
+describe('quote days (Wealthfolio buckets daily quotes by UTC day)', () => {
+  it('uses the UTC date, whatever the local timezone', () => {
+    expect(quoteDay('2027-07-01T00:00:00Z')).toBe('2027-07-01');
+    expect(quoteDay('2027-06-30T23:30:00Z')).toBe('2027-06-30');
+    expect(quoteDay('2027-06-30')).toBe('2027-06-30');
+    expect(quoteDay('nonsense')).toBeNull();
   });
 });

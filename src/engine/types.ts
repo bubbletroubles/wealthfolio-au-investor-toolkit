@@ -153,7 +153,21 @@ export interface DistributionAnnotation extends SavedBase {
 export const STATEMENT_LABELS = ['13U', '13C', '13Q', '13R', '13A', '18A', '18H', '20E', '20M', '20O', '20F'] as const;
 export type StatementLabel = (typeof STATEMENT_LABELS)[number];
 
-export type Annotation = DividendAnnotation | ParcelSelection | OpeningParcel | DistributionAnnotation;
+/**
+ * A holding's market value per unit just before 1 July 2027 (ITAA 1997 s 112-155):
+ * for listed shares and ETFs, the 30 June 2027 close. One per holding, since every
+ * parcel of a listed asset takes the same price. Not tied to an activity.
+ */
+export interface TransitionSnapshot extends SavedBase {
+  kind: 'transition_snapshot';
+  assetId: string;
+  valuePerUnitAud: number;
+  valuationSource: 'quote' | 'manual';
+  /** Day of the close used: the last trading day on or before 30 June 2027. */
+  priceDate: IsoDate;
+}
+
+export type Annotation = DividendAnnotation | ParcelSelection | OpeningParcel | DistributionAnnotation | TransitionSnapshot;
 /** Annotations tied to a single activity. */
 export type ActivityAnnotation = DividendAnnotation | ParcelSelection | OpeningParcel;
 
@@ -193,6 +207,10 @@ export interface Settings {
   taxpayers: Taxpayer[];
   accounts: { accountId: string; taxpayerId: string; ownershipPct: number }[];
   matching: 'fifo_account';
+  /**
+   * Always record-date weighted. The old 'units_at_30_june' choice is gone: units at 30
+   * June are used only when they give the same split (units steady all year).
+   */
   amitApportionment: 'record_date_weighted' | 'units_at_30_june';
   cgtRules: { version: string; smsfDiscount: number; withinCategoryLossOrder: 'largest_gain_first' | 'manual' };
   cpi: { source: 'abs' | 'manual'; series?: string; table?: { quarter: string; index: number }[] };
@@ -222,6 +240,10 @@ export type IssueCode =
   | 'bad_parcel_selection'
   | 'cost_adjustment_without_parcels'
   | 'amit_apportionment_estimated'
+  | 'cost_adjustment_by_units'
+  | 'amit_adjustment_unmatched'
+  | 'amit_share_unapplied'
+  | 'amit_ex_date_estimated'
   | 'post_2027_rules_required'
   | 'leap_day_anniversary'
   | 'non_aud_currency'
@@ -237,7 +259,17 @@ export type IssueCode =
   | 'trust_statement_missing'
   | 'statement_does_not_add_up'
   | 'statement_payments_changed'
-  | 'amit_adjustment_not_posted';
+  | 'amit_adjustment_not_posted'
+  | 'ex_date_missing'
+  | 'related_payments_undeclared'
+  | 'related_payment_unsure'
+  | 'trust_credits_over_threshold'
+  | 'statement_20f_unconfirmed'
+  | 'holding_period_no_units'
+  | 'dividend_without_holding'
+  | 'amit_record_dates_missing'
+  | 'record_date_missing'
+  | 'transition_value_missing';
 
 export interface Issue {
   code: IssueCode;
@@ -247,6 +279,8 @@ export interface Issue {
   annotationKey?: string;
   /** For statement issues. */
   accountId?: string;
+  /** For issues about one taxpayer's year as a whole (not tied to an account). */
+  taxpayerId?: string;
   fy?: number;
   message: string;
 }
@@ -308,4 +342,6 @@ export interface ParcelResult {
   parcels: Parcel[];
   disposals: Disposal[];
   issues: Issue[];
+  /** Holdings open at the end of 30 June 2027, with the account holding them then. */
+  heldAtTransition: { accountId: string; assetId: string; symbol: string | null }[];
 }

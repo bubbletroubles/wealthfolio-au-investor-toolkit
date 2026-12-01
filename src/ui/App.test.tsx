@@ -3,7 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { addTaxpayer, assignAccount, defaultSettings } from '../engine';
+import { activityFingerprint, addTaxpayer, assignAccount, defaultSettings } from '../engine';
 import { act as activity, divAnn } from '../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../store/annotations';
@@ -678,5 +678,205 @@ describe('adding a taxpayer', () => {
     expect(await screen.findByText(/Could not save: disk full/)).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
     expect((screen.getByLabelText('Taxpayer') as HTMLSelectElement).value).toBe('default');
+  });
+});
+
+/** Render the app with given activities; returns the store and what was saved through the save dialog. */
+async function renderWith(activities: PortfolioData['activities'], setup: (store: AnnotationStore) => Promise<void> = async () => undefined, extra: Partial<DataAdapter> = {}) {
+  const store = new AnnotationStore(new MemoryStore());
+  await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
+  await setup(store);
+  const saved: { content: string; fileName: string }[] = [];
+  const portfolio: PortfolioData = {
+    accounts: [{ id: 'acc1', name: 'Broker' } as PortfolioData['accounts'][number]],
+    activities,
+    drafts: [],
+    shapes: { activityTypes: [], subtypes: [], currencies: [], samples: [] } as unknown as PortfolioData['shapes'],
+    timeZone: 'Australia/Sydney',
+    fyStart: '07-01',
+  };
+  const adapter = {
+    store,
+    load: async () => portfolio,
+    onPortfolioUpdated: async () => () => undefined,
+    saveFile: async (content: string, fileName: string) => {
+      saved.push({ content, fileName });
+      return true;
+    },
+    log: () => undefined,
+    ...extra,
+  } as unknown as DataAdapter;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <App adapter={adapter} />
+    </QueryClientProvider>,
+  );
+  return { store, saved };
+}
+
+describe('Reports (design spec, "Reports and exports")', () => {
+  it('saves the CGT schedule as CSV through the save dialog, with the disclaimer footer', async () => {
+    const { saved } = await renderWith([
+      activity({ type: 'BUY', date: '2024-01-10', quantity: 10, unitPrice: 10, amount: 100, fee: 0 }),
+      activity({ type: 'SELL', date: '2025-03-01', quantity: 10, unitPrice: 20, amount: 200, fee: 0 }),
+    ]);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Reports' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'CGT schedule' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]!.fileName).toBe('au-tax-me-fy2025-cgt-schedule.csv');
+    expect(saved[0]!.content).toContain('Not tax or financial advice.');
+    expect(await screen.findByText('Saved au-tax-me-fy2025-cgt-schedule.csv.')).toBeTruthy();
+  });
+});
+
+describe('Opening parcels (design spec, "Onboarding existing holdings")', () => {
+  it('a transfer in with no history is fixed from Needs data, and the parcel is saved against it', async () => {
+    const transfer = activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' });
+    const { store } = await renderWith([transfer]);
+    fireEvent.click(await screen.findByRole('tab', { name: /Needs data/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add parcels' }));
+    fireEvent.change(await screen.findByLabelText('Bought on'), { target: { value: '2020-05-04' } });
+    fireEvent.change(screen.getByLabelText('Cost base (AUD)'), { target: { value: '1234.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(async () => {
+      const all = await store.loadAll();
+      expect(all).toContainEqual(expect.objectContaining({ kind: 'opening_parcel', activityId: 'tin', acquired: '2020-05-04', units: 100, costBaseAud: 1234.5, status: 'confirmed' }));
+    });
+  });
+
+  it('a date after the transfer cannot be saved', async () => {
+    await renderWith([activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100 })]);
+    fireEvent.click(await screen.findByRole('tab', { name: /Needs data/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add parcels' }));
+    fireEvent.change(await screen.findByLabelText('Bought on'), { target: { value: '2025-09-01' } });
+    fireEvent.change(screen.getByLabelText('Cost base (AUD)'), { target: { value: '100' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
+  });
+});
+
+describe('the related payments question is asked where the franking credits are (s 207-145; design spec, "45-day holding period rule")', () => {
+  it('Needs data asks it in place; answering it clears the item', async () => {
+    const d = activity({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' });
+    await renderWith([d], async (store) => {
+      await store.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' });
+      await store.save(divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 }), 2026);
+    });
+    fireEvent.click(await screen.findByRole('tab', { name: /Needs data/ }));
+    expect(await screen.findByText('Years with no answer on related payments (franking credits)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'No related payments were made in FY 2025/26' }));
+    await waitFor(() => expect(screen.queryByText('Years with no answer on related payments (franking credits)')).toBeNull());
+  });
+
+  it('the Summary asks it for a year with franking credits, and Settings no longer does', async () => {
+    const d = activity({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' });
+    await renderWith([d], async (store) => {
+      await store.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' });
+      await store.save(divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 }), 2026);
+    });
+    expect(await screen.findByRole('checkbox', { name: 'No related payments were made in FY 2025/26' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await screen.findByText('Taxpayers');
+    expect(screen.queryByText('Related payments')).toBeNull();
+  });
+});
+
+describe('saved opening parcels can be reopened from Parcels', () => {
+  it('an estimated opening parcel has Edit, which opens its form with the saved figures', async () => {
+    const transfer = activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' });
+    await renderWith([transfer], async (store) => {
+      await store.save(
+        {
+          kind: 'opening_parcel',
+          activityId: 'tin',
+          fingerprint: activityFingerprint(transfer),
+          parcelId: 'op_tin_1',
+          acquired: '2020-05-04',
+          units: 100,
+          costBaseAud: 1000,
+          status: 'estimated',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+        2026,
+      );
+    });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(((await screen.findByLabelText('Bought on')) as HTMLInputElement).value).toBe('2020-05-04');
+    expect((screen.getByLabelText('Cost base (AUD)') as HTMLInputElement).value).toBe('1000');
+  });
+
+  it('a saved set whose transfer changed in Wealthfolio shows Needs review, not its saved status', async () => {
+    const transfer = activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 120, id: 'tin' });
+    await renderWith([transfer], async (store) => {
+      await store.save(
+        {
+          kind: 'opening_parcel',
+          activityId: 'tin',
+          fingerprint: activityFingerprint({ ...transfer, quantity: 100 }),
+          parcelId: 'op_tin_1',
+          acquired: '2020-05-04',
+          units: 100,
+          costBaseAud: 1000,
+          status: 'confirmed',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+        2026,
+      );
+    });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    const row = (await screen.findByRole('button', { name: 'Edit' })).closest('tr')!;
+    expect(row.textContent).toContain('Needs review');
+    expect(row.textContent).not.toContain('Confirmed');
+  });
+
+  it('a transfer from an excluded account doesn’t pair, as in the engine, so the set keeps its status', async () => {
+    const out = activity({ type: 'TRANSFER_OUT', date: '2025-08-01', quantity: 100, accountId: 'acc9' });
+    const transfer = activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' });
+    await renderWith([out, transfer], async (store) => {
+      await store.saveSettings(assignAccount(defaultSettings(['acc1', 'acc9']), 'acc9', 'excluded'));
+      await store.save(
+        {
+          kind: 'opening_parcel',
+          activityId: 'tin',
+          fingerprint: activityFingerprint(transfer),
+          parcelId: 'op_tin_1',
+          acquired: '2020-05-04',
+          units: 100,
+          costBaseAud: 1000,
+          status: 'confirmed',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+        2026,
+      );
+    });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    const row = (await screen.findByRole('button', { name: 'Edit' })).closest('tr')!;
+    expect(row.textContent).toContain('Confirmed');
+  });
+
+  it('opening parcels whose units are all sold can still be edited (the sale uses their dates and cost bases)', async () => {
+    const transfer = activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' });
+    const sale = activity({ type: 'SELL', date: '2025-10-01', quantity: 100, unitPrice: 12, amount: 1200, id: 's1' });
+    await renderWith([transfer, sale], async (store) => {
+      await store.save(
+        {
+          kind: 'opening_parcel',
+          activityId: 'tin',
+          fingerprint: activityFingerprint(transfer),
+          parcelId: 'op_tin_1',
+          acquired: '2020-05-04',
+          units: 100,
+          costBaseAud: 1000,
+          status: 'estimated',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+        2026,
+      );
+    });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    expect(await screen.findByText('No open parcels.')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(((await screen.findByLabelText('Bought on')) as HTMLInputElement).value).toBe('2020-05-04');
   });
 });

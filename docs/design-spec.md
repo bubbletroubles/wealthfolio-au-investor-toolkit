@@ -1,6 +1,6 @@
 # Australian Tax Tracker for Wealthfolio — Design Spec
 
-_Last updated 28 November 2026 · Status: Phase 0 spike and core engine built (see Phase 0 findings)_
+_Last updated 30 November 2026 · Status: Phase 1 built (see Phasing); not yet checked against a real year_
 
 ## Overview
 
@@ -44,7 +44,7 @@ For each taxpayer and financial year, the add-on must give an accountant figures
 **Rules adopted**
 
 - **FY by distribution period for trust distributions.** A distribution belongs to the financial year in which its distribution period ends: a June-quarter ETF distribution (period ending 30 June 2026) belongs to FY 2025/26 even though its record date and payment fall in July.
-- **AMIT adjustments are spread across parcels weighted by the record dates each parcel was held for**, with pro rata by units at 30 June as a fallback when record dates are missing.
+- **AMIT adjustments are spread across parcels weighted by the record dates each parcel was held for.** Record dates are required whenever units changed during the year; when they didn't, units held at 30 June give the same split, so none are needed.
 - **The AMMA reconciliation** subtracts 20F when the fund's 20E already includes the NZ franking credit, and halves a discounted gain the fund reports grossed up.
 - **AMIT excess and shortfall are held separately**, never netted.
 - **Every figure cites its source document** (payment advice, AMMA statement, class ruling, liquidator's declaration).
@@ -134,15 +134,13 @@ Only the dashed path writes to core, and only as drafts the user posts. Recalcul
 | Category | Functions | Purpose shown to the user |
 | --- | --- | --- |
 | accounts | `getAll` | Map accounts to taxpayers |
-| activities | `getAll`, `search`, `create` (DRAFT adjustments from AMMA entries) | Read transactions for CGT and income |
-| portfolio | `getHoldings` | Reconcile cost base with core |
-| currency | `getRatesForDates` | AUD values on trade dates |
-| assets | `getProfile` | Detect ASX shares, ETFs and trusts |
-| settings | `get` | Read the timezone (dates fall on the right day) |
-| events | `portfolio.onUpdateComplete` | Recalculate after changes |
-| files | `openSaveDialog`, `openCsvDialog` | Export reports, import AMMA and backups |
-| quotes | `getHistory` | 30 June 2027 closing prices |
-| network (optional) | `request`, host `data.api.abs.gov.au` | Fetch the ABS CPI series for indexation; no portfolio data sent |
+| activities | `getAll`, `create` (DRAFT adjustments from AMMA entries) | Read transactions for CGT and income, and create draft cost base adjustments from your annual tax statements for you to review and post |
+| settings | `get` | Read your timezone so transaction dates fall on the right day |
+| files | `openSaveDialog` | Save a backup of your tax details, and CSV reports for your tax agent |
+| quotes | `getHistory` | Read each holding's 30 June 2027 closing price, which the CGT rules from 1 July 2027 use |
+| events | `onUpdateComplete` (`portfolio.onUpdateComplete`) | Recalculate after your portfolio changes |
+
+These are the permissions the code calls today, matching `manifest.json`. Declare only functions the code calls: Wealthfolio detects undeclared calls at install and refuses them at runtime. Planned features will add `currency.getRatesForDates` (AUD values on trade dates), `portfolio.getHoldings` (reconcile cost base with core), `assets.getProfile` (detect ASX shares, ETFs and trusts), `files.openCsvDialog` (import AMMA statements and backups) and optionally `network.request` for host `data.api.abs.gov.au` (ABS CPI series for indexation; no portfolio data sent). Add each to the manifest and this table when the feature lands.
 
 ### Manifest outline
 
@@ -150,19 +148,27 @@ Only the dashed path writes to core, and only as drafts the user posts. Recalcul
 {
   "id": "au-tax",
   "name": "Australian Tax Tracker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "main": "dist/addon.js",
-  "sdkVersion": "3.13.0",
+  "sdkVersion": "3.13.1",
   "minWealthfolioVersion": "3.13.0",
   "contributes": {
-    "routes": [{ "id": "au-tax", "path": "/addons/au-tax" }],
-    "links": { "sidebar": [{ "id": "au-tax-link", "route": "au-tax", "label": "AU Tax", "icon": "receipt" }] }
+    "routes": [{ "id": "au-tax" }],
+    "links": { "sidebar": [{ "id": "au-tax", "route": "au-tax", "label": "AU Tax", "icon": "receipt", "order": 100 }] }
   },
+  "hostDependencies": { "@wealthfolio/addon-sdk": "^3.13.1", "@wealthfolio/ui": "^3.13.1", "lucide-react": "^1.70.0", "...": "..." },
   "permissions": [
-    { "category": "activities", "functions": ["getAll", "search"], "purpose": "Read transactions for CGT and income" }
+    { "category": "accounts", "functions": ["getAll"], "purpose": "..." },
+    { "category": "activities", "functions": ["getAll", "create"], "purpose": "..." },
+    { "category": "settings", "functions": ["get"], "purpose": "..." },
+    { "category": "files", "functions": ["openSaveDialog"], "purpose": "..." },
+    { "category": "quotes", "functions": ["getHistory"], "purpose": "..." },
+    { "category": "events", "functions": ["onUpdateComplete"], "purpose": "..." }
   ]
 }
 ```
+
+`minWealthfolioVersion` is 3.13.0 because the add-on uses the host's Lucide 1.x icons, which Wealthfolio shares only from 3.13. `manifest.json` is the source of truth; this outline only shows its shape.
 
 ### Code layout
 
@@ -186,7 +192,15 @@ Annotations are tax facts that core cannot hold: franking, AMMA components, ex-d
 | Syncs across devices | Yes: the `addon_storage` table is a device-sync entity | Yes |
 | In Wealthfolio backups | Yes: `.wfbackup` keeps `addon_storage` | Yes |
 
-Storage is a table in Wealthfolio's own database (checked in Wealthfolio 3.13 source: `addon_storage`, included in device sync and portable backups, cleared on uninstall). Everything the add-on saves goes there, never in browser-only storage, so it follows the user's data. Values are whole keys, so two devices editing the same FY shard at once is last-write-wins for that shard. The index key is never trusted alone: a stale index synced from another device could otherwise hide a whole year, so loads probe each year's shard keys (`au:v1:ann:fy<Y>`, then `:2`, `:3` … until one is missing, years 2000 to two years ahead). Within a device, store writes are queued. Saving writes the new copy before removing old copies. Notes are capped at 2,000 characters so no single entry nears the ~250 KB value limit. Export builds its index from the shards actually found, leaves out unreadable values, and checks the file passes restore's own validation before it is saved; restore also rejects a backup whose settings, holding defaults, acceptance or index is not an object, whose settings lists (taxpayers, accounts, losses, declarations) hold anything but complete records, or whose saved details or holding defaults lack the fields the add-on reads. A refused backup changes nothing. A cancelled save dialog records no backup. Holding defaults are patched against the stored record, like settings.
+Storage is a table in Wealthfolio's own database (checked in Wealthfolio 3.13 source: `addon_storage`, included in device sync and portable backups, cleared on uninstall). Everything the add-on saves goes there, never in browser-only storage, so it follows the user's data.
+
+- **Sync:** values are whole keys, so two devices editing the same FY shard at once is last-write-wins for that shard.
+- **Finding shards:** the index key is never trusted alone: a stale index synced from another device could otherwise hide a whole year, so loads probe each year's shard keys (`au:v1:ann:fy<Y>`, then `:2`, `:3` … until one is missing, years 2000 to two years ahead).
+- **Writes:** within a device, store writes are queued. Saving writes the new copy before removing old copies.
+- **Size:** notes are capped at 2,000 characters so no single entry nears the ~250 KB value limit.
+- **Export:** builds its index from the shards actually found, leaves out unreadable values, and checks the file passes restore's own validation before it is saved. A cancelled save dialog records no backup.
+- **Restore:** rejects a backup whose settings, holding defaults, acceptance or index is not an object, whose settings lists (taxpayers, accounts, losses, declarations) hold anything but complete records, or whose saved details or holding defaults lack the fields the add-on reads. A refused backup changes nothing.
+- **Holding defaults** are patched against the stored record, like settings.
 
 Start with storage. Revisit metadata once a test shows that editing an activity in the Wealthfolio UI keeps `metadata.addons` intact.
 
@@ -250,11 +264,16 @@ interface ParcelSelection extends AnnotationBase { kind: 'parcel_selection'; pic
 interface OpeningParcel   extends AnnotationBase { kind: 'opening_parcel'; acquired: string; costBaseAud: number; units: number; }
 interface DemergerSplit   extends AnnotationBase { kind: 'demerger'; parentAssetId: string; childAssetId: string; costSplitPct: number; }
 
-interface TransitionSnapshot extends AnnotationBase {   // one per parcel open at 30 June 2027
+// One per holding (asset), not per parcel: every parcel of a listed asset takes the same
+// 30 June 2027 close, and parcel ids change when units move between accounts. Not tied to
+// an activity, so no fingerprint. Storage key: transition_snapshot:<assetId>, FY2027 shard.
+interface TransitionSnapshot {
   kind: 'transition_snapshot';
-  parcelId: string;
+  assetId: string;
   valuePerUnitAud: number;
   valuationSource: 'quote' | 'manual';   // listed assets: 30 June 2027 close; apportioning method excludes them
+  priceDate: string;                     // the close used: last trading day on or before 30 June 2027
+  status: Status; notes?: string; updatedAt: string;
 }
 
 interface AssetDefaults {
@@ -274,7 +293,7 @@ interface Settings {
   taxpayers: { id: string; name: string; entity: 'individual' | 'super_member_direct' | 'smsf' | 'company' | 'trust' }[];
   accounts: { accountId: string; taxpayerId: string; ownershipPct: number }[];
   matching: 'fifo_account';   // per account (HIN); specific identification via ParcelSelection
-  amitApportionment: 'record_date_weighted' | 'units_at_30_june';  // units_at_30_june behaves as the fallback: sales in a year with an AMIT adjustment stay Needs review
+  amitApportionment: 'record_date_weighted' | 'units_at_30_june';  // always record-date weighted; 'units_at_30_june' is no longer offered and is ignored
   cgtRules: { version: string; smsfDiscount: number; withinCategoryLossOrder: 'largest_gain_first' | 'manual' };  // category order fixed by s 102-5
   cpi: { source: 'abs' | 'manual'; series?: string; table?: { quarter: string; index: number }[] };
   minTaxEstimate?: { taxpayerId: string; fy: number; taxableIncomeAud: number; incomeSupportExempt: boolean }[];
@@ -292,7 +311,7 @@ Storage has get/set/delete only (no key listing), values up to about 250 KB, key
 | --- | --- |
 | `au:v1:settings` | Settings JSON |
 | `au:v1:index` | List of shard keys and their sizes |
-| `au:v1:ann:fy2026` | Map of annotation key → annotation for activities dated in FY2026. Key = `<kind>:<id>`, where id is the activityId, or the parcelId for `opening_parcel` and `transition_snapshot`, so one activity can carry several annotations without overwriting each other |
+| `au:v1:ann:fy2026` | Map of annotation key → annotation for activities dated in FY2026. Key = `<kind>:<id>`, where id is the activityId, the parcelId for `opening_parcel`, or the assetId for `transition_snapshot`, so one activity can carry several annotations without overwriting each other |
 | `au:v1:assetdefaults` | Map of assetId → AssetDefaults |
 | `au:v1:ack` | Disclaimer acceptance record: `{ acceptedAt, textVersion }`; a higher text version asks again |
 
@@ -332,6 +351,19 @@ Every event that adds units creates a parcel; every event that removes units con
 - **Default:** FIFO within each account. Shares bought through different brokers sit on different HINs, and a sale through one broker can only deliver that account's shares, so parcels never pool across accounts. This also matches core and broker statements.
 - **Override:** a per-sale Parcel selection annotation (specific identification), allowed by the ATO when the parcels are identifiable.
 - **Helpers:** "Minimise gain" proposes a selection (losses first, then non-discount gains with the highest cost base); the user confirms it and it is saved as an annotation.
+- **Built so far:** FIFO per account only. The engine applies a saved Parcel selection (and falls back to FIFO, Needs review, when it no longer fits), but there is no screen to make one yet, and no helpers. See "Future: parcel management".
+
+### Future: parcel management (to do)
+
+Not built; planned with specific identification in Phase 2. Before building, check each rule against its source and cite it (CLAUDE.md).
+
+- **Choose parcels for each sale:** on Capital gains, a sale row opens a parcel picker for that account: each open parcel with its acquisition date, units, cost base, whether it is discount eligible, and the gain or loss if sold, with a live total. Saved as the sale's Parcel selection (fingerprinted, so editing the sale in Wealthfolio flags it).
+- **A default method per taxpayer,** applied to sales with no selection: FIFO (as now), LIFO, highest cost first, or "minimise gain" (losses first, then non-discount gains, highest cost base first, so the discount and losses do the most). Each is only a way of picking identifiable parcels, so the result is recorded per sale as the parcels used, and the CGT schedule's matching column says which method chose them.
+- **Helpers on the picker:** "Minimise gain" and "Use discount-eligible parcels first" propose a selection the user confirms; nothing is chosen silently.
+- **Records:** the ATO expects the choice to be supported by records made at the time of the sale; the picker should say so, and show the date a selection was saved.
+- **Effects to show:** a different parcel choice changes which parcels remain (later sales, the cost base register, the 30 June 2027 values), and differs from Wealthfolio's own cost basis, which is FIFO; the reconciliation view should explain the difference rather than flag it.
+- **From 1 July 2027:** with the deemed sale (Subdiv 112-E), the choice also decides how much of each gain is deferred and how much is indexed; the helpers need the post-2027 rules (Phase 2).
+- **Not affected:** the 45-day holding period rule always uses last in, first out across the taxpayer's accounts, whatever parcels are chosen for CGT.
 
 ### Gain calculation
 
@@ -356,7 +388,21 @@ Every event that adds units creates a parcel; every event that removes units con
 
 - **Default:** each fund-year's AMIT excess and shortfall is spread across parcels in proportion to units held, weighted by how many of that year's distribution record dates each parcel was on the register for. A parcel sold during the year therefore takes the share for the record dates it was on the register for, even if no units are held at 30 June.
 - **Timing:** the adjustment is made at the end of the fund's income year, or just before a CGT event on the parcel if that is earlier (s 104-107A), so a parcel sold mid-year has its share applied to its cost base before the gain is worked out.
-- **Fallback:** when record dates are missing, pro rata by units held at 30 June, marked Estimated. The same applies when Settings choose `units_at_30_june`. A parcel sold before 30 June has no units on that date, so this method cannot allocate to it: if the AMMA reports an AMIT adjustment for a fund year in which parcels were sold, those sales stay Needs review until the record dates are entered.
+- **No guessing:**
+  - **Units steady:** if the units in the account didn't change from the start of the fund year to 15 days after its end (no buy, sale, DRP allotment or transfer; a June-quarter record date can be in early July; splits scale every parcel alike), every record date saw the same units, so spreading by units held at 30 June is exact and Confirmed, with no record dates needed.
+  - **Units changed:** record dates are required. Until every one of the year's distributions has one, the adjustment and that year's sales of the holding are Needs review (never Estimated), and Needs data lists each payment missing its record date, with Fix opening it.
+  - **Why no fallback:** earlier designs offered units at 30 June as an Estimated fallback, and a Settings choice for it; both are gone, because a parcel sold before 30 June gets nothing that way, so the figure could be wrong rather than rough.
+- **As built:** applies to `ADJUSTMENT` activities (`NOTIONAL_DISTRIBUTION`, `RETURN_OF_CAPITAL`) on holdings set up as a trust.
+  - **Fund year:** the year of the statement the adjustment was matched to. An adjustment not matched to a statement is taken as the change for the year before when it is dated within six months after that year's end (as drafted or imported adjustments usually are), else for the year it is dated in; either way it is Estimated, with a Needs data item to enter the statement.
+  - **Record dates:** from the payments' details (the dividend editor has a record date field for trust payments), for every payment attributed to that year in that account (see "No guessing" when any is missing). Dates read from details whose activity has changed since they were saved make the adjustment Needs review.
+  - **Ex-dates:** a parcel is on the register at a record date if it was held at the start of the ex-date: the ex-date entered on the payment (the dividend editor has an optional ex-distribution date for trust payments), else one business day before the record date (ASX T+2 settlement), skipping weekends and ASX trading holidays (New Year's Day, Australia Day, Good Friday, Easter Monday, Anzac Day, the King's Birthday, Christmas Day, Boxing Day). Two distributions sharing an ex-date each count.
+  - **When a worked-out ex-date matters:** it can be wrong (a substitute holiday, or an exchange closure no rule knows, such as the National Day of Mourning on 22 September 2022), but only matters when units changed (a trade, transfer or split) in the 7 calendar days before the record date. With none, every candidate day sees the same units and the result is Confirmed. With a change in that window, the worked-out ex-date is an estimate: the adjustment is Estimated, with a Needs data item to enter the ex-date.
+  - **Why 7 days:** a judgement, not a rule. The worst calendar cases, a record date on the Tuesday after Easter or near Christmas and Boxing Day with a substitute holiday, put the ex-date 5 calendar days before the record date, and 7 adds a margin for one unforeseen closure; a trade earlier than that is before any possible ex-date.
+  - **Weights:** a parcel's weight is the units it held at each record date; the total is the units held in the account at each record date. The totals use the parcels' own figures (an unpaired transfer in counts its opening parcels' units, not the transfer's; a paired one moves parcels, so its own count), so the whole change is always shared out. What is left goes to the parcels still holding weight once the year's last record date has passed (a June-quarter record date can be in July, after the adjustment's own date).
+  - **Sales:** a sale takes the sold units' share of each of that year's adjustments into its cost base before the gain is worked out, whatever date the adjustment carries in Wealthfolio, so a sale after the year end but before that date is not flagged. When several years' changes are pending at a sale they are applied in turn, oldest year first. A sale during a statement's year while its AMIT change isn't posted in Wealthfolio is Needs review.
+  - **Excess over the cost base (CGT event E10, s 104-107E):** an excess share larger than the cost base at that point is a capital gain, dated at the sale or the end of that fund year if earlier. An excess applied at year end to a parcel still held is likewise a gain at the end of the fund year (s 104-107B(4)), whatever date the adjustment carries in Wealthfolio.
+  - **Transfers:** units transferred to the taxpayer's other account keep the weight they earned; units still on their way when the change is applied take their share when they arrive. Units that leave with no matching transfer in take their share with them: it is applied to no parcel, and the adjustment is Needs review with a Needs data item naming the amount (if they left the taxpayer's ownership, the transfer should be a sale).
+  - **Spread by units held instead:** adjustments on holdings not set up as a trust, and cash returns of capital (`DIVIDEND` subtype `RETURN_OF_CAPITAL`), are spread by units held on their date, Estimated, with their own Needs data item (record dates don't change them).
 - **Effect on the core self-check:** core spreads `NOTIONAL_DISTRIBUTION` and `RETURN_OF_CAPITAL` its own way, so per-parcel figures can differ from core. The check compares totals per holding, which must match; per-parcel differences are expected and not flagged.
 
 ### Franking credits and dividends
@@ -405,21 +451,56 @@ How discounted gains are shown is not asked: a gross-up amount means they are pr
 
 When a check fails, the figures it uses that no passing check confirms are marked in red (if none, all its figures), with the difference; a difference divisible by 9 cents is flagged as likely swapped digits. A blank 20F counts as one of those figures only where a left-out NZ franking credit could explain the gap: the AMIT balance's expected figure too high, or the attribution total above the sum, by more than 0 and no more than 20E (the credit comes with an NZ dividend in 20E). Amount fields have browser autofill turned off.
 
-**Checks that could not run.** A check whose figures are blank is skipped, not passed, and listed under "Not checked" with what to enter, naming only the figures still blank: the gross or net cash; the discounted or other method gains behind 18A or 18H; the attribution total, if the statement shows one; the gross cash, or the AMIT excess or shortfall (0 if neither); and, when 20F is entered but no check confirms it, whatever the check that would confirm it still needs (the AMIT balance's figures when 20E includes 20F, the attribution total when 20F is printed apart, either while that can't be told). Blank is often right, so these are notes, not failures, and they don't make the statement Needs review, with one exception: a 20F that no passing check confirms makes 20E, 20M and 20F Needs review in the year's results, since a wrong 20F changes 20E on the return. (A failing check never counts as confirming 20F.) While any check is skipped the heading reads "The figures that could be checked add up", never "The figures add up". The list shows as soon as any figure is entered, in Part A or Part B, even before a check can run, so every amber field has its line. Save needs only one figure, in either part: a statement can be all Part B (a distribution that is entirely a return of capital), and the user decides when it is complete. Clicking a line goes to the first field it needs.
+**Checks that could not run.** A check whose figures are blank is skipped, not passed, and listed under "Not checked" with what to enter.
+
+- **What the list names:** only the figures still blank: the gross or net cash; the discounted or other method gains behind 18A or 18H; the attribution total, if the statement shows one; the gross cash, or the AMIT excess or shortfall (0 if neither); and, when 20F is entered but no check confirms it, whatever the check that would confirm it still needs (the AMIT balance's figures when 20E includes 20F, the attribution total when 20F is printed apart, either while that can't be told).
+- **Status:** blank is often right, so these are notes, not failures, and they don't make the statement Needs review, with one exception: a 20F that no passing check confirms makes 20E, 20M and 20F Needs review in the year's results, since a wrong 20F changes 20E on the return. (A failing check never counts as confirming 20F.)
+- **Heading:** while any check is skipped it reads "The figures that could be checked add up", never "The figures add up".
+- **When it shows:** as soon as any figure is entered, in Part A or Part B, even before a check can run, so every amber field has its line. Clicking a line goes to the first field it needs.
+- **Saving:** Save needs only one figure, in either part: a statement can be all Part B (a distribution that is entirely a return of capital), and the user decides when it is complete.
 
 **Amber for blank figures.** A blank field that a skipped check needs is outlined amber (label too) once the user has moved past it, meaning a field further down the form has a value; fields not reached yet stay plain, so nothing nags while a statement is being typed in. Reopening a saved statement shows them straight away. The excess and shortfall are one pair: a value in either, 0 included, satisfies both. Amber marks a figure that may be missing, red one that doesn't add up; red wins, and amber never blocks Save.
 
-In the year's results: 13U, 13C, 13Q, 13R, 13A, 20E, 20M, 20O and 20F (shown only when non-zero) are summed from the statements, with 20E and 20M always **without** the NZ franking credit, which goes at 20F only (ATO question 20 instructions, Part E: "Don't include any Australian franking credits from a New Zealand franking company … Show these amounts at Part G"). A statement whose 20E includes the credit has it taken off 20E and 20M, never below 0 (20M is net of foreign deductions and can be smaller than the credit; then 20M is Needs review, since how much of the credit it carries isn't on the statement); one whose figures can't show either way leaves 20E and 20M Needs review (lines shown only when the taxpayer has trust holdings); trust capital gains enter the s 102-5 method statement grossed up (discounted gains discountable, other-method not), so the taxpayer's own losses and discount apply to them; 13Q and 20F count toward the $5,000 small shareholder threshold; the 13Q line takes the franking credit status only when 13Q is not $0. Trust payments in a year with no statement raise one "statement not entered" item per account, holding and year, and keep the trust labels Needs review. A linked payment edited or deleted in Wealthfolio flags the statement. While a statement's AMIT excess or shortfall has no matching `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activity in Wealthfolio (same account and holding, same amount, dated in or after the year), sales of that holding after the year stay Needs review.
+In the year's results:
 
-**Drafting the cost base change** (permission `activities.create`). The Tax statements row and the Needs data item offer "Draft cost base change" while a side is neither posted nor drafted. After a confirmation listing what will be added, the add-on creates one `ADJUSTMENT` per side, as DRAFT by default or POSTED when Settings → Adding to Wealthfolio is "straight in" (`Settings.coreActivityStatus`, for people who don't want a second approval step): `NOTIONAL_DISTRIBUTION` for the shortfall, `RETURN_OF_CAPITAL` for the excess, for the statement's account and holding, dated the last day of the statement's year, in the currency of its payments, flagged for review when a draft, with a comment naming the statement and "Created by Australian Tax Tracker" (true whether draft or approved; a record of where the figure came from, not advice). It is not created on save: the user asks for it. DRAFT rows are loaded only to spot a draft already made (same matching as posted ones), so the button is not offered twice; the Needs data item then says to approve the draft on Wealthfolio's Activities page, where approving posts it. Drafts never count in any figure. Non-AMIT tax-deferred amounts are not drafted yet.
+- **Labels:** 13U, 13C, 13Q, 13R, 13A, 20E, 20M, 20O and 20F (shown only when non-zero) are summed from the statements.
+- **NZ franking credit:** 20E and 20M are always **without** the NZ franking credit, which goes at 20F only (ATO question 20 instructions, Part E: "Don't include any Australian franking credits from a New Zealand franking company … Show these amounts at Part G"). A statement whose 20E includes the credit has it taken off 20E and 20M, never below 0 (20M is net of foreign deductions and can be smaller than the credit; then 20M is Needs review, since how much of the credit it carries isn't on the statement). One whose figures can't show either way leaves 20E and 20M Needs review (lines shown only when the taxpayer has trust holdings).
+- **Capital gains:** trust capital gains enter the s 102-5 method statement grossed up (discounted gains discountable, other-method not), so the taxpayer's own losses and discount apply to them.
+- **Franking credits:** 13Q and 20F count toward the $5,000 small shareholder threshold; the 13Q line takes the franking credit status only when 13Q is not $0.
+- **Missing or changed statements:** trust payments in a year with no statement raise one "statement not entered" item per account, holding and year, and keep the trust labels Needs review. A linked payment edited or deleted in Wealthfolio flags the statement.
+- **Cost base change not in Wealthfolio:** while a statement's AMIT excess or shortfall has no matching `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activity in Wealthfolio (same account and holding, same amount, dated in or after the year), sales of that holding after the year stay Needs review.
+
+**Drafting the cost base change** (permission `activities.create`).
+
+- **When offered:** the Tax statements row and the Needs data item offer "Draft cost base change" while a side is neither posted nor drafted. It is not created on save: the user asks for it.
+- **What is created:** after a confirmation listing what will be added, the add-on creates one `ADJUSTMENT` per side: `NOTIONAL_DISTRIBUTION` for the shortfall, `RETURN_OF_CAPITAL` for the excess, for the statement's account and holding, dated the last day of the statement's year, in the currency of its payments, flagged for review when a draft, with a comment naming the statement and "Created by Australian Tax Tracker" (true whether draft or approved; a record of where the figure came from, not advice).
+- **Draft or posted:** DRAFT by default, or POSTED when Settings → Adding to Wealthfolio is "straight in" (`Settings.coreActivityStatus`, for people who don't want a second approval step).
+- **Existing drafts:** DRAFT rows are loaded only to spot a draft already made (same matching as posted ones), so the button is not offered twice; the Needs data item then says to approve the draft on Wealthfolio's Activities page, where approving posts it. Drafts never count in any figure.
+- **Not yet:** non-AMIT tax-deferred amounts are not drafted.
 
 ### 45-day holding period rule
 
 - For each dividend, check that the units were held at risk for at least 45 days in the window from the day after purchase to 45 days after the ex-dividend date. For preference shares the requirement is 90 days and the window ends 90 days after the ex-dividend date. The purchase and sale days are excluded in both cases.
-- Parcels sold are matched last-in, first-out for this test, as the ATO requires.
-- If the taxpayer's total franking credits for the year are under $5,000, the small shareholder exemption applies and failures are only shown as information.
+- Shares sold are matched last-in, first-out for this test, across all the taxpayer's substantially identical shares (not just the account the sale came from), as the ATO requires.
+- If the taxpayer is an individual and their total franking credits for the year are $5,000 or less, the small shareholder exemption applies and failures are only shown as information (former ITAA 1936 s 160APHT(1): the taxpayer "is an individual" and the total "does not exceed $5000"). Super funds, companies and trusts don't get it.
 - Needs the ex-dividend date; if Wealthfolio does not hold it, it is a field on the dividend annotation.
-- **Related payments rule.** The small shareholder exemption waives only the holding period test, not the related payments rule (former ITAA 1936 Part IIIAA Div 1A, applied by ITAA 1997 s 207-145). A taxpayer who makes, or is under an obligation to make, a related payment for a dividend (for example passing on its value under a derivative or securities lending arrangement) must pass the holding period test over the secondary qualification period (45 days either side of the ex-dividend date, 90 for preference shares) whatever their total credits. Each franked dividend takes its related-payment status from the dividend annotation, or else from the taxpayer's yearly declaration in Settings ("I made no related payments"). Status "made": the holding period test applies with no small shareholder exemption, and a failure excludes the credit from assessable income and 11U. Status unknown (no annotation and no declaration): the credit stays Needs review.
+- **Related payments rule.** The small shareholder exemption waives only the holding period test, not the related payments rule (former ITAA 1936 Part IIIAA Div 1A, applied by ITAA 1997 s 207-145).
+  - **The rule:** a taxpayer who makes, or is under an obligation to make, a related payment for a dividend (for example passing on its value under a derivative or securities lending arrangement) must pass the holding period test over the secondary qualification period (45 days either side of the ex-dividend date, 90 for preference shares) whatever their total credits.
+  - **Where the answer comes from:** each franked dividend takes its related-payment status from the dividend annotation, or else from the taxpayer's yearly answer ("No related payments were made in FY …"). It is a fact about the year's return, not a setting, so it is asked where the franking credits are: in place on its Needs data item, and on the year's Summary card whenever the year has franking credits (stored with the settings, `relatedPaymentsDeclaration`).
+  - **Made:** the holding period test applies with no small shareholder exemption, and a failure excludes the credit from assessable income and 11U.
+  - **Unknown** (no annotation and no declaration): the credit stays Needs review.
+  - **Not sure:** a payment marked "Not sure" stays Needs review whatever the year's answer, with its own Needs data item to change it on the payment.
+- **Source.** ITAA 1997 s 207-145(1)(a) refers to "Division 1A of former Part IIIAA" of ITAA 1936, which is no longer printed in the ITAA 1936 compilations (checked: compilations of 1 April and 1 October 2026). The rules here follow the ATO's statement of them in *You and your shares 2026* ("Holding period rule", "Related payments rule", Examples 6 and 7) and ATO "Franking credit trading" ("Qualified person test"), which are the golden tests.
+- **As built:**
+  - **Whose units:** the test sees only the dividend taxpayer's own accounts, so units transferred to another taxpayer's account are no longer held.
+  - **One pool:** all the taxpayer's units of the holding are one pool for qualification: every unit held at the start of the ex-dividend date (in any account, or on its way between accounts) is tested; a sale from any account takes the most recently acquired units; and the share of units that pass applies to the dividend.
+  - **Accounts:** kept only to apply splits and transfers to the right units. When a sale takes another account's newer units, the same number of the seller's units take that account's label, so every account still holds its real count. A sale in the account units arrive in on the same day comes after the arrival, as in the parcels, so it can take them. A transfer in that arrives with a different count from the transfer out scales the units (a split on the way), but only when the out leg found all its units.
+  - **Purchase dates:** units transferred in with no purchase history are dated at the transfer, standing in for an earlier purchase, so a result that relies on them is Needs review until opening parcels are entered. That includes a sale taking them, since with the real date it could have taken other units. Once no units at all are left before the ex-date, earlier sales can't change which units are held on it, so they no longer count. Opening parcels that don't add up to their transfer make the result Needs review, as the parcels are. A pass relying on an estimated opening parcel date is Estimated.
+  - **Counting days:** each unit's qualifying days are counted from the day after acquisition (the later of that and 45 days before the ex-date with a related payment) to the day before disposal, capped at 45 days after the ex-date. Because counting starts at acquisition, shares held long enough before the ex-date pass whatever happens after: the rule is met once per purchase. Units still held whose 45 days haven't run yet pass, Estimated, until they have.
+  - **Result:** the credit on units that fail is left out of 11U (the franked amount stays in 11T; Example 6), and a part pass allows the credit on the passing units only (Example 7). The Income tab's Credit allowed column shows what goes in 11U, with the statement's credit under it when they differ.
+  - **Missing data:** a missing ex-dividend date where the test applies is Needs review with a Needs data item; no units held on the ex-date is Needs review; a payment with no holding in Wealthfolio can't be tested and says so.
+  - **Not modelled:** preference shares (90 days) and days of materially diminished risk (hedges, options); shares are taken as ordinary shares held at risk. Trust franking credits (13Q, 20F) over the threshold stay Needs review: for a widely held trust the rule applies to the units in the trust, which isn't built yet.
+- **Threshold boundary.** Settled: exactly $5,000.00 qualifies. Former ITAA 1936 s 160APHT(1)(b) says the total of the franking rebates "does not exceed $5000" (ITAA 1936 compilation of 1 July 2006, which still prints Division 1A). A credit relying on the exemption is only as certain as the credit amounts in that total: while a statement with 13Q or 20F is in review, or a dividend's credit is estimated, the credit is Estimated (a statement in review with no franking credits doesn't count).
 - A franking credit is reported as confirmed at 11U only when its related-payment status is "none" and it passes the holding period test or the small shareholder exemption applies, or when the status is "made" and it passes the test. A credit with a missing ex-dividend date, when the exemption does not apply, stays Needs review.
 
 ### Industry super Member Direct accounts
@@ -448,7 +529,11 @@ The changes are law: the [Treasury Laws Amendment (Tax Reform No. 1) Act 2026](h
 
 - Individuals (s 112-155) and trusts (s 112-165) are treated as selling each asset just before 1 July 2027 at market value and reacquiring it just after. It applies only where the eventual sale would qualify for the discount, and not to new residential dwellings or affordable housing.
 - The deemed gain or loss is deferred to the income year of the real sale (s 112-160, s 112-170).
-- **Value:** market value just before 1 July 2027. For listed shares and ETFs the add-on uses the 30 June 2027 close from `quotes.getHistory`, saved as a Transition snapshot.
+- **Value:** market value just before 1 July 2027. For listed shares and ETFs the add-on uses the 30 June 2027 close from `quotes.getHistory`, saved as a Transition snapshot. Phase 2 uses the values.
+  - **Built (Phase 1 capture):** the Parcels tab lists every holding with a parcel held at the end of 30 June 2027 (still held, or sold from 1 July 2027), filtered by the accounts that held it that day (units on their way between the taxpayer's accounts are listed under the account they arrive in). Each holding without a value raises a Needs data item.
+  - **Fill in closing prices:** from 1 July 2027, "Fill in closing prices from Wealthfolio" takes the last AUD close on or before 30 June 2027, no more than a week older. A holding whose prices can't be read gets a note, and the rest carry on. Quotes are read by their UTC day, as Wealthfolio stores them. Prices can't be typed while a lookup runs.
+  - **Typed prices:** a price can also be typed in (manual); it is dated 30 June 2027.
+  - **Unsaved entries:** the card keeps only unsaved entries, so a value saved elsewhere shows at once.
 - **Alternative — not for listed shares or ETFs:** the Act lets the Minister set an apportioning method (s 112-185). The exposure draft, the *Income Tax Assessment (Method for Apportioning Capital Gains and Capital Losses) Determination 2026* (Treasury consultation, Aug 2026), limits it to real property and assets without a readily ascertainable market value, and its explanatory material says listed shares are not covered. So for listed shares and ETFs the 30 June 2027 close is the only valuation. The draft method compounds the growth from purchase to sale evenly by day: daily rate = (proceeds ÷ first element of cost base)^(1 ÷ days held) − 1, and pre-2027 proceeds = first element × (1 + daily rate)^(days held to 30 June 2027). The engine implements it only if unlisted holdings come into scope.
 
 **Calculating the two gains**
@@ -483,13 +568,18 @@ The changes are law: the [Treasury Laws Amendment (Tax Reform No. 1) Act 2026](h
 
 ## UI and screens
 
-One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 builds them as tabs on the one route: Summary, Capital gains, Income, Parcels, Needs data, Settings, plus a Diagnostics tab; Reports comes with exports.) One toolbar, directly below the tabs, holds every control that decides what a tab shows, broad to narrow: Taxpayer, Year, Account, Holding (see Taxpayers and filters). The year defaults to the latest completed year.
+One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 builds them as tabs on the one route: Summary, Capital gains, Income, Tax statements, Parcels, Needs data, Reports, Settings, plus a Diagnostics tab.) One toolbar, directly below the tabs, holds every control that decides what a tab shows, broad to narrow: Taxpayer, Year, Account, Holding (see Taxpayers and filters). The year defaults to the latest completed year.
 
 ### Taxpayers and filters
 
-- **One tax return per taxpayer.** Settings → Taxpayers lists the people (or later, entities) whose accounts are in this Wealthfolio profile; Settings → Accounts assigns each account to one of them or to "Not included in any tax return" (`taxpayerId: "excluded"`), whose activities are left out of every calculation (integrity checks still see them, so their saved details are not reported as orphaned). With more than one taxpayer, a taxpayer picker sits beside the year picker; every tab, the Needs data count, carried losses and the related payments declaration follow it. Issues not tied to an account (a holding without a type) show for every taxpayer.
+- **One tax return per taxpayer.** Settings → Taxpayers lists the people (or later, entities) whose accounts are in this Wealthfolio profile; Settings → Accounts assigns each account to one of them or to "Not included in any tax return" (`taxpayerId: "excluded"`), whose activities are left out of every calculation (integrity checks still see them, so their saved details are not reported as orphaned). With more than one taxpayer, a taxpayer picker sits beside the year picker; every tab, the Needs data count, carried losses and the related payments answer follow it. Issues not tied to an account (a holding without a type) show for every taxpayer.
 - **A Wealthfolio profile per person** needs nothing: each profile is its own database with its own add-on storage.
-- **One toolbar, directly below the tabs,** holds Taxpayer, Year, Account and Holding, in that order, in fixed slots: a control that does not apply on a tab is dropped from the right end, so nothing to its left moves. It always shows (even with one taxpayer, account or holding) so the layout never changes; there is nothing in the page header. Year per tab: one year required on Summary, Capital gains and Income; "All years" offered on Tax statements (default the chosen year) and Needs data (default All years); "Held now" (disabled) on Parcels. Account and Holding show on the list tabs (Capital gains, Income, Tax statements, Parcels, Needs data). "Reset filters" appears when anything differs from the tab's default and restores it, years included. Settings and Diagnostics have no toolbar: Settings covers the whole profile, and its two per-taxpayer cards (carried-forward losses, related payments) each have their own taxpayer picker when there is more than one taxpayer.
+- **One toolbar, directly below the tabs,** holds Taxpayer, Year, Account and Holding, in that order, in fixed slots.
+  - **Layout:** a control that does not apply on a tab is dropped from the right end, so nothing to its left moves. It always shows (even with one taxpayer, account or holding) so the layout never changes; there is nothing in the page header.
+  - **Year per tab:** one year required on Summary, Capital gains, Income and Reports; "All years" offered on Tax statements (default the chosen year) and Needs data (default All years); "Held now" (disabled) on Parcels.
+  - **Account and Holding** show on the list tabs (Capital gains, Income, Tax statements, Parcels, Needs data).
+  - **Reset filters** appears when anything differs from the tab's default and restores it, years included.
+  - **No toolbar:** Settings and Diagnostics. Settings covers the whole profile, and its per-taxpayer card (carried-forward losses) has its own taxpayer picker when there is more than one taxpayer.
 - **Filters narrow lists, never totals.** The Summary labels always cover the whole taxpayer, because carried losses, the CGT discount (s 102-5) and the $5,000 small shareholder threshold (former ITAA 1936 s 160APHT, applied by s 207-145) apply across all holdings. A filtered Capital gains list shows the shown rows' gains less losses, labelled as before losses and the discount.
 - **Joint accounts** are not split yet (`ownershipPct` stays 100); the user assigns a joint account to one person. Splitting by percentage is Phase 3.
 - **Minors:** a child under 18 is a separate taxpayer. Their labels are correct, but the special rates for minors (ITAA 1936 Div 6AA) are not applied; Settings says so.
@@ -501,8 +591,8 @@ One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 buil
 | Dashboard | `/` | Year at a glance | Net capital gain, assessable dividends, franking credits, foreign offsets; Needs data count; Draft or Ready badge |
 | Capital gains | `/cgt` | CGT register for the year | Table of sales with parcels used, held days, discount flag, gain; expand a sale to change parcel selection; unrealised gains tab with discount-eligible dates |
 | Income | `/income` | Dividends and distributions | Table per payment: record date, FY, cash or DRP, franked, unfranked, credit, withholding, source, status; inline edit of the annotation; 45-day result column |
-| Needs data | `/inbox` | Everything blocking a confirmed report | Grouped by type: dividends without franking, transfers without opening parcels, ETFs without AMMA for the year, stale or orphaned annotations, AMMA statements that do not reconcile, trust distributions without a distribution period end, AMMA adjustment drafts not yet posted |
-| Reports | `/reports` | Exports | Tax return label summary, CGT schedule, income schedule; CSV and JSON export |
+| Needs data | `/inbox` | Everything blocking a confirmed report | Grouped by type: dividends without franking, transfers without opening parcels, ETFs without AMMA for the year, stale or orphaned annotations, AMMA statements that do not reconcile, trust distributions without a distribution period end, AMMA adjustment drafts not yet posted. Every label that is Needs review has an item saying why, including year-level reasons: a year with franking credits and no related payments answer (answered in place, with the same checkbox the Summary shows), trust franking credits over $5,000 (45-day rule not checked for trust units), and a statement whose 20F no check confirms (Open goes to the statement) |
+| Reports | `/reports` | Exports | Four CSV files: tax return label summary, CGT schedule, income schedule, cost base register (JSON not built) |
 | Settings | `/settings` | Configuration and data | Entity type per account, CGT method, per-asset defaults, carried-forward losses, backup and restore, disclaimer |
 
 **Flows**
@@ -516,8 +606,17 @@ One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 buil
 
 - Every figure carries a status chip: Confirmed, Estimated, Needs review.
 - A year with any Estimated or Needs review item shows a **Draft** badge and "DRAFT" on its exports.
-- Before drafting, the add-on searches core for an existing adjustment that could be the same one (imported history often already contains it): same account and asset, same subtype, same amount to the cent, dated in or soon after the statement's fund year, POSTED or DRAFT. A single candidate is shown for the user to confirm and is linked in `coreActivityIds` instead of drafting a duplicate; several candidates or a near miss keep the AMMA at Needs review until the user picks one or chooses to create a new draft. A sale after the statement's year that is dated before the matched adjustment also used the old cost base, so it is Needs review with a note to date the adjustment on or before the sale. Trust capital gains from FY 2027/28 on are not discounted and are Needs review, like sales from 1 July 2027. 13Q and 20F follow the company franking rules, and both count toward the $5,000 threshold (Part 3-6 applies to an NZ franking company as if it were an Australian resident, ITAA 1997 s 220-25, so its credits are grossed up and give a tax offset through a trust under s 207-35 and 207-45, subject to the qualified person rules in s 207-145 and 207-150): above the $5,000 threshold, or without a related payments declaration, it is Needs review. While a trust payment has no statement, 18H, 18A and 18V are Needs review too, and so is the loss carried into the next year, since the missing gains could use it up. The same applies while any of the year's statements is in review (for example its figures don't add up). A payment covers one statement only; if a restored backup links one payment to two statements, both are Needs review with an item to untick it on the wrong one. An adjustment already linked to another AMMA is never reused. (Built: a matching activity must be an `ADJUSTMENT`, dated from the start of the statement's year to 6 months after its end; statements are matched oldest year first and each activity counts for one statement only. A statement with both an excess and a shortfall fails a check, since the AMIT cost base net amount is one net figure under s 104-107B, and drafts nothing. A failed create refreshes, so a retry never repeats a side already created.)
-- **Re-saving an AMMA with linked adjustments.** For each subtype the add-on compares the amount the statement now requires with the total of its linked adjustments that are not VOID. Equal (including an unchanged re-save): nothing is drafted and the links stay. Different: the AMMA goes to Needs review. The add-on never drafts a partial correction for the difference, because a later opposite-subtype entry would not undo the original: a reduction that exceeded the cost base has already produced a gain in core, and the per-subtype comparison would keep seeing the original amount. Instead the user either edits the linked activity in Wealthfolio to the corrected amount, or voids it, after which the add-on drafts a fresh adjustment for the full corrected amount. Core then recalculates the cost base and any excess gain from the corrected original. The holding's CGT results cannot be confirmed until the linked adjustments equal the corrected amount, so the cost base never carries the old and new amounts together.
+- **Matching an existing adjustment:** before drafting, the add-on searches core for an existing adjustment that could be the same one (imported history often already contains it): same account and asset, same subtype, same amount to the cent, dated in or soon after the statement's fund year, POSTED or DRAFT. A single candidate is shown for the user to confirm and is linked in `coreActivityIds` instead of drafting a duplicate; several candidates or a near miss keep the AMMA at Needs review until the user picks one or chooses to create a new draft. An adjustment already linked to another AMMA is never reused.
+  - **Built:** a matching activity must be an `ADJUSTMENT`, dated from the start of the statement's year to 6 months after its end; statements are matched oldest year first and each activity counts for one statement only. A statement with both an excess and a shortfall fails a check, since the AMIT cost base net amount is one net figure under s 104-107B, and drafts nothing. A failed create refreshes, so a retry never repeats a side already created.
+- **Sales dated before the adjustment:** a sale after the statement's year that is dated before the matched adjustment still takes its share of the change (see "As built" under AMIT cost base adjustments), so the adjustment's date in Wealthfolio doesn't need to change.
+- **From FY 2027/28:** trust capital gains are not discounted and are Needs review, like sales from 1 July 2027.
+- **13Q and 20F** follow the company franking rules, and both count toward the $5,000 threshold (Part 3-6 applies to an NZ franking company as if it were an Australian resident, ITAA 1997 s 220-25, so its credits are grossed up and give a tax offset through a trust under s 207-35 and 207-45, subject to the qualified person rules in s 207-145 and 207-150): above the $5,000 threshold, or without a related payments declaration, it is Needs review.
+- **Missing or unfinished statements:** while a trust payment has no statement, 18H, 18A and 18V are Needs review too, and so is the loss carried into the next year, since the missing gains could use it up. The same applies while any of the year's statements is in review (for example its figures don't add up).
+- **One statement per payment:** a payment covers one statement only; if a restored backup links one payment to two statements, both are Needs review with an item to untick it on the wrong one.
+- **Re-saving an AMMA with linked adjustments.** For each subtype the add-on compares the amount the statement now requires with the total of its linked adjustments that are not VOID.
+  - **Equal** (including an unchanged re-save): nothing is drafted and the links stay.
+  - **Different:** the AMMA goes to Needs review. The user either edits the linked activity in Wealthfolio to the corrected amount, or voids it, after which the add-on drafts a fresh adjustment for the full corrected amount. Core then recalculates the cost base and any excess gain from the corrected original. The holding's CGT results cannot be confirmed until the linked adjustments equal the corrected amount, so the cost base never carries the old and new amounts together.
+  - **Why no partial correction:** the add-on never drafts one for the difference, because a later opposite-subtype entry would not undo the original: a reduction that exceeded the cost base has already produced a gain in core, and the per-subtype comparison would keep seeing the original amount.
 - A CGT result for a holding with an AMMA adjustment not yet posted in Wealthfolio stays Needs review, and the year cannot be marked confirmed: sales are never reported from an unadjusted cost base.
 - Stale annotation (activity changed in Wealthfolio since it was saved): amber row, "Activity changed, check this" with a link to the activity.
 - Orphaned annotation (activity deleted): listed in the inbox with Delete or Keep.
@@ -525,13 +624,35 @@ One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 buil
 
 **When the tax rules are reviewed:** update `RULES_REVIEWED` in `src/ui/bits.tsx` (the review date and the financial year the rules cover) in the same change, so the disclaimer's "Tax rules last reviewed" line stays true. A new date alone does not bump `DISCLAIMER_VERSION`, because what the user agrees to is unchanged; any change to the disclaimer's other wording does.
 
-**Disclaimer placement:** first-run acknowledgement dialog, a one-line banner on every report page, footer on every export, full text in Settings. The banner reads "Not tax or financial advice. Check every figure against your statements and a registered tax agent before you lodge. · Full notice". "Full notice" opens the notice in a dialog, word for word as in the first-run dialog (same title and text), ending "You accepted this on 29 Nov 2026 (notice v4)." with the date and text version from the acceptance record. The text (version 4) says: general information only from a free tool; the authors are not registered tax agents (TPB) and hold no AFS licence; not tax or financial product advice; no lodging or sending anything to the ATO; not affiliated with or endorsed by the ATO; personal circumstances not considered and no buy/sell/hold recommendations; figures only as good as the data and the rules as written, with the date the tax rules were last reviewed and the financial year (`RULES_REVIEWED` in `src/ui/bits.tsx`, update it with each rules review); what each status means; the user is legally responsible for their return, should check every figure and get advice from a registered tax agent (registration checkable at tpb.gov.au); provided as is without warranty, liability excluded to the extent the law allows. Acceptance is once per text version (`DISCLAIMER_VERSION`, 4 since the rename to Australian Tax Tracker), recorded with its date and shown in Settings; there is no periodic re-prompt, because the banner and export footer keep the reminder in view.
+**Disclaimer placement:** first-run acknowledgement dialog, a one-line banner on every report page, footer on every export, full text in Settings.
+
+- **Banner:** reads "Not tax or financial advice. Check every figure against your statements and a registered tax agent before you lodge. · Full notice". "Full notice" opens the notice in a dialog, word for word as in the first-run dialog (same title and text), ending "You accepted this on 29 Nov 2026 (notice v4)." with the date and text version from the acceptance record.
+- **The text (version 4) says:**
+  - general information only from a free tool;
+  - the authors are not registered tax agents (TPB) and hold no AFS licence;
+  - not tax or financial product advice;
+  - no lodging or sending anything to the ATO;
+  - not affiliated with or endorsed by the ATO;
+  - personal circumstances not considered and no buy/sell/hold recommendations;
+  - figures only as good as the data and the rules as written, with the date the tax rules were last reviewed and the financial year (`RULES_REVIEWED` in `src/ui/bits.tsx`, update it with each rules review);
+  - what each status means;
+  - the user is legally responsible for their return, should check every figure and get advice from a registered tax agent (registration checkable at tpb.gov.au);
+  - provided as is without warranty, liability excluded to the extent the law allows.
+- **Acceptance:** once per text version (`DISCLAIMER_VERSION`, 4 since the rename to Australian Tax Tracker), recorded with its date and shown in Settings; there is no periodic re-prompt, because the banner and export footer keep the reminder in view.
 
 **Look:** built with `@wealthfolio/ui` components and the host theme, so it matches Wealthfolio. Charts use host-provided recharts.
 
 ## Reports and exports
 
 Every report covers one financial year per taxpayer and exports through `files.openSaveDialog` as CSV, with the disclaimer footer, the rules applied and the count of unconfirmed items.
+
+**As built (Reports tab):** four CSV files per taxpayer and year:
+
+- **Files:** label summary (with the s 102-5 method statement lines), CGT schedule, income schedule (with the credit allowed after the holding period rule, the 45-day result, and TFN, foreign and non-resident withholding in their own columns) and cost base register (parcels held now).
+- **Header:** the first row names the report, taxpayer and year. While any figure in the file is not Confirmed, the second row reads "DRAFT - N figures in this file not Confirmed. Do not lodge from this file as it is."; when the file's own rows are all Confirmed but the year isn't, it reads "DRAFT - other figures for this year are not Confirmed (see Needs data)."
+- **Footer:** each file ends with the export date, the year's Needs data count, the disclaimer, and the date the tax rules were last reviewed (`RULES_REVIEWED`).
+- **Formula guard:** text cells a spreadsheet would read as a formula (starting =, +, - or @) get a leading apostrophe, since account names are typed by users.
+- **Not built yet:** one column per holding in the label summary, and JSON export.
 
 ### Tax return label summary (individual)
 
@@ -601,7 +722,7 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 ### Phasing
 
 1. **Phase 0 — Spike (2 days):** scaffold, read all activities, confirm field shapes on real data, test whether UI edits keep `metadata.addons`.
-2. **Phase 1 — MVP:** 30 June 2027 snapshot capture (must ship before July 2027), settings, dividend annotations with period ends, record dates and per-asset defaults, FY by distribution period, record-date-weighted AMIT apportionment, full AMMA annotations with cash reconciliation, DRAFT `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activities created when an AMMA is saved (after matching existing core adjustments, see below), parcels (FIFO per account), discount, losses, 45-day holding period rule with the small shareholder exemption, FY income and CGT reports, label summary, CSV export, backup/restore, disclaimer.
+2. **Phase 1 — MVP (built 30 November 2026, version 0.2.0):** 30 June 2027 snapshot capture (must ship before July 2027), settings, dividend annotations with period ends, record dates and per-asset defaults, FY by distribution period, record-date-weighted AMIT apportionment, full AMMA annotations with cash reconciliation, DRAFT `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activities created when an AMMA is saved (after matching existing core adjustments, see below), parcels (FIFO per account), discount, losses, 45-day holding period rule with the small shareholder exemption, FY income and CGT reports, label summary, CSV export, backup/restore, disclaimer.
 3. **Phase 2:** split-gain calculation with CPI indexation and minimum tax estimate, AMMA PDF import if manual entry proves slow, specific identification; reconciliation view.
    Phase 1 does not apply the CGT rules that start on 1 July 2027. Any sale on or after that date, and every report for FY 2027/28 onward, stays Needs review with "requires post-2027 CGT rules" and cannot be confirmed or exported as final until Phase 2 ships; no discount is applied to such a sale in the meantime. Phase 2 must ship before FY 2027/28 returns are due.
 4. **Phase 3:** foreign shares with FX, demergers, SMSF and company rates, joint ownership, unrealised gains and tax-loss planning view, returns including franking credits (Wealthfolio's own performance excludes them).
@@ -609,8 +730,12 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 ### Onboarding existing holdings
 
 1. **Transaction history:** import it into Wealthfolio with its CSV activity import. DRP allotments are DIVIDEND activities with subtype `DRIP`; returns of capital use subtype `RETURN_OF_CAPITAL`.
-2. **Holdings without full history:** add an Opening parcel annotation (acquisition date and cost base) for each.
-3. **Past AMMA statements:** enter every year that still affects a cost base; saving each creates the draft cost base adjustments to post.
+2. **Holdings without full history:** add an Opening parcel annotation (acquisition date and cost base) for each. Built:
+   - **Asking:** a transfer in with no history is listed in Needs data with "Add parcels", which opens a form for one or more parcels (date bought, before the day of the transfer; units; cost base) and where the figures came from (statement, or estimate: Estimated). Parcels that don't add up to the units transferred can be saved but stay Needs review.
+   - **Parcel ids:** each saved parcel keeps its id when the form is saved again, since a sale's parcel selection refers to it, and a new parcel gets an id stamped with the save's time, so a deleted parcel's id is never reused.
+   - **Saving:** the whole set is written in one write to the transfer's year first and old copies in other years removed after it, so a failed write never loses the saved set; loading keeps only each transfer's latest set, so a failed clean-up never leaves a mix. Deleting goes the other way: the year holding the newest set (the transfer's year, or another if the date has moved) is cleared last, so a failed delete never brings back an older set.
+   - **Editing:** saved sets are listed under Opening parcels on the Parcels tab with Edit, even once their units are sold, to replace estimates with statement figures. Each set's status is the one the parcels use: Needs review if the transfer changed since the save, the units don't add up, or the transfer is now paired (with the same accounts the engine uses, so a transfer from an excluded account doesn't pair).
+3. **Past AMMA statements:** enter every year that still affects a cost base, then choose **Draft cost base change** on each (in Tax statements or Needs data) and approve the drafts on Wealthfolio's Activities page (or they go straight in, if Settings → Adding to Wealthfolio says so).
 4. **Carried-forward capital losses:** enter the balance from the last lodged return.
 5. **Record dates and franking:** fill in from payment advices for the years being reported; the Needs data inbox lists what is missing.
 
@@ -632,7 +757,7 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 | Topic | Decision |
 | --- | --- |
 | Taxpayers in v1 | Individuals and industry super Member Direct accounts; SMSFs later |
-| AMMA cost base adjustments | Saving an AMMA creates DRAFT ADJUSTMENT activities in Wealthfolio: for an AMIT, `RETURN_OF_CAPITAL` for the AMIT excess and `NOTIONAL_DISTRIBUTION` for the AMIT shortfall (tax-deferred amounts are already in these); for a non-AMIT, `RETURN_OF_CAPITAL` for tax-deferred amounts and returns of capital. An existing matching adjustment in core is linked instead of duplicated. The user reviews and posts the drafts. Needs `activities.create` |
+| AMMA cost base adjustments | After an AMMA is saved, **Draft cost base change** (asked for by the user, not done on save) creates DRAFT ADJUSTMENT activities in Wealthfolio: for an AMIT, `RETURN_OF_CAPITAL` for the AMIT excess and `NOTIONAL_DISTRIBUTION` for the AMIT shortfall (tax-deferred amounts are already in these); for a non-AMIT, `RETURN_OF_CAPITAL` for tax-deferred amounts and returns of capital. An existing matching adjustment in core is linked instead of duplicated. The user reviews and posts the drafts. Needs `activities.create` |
 | Parcel matching | FIFO per account, with per-sale parcel selection within that account |
 | AMMA entry | Manual form laid out like the statement; PDF import later if needed |
 | Name and repo | Australian Tax Tracker; repo `au-tax-tracker-wealthfolio`; MIT licence |

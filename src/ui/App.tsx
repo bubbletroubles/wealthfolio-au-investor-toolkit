@@ -27,11 +27,17 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   fyLabel,
   fyOf,
+  includedActivities,
+  openingSetStatus,
   worstStatus,
+  type Annotation,
   type Disposal,
   type DividendAnnotation,
   type Issue,
   type IssueCode,
+  type OpeningParcel,
+  type Settings,
+  type Status,
   type Parcel,
   type StatementResult,
   type TaxActivity,
@@ -43,12 +49,16 @@ import { DISCLAIMER_VERSION, DisclaimerBanner, formatUnits, Money, StatusChip } 
 import { AmitDraftButton } from './AmitDraftButton';
 import { DividendSheet } from './DividendSheet';
 import { FirstRunDialog } from './FirstRunDialog';
+import { OpeningParcelSheet } from './OpeningParcelSheet';
 import { isFiltered, matchesFilter, NO_FILTER, ScopeBar, type RegisterFilter, type YearMode, type YearScope } from './filters';
+import { RelatedPaymentsQuestion } from './RelatedPaymentsQuestion';
+import { ReportsTab } from './ReportsTab';
 import { SettingsTab } from './SettingsTab';
 import { StatementEditor } from './StatementEditor';
 import { StatementsTab, type StatementTarget } from './StatementsTab';
+import { TransitionCard } from './TransitionCard';
 import { backupReminderDue } from '../store/annotations';
-import { useRefresh, useTaxData } from './useTaxData';
+import { localToday, useRefresh, useTaxData } from './useTaxData';
 
 export function App({ adapter }: { adapter: DataAdapter }) {
   const { data, error, isLoading, refetch } = useTaxData(adapter);
@@ -56,6 +66,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   const [selectedFy, setSelectedFy] = useState<number | null>(null);
   const [tab, setTab] = useState('summary');
   const [editing, setEditing] = useState<string | null>(null);
+  const [openingFor, setOpeningFor] = useState<string | null>(null);
   const [statementTarget, setStatementTarget] = useState<StatementTarget | null>(null);
 
   const [selectedTaxpayer, setSelectedTaxpayer] = useState<string | null>(null);
@@ -97,6 +108,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   const byActivity = useMemo(() => new Map((data?.portfolio.activities ?? []).map((a) => [a.id, a])), [data]);
   // Issues for this taxpayer; ones not tied to an account (e.g. a holding without a type) always show.
   const issues = (data?.result.issues ?? []).filter((i) => {
+    if (i.taxpayerId) return i.taxpayerId === taxpayerId;
     const accountId = i.accountId ?? (i.activityId ? byActivity.get(i.activityId)?.accountId : undefined);
     return accountId == null || taxpayerAccountIds.has(accountId);
   });
@@ -128,6 +140,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   });
   const needsAck = data != null && (data.ack == null || data.ack.textVersion < DISCLAIMER_VERSION);
   const editingActivity = editing ? data?.portfolio.activities.find((a) => a.id === editing) : undefined;
+  const openingActivity = openingFor ? data?.portfolio.activities.find((a) => a.id === openingFor) : undefined;
 
   return (
     <Page>
@@ -196,6 +209,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   Needs data{' '}
                   {issues.length > 0 && <Badge variant="warning-subtle">{issues.length}</Badge>}
                 </TabsTrigger>
+                <TabsTrigger value="reports">Reports</TabsTrigger>
                 <TabsTrigger value="settings">Settings</TabsTrigger>
                 <TabsTrigger value="diagnostics">Diagnostics</TabsTrigger>
               </TabsList>
@@ -238,7 +252,11 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                     </AlertDescription>
                   </Alert>
                 )}
-                {yearResults.length === 0 ? <Empty /> : yearResults.map((y) => <Summary key={y.taxpayer.id} year={y} />)}
+                {yearResults.length === 0 ? (
+                  <Empty />
+                ) : (
+                  yearResults.map((y) => <Summary key={y.taxpayer.id} year={y} adapter={adapter} settings={data.settings} onSaved={refresh} />)
+                )}
               </TabsContent>
               <TabsContent value="cgt" className="space-y-3">
                 {yearResults.length === 0 ? (
@@ -277,7 +295,19 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 />
               </TabsContent>
               <TabsContent value="parcels" className="space-y-3">
-                <Parcels parcels={data.result.parcels.filter((p) => p.units > 1e-9 && shown(p.accountId, p.assetId))} />
+                <Parcels
+                  parcels={data.result.parcels.filter((p) => p.units > 1e-9 && shown(p.accountId, p.assetId))}
+                  openingSets={openingSets(data.annotations, data.portfolio.activities, includedActivities(data.portfolio.activities, data.settings)).filter((o) => shown(o.activity.accountId, o.activity.assetId))}
+                  accounts={data.portfolio.accounts}
+                  onEditOpening={setOpeningFor}
+                />
+                <TransitionCard
+                  key={data.result.transition.map((h) => h.assetId).join('|')}
+                  adapter={adapter}
+                  holdings={data.result.transition.filter((h) => h.accountIds.some((id) => shown(id, h.assetId)))}
+                  asOf={localToday(data.portfolio.timeZone)}
+                  onSaved={refresh}
+                />
               </TabsContent>
               <TabsContent value="inbox" className="space-y-3">
                 <Inbox
@@ -289,12 +319,22 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   onRefresh={refresh}
                   postDirectly={data.settings.coreActivityStatus === 'posted'}
                   onEdit={setEditing}
+                  onOpeningParcels={setOpeningFor}
                   onOpenStatement={setStatementTarget}
                   onOpenSettings={() => setTab('settings')}
+                  settings={data.settings}
                   onDeleteAnnotation={async (key) => {
                     await adapter.store.removeByKey(key);
                     refresh();
                   }}
+                />
+              </TabsContent>
+              <TabsContent value="reports" className="space-y-3">
+                <ReportsTab
+                  adapter={adapter}
+                  years={yearResults}
+                  parcels={data.result.parcels.filter((p) => taxpayerAccountIds.has(p.accountId))}
+                  accounts={data.portfolio.accounts}
                 />
               </TabsContent>
               <TabsContent value="settings">
@@ -317,6 +357,17 @@ export function App({ adapter }: { adapter: DataAdapter }) {
             </Tabs>
           )}
           {/* Hidden while a reload has failed, so stale figures can't be edited or saved. */}
+          {data && !error && openingActivity && (
+            <OpeningParcelSheet
+              key={openingActivity.id}
+              adapter={adapter}
+              activity={openingActivity}
+              existing={data.annotations.filter((a): a is OpeningParcel => a.kind === 'opening_parcel' && a.activityId === openingActivity.id)}
+              fyStart={fyStart}
+              onClose={() => setOpeningFor(null)}
+              onSaved={refresh}
+            />
+          )}
           {data && !error && editingActivity && (
             <DividendSheet
               key={editingActivity.id}
@@ -351,7 +402,9 @@ function Empty() {
   return <p className="text-muted-foreground p-6 text-sm">No tax events in this financial year.</p>;
 }
 
-function Summary({ year }: { year: TaxYearResult }) {
+function Summary({ year, adapter, settings, onSaved }: { year: TaxYearResult; adapter: DataAdapter; settings: Settings; onSaved: () => void }) {
+  // The year's related payments answer is asked wherever it has franking credits (s 207-145).
+  const hasCredits = year.labels.some((l) => ['11U', '13Q', '20F'].includes(l.label) && l.amountAud !== 0) || year.income.some((i) => i.frankingCreditAud > 0);
   return (
     <Card>
       <CardHeader>
@@ -387,6 +440,11 @@ function Summary({ year }: { year: TaxYearResult }) {
             ))}
           </TableBody>
         </Table>
+        {hasCredits && (
+          <div className="mt-4 rounded-md border p-3">
+            <RelatedPaymentsQuestion adapter={adapter} settings={settings} taxpayerId={year.taxpayer.id} fy={year.fy} onSaved={onSaved} />
+          </div>
+        )}
         <p className="text-muted-foreground mt-3 text-xs">
           Items 13 and 20, and trust capital gains in 18H and 18A, come from the annual tax statements entered in Tax statements.
         </p>
@@ -476,7 +534,8 @@ function Income({ income, onEdit }: { income: TaxYearResult['income']; onEdit: (
               <TableHead className="text-right">Cash</TableHead>
               <TableHead className="text-right">Franked</TableHead>
               <TableHead className="text-right">Unfranked</TableHead>
-              <TableHead className="text-right">Credit</TableHead>
+              <TableHead className="text-right">Credit allowed</TableHead>
+              <TableHead>45-day rule</TableHead>
               <TableHead>Status</TableHead>
               <TableHead />
             </TableRow>
@@ -497,7 +556,15 @@ function Income({ income, onEdit }: { income: TaxYearResult['income']; onEdit: (
                   <Money value={i.unfrankedAud} />
                 </TableCell>
                 <TableCell className="text-right" title={i.creditNote ?? undefined}>
-                  <Money value={i.frankingCreditAud} />
+                  <Money value={i.eligibleCreditAud} />
+                  {i.eligibleCreditAud !== i.frankingCreditAud && (
+                    <div className="text-muted-foreground text-xs">
+                      of <Money value={i.frankingCreditAud} />
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell className="text-sm" title={i.creditNote ?? undefined}>
+                  {HOLDING_LABEL[i.holdingPeriod?.outcome ?? 'none']}
                 </TableCell>
                 <TableCell>
                   <StatusChip status={worstStatus(i.amountsStatus, i.fyStatus, i.creditStatus)} />
@@ -516,8 +583,96 @@ function Income({ income, onEdit }: { income: TaxYearResult['income']; onEdit: (
   );
 }
 
-function Parcels({ parcels }: { parcels: Parcel[] }) {
-  if (parcels.length === 0) return <p className="text-muted-foreground p-6 text-sm">No open parcels.</p>;
+/** The 45-day result per payment (design spec, "UI and screens": Income). */
+const HOLDING_LABEL = { pass: 'Passed', fail: 'Failed', partial: 'Part passed', no_units: 'No units', none: '-' } as const;
+
+/** A transfer in's saved opening parcels. */
+interface OpeningSet {
+  activity: TaxActivity;
+  parcels: OpeningParcel[];
+  /** As the parcels see the set (openingSetStatus). */
+  status: Status;
+}
+
+/** Every transfer in with saved opening parcels, newest first. */
+/** `included`: the activities the engine uses (excluded accounts left out), so pairing matches. */
+function openingSets(annotations: Annotation[], activities: TaxActivity[], included: TaxActivity[]): OpeningSet[] {
+  const byActivity = new Map<string, OpeningParcel[]>();
+  for (const a of annotations) if (a.kind === 'opening_parcel') byActivity.set(a.activityId, [...(byActivity.get(a.activityId) ?? []), a]);
+  const sets: OpeningSet[] = [];
+  for (const [id, parcels] of byActivity) {
+    const activity = activities.find((x) => x.id === id);
+    if (activity) sets.push({ activity, parcels, status: openingSetStatus(activity, parcels, included) });
+  }
+  return sets.sort((x, y) => (x.activity.date < y.activity.date ? 1 : x.activity.date > y.activity.date ? -1 : 0));
+}
+
+/**
+ * Open parcels, and the saved opening parcels of each transfer in. The saved sets are
+ * listed on their own, so they can be edited after their units are sold: a sale still
+ * uses their acquisition dates and cost bases.
+ */
+function Parcels({
+  parcels,
+  openingSets,
+  accounts,
+  onEditOpening,
+}: {
+  parcels: Parcel[];
+  openingSets: OpeningSet[];
+  accounts: { id: string; name: string }[];
+  onEditOpening: (activityId: string) => void;
+}) {
+  return (
+    <>
+      {parcels.length === 0 ? <p className="text-muted-foreground p-6 text-sm">No open parcels.</p> : <OpenParcels parcels={parcels} />}
+      {openingSets.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Opening parcels</CardTitle>
+            <p className="text-muted-foreground text-sm">Purchase history you entered for transfers in, including units since sold.</p>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Asset</TableHead>
+                  <TableHead>Account</TableHead>
+                  <TableHead>Transferred in</TableHead>
+                  <TableHead className="text-right">Parcels</TableHead>
+                  <TableHead className="text-right">Units</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {openingSets.map((o) => (
+                  <TableRow key={o.activity.id}>
+                    <TableCell>{o.activity.symbol ?? o.activity.assetId}</TableCell>
+                    <TableCell>{accounts.find((x) => x.id === o.activity.accountId)?.name ?? 'Account'}</TableCell>
+                    <TableCell>{o.activity.date}</TableCell>
+                    <TableCell className="text-right">{o.parcels.length}</TableCell>
+                    <TableCell className="text-right">{formatUnits(o.parcels.reduce((t, p) => t + p.units, 0))}</TableCell>
+                    <TableCell>
+                      <StatusChip status={o.status} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button variant="ghost" size="sm" onClick={() => onEditOpening(o.activity.id)}>
+                        Edit
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+    </>
+  );
+}
+
+function OpenParcels({ parcels }: { parcels: Parcel[] }) {
   return (
     <Card>
       <CardContent className="pt-6">
@@ -567,6 +722,23 @@ const INBOX_TITLES: Partial<Record<IssueCode, string>> = {
   amit_adjustment_not_posted: 'AMIT cost base changes not yet in Wealthfolio',
   annotation_stale: 'Saved details for activities changed in Wealthfolio',
   annotation_orphaned: 'Saved details for activities that no longer exist',
+  ex_date_missing: 'Dividends needing an ex-dividend date (45-day holding period rule)',
+  related_payments_undeclared: 'Years with no answer on related payments (franking credits)',
+  related_payment_unsure: 'Dividends with related payments marked "Not sure"',
+  trust_credits_over_threshold: 'ETF and managed fund franking credits over $5,000 (45-day rule not checked for trusts)',
+  statement_20f_unconfirmed: 'Annual tax statements whose 20F no check confirms',
+  holding_period_no_units: 'Dividends with no units held on the ex-dividend date',
+  dividend_without_holding: 'Dividends with no holding in Wealthfolio (the 45-day rule can’t be checked)',
+  amit_apportionment_estimated: 'AMIT cost base changes for a year with no distributions in that account',
+  record_date_missing: 'Trust distributions needing a record date (units changed during the year)',
+  missing_opening_parcel: 'Transfers in with no purchase history: add opening parcels',
+  opening_parcel_units_mismatch: 'Opening parcels that don’t add up to the units transferred in',
+  transition_value_missing: '30 June 2027 values not recorded (Parcels)',
+  cost_adjustment_by_units: 'Cost base changes spread by units held on their date',
+  amit_adjustment_unmatched: 'AMIT cost base changes not matched to an annual tax statement',
+  amit_share_unapplied: 'AMIT cost base changes with a share on units transferred out with no transfer in',
+  amit_ex_date_estimated: 'AMIT cost base changes with an estimated ex-date: enter the ex-date on the distribution (Income → Edit)',
+  amit_record_dates_missing: 'Sales in a year with an AMIT cost base change: enter record dates on that year’s distributions (Income → Edit)',
 };
 
 /** Codes fixed in the dividend editor. */
@@ -577,6 +749,10 @@ const DIVIDEND_CODES = new Set<IssueCode>([
   'tax_field_unknown',
   'tax_field_inferred',
   'annotation_stale',
+  'ex_date_missing',
+  'holding_period_no_units',
+  'related_payment_unsure',
+  'record_date_missing',
 ]);
 
 /**
@@ -587,6 +763,7 @@ const TAB_YEAR_MODE: Record<string, YearMode> = {
   summary: 'required',
   cgt: 'required',
   income: 'required',
+  reports: 'required',
   statements: 'optional',
   parcels: 'now',
   inbox: 'optional',
@@ -599,14 +776,16 @@ const NO_TOOLBAR_TABS = new Set(['settings', 'diagnostics']);
 const LIST_TABS = new Set(['cgt', 'income', 'statements', 'parcels', 'inbox']);
 
 /** Codes fixed in the statement form. */
-const STATEMENT_CODES = new Set<IssueCode>(['trust_statement_missing', 'statement_does_not_add_up', 'statement_payments_changed']);
+const STATEMENT_CODES = new Set<IssueCode>(['trust_statement_missing', 'statement_does_not_add_up', 'statement_payments_changed', 'statement_20f_unconfirmed']);
 
 function Inbox({
   issues,
   activities,
   onEdit,
+  onOpeningParcels,
   onOpenStatement,
   onOpenSettings,
+  settings,
   onDeleteAnnotation,
   statements,
   accounts,
@@ -622,8 +801,10 @@ function Inbox({
   adapter: DataAdapter;
   onRefresh: () => void;
   onEdit: (activityId: string) => void;
+  onOpeningParcels: (activityId: string) => void;
   onOpenStatement: (target: StatementTarget) => void;
   onOpenSettings: () => void;
+  settings: Settings;
   onDeleteAnnotation: (key: string) => void;
 }) {
   if (issues.length === 0) return <p className="text-muted-foreground p-6 text-sm">Nothing needs attention.</p>;
@@ -656,7 +837,7 @@ function Inbox({
                       : null;
                   return (
                     <TableRow key={`${i.activityId ?? ''}-${i.annotationKey ?? ''}-${i.assetId ?? ''}-${i.fy ?? ''}`}>
-                      <TableCell className="w-28">{a?.date ?? '—'}</TableCell>
+                      <TableCell className="w-28">{a?.date ?? (i.taxpayerId && i.fy != null ? fyLabel(i.fy) : '—')}</TableCell>
                       <TableCell className="w-28 font-medium">{a?.symbol ?? '—'}</TableCell>
                       <TableCell className="text-muted-foreground text-sm">
                         {a && (
@@ -666,6 +847,11 @@ function Inbox({
                         )}
                         {!a && i.activityId && <span className="font-mono text-xs">{i.activityId}</span>}
                         <div className="text-xs">{i.message}</div>
+                        {code === 'related_payments_undeclared' && i.taxpayerId && i.fy != null && (
+                          <div className="pt-2">
+                            <RelatedPaymentsQuestion adapter={adapter} settings={settings} taxpayerId={i.taxpayerId} fy={i.fy} onSaved={onRefresh} />
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell className="w-28 text-right">
                         {code === 'amit_adjustment_not_posted' &&
@@ -690,6 +876,14 @@ function Inbox({
                         {fixable && !statementTarget && (
                           <Button variant="outline" size="sm" onClick={() => onEdit(a.id)}>
                             Fix
+                          </Button>
+                        )}
+                        {(code === 'missing_opening_parcel' ||
+                          code === 'opening_parcel_units_mismatch' ||
+                          (code === 'annotation_stale' && i.annotationKey?.startsWith('opening_parcel:'))) &&
+                          a?.type === 'TRANSFER_IN' && (
+                          <Button variant="outline" size="sm" onClick={() => onOpeningParcels(a.id)}>
+                            {code === 'missing_opening_parcel' ? 'Add parcels' : 'Open'}
                           </Button>
                         )}
                         {code === 'annotation_orphaned' && i.annotationKey && (

@@ -8,7 +8,6 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  Checkbox,
   Input,
   Label,
   Table,
@@ -28,7 +27,6 @@ import {
   setCarriedLoss,
   updateTaxpayer,
   withAccounts,
-  setRelatedPayments,
   type AssetDefaults,
   type AssetStructure,
   type EntityType,
@@ -76,7 +74,6 @@ export function SettingsTab(props: Props) {
       <AccountsCard {...props} />
       <HoldingsCard {...props} />
       <LossesCard {...props} />
-      <RelatedPaymentsCard {...props} />
       <CoreWritesCard {...props} />
       <BackupCard {...props} />
       <DisclaimerCard ack={props.ack} />
@@ -91,7 +88,7 @@ let settingsQueue: Promise<unknown> = Promise.resolve();
  * Save a change to settings. The change is applied to the latest saved settings,
  * not to the copy this screen was drawn with, which may be a save behind.
  */
-function useSaveSettings(adapter: DataAdapter, settings: Settings, onSaved: () => void) {
+export function useSaveSettings(adapter: DataAdapter, settings: Settings, onSaved: () => void) {
   const [error, setError] = useState<string | null>(null);
   /** Resolves true when saved, false (with the error shown) when not. */
   const save = (update: (latest: Settings) => Settings): Promise<boolean> => {
@@ -410,8 +407,8 @@ function fyChoices(years: number[]): number[] {
 
 /**
  * The person a per-taxpayer card is about. Settings covers the whole profile;
- * only carried losses and related payments belong to one taxpayer, so those
- * cards choose the person themselves (starting from the one chosen elsewhere).
+ * only carried losses belong to one taxpayer, so that card chooses the person
+ * itself (starting from the one chosen elsewhere).
  */
 function useCardTaxpayer(settings: Settings, initial: string) {
   const [id, setId] = useState(initial);
@@ -507,42 +504,6 @@ function LossesCard({ adapter, settings, taxpayerId: initialTaxpayer, years, onS
             Save
           </Button>
         </div>
-        {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
-      </CardContent>
-    </Card>
-  );
-}
-
-/** Related payments rule (ITAA 1997 s 207-145): a yearly declaration, overridable per dividend. */
-function RelatedPaymentsCard({ adapter, settings, taxpayerId: initialTaxpayer, years, onSaved }: Props) {
-  const { save, error } = useSaveSettings(adapter, settings, onSaved);
-  const { taxpayerId, picker } = useCardTaxpayer(settings, initialTaxpayer);
-  const declared = (fy: number) =>
-    settings.relatedPaymentsDeclaration?.find((d) => d.taxpayerId === taxpayerId && d.fy === fy)?.noneMade === true;
-  if (years.length === 0) return null;
-  return (
-    <Card>
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-base">Related payments</CardTitle>
-          {picker}
-        </div>
-        <CardDescription>
-          A related payment passes a dividend's benefit to someone else, for example under a derivative or an arrangement to
-          pay it on. Most people make none. Until you declare a year, its franking credits stay <StatusChip status="needs_review" />.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        {years.map((fy) => (
-          <div key={fy} className="flex items-center gap-2">
-            <Checkbox
-              id={`au-rp-${fy}`}
-              checked={declared(fy)}
-              onCheckedChange={(v) => save((s) => setRelatedPayments(s, taxpayerId, fy, v === true ? true : null))}
-            />
-            <Label htmlFor={`au-rp-${fy}`}>No related payments were made in {fyLabel(fy)}</Label>
-          </div>
-        ))}
         {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
       </CardContent>
     </Card>

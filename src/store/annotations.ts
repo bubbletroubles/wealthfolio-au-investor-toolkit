@@ -78,6 +78,8 @@ function validRecord(r: Record<string, unknown>): boolean {
       return isStr(r.activityId) && typeof r.fingerprint === 'string' && isStr(r.status);
     case 'opening_parcel':
       return isStr(r.activityId) && isStr(r.parcelId) && isNum(r.units) && isNum(r.costBaseAud);
+    case 'transition_snapshot':
+      return isStr(r.assetId) && isNum(r.valuePerUnitAud) && isStr(r.priceDate);
     case 'distribution':
       return isStr(r.accountId) && isStr(r.assetId) && isNum(r.fy) && isObj(r.labels) && isObj(r.capitalGains) && isObj(r.cash) && isObj(r.amit) && Array.isArray(r.payments) && r.payments.every((x) => isObj(x) && isStr(x.activityId));
     default:
@@ -233,7 +235,7 @@ export class AnnotationStore {
         if (!prev || (a.updatedAt ?? '') >= (prev.updatedAt ?? '')) byKey.set(k, a);
       }
     }
-    return [...byKey.values()];
+    return latestOpeningSets([...byKey.values()]);
   }
 
   async loadFy(fy: number): Promise<AnnotationMap> {
@@ -254,6 +256,59 @@ export class AnnotationStore {
       map[key] = annotation;
       await this.writeFy(fy, map);
       await this.removeKey(key, fy);
+    });
+  }
+
+  /**
+   * Replace every opening parcel of one transfer in with `parcels` (saved together, so
+   * they share one `updatedAt`). The new set is written first, to the transfer's year,
+   * and old copies in other years are removed after it: a failed write never loses the
+   * saved set. Anything of an older set left behind (a failed clean-up, or a write that
+   * stopped between shard parts) is ignored on load, which keeps only each transfer's
+   * latest set (`latestOpeningSets`).
+   *
+   * Deleting (an empty `parcels`) leaves no new set to hide older ones behind, so the year
+   * holding the newest set is cleared last, whichever year that is (the transfer's date may
+   * have moved since). A failed delete then leaves the set last saved, never an older one.
+   */
+  async replaceOpeningParcels(activityId: string, parcels: Annotation[], fy: number): Promise<void> {
+    return this.serial(async () => {
+      const ofTransfer = (a: Annotation) => a.kind === 'opening_parcel' && a.activityId === activityId;
+      const writeTarget = async () => {
+        const map = await this.loadFy(fy);
+        for (const [k, a] of Object.entries(map)) if (ofTransfer(a)) delete map[k];
+        for (const p of parcels) map[annotationKey(p)] = p;
+        await this.writeFy(fy, map);
+      };
+      // Copies in other years' shards (the transfer's date may have moved).
+      const cleanOthers = async () => {
+        for (const other of new Set((await this.findShards()).map((sh) => sh.fy))) {
+          if (other === fy) continue;
+          const m = await this.loadFy(other);
+          const stale = Object.entries(m).filter(([, a]) => ofTransfer(a));
+          if (stale.length === 0) continue;
+          for (const [k] of stale) delete m[k];
+          await this.writeFy(other, m);
+        }
+      };
+      if (parcels.length > 0) {
+        await writeTarget();
+        await cleanOthers();
+        return;
+      }
+      const years = [...new Set([fy, ...(await this.findShards()).map((sh) => sh.fy)])];
+      const maps = new Map<number, AnnotationMap>();
+      for (const y of years) maps.set(y, await this.loadFy(y));
+      const newestIn = (y: number) =>
+        Object.values(maps.get(y)!).reduce((t, a) => (ofTransfer(a) && (a.updatedAt ?? '') > t ? a.updatedAt ?? '' : t), '');
+      const newest = years.reduce((best, y) => (newestIn(y) > newestIn(best) ? y : best), fy);
+      for (const y of [...years.filter((x) => x !== newest), newest]) {
+        const m = maps.get(y)!;
+        const stale = Object.keys(m).filter((k) => ofTransfer(m[k]!));
+        if (stale.length === 0) continue;
+        for (const k of stale) delete m[k];
+        await this.writeFy(y, m);
+      }
     });
   }
 
@@ -432,4 +487,19 @@ export class MemoryStore implements KeyValueStore {
   async delete(key: string) {
     this.data.delete(key);
   }
+}
+
+/**
+ * Opening parcels are saved as one set per transfer in (`replaceOpeningParcels`), all with
+ * the same `updatedAt`. Keep only each transfer's latest set, so parcels of an older set
+ * that a failed or partial write left behind never load beside the new one.
+ */
+export function latestOpeningSets(annotations: Annotation[]): Annotation[] {
+  const latest = new Map<string, string>();
+  for (const a of annotations) {
+    if (a.kind !== 'opening_parcel') continue;
+    const at = a.updatedAt ?? '';
+    if (at > (latest.get(a.activityId) ?? '')) latest.set(a.activityId, at);
+  }
+  return annotations.filter((a) => a.kind !== 'opening_parcel' || (a.updatedAt ?? '') === (latest.get(a.activityId) ?? ''));
 }

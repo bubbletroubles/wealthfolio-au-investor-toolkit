@@ -1,8 +1,8 @@
 {
   "id": "au-tax",
   "name": "Australian Tax Tracker",
-  "version": "0.1.0",
-  "description": "Australian tax records from your Wealthfolio transactions: CGT parcels and gains, franking credits and tax return label totals per financial year. A calculation aid, not tax advice.",
+  "version": "0.2.0",
+  "description": "Australian tax figures from your Wealthfolio transactions: CGT parcels and gains, franking credits and estimated tax return label totals per financial year. A calculation aid, not tax or financial advice. Check every figure before you lodge.",
   "author": "bubbletroubles",
   "main": "dist/addon.js",
   "sdkVersion": "3.13.1",
@@ -51,7 +51,12 @@
     {
       "category": "files",
       "functions": ["openSaveDialog"],
-      "purpose": "Save a backup of your tax details"
+      "purpose": "Save a backup of your tax details, and CSV reports for your tax agent"
+    },
+    {
+      "category": "quotes",
+      "functions": ["getHistory"],
+      "purpose": "Read each holding's 30 June 2027 closing price, which the CGT rules from 1 July 2027 use"
     },
     {
       "category": "events",

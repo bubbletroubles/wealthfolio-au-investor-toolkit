@@ -10,6 +10,12 @@ export const DEFAULT_TAXPAYER_ID = 'default';
  */
 export const EXCLUDED_TAXPAYER_ID = 'excluded';
 
+/** The activities the return uses: those of accounts not excluded (Settings → Accounts). */
+export function includedActivities<T extends { accountId: string }>(activities: T[], settings: { accounts?: { accountId: string; taxpayerId: string }[] } | undefined): T[] {
+  const excluded = new Set((settings?.accounts ?? []).filter((a) => a.taxpayerId === EXCLUDED_TAXPAYER_ID).map((a) => a.accountId));
+  return excluded.size ? activities.filter((a) => !excluded.has(a.accountId)) : activities;
+}
+
 export function defaultSettings(accountIds: string[]): Settings {
   const taxpayer: Taxpayer = { id: DEFAULT_TAXPAYER_ID, name: 'Me', entity: 'individual' };
   return {
