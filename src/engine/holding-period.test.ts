@@ -509,3 +509,29 @@ describe('a transfer in with no purchase history (design spec, "Holdings without
     expect(r.years.find((y) => y.fy === 2026)!.income.find((i) => i.activityId === 'd1')!.creditStatus).toBe('needs_review');
   });
 });
+
+describe('units a sale took still steer last in, first out (You and your shares 2026, Example 7)', () => {
+  it('a sale that takes stand-in units from a transfer in with no purchase history leaves the result Needs review', () => {
+    // The 15 March stand-in is taken first; with an earlier real purchase date the sale
+    // would have taken the 1 March units, which would then fail.
+    const r = holdingPeriodTest({
+      activities: [buy('2026-03-01', 100, 10), act({ type: 'TRANSFER_IN', date: '2026-03-15', quantity: 100, id: 'tin' }), sell('2026-03-20', 100, 10)],
+      accountId: 'acc1',
+      assetId: 'VAS',
+      exDate: '2026-03-10',
+      asOf: '2026-11-30',
+    });
+    expect(r).toMatchObject({ outcome: 'pass', acquisitionStatus: 'needs_review' });
+  });
+
+  it('a sale that takes units bought after the ex-date keeps the result Confirmed', () => {
+    const r = holdingPeriodTest({
+      activities: [buy('2026-03-01', 100, 10), buy('2026-03-15', 100, 10), sell('2026-03-20', 100, 10)],
+      accountId: 'acc1',
+      assetId: 'VAS',
+      exDate: '2026-03-10',
+      asOf: '2026-11-30',
+    });
+    expect(r).toMatchObject({ outcome: 'pass', acquisitionStatus: 'confirmed' });
+  });
+});

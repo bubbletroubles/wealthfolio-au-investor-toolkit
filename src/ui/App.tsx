@@ -27,6 +27,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   fyLabel,
   fyOf,
+  includedActivities,
   openingSetStatus,
   worstStatus,
   type Annotation,
@@ -296,7 +297,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               <TabsContent value="parcels" className="space-y-3">
                 <Parcels
                   parcels={data.result.parcels.filter((p) => p.units > 1e-9 && shown(p.accountId, p.assetId))}
-                  openingSets={openingSets(data.annotations, data.portfolio.activities).filter((o) => shown(o.activity.accountId, o.activity.assetId))}
+                  openingSets={openingSets(data.annotations, data.portfolio.activities, includedActivities(data.portfolio.activities, data.settings)).filter((o) => shown(o.activity.accountId, o.activity.assetId))}
                   accounts={data.portfolio.accounts}
                   onEditOpening={setOpeningFor}
                 />
@@ -594,13 +595,14 @@ interface OpeningSet {
 }
 
 /** Every transfer in with saved opening parcels, newest first. */
-function openingSets(annotations: Annotation[], activities: TaxActivity[]): OpeningSet[] {
+/** `included`: the activities the engine uses (excluded accounts left out), so pairing matches. */
+function openingSets(annotations: Annotation[], activities: TaxActivity[], included: TaxActivity[]): OpeningSet[] {
   const byActivity = new Map<string, OpeningParcel[]>();
   for (const a of annotations) if (a.kind === 'opening_parcel') byActivity.set(a.activityId, [...(byActivity.get(a.activityId) ?? []), a]);
   const sets: OpeningSet[] = [];
   for (const [id, parcels] of byActivity) {
     const activity = activities.find((x) => x.id === id);
-    if (activity) sets.push({ activity, parcels, status: openingSetStatus(activity, parcels, activities) });
+    if (activity) sets.push({ activity, parcels, status: openingSetStatus(activity, parcels, included) });
   }
   return sets.sort((x, y) => (x.activity.date < y.activity.date ? 1 : x.activity.date > y.activity.date ? -1 : 0));
 }

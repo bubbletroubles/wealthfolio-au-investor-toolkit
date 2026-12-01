@@ -10,7 +10,7 @@ import { fingerprintMatches } from './fingerprint';
 import { holdingPeriodTest, type HoldingPeriodResult } from './holding-period';
 import { transitionHoldings, transitionIssues, type TransitionHolding } from './transition';
 import { buildParcels, pairTransfers, SUBTYPE_DRIP, SUBTYPE_NOTIONAL_DISTRIBUTION, SUBTYPE_RETURN_OF_CAPITAL, type AmitWeighting } from './parcels';
-import { EXCLUDED_TAXPAYER_ID } from './settings';
+import { EXCLUDED_TAXPAYER_ID, includedActivities } from './settings';
 import { AMIT_MATCH_MONTHS_AFTER, amitDraftsNeeded, amitPosted, checkStatement, nzCreditConfirmed, nzCreditInE, nzCreditShort20M, returnLabel20E, type AmitDraft, statementStatus, trustGainItems, type StatementCheck } from './statements';
 import { worstStatus } from './status';
 import type {
@@ -126,7 +126,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const excluded = new Set(
     (settings?.accounts ?? []).filter((a) => a.taxpayerId === EXCLUDED_TAXPAYER_ID).map((a) => a.accountId),
   );
-  const activities = excluded.size ? input.activities.filter((a) => !excluded.has(a.accountId)) : input.activities;
+  const activities = includedActivities(input.activities, settings);
   const annotations = excluded.size
     ? input.annotations.filter((a) => !(a.kind === 'distribution' && excluded.has(a.accountId)))
     : input.annotations;

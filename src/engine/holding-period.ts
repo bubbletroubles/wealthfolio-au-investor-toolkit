@@ -35,7 +35,11 @@ export interface HoldingPeriodResult {
   qualifyingUnits: number;
   /** Units still held whose 45 days haven't run yet: a sale before then would change the result. */
   pending: boolean;
-  /** Least certain acquisition date used (an estimated opening parcel makes it estimated). */
+  /**
+   * Least certain acquisition date used (an estimated opening parcel makes it estimated):
+   * of the units held at the ex-date, and of any units a sale took, since those decide
+   * which units last in, first out leaves.
+   */
   acquisitionStatus: Status;
 }
 
@@ -146,6 +150,8 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
   /** Paired transfers whose out leg found all its units (only those can carry a split). */
   const completeOut = new Set<string>();
   const portions: TaggedPortion[] = [];
+  /** Statuses of units a disposal took that weren't held at the ex-date (they still steer LIFO). */
+  const takenStatuses: Status[] = [];
   let seq = 0;
   let tagged = false;
   const add = (lot: Omit<Lot, 'seq' | 'tagged' | 'scale'>) => lots.push({ ...lot, seq: seq++, tagged: false, scale: 1 });
@@ -173,6 +179,9 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
       const lot = lots[i]!;
       const take = Math.min(lot.units, remaining);
       if (lot.tagged) portions.push({ status: lot.status, acquired: lot.acquired, units: take / lot.scale, disposed: date });
+      // A stand-in or estimated date on units taken decides which units are left: with the
+      // real date the sale could have taken others.
+      else takenStatuses.push(lot.status);
       if (lot.accountId !== seller) takenFrom.set(lot.accountId, (takenFrom.get(lot.accountId) ?? 0) + take);
       lot.units -= take;
       remaining -= take;
@@ -292,5 +301,5 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
     }
   }
   const outcome = isZeroUnits(qualifyingUnits) ? 'fail' : isZeroUnits(unitsAtEx - qualifyingUnits) ? 'pass' : 'partial';
-  return { outcome, unitsAtEx, qualifyingUnits, pending, acquisitionStatus: worstStatus(...portions.map((p) => p.status)) };
+  return { outcome, unitsAtEx, qualifyingUnits, pending, acquisitionStatus: worstStatus(...portions.map((p) => p.status), ...takenStatuses) };
 }

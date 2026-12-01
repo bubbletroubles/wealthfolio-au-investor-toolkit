@@ -267,9 +267,9 @@ export class AnnotationStore {
    * stopped between shard parts) is ignored on load, which keeps only each transfer's
    * latest set (`latestOpeningSets`).
    *
-   * Deleting (an empty `parcels`) leaves no new set to hide older ones behind, so it goes
-   * the other way: other years' copies first, the transfer's year last. A failed delete
-   * then leaves the latest set in the transfer's year, never an older one on its own.
+   * Deleting (an empty `parcels`) leaves no new set to hide older ones behind, so the year
+   * holding the newest set is cleared last, whichever year that is (the transfer's date may
+   * have moved since). A failed delete then leaves the set last saved, never an older one.
    */
   async replaceOpeningParcels(activityId: string, parcels: Annotation[], fy: number): Promise<void> {
     return this.serial(async () => {
@@ -294,9 +294,20 @@ export class AnnotationStore {
       if (parcels.length > 0) {
         await writeTarget();
         await cleanOthers();
-      } else {
-        await cleanOthers();
-        await writeTarget();
+        return;
+      }
+      const years = [...new Set([fy, ...(await this.findShards()).map((sh) => sh.fy)])];
+      const maps = new Map<number, AnnotationMap>();
+      for (const y of years) maps.set(y, await this.loadFy(y));
+      const newestIn = (y: number) =>
+        Object.values(maps.get(y)!).reduce((t, a) => (ofTransfer(a) && (a.updatedAt ?? '') > t ? a.updatedAt ?? '' : t), '');
+      const newest = years.reduce((best, y) => (newestIn(y) > newestIn(best) ? y : best), fy);
+      for (const y of [...years.filter((x) => x !== newest), newest]) {
+        const m = maps.get(y)!;
+        const stale = Object.keys(m).filter((k) => ofTransfer(m[k]!));
+        if (stale.length === 0) continue;
+        for (const k of stale) delete m[k];
+        await this.writeFy(y, m);
       }
     });
   }

@@ -436,6 +436,41 @@ describe('replacing opening parcels when a write fails', () => {
     expect((await store.loadAll()).filter((a) => a.kind === 'opening_parcel')).toEqual([]);
   });
 
+  it('a failed delete clears the year with the newest set last, even when that isn’t the transfer’s year', async () => {
+    class FailingStore extends MemoryStore {
+      failKey: string | null = null;
+      override async set(key: string, value: string) {
+        if (key === this.failKey) throw new Error('disk full');
+        return super.set(key, value);
+      }
+      override async delete(key: string) {
+        if (key === this.failKey) throw new Error('disk full');
+        return super.delete(key);
+      }
+    }
+    const kv = new FailingStore();
+    const store = new AnnotationStore(kv);
+    const op = (parcelId: string, updatedAt: string) => ({
+      kind: 'opening_parcel' as const,
+      activityId: 'tin',
+      fingerprint: 'fp',
+      parcelId,
+      acquired: '2020-01-01',
+      units: 10,
+      costBaseAud: 100,
+      status: 'confirmed' as const,
+      updatedAt,
+    });
+    // Set A in FY2026; the transfer moved to FY2025 and set B was saved there, but A's clean-up failed.
+    await store.replaceOpeningParcels('tin', [op('op_tin_a', '2026-01-01T00:00:00Z')], 2026);
+    kv.failKey = KEYS.shard(2026);
+    await expect(store.replaceOpeningParcels('tin', [op('op_tin_b', '2026-02-01T00:00:00Z')], 2025)).rejects.toThrow('disk full');
+    // The transfer moved back to FY2026 and the user deletes; FY2026 fails again.
+    await expect(store.replaceOpeningParcels('tin', [], 2026)).rejects.toThrow('disk full');
+    const left = (await store.loadAll()).filter((a) => a.kind === 'opening_parcel') as { parcelId: string }[];
+    expect(left.map((p) => p.parcelId)).toEqual(['op_tin_b']);
+  });
+
   it('every transfer keeps its own latest set (latestOpeningSets)', () => {
     const op = (activityId: string, parcelId: string, updatedAt: string) =>
       ({ kind: 'opening_parcel', activityId, fingerprint: 'fp', parcelId, acquired: '2020-01-01', units: 1, costBaseAud: 1, status: 'confirmed', updatedAt }) as const;

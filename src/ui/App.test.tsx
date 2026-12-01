@@ -830,6 +830,31 @@ describe('saved opening parcels can be reopened from Parcels', () => {
     expect(row.textContent).not.toContain('Confirmed');
   });
 
+  it('a transfer from an excluded account doesn’t pair, as in the engine, so the set keeps its status', async () => {
+    const out = activity({ type: 'TRANSFER_OUT', date: '2025-08-01', quantity: 100, accountId: 'acc9' });
+    const transfer = activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' });
+    await renderWith([out, transfer], async (store) => {
+      await store.saveSettings(assignAccount(defaultSettings(['acc1', 'acc9']), 'acc9', 'excluded'));
+      await store.save(
+        {
+          kind: 'opening_parcel',
+          activityId: 'tin',
+          fingerprint: activityFingerprint(transfer),
+          parcelId: 'op_tin_1',
+          acquired: '2020-05-04',
+          units: 100,
+          costBaseAud: 1000,
+          status: 'confirmed',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+        2026,
+      );
+    });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    const row = (await screen.findByRole('button', { name: 'Edit' })).closest('tr')!;
+    expect(row.textContent).toContain('Confirmed');
+  });
+
   it('opening parcels whose units are all sold can still be edited (the sale uses their dates and cost bases)', async () => {
     const transfer = activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' });
     const sale = activity({ type: 'SELL', date: '2025-10-01', quantity: 100, unitPrice: 12, amount: 1200, id: 's1' });
