@@ -215,6 +215,24 @@ describe('holding period test with transfers between the taxpayer’s own accoun
     expect(r).toMatchObject({ outcome: 'fail', unitsAtEx: 100, qualifyingUnits: 0 });
   });
 
+  it('units that left before the ex-date and are sold in the receiving account the day they arrive: the sale takes them, so they fail', () => {
+    // Bought 1 March, sent 8 March (before the 10 March ex-date), arrived and sold 25 March:
+    // 23 qualifying days. The sale must come after the arrival, as in the parcels.
+    const r = holdingPeriodTest({
+      activities: [
+        buy('2026-03-01', 100, 10),
+        act({ type: 'TRANSFER_OUT', date: '2026-03-08', quantity: 100, accountId: 'acc1', sourceGroupId: 'g' }),
+        act({ type: 'TRANSFER_IN', date: '2026-03-25', quantity: 100, accountId: 'acc2', sourceGroupId: 'g' }),
+        sell('2026-03-25', 100, 10, { accountId: 'acc2' }),
+      ],
+      accountId: 'acc2',
+      assetId: 'VAS',
+      exDate: '2026-03-10',
+      asOf: '2026-11-30',
+    });
+    expect(r).toMatchObject({ outcome: 'fail', unitsAtEx: 100, qualifyingUnits: 0 });
+  });
+
   it('units on their way to the dividend’s account on the ex-date carry the dividend', () => {
     const r = holdingPeriodTest({
       activities: [
@@ -459,5 +477,35 @@ describe('pooled 45-day test keeps each account’s count right (ATO, "Last in f
       asOf: '2026-11-30',
     });
     expect(r.years.find((y) => y.fy === 2026)!.income.find((i) => i.activityId === 'd1')!.creditStatus).toBe('confirmed');
+  });
+});
+
+describe('a transfer in with no purchase history (design spec, "Holdings without full history")', () => {
+  const transferThenSale = [
+    act({ type: 'TRANSFER_IN', date: '2026-03-01', quantity: 100, id: 'tin' }),
+    sell('2026-03-20', 100, 10),
+  ];
+
+  it('the transfer date stands in for the purchase date, so a result built on it is Needs review', () => {
+    const r = holdingPeriodTest({ activities: transferThenSale, accountId: 'acc1', assetId: 'VAS', exDate: '2026-03-10', asOf: '2026-11-30' });
+    expect(r).toMatchObject({ outcome: 'fail', acquisitionStatus: 'needs_review' });
+  });
+
+  it('once opening parcels are entered the result uses their dates and is Confirmed', () => {
+    const op: OpeningParcel = { kind: 'opening_parcel', activityId: 'tin', fingerprint: 'fp', parcelId: 'op_tin_1', acquired: '2020-01-01', units: 100, costBaseAud: 1000, status: 'confirmed', updatedAt: '' };
+    const r = holdingPeriodTest({ activities: transferThenSale, openingParcels: [op], accountId: 'acc1', assetId: 'VAS', exDate: '2026-03-10', asOf: '2026-11-30' });
+    expect(r).toMatchObject({ outcome: 'pass', acquisitionStatus: 'confirmed' });
+  });
+
+  it('a denied credit on stand-in units shows as Needs review, not Confirmed', () => {
+    const d = act({ type: 'DIVIDEND', date: '2026-03-25', amount: 14000, id: 'd1' });
+    const r = computeTax({
+      activities: [...transferThenSale, d],
+      annotations: [divAnn('d1', { frankedAud: 14000, unfrankedAud: 0, frankingCreditAud: 6000, exDate: '2026-03-10' })],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+      settings: settings(),
+      asOf: '2026-11-30',
+    });
+    expect(r.years.find((y) => y.fy === 2026)!.income.find((i) => i.activityId === 'd1')!.creditStatus).toBe('needs_review');
   });
 });

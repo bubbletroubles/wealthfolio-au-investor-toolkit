@@ -110,14 +110,21 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
     if (!pair) return a.date;
     return a.id === pair.outId ? pair.outDate : pair.inDate;
   };
-  // Same-day order as the parcels (buildParcels): additions, splits, sales, then transfers out before in.
+  // Same-day order as the parcels (buildParcels): additions, splits, sales, then transfers
+  // out before in. A sale in the account units arrive in that day comes after the arrival,
+  // so it can take them.
+  const arrivals = new Set(
+    activities.filter((a) => a.type === 'TRANSFER_IN' && pairs.has(a.id)).map((a) => `${pairs.get(a.id)!.inDate}|${a.accountId}`),
+  );
   const rank = (a: TaxActivity) =>
     a.type === 'BUY' || (a.type === 'DIVIDEND' && a.subtype === SUBTYPE_DRIP)
       ? 0
       : a.type === 'SPLIT'
       ? 2
       : a.type === 'SELL'
-      ? 3
+      ? arrivals.has(`${a.date}|${a.accountId}`)
+        ? 5.5
+        : 3
       : a.type === 'TRANSFER_OUT'
       ? 4
       : a.type === 'TRANSFER_IN'
@@ -256,7 +263,10 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
           const mismatch = !isZeroUnits(ops.reduce((t, op) => t + op.units, 0) - units);
           for (const op of ops) add({ accountId: a.accountId, status: mismatch ? 'needs_review' : op.status, acquired: op.acquired, units: op.units });
         } else if (!isZeroUnits(units)) {
-          add({ accountId: a.accountId, status: 'confirmed', acquired: a.date, units });
+          // No purchase history: the transfer date stands in for the real purchase date, which
+          // may be earlier, so the result is Needs review until opening parcels are entered
+          // (as the stand-in parcel is; parcels, missing_opening_parcel).
+          add({ accountId: a.accountId, status: 'needs_review', acquired: a.date, units });
         }
         break;
       }

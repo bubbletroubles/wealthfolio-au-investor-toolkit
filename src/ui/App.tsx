@@ -27,13 +27,16 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   fyLabel,
   fyOf,
+  openingSetStatus,
   worstStatus,
+  type Annotation,
   type Disposal,
   type DividendAnnotation,
   type Issue,
   type IssueCode,
   type OpeningParcel,
   type Settings,
+  type Status,
   type Parcel,
   type StatementResult,
   type TaxActivity,
@@ -293,7 +296,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               <TabsContent value="parcels" className="space-y-3">
                 <Parcels
                   parcels={data.result.parcels.filter((p) => p.units > 1e-9 && shown(p.accountId, p.assetId))}
-                  openingFor={new Set(data.annotations.filter((a) => a.kind === 'opening_parcel').map((a) => (a as OpeningParcel).activityId))}
+                  openingSets={openingSets(data.annotations, data.portfolio.activities).filter((o) => shown(o.activity.accountId, o.activity.assetId))}
+                  accounts={data.portfolio.accounts}
                   onEditOpening={setOpeningFor}
                 />
                 <TransitionCard
@@ -581,9 +585,92 @@ function Income({ income, onEdit }: { income: TaxYearResult['income']; onEdit: (
 /** The 45-day result per payment (design spec, "UI and screens": Income). */
 const HOLDING_LABEL = { pass: 'Passed', fail: 'Failed', partial: 'Part passed', no_units: 'No units', none: '-' } as const;
 
-/** Open parcels; ones from saved opening parcels can be reopened (e.g. to replace estimates with statement figures). */
-function Parcels({ parcels, openingFor, onEditOpening }: { parcels: Parcel[]; openingFor: Set<string>; onEditOpening: (activityId: string) => void }) {
-  if (parcels.length === 0) return <p className="text-muted-foreground p-6 text-sm">No open parcels.</p>;
+/** A transfer in's saved opening parcels. */
+interface OpeningSet {
+  activity: TaxActivity;
+  parcels: OpeningParcel[];
+  /** As the parcels see the set (openingSetStatus). */
+  status: Status;
+}
+
+/** Every transfer in with saved opening parcels, newest first. */
+function openingSets(annotations: Annotation[], activities: TaxActivity[]): OpeningSet[] {
+  const byActivity = new Map<string, OpeningParcel[]>();
+  for (const a of annotations) if (a.kind === 'opening_parcel') byActivity.set(a.activityId, [...(byActivity.get(a.activityId) ?? []), a]);
+  const sets: OpeningSet[] = [];
+  for (const [id, parcels] of byActivity) {
+    const activity = activities.find((x) => x.id === id);
+    if (activity) sets.push({ activity, parcels, status: openingSetStatus(activity, parcels, activities) });
+  }
+  return sets.sort((x, y) => (x.activity.date < y.activity.date ? 1 : x.activity.date > y.activity.date ? -1 : 0));
+}
+
+/**
+ * Open parcels, and the saved opening parcels of each transfer in. The saved sets are
+ * listed on their own, so they can be edited after their units are sold: a sale still
+ * uses their acquisition dates and cost bases.
+ */
+function Parcels({
+  parcels,
+  openingSets,
+  accounts,
+  onEditOpening,
+}: {
+  parcels: Parcel[];
+  openingSets: OpeningSet[];
+  accounts: { id: string; name: string }[];
+  onEditOpening: (activityId: string) => void;
+}) {
+  return (
+    <>
+      {parcels.length === 0 ? <p className="text-muted-foreground p-6 text-sm">No open parcels.</p> : <OpenParcels parcels={parcels} />}
+      {openingSets.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Opening parcels</CardTitle>
+            <p className="text-muted-foreground text-sm">Purchase history you entered for transfers in, including units since sold.</p>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Asset</TableHead>
+                  <TableHead>Account</TableHead>
+                  <TableHead>Transferred in</TableHead>
+                  <TableHead className="text-right">Parcels</TableHead>
+                  <TableHead className="text-right">Units</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {openingSets.map((o) => (
+                  <TableRow key={o.activity.id}>
+                    <TableCell>{o.activity.symbol ?? o.activity.assetId}</TableCell>
+                    <TableCell>{accounts.find((x) => x.id === o.activity.accountId)?.name ?? 'Account'}</TableCell>
+                    <TableCell>{o.activity.date}</TableCell>
+                    <TableCell className="text-right">{o.parcels.length}</TableCell>
+                    <TableCell className="text-right">{formatUnits(o.parcels.reduce((t, p) => t + p.units, 0))}</TableCell>
+                    <TableCell>
+                      <StatusChip status={o.status} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button variant="ghost" size="sm" onClick={() => onEditOpening(o.activity.id)}>
+                        Edit
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+    </>
+  );
+}
+
+function OpenParcels({ parcels }: { parcels: Parcel[] }) {
   return (
     <Card>
       <CardContent className="pt-6">
@@ -596,7 +683,6 @@ function Parcels({ parcels, openingFor, onEditOpening }: { parcels: Parcel[]; op
               <TableHead className="text-right">Cost base</TableHead>
               <TableHead className="text-right">Adjustments</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -611,13 +697,6 @@ function Parcels({ parcels, openingFor, onEditOpening }: { parcels: Parcel[]; op
                 <TableCell className="text-right">{p.adjustments.length}</TableCell>
                 <TableCell>
                   <StatusChip status={worstStatus(p.status, ...p.adjustments.map((a) => a.status))} />
-                </TableCell>
-                <TableCell className="text-right">
-                  {openingFor.has(p.sourceActivityId) && (
-                    <Button variant="ghost" size="sm" onClick={() => onEditOpening(p.sourceActivityId)}>
-                      Edit
-                    </Button>
-                  )}
                 </TableCell>
               </TableRow>
             ))}

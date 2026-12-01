@@ -80,13 +80,23 @@ export function OpeningParcelSheet({ adapter, activity, existing, fyStart, onClo
     try {
       const fy = fyOf(activity.date, fyStart);
       const now = new Date().toISOString();
-      // New rows get ids after the highest one used so far, so existing ids never move.
-      let next = Math.max(0, ...existing.map((p) => Number(/_(\d+)$/.exec(p.parcelId)?.[1] ?? 0)));
+      // Existing rows keep their ids. New rows get ids stamped with this save's time, so a
+      // deleted parcel's id is never given to another one (a sale's saved parcel choice
+      // names parcels by id).
+      const stamp = Date.parse(now).toString(36);
+      const taken = new Set(existing.map((p) => p.parcelId));
+      let next = 0;
+      const newId = () => {
+        let id: string;
+        do id = `op_${activity.id}_${stamp}_${++next}`;
+        while (taken.has(id));
+        return id;
+      };
       const parcels: OpeningParcel[] = rows.map((r) => ({
         kind: 'opening_parcel',
         activityId: activity.id,
         fingerprint: activityFingerprint(activity),
-        parcelId: r.parcelId ?? `op_${activity.id}_${++next}`,
+        parcelId: r.parcelId ?? newId(),
         acquired: r.acquired,
         units: parseAmount(r.units)!,
         costBaseAud: parseAmount(r.costBase)!,

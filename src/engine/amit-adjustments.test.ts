@@ -363,6 +363,23 @@ describe('AMIT weighting with an estimated ex-date (CLAUDE.md: never present an 
     expect(r.issues.some((i) => i.code === 'amit_ex_date_estimated')).toBe(true);
   });
 
+  it('a split in the days before a record date makes the worked-out ex-date Estimated (units are counted as they stood that day)', () => {
+    // 22 September 2022 was an unscheduled closure: the ex-date worked out for a 23 September
+    // record date (22 September) may really be 21 September, the day of the split.
+    const pays = [act({ type: 'DIVIDEND', date: '2022-10-10', amount: 5 })];
+    const r = computeTax({
+      activities: [
+        buy('2022-07-01', 100, 10),
+        act({ type: 'SPLIT', date: '2022-09-21', amount: 2 }),
+        ...pays,
+        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2023-06-30', amount: 30 }),
+      ],
+      annotations: [amma(pays, { fy: 2023, amit: { shortfall: 30 } }), divAnn(pays[0]!.id, { recordDate: '2022-09-23' })],
+      assetDefaults: [etf],
+    });
+    expect(r.issues.some((i) => i.code === 'amit_ex_date_estimated')).toBe(true);
+  });
+
   it('the ex-date entered from the payment advice confirms it', () => {
     const r = run('2022-12-23');
     expect(r.parcels[0]!.adjustments[0]!.status).toBe('confirmed');

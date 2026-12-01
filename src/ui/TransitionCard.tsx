@@ -1,5 +1,5 @@
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fyOf, TRANSITION_DATE, transitionClose, type TransitionHolding, type TransitionSnapshot } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { StatusChip } from './bits';
@@ -38,14 +38,21 @@ export function TransitionCard({ adapter, holdings, asOf, onSaved }: Props) {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The holdings as last drawn, for a lookup that finishes after a reload.
+  const latest = useRef(holdings);
+  latest.current = holdings;
   // An entry the store now holds is no longer pending: drop it once the reload shows it,
   // so the row never flashes the old value after Save, and later saves elsewhere show.
+  // An unsaved fetched quote is dropped once any value is saved for the holding.
   useEffect(() => {
     setPending((p) => {
       const done = Object.keys(p).filter((id) => {
         const s = holdings.find((h) => h.assetId === id)?.snapshot;
         const e = p[id]!;
-        return s != null && parseAmount(e.value) === s.valuePerUnitAud && e.priceDate === s.priceDate && e.source === s.valuationSource;
+        if (s == null) return false;
+        // A fetched quote never stands over a saved value (a typed price stays until saved).
+        if (e.source === 'quote') return true;
+        return parseAmount(e.value) === s.valuePerUnitAud && e.priceDate === s.priceDate && e.source === s.valuationSource;
       });
       if (done.length === 0) return p;
       const next = { ...p };
@@ -64,6 +71,15 @@ export function TransitionCard({ adapter, holdings, asOf, onSaved }: Props) {
       return next;
     });
 
+  /** Drop an unsaved fetched quote (a typed price stays). */
+  const dropQuote = (assetId: string) =>
+    setPending((p) => {
+      if (p[assetId]?.source !== 'quote') return p;
+      const next = { ...p };
+      delete next[assetId];
+      return next;
+    });
+
   const fetchCloses = async () => {
     setBusy(true);
     setError(null);
@@ -75,6 +91,12 @@ export function TransitionCard({ adapter, holdings, asOf, onSaved }: Props) {
       // the earlier unsaved quote, so it can't be saved as if it were still current.
       try {
         const close = transitionClose(await adapter.quoteHistory(h.assetId));
+        // A value saved while the lookup waited (another device, or a Save) wins, over this
+        // result and over any earlier unsaved quote.
+        if (latest.current.find((x) => x.assetId === h.assetId)?.snapshot) {
+          dropQuote(h.assetId);
+          continue;
+        }
         if (close) {
           setPending((p) => ({ ...p, [h.assetId]: { value: String(close.close), priceDate: close.date, source: 'quote' } }));
           setNote(h.assetId, undefined);
@@ -84,12 +106,7 @@ export function TransitionCard({ adapter, holdings, asOf, onSaved }: Props) {
       } catch (e) {
         setNote(h.assetId, `Couldn't read Wealthfolio's prices for this holding (${e instanceof Error ? e.message : String(e)}): enter the close yourself.`);
       }
-      setPending((p) => {
-        if (p[h.assetId]?.source !== 'quote') return p;
-        const next = { ...p };
-        delete next[h.assetId];
-        return next;
-      });
+      dropQuote(h.assetId);
     }
     setBusy(false);
   };

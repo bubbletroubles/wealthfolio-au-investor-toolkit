@@ -805,4 +805,53 @@ describe('saved opening parcels can be reopened from Parcels', () => {
     expect(((await screen.findByLabelText('Bought on')) as HTMLInputElement).value).toBe('2020-05-04');
     expect((screen.getByLabelText('Cost base (AUD)') as HTMLInputElement).value).toBe('1000');
   });
+
+  it('a saved set whose transfer changed in Wealthfolio shows Needs review, not its saved status', async () => {
+    const transfer = activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 120, id: 'tin' });
+    await renderWith([transfer], async (store) => {
+      await store.save(
+        {
+          kind: 'opening_parcel',
+          activityId: 'tin',
+          fingerprint: activityFingerprint({ ...transfer, quantity: 100 }),
+          parcelId: 'op_tin_1',
+          acquired: '2020-05-04',
+          units: 100,
+          costBaseAud: 1000,
+          status: 'confirmed',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+        2026,
+      );
+    });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    const row = (await screen.findByRole('button', { name: 'Edit' })).closest('tr')!;
+    expect(row.textContent).toContain('Needs review');
+    expect(row.textContent).not.toContain('Confirmed');
+  });
+
+  it('opening parcels whose units are all sold can still be edited (the sale uses their dates and cost bases)', async () => {
+    const transfer = activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' });
+    const sale = activity({ type: 'SELL', date: '2025-10-01', quantity: 100, unitPrice: 12, amount: 1200, id: 's1' });
+    await renderWith([transfer, sale], async (store) => {
+      await store.save(
+        {
+          kind: 'opening_parcel',
+          activityId: 'tin',
+          fingerprint: activityFingerprint(transfer),
+          parcelId: 'op_tin_1',
+          acquired: '2020-05-04',
+          units: 100,
+          costBaseAud: 1000,
+          status: 'estimated',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+        2026,
+      );
+    });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    expect(await screen.findByText('No open parcels.')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(((await screen.findByLabelText('Bought on')) as HTMLInputElement).value).toBe('2020-05-04');
+  });
 });

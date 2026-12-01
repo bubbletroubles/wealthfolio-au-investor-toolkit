@@ -2,6 +2,7 @@
 // removes units consumes parcels (design spec, "CGT parcels").
 import { addDays, daysBetween, parseIsoDate, POST_2027_START } from './dates';
 import { discountTest, requiresPost2027Rules } from './discount';
+import { fingerprintMatches } from './fingerprint';
 import { isZeroAmount, isZeroUnits } from './money';
 import { worstStatus } from './status';
 import type {
@@ -258,6 +259,22 @@ export function pairTransfers(activities: TaxActivity[]): Map<string, TransferPa
   return pairs;
 }
 
+/**
+ * The status of a transfer in's saved opening parcels, as the parcels see them
+ * (openingParcelsFor): Needs review when the transfer changed since they were saved
+ * (CLAUDE.md, fingerprints), when they don't add up to the units transferred, or when
+ * the transfer is now paired with a transfer out, so they aren't used at all.
+ */
+export function openingSetStatus(transfer: TaxActivity, parcels: OpeningParcel[], activities: TaxActivity[]): Status {
+  const units = Math.abs(transfer.quantity ?? 0);
+  const total = parcels.reduce((t, p) => t + p.units, 0);
+  const review =
+    parcels.some((p) => !fingerprintMatches(transfer, p.fingerprint)) ||
+    !isZeroUnits(total - units) ||
+    pairTransfers(activities.filter((a) => a.assetId === transfer.assetId)).has(transfer.id);
+  return worstStatus(...parcels.map((p) => p.status), review ? 'needs_review' : undefined);
+}
+
 export function buildParcels(input: ParcelInput): ParcelResult {
   const { activities } = input;
   const selections = new Map((input.parcelSelections ?? []).map((s) => [s.activityId, s]));
@@ -384,7 +401,9 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       holdingActs.some((x) => {
         const step = stepOf(x);
         const d = sortKey(x);
-        return step !== 'cost' && step !== 'split' && d >= addDays(recordDate, -EX_DATE_WINDOW_DAYS) && d <= recordDate;
+        // A split counts: units at each record date are counted as they stood then, so a
+        // split on the wrong side of the ex-date changes the share.
+        return step !== 'cost' && d >= addDays(recordDate, -EX_DATE_WINDOW_DAYS) && d <= recordDate;
       });
     const exDates = w.recordDates?.map((r) =>
       r.exDate ? { date: r.exDate, certain: true } : { date: exDateForRecordDate(r.recordDate).date, certain: !changedNear(r.recordDate) },

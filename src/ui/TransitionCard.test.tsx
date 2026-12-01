@@ -117,6 +117,31 @@ describe('the card shows what is saved unless you have something unsaved', () =>
     expect(input().value).toBe('100');
   });
 
+  it('a value saved while a lookup waited wins over the lookup’s result', async () => {
+    let finish: (q: { date: string; close: number; currency: string }[]) => void = () => undefined;
+    const adapter = adapterWith(() => new Promise((resolve) => (finish = resolve)));
+    const { rerender } = render(<TransitionCard adapter={adapter} holdings={[holding]} asOf="2027-07-05" onSaved={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Fill in closing prices from Wealthfolio' }));
+    rerender(<TransitionCard adapter={adapter} holdings={[{ ...holding, snapshot: snap(120) }]} asOf="2027-07-05" onSaved={() => undefined} />);
+    finish([{ date: '2027-06-30', close: 100, currency: 'AUD' }]);
+    await waitFor(() => expect(input().disabled).toBe(false));
+    expect(input().value).toBe('120');
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
+  });
+
+  it('an unsaved fetched quote gives way to a value saved elsewhere, so Save can’t overwrite it', async () => {
+    const adapter = adapterWith(async () => [{ date: '2027-06-30', close: 100, currency: 'AUD' }]);
+    const { rerender } = render(<TransitionCard adapter={adapter} holdings={[holding]} asOf="2027-07-05" onSaved={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Fill in closing prices from Wealthfolio' }));
+    await waitFor(() => expect(input().value).toBe('100'));
+    rerender(<TransitionCard adapter={adapter} holdings={[{ ...holding, snapshot: snap(105) }]} asOf="2027-07-05" onSaved={() => undefined} />);
+    await waitFor(() => expect(input().value).toBe('105'));
+    fireEvent.click(screen.getByRole('button', { name: 'Fill in closing prices from Wealthfolio' }));
+    await waitFor(() => expect(input().disabled).toBe(false));
+    expect(input().value).toBe('105');
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
+  });
+
   it('a price typed in over a fetched one is dated 30 June 2027 and saved as manual', async () => {
     const adapter = adapterWith(async () => [{ date: '2027-06-29', close: 99, currency: 'AUD' }]);
     render(<TransitionCard adapter={adapter} holdings={[holding]} asOf="2027-07-05" onSaved={() => undefined} />);
