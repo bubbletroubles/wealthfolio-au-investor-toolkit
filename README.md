@@ -1,4 +1,4 @@
-# Australian Tax Tracker for Wealthfolio
+# Australian Investor Toolkit for Wealthfolio
 
 A [Wealthfolio](https://wealthfolio.app) add-on that turns the transactions already in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, ETF and managed fund annual tax statements (AMMA), and myTax label totals for each financial year (1 July - 30 June).
 
@@ -8,7 +8,7 @@ A [Wealthfolio](https://wealthfolio.app) add-on that turns the transactions alre
 
 You need Wealthfolio 3.13 or later (desktop app or self-hosted).
 
-1. Download the latest `au-tax-tracker-wealthfolio-<version>.zip` from [Releases](https://github.com/bubbletroubles/wealthfolio-au-tax-tracker/releases). Don't unzip it.
+1. Download the latest `au-investor-toolkit-wealthfolio-<version>.zip` from [Releases](https://github.com/bubbletroubles/wealthfolio-au-investor-toolkit/releases). Don't unzip it.
 2. In Wealthfolio, open **Settings → Add-ons** and choose **Install from file**.
 3. Pick the zip. Wealthfolio shows the permissions the add-on asks for. Approve them:
    - **Accounts** and **Activities (read)**: to work out your tax figures from your transactions
@@ -17,7 +17,7 @@ You need Wealthfolio 3.13 or later (desktop app or self-hosted).
    - **Files**: to save a backup of your tax details, and CSV reports for your tax agent
    - **Quotes**: to read each holding's 30 June 2027 closing price, which the CGT rules from 1 July 2027 use
    - **Events**: to recalculate when your portfolio changes
-4. **AU Tax** appears in the sidebar. Open it, read and accept the disclaimer, and you'll see your figures.
+4. **AU Investor** appears in the sidebar. Open it, read and accept the disclaimer, and you'll see your figures.
 
 ## First steps
 
@@ -37,7 +37,7 @@ Everything you enter is saved in Wealthfolio's own database. It syncs with Wealt
 
 ## Update
 
-Download the newer zip from [Releases](https://github.com/bubbletroubles/wealthfolio-au-tax-tracker/releases) and install it the same way (**Settings → Add-ons → Install from file**). It replaces the old version and keeps what you entered. Don't uninstall first: that deletes your saved details.
+Download the newer zip from [Releases](https://github.com/bubbletroubles/wealthfolio-au-investor-toolkit/releases) and install it the same way (**Settings → Add-ons → Install from file**). It replaces the old version and keeps what you entered. Don't uninstall first: that deletes your saved details.
 
 ## What it does
 

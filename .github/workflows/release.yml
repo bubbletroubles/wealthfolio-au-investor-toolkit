@@ -45,6 +45,6 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           PRERELEASE=""
           case "$VERSION" in 0.*|*-*) PRERELEASE="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" "dist/au-tax-tracker-wealthfolio-$VERSION.zip" \
-            --title "Australian Tax Tracker $VERSION" \
+          gh release create "$GITHUB_REF_NAME" "dist/au-investor-toolkit-wealthfolio-$VERSION.zip" \
+            --title "Australian Investor Toolkit $VERSION" \
             --generate-notes $PRERELEASE

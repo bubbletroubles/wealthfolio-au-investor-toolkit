@@ -1,10 +1,12 @@
-# Australian Tax Tracker for Wealthfolio — Design Spec
+# Australian Investor Toolkit for Wealthfolio — Design Spec
 
 _Last updated 30 November 2026 · Status: Phase 1 built (see Phasing); not yet checked against a real year_
 
 ## Overview
 
-Australian Tax Tracker is a Wealthfolio add-on that turns the transactions already in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, trust distribution components, and figures by tax return label for each financial year (1 Jul - 30 Jun).
+Australian Investor Toolkit is a Wealthfolio add-on for Australian investors. Built so far, it turns the transactions already in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, trust distribution components, and figures by tax return label for each financial year (1 Jul - 30 Jun).
+
+Planned beyond tax (not built; each to be specified here before it is built): franking yield; more reports (parcel holdings, the order parcels were sold in, a CGT report); CGT analysis and what-if scenarios (see "Future: parcel management"); calculators; and super tracking. The name changed from Australian Tax Tracker to reflect that scope (December 2026, before any public release).
 
 **Principles**
 
@@ -109,7 +111,7 @@ flowchart LR
     Q[Price history]
     E[Portfolio events]
   end
-  subgraph addon["Australian Tax Tracker add-on (sandboxed)"]
+  subgraph addon["Australian Investor Toolkit add-on (sandboxed)"]
     D["Data adapter<br/>only code using the SDK<br/>keeps POSTED rows"]
     S["Annotation store<br/>ctx.api.storage<br/>franking, AMMA, parcel choices, settings"]
     T["Tax engine<br/>pure TypeScript, no SDK<br/>parcels, gains, franking, 2027 rules"]
@@ -146,15 +148,15 @@ These are the permissions the code calls today, matching `manifest.json`. Declar
 
 ```json
 {
-  "id": "au-tax",
-  "name": "Australian Tax Tracker",
+  "id": "au-investor-toolkit",
+  "name": "Australian Investor Toolkit",
   "version": "0.2.0",
   "main": "dist/addon.js",
   "sdkVersion": "3.13.1",
   "minWealthfolioVersion": "3.13.0",
   "contributes": {
-    "routes": [{ "id": "au-tax" }],
-    "links": { "sidebar": [{ "id": "au-tax", "route": "au-tax", "label": "AU Tax", "icon": "receipt", "order": 100 }] }
+    "routes": [{ "id": "au-investor-toolkit" }],
+    "links": { "sidebar": [{ "id": "au-investor-toolkit", "route": "au-investor-toolkit", "label": "AU Investor", "icon": "receipt", "order": 100 }] }
   },
   "hostDependencies": { "@wealthfolio/addon-sdk": "^3.13.1", "@wealthfolio/ui": "^3.13.1", "lucide-react": "^1.70.0", "...": "..." },
   "permissions": [
@@ -325,7 +327,7 @@ A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it.
 - **Orphaned:** the activity id no longer exists → listed in the inbox to delete or keep.
 - **Backup reminder:** once anything is saved, the Summary shows a reminder when no backup has been exported, or the last export was more than 30 days ago. The export date is kept in `au:v1:lastbackup`, which is not itself in backups.
 - **Migrations:** `schemaVersion` bump runs a migration on load and writes a backup copy first.
-- **Backup:** Settings → Export saves a single JSON (`{ format: "au-tax-tracker-backup", version: 1, exportedAt, values }`, every `au:v1:*` key) via `files.openSaveDialog`. Restore reads the file with a browser file picker (the SDK has no file-open dialog that returns content), validates it (format, version, only `au:v1:*` keys, every indexed shard present) before writing, writes shards before the index, and deletes keys the backup lacks. A reminder appears after 30 days without a backup (not built yet).
+- **Backup:** Settings → Export saves a single JSON (`{ format: "au-investor-toolkit-backup", version: 1, exportedAt, values }`, every `au:v1:*` key) via `files.openSaveDialog`. Restore reads the file with a browser file picker (the SDK has no file-open dialog that returns content), validates it (format, version, only `au:v1:*` keys, every indexed shard present) before writing, writes shards before the index, and deletes keys the backup lacks. A reminder appears after 30 days without a backup (not built yet).
 
 ## Tax engine
 
@@ -473,7 +475,7 @@ In the year's results:
 **Drafting the cost base change** (permission `activities.create`).
 
 - **When offered:** the Tax statements row and the Needs data item offer "Draft cost base change" while a side is neither posted nor drafted. It is not created on save: the user asks for it.
-- **What is created:** after a confirmation listing what will be added, the add-on creates one `ADJUSTMENT` per side: `NOTIONAL_DISTRIBUTION` for the shortfall, `RETURN_OF_CAPITAL` for the excess, for the statement's account and holding, dated the last day of the statement's year, in the currency of its payments, flagged for review when a draft, with a comment naming the statement and "Created by Australian Tax Tracker" (true whether draft or approved; a record of where the figure came from, not advice).
+- **What is created:** after a confirmation listing what will be added, the add-on creates one `ADJUSTMENT` per side: `NOTIONAL_DISTRIBUTION` for the shortfall, `RETURN_OF_CAPITAL` for the excess, for the statement's account and holding, dated the last day of the statement's year, in the currency of its payments, flagged for review when a draft, with a comment naming the statement and "Created by Australian Investor Toolkit" (true whether draft or approved; a record of where the figure came from, not advice).
 - **Draft or posted:** DRAFT by default, or POSTED when Settings → Adding to Wealthfolio is "straight in" (`Settings.coreActivityStatus`, for people who don't want a second approval step).
 - **Existing drafts:** DRAFT rows are loaded only to spot a draft already made (same matching as posted ones), so the button is not offered twice; the Needs data item then says to approve the draft on Wealthfolio's Activities page, where approving posts it. Drafts never count in any figure.
 - **Not yet:** non-AMIT tax-deferred amounts are not drafted.
@@ -568,7 +570,7 @@ The changes are law: the [Treasury Laws Amendment (Tax Reform No. 1) Act 2026](h
 
 ## UI and screens
 
-One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 builds them as tabs on the one route: Summary, Capital gains, Income, Tax statements, Parcels, Needs data, Reports, Settings, plus a Diagnostics tab.) One toolbar, directly below the tabs, holds every control that decides what a tab shows, broad to narrow: Taxpayer, Year, Account, Holding (see Taxpayers and filters). The year defaults to the latest completed year.
+One sidebar entry, **AU Investor**, opens six pages under `/addons/au-investor-toolkit/`. (v1 builds them as tabs on the one route: Summary, Capital gains, Income, Tax statements, Parcels, Needs data, Reports, Settings, plus a Diagnostics tab.) One toolbar, directly below the tabs, holds every control that decides what a tab shows, broad to narrow: Taxpayer, Year, Account, Holding (see Taxpayers and filters). The year defaults to the latest completed year.
 
 ### Taxpayers and filters
 
@@ -626,8 +628,8 @@ One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 buil
 
 **Disclaimer placement:** first-run acknowledgement dialog, a one-line banner on every report page, footer on every export, full text in Settings.
 
-- **Banner:** reads "Not tax or financial advice. Check every figure against your statements and a registered tax agent before you lodge. · Full notice". "Full notice" opens the notice in a dialog, word for word as in the first-run dialog (same title and text), ending "You accepted this on 29 Nov 2026 (notice v4)." with the date and text version from the acceptance record.
-- **The text (version 4) says:**
+- **Banner:** reads "Not tax or financial advice. Check every figure against your statements and a registered tax agent before you lodge. · Full notice". "Full notice" opens the notice in a dialog, word for word as in the first-run dialog (same title and text), ending "You accepted this on 29 Nov 2026 (notice v5)." with the date and text version from the acceptance record.
+- **The text (version 5) says:**
   - general information only from a free tool;
   - the authors are not registered tax agents (TPB) and hold no AFS licence;
   - not tax or financial product advice;
@@ -638,7 +640,7 @@ One sidebar entry, **AU Tax**, opens six pages under `/addons/au-tax/`. (v1 buil
   - what each status means;
   - the user is legally responsible for their return, should check every figure and get advice from a registered tax agent (registration checkable at tpb.gov.au);
   - provided as is without warranty, liability excluded to the extent the law allows.
-- **Acceptance:** once per text version (`DISCLAIMER_VERSION`, 4 since the rename to Australian Tax Tracker), recorded with its date and shown in Settings; there is no periodic re-prompt, because the banner and export footer keep the reminder in view.
+- **Acceptance:** once per text version (`DISCLAIMER_VERSION`, 5 since the rename to Australian Investor Toolkit), recorded with its date and shown in Settings; there is no periodic re-prompt, because the banner and export footer keep the reminder in view.
 
 **Look:** built with `@wealthfolio/ui` components and the host theme, so it matches Wealthfolio. Charts use host-provided recharts.
 
@@ -760,7 +762,7 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 | AMMA cost base adjustments | After an AMMA is saved, **Draft cost base change** (asked for by the user, not done on save) creates DRAFT ADJUSTMENT activities in Wealthfolio: for an AMIT, `RETURN_OF_CAPITAL` for the AMIT excess and `NOTIONAL_DISTRIBUTION` for the AMIT shortfall (tax-deferred amounts are already in these); for a non-AMIT, `RETURN_OF_CAPITAL` for tax-deferred amounts and returns of capital. An existing matching adjustment in core is linked instead of duplicated. The user reviews and posts the drafts. Needs `activities.create` |
 | Parcel matching | FIFO per account, with per-sale parcel selection within that account |
 | AMMA entry | Manual form laid out like the statement; PDF import later if needed |
-| Name and repo | Australian Tax Tracker; repo `au-tax-tracker-wealthfolio`; MIT licence |
+| Name and repo | Australian Investor Toolkit (formerly Australian Tax Tracker); repo `wealthfolio-au-investor-toolkit`; MIT licence |
 | Stale annotations | Still applied, but the figures they feed become Needs review until saved again; checked by fingerprint on every load |
 | Holding type in the dividend editor | Setting it there saves the holding's AssetDefaults, so it applies to every payment from that holding |
 | First run | Figures stay hidden until the disclaimer is accepted; then Settings opens if none are saved |

@@ -1,6 +1,6 @@
 {
-  "id": "au-tax",
-  "name": "Australian Tax Tracker",
+  "id": "au-investor-toolkit",
+  "name": "Australian Investor Toolkit",
   "version": "0.2.0",
   "description": "Australian tax figures from your Wealthfolio transactions: CGT parcels and gains, franking credits and estimated tax return label totals per financial year. A calculation aid, not tax or financial advice. Check every figure before you lodge.",
   "author": "bubbletroubles",
@@ -9,13 +9,13 @@
   "minWealthfolioVersion": "3.13.0",
   "enabled": true,
   "contributes": {
-    "routes": [{ "id": "au-tax" }],
+    "routes": [{ "id": "au-investor-toolkit" }],
     "links": {
       "sidebar": [
         {
-          "id": "au-tax",
-          "route": "au-tax",
-          "label": "AU Tax",
+          "id": "au-investor-toolkit",
+          "route": "au-investor-toolkit",
+          "label": "AU Investor",
           "icon": "receipt",
           "order": 100
         }

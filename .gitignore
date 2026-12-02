@@ -30,6 +30,7 @@ private/
 *.xls
 backups/
 au-tax-backup-*.json
+au-investor-toolkit-backup-*.json
 
 # Claude Code local settings
 .claude/settings.local.json

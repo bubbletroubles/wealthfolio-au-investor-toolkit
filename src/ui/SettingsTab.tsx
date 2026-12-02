@@ -554,7 +554,7 @@ function BackupCard({ adapter, onSaved }: Props) {
     setMessage(null);
     try {
       const backup = await adapter.store.exportBackup();
-      const saved = await adapter.saveFile(JSON.stringify(backup, null, 2), `au-tax-backup-${backup.exportedAt.slice(0, 10)}.json`);
+      const saved = await adapter.saveFile(JSON.stringify(backup, null, 2), `au-investor-toolkit-backup-${backup.exportedAt.slice(0, 10)}.json`);
       if (!saved) return; // cancelled: no backup was made, so keep the reminder
       await adapter.store.saveLastBackup(backup.exportedAt);
       onSaved();
