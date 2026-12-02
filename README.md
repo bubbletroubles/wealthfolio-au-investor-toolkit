@@ -8,7 +8,7 @@ A [Wealthfolio](https://wealthfolio.app) add-on that turns the transactions alre
 
 You need Wealthfolio 3.13 or later (desktop app or self-hosted).
 
-1. Download the latest `au-investor-toolkit-wealthfolio-<version>.zip` from [Releases](https://github.com/bubbletroubles/wealthfolio-au-tax-tracker/releases). Don't unzip it.
+1. Download the latest `au-investor-toolkit-wealthfolio-<version>.zip` from [Releases](https://github.com/bubbletroubles/wealthfolio-au-investor-toolkit/releases). Don't unzip it.
 2. In Wealthfolio, open **Settings → Add-ons** and choose **Install from file**.
 3. Pick the zip. Wealthfolio shows the permissions the add-on asks for. Approve them:
    - **Accounts** and **Activities (read)**: to work out your tax figures from your transactions
@@ -37,7 +37,7 @@ Everything you enter is saved in Wealthfolio's own database. It syncs with Wealt
 
 ## Update
 
-Download the newer zip from [Releases](https://github.com/bubbletroubles/wealthfolio-au-tax-tracker/releases) and install it the same way (**Settings → Add-ons → Install from file**). It replaces the old version and keeps what you entered. Don't uninstall first: that deletes your saved details.
+Download the newer zip from [Releases](https://github.com/bubbletroubles/wealthfolio-au-investor-toolkit/releases) and install it the same way (**Settings → Add-ons → Install from file**). It replaces the old version and keeps what you entered. Don't uninstall first: that deletes your saved details.
 
 ## What it does
 
