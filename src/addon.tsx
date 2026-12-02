@@ -20,8 +20,8 @@ const enable: AddonEnableFunction = (ctx) => {
 
   // Route id must match contributes.routes[].id in manifest.json.
   ctx.router.add({
-    id: 'au-tax',
-    path: '/addons/au-tax',
+    id: 'au-investor-toolkit',
+    path: '/addons/au-investor-toolkit',
     component: AddonRoute,
   });
 

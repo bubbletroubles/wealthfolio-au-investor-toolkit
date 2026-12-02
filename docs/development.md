@@ -13,7 +13,7 @@ pnpm type-check
 pnpm build         # dist/addon.js
 pnpm dev:server    # hot-reload server for Wealthfolio's add-on developer mode
 pnpm dev:host      # Windows: start the add-on server, Wealthfolio frontend and dev app (see below)
-pnpm bundle        # clean, build and zip → dist/au-tax-tracker-wealthfolio-<version>.zip
+pnpm bundle        # clean, build and zip → dist/au-investor-toolkit-wealthfolio-<version>.zip
 ```
 
 ## Running it in Wealthfolio while you work
@@ -27,11 +27,11 @@ Add-on hot reload needs Wealthfolio built from source in dev mode, not the relea
    - the debug Wealthfolio app
 
    It reuses the debug build, so Rust isn't recompiled. The Wealthfolio checkout path comes from `-WealthfolioDir`, else `WEALTHFOLIO_DIR`, else `D:/wealthfolio`.
-3. Code changes rebuild automatically; press Ctrl+R in the app to reload. If AU Tax isn't in the sidebar at all, the frontend on port 1420 was started without add-on developer mode: close its window and run `pnpm dev:host` again. A change to `manifest.json` (permissions, name) needs the app restarted, because Wealthfolio reads it at start-up.
+3. Code changes rebuild automatically; press Ctrl+R in the app to reload. If AU Investor isn't in the sidebar at all, the frontend on port 1420 was started without add-on developer mode: close its window and run `pnpm dev:host` again. A change to `manifest.json` (permissions, name) needs the app restarted, because Wealthfolio reads it at start-up.
 
 The dev app keeps its data in a separate profile (`com.teymz.wealthfolio.dev`), so your real data isn't touched. Keep that profile signed out of Wealthfolio Connect, or test data could sync to your real devices.
 
-To try a packaged build instead, run `pnpm bundle` and install `dist/au-tax-tracker-wealthfolio-<version>.zip` through **Settings → Add-ons → Install from file**.
+To try a packaged build instead, run `pnpm bundle` and install `dist/au-investor-toolkit-wealthfolio-<version>.zip` through **Settings → Add-ons → Install from file**.
 
 ## Layout
 

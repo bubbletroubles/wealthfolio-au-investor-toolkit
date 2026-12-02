@@ -145,7 +145,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   return (
     <Page>
       <PageHeader
-        heading="AU Tax"
+        heading="AU Investor"
         text="Australian tax figures from your Wealthfolio transactions"
       />
       <PageContent>

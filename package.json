@@ -1,5 +1,5 @@
 {
-  "name": "au-tax-tracker-wealthfolio",
+  "name": "au-investor-toolkit-wealthfolio",
   "version": "0.2.0",
   "description": "Australian tax records (CGT parcels, franking, AMMA, myTax labels) from Wealthfolio transactions",
   "type": "module",

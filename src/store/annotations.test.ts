@@ -81,9 +81,9 @@ describe('backup and restore (design spec, "Integrity": Settings → Export / Im
   it('rejects a file that is not a backup, or has foreign keys, before writing anything', async () => {
     const { kv, store } = await seed();
     const snapshot = new Map(kv.data);
-    await expect(store.importBackup('{"hello":1}')).rejects.toThrow('Not an Australian Tax Tracker backup');
+    await expect(store.importBackup('{"hello":1}')).rejects.toThrow('Not an Australian Investor Toolkit backup');
     await expect(
-      store.importBackup(JSON.stringify({ format: 'au-tax-tracker-backup', version: 1, exportedAt: '', values: { other: 1 } })),
+      store.importBackup(JSON.stringify({ format: 'au-investor-toolkit-backup', version: 1, exportedAt: '', values: { other: 1 } })),
     ).rejects.toThrow('does not own');
     await expect(store.importBackup('not json')).rejects.toThrow('not valid JSON');
     expect(kv.data).toEqual(snapshot);
@@ -192,7 +192,7 @@ describe('storage survives a stale or broken index and failed writes', () => {
   });
 
   it('a backup with a damaged index or defaults is refused before anything is overwritten', () => {
-    const file = (values: Record<string, unknown>) => JSON.stringify({ format: 'au-tax-tracker-backup', version: 1, values });
+    const file = (values: Record<string, unknown>) => JSON.stringify({ format: 'au-investor-toolkit-backup', version: 1, values });
     expect(() => parseBackup(file({ [KEYS.index]: null }))).toThrow(/damaged/);
     expect(() => parseBackup(file({ [KEYS.assetDefaults]: 'x' }))).toThrow(/damaged/);
     expect(() => parseBackup(file({ [KEYS.index]: { version: 1 } }))).toThrow(/damaged/);
@@ -223,7 +223,7 @@ describe('storage survives a stale or broken index and failed writes', () => {
 });
 
 describe('backup validation and shard discovery', () => {
-  const file = (values: Record<string, unknown>) => JSON.stringify({ format: 'au-tax-tracker-backup', version: 1, values });
+  const file = (values: Record<string, unknown>) => JSON.stringify({ format: 'au-investor-toolkit-backup', version: 1, values });
 
   it('a backup with a damaged record is refused before anything is overwritten', () => {
     expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'dividend:x': null } }))).toThrow(/damaged record/);
@@ -243,7 +243,7 @@ describe('backup validation and shard discovery', () => {
 describe('shard keys', () => {
   it('a backup whose index lists another key as saved details is refused', () => {
     const file = JSON.stringify({
-      format: 'au-tax-tracker-backup',
+      format: 'au-investor-toolkit-backup',
       version: 1,
       values: { [KEYS.settings]: { taxpayers: [], accounts: [], carriedLosses: [] }, [KEYS.index]: { version: 1, shards: [{ key: KEYS.settings, fy: 2026, bytes: 1 }] } },
     });
@@ -260,7 +260,7 @@ describe('shard keys', () => {
 });
 
 describe('backup validation of nested fields', () => {
-  const file = (values: Record<string, unknown>) => JSON.stringify({ format: 'au-tax-tracker-backup', version: 1, values });
+  const file = (values: Record<string, unknown>) => JSON.stringify({ format: 'au-investor-toolkit-backup', version: 1, values });
   const goodSettings = { taxpayers: [{ id: 'me', name: 'Me', entity: 'individual' }], accounts: [{ accountId: 'a', taxpayerId: 'me', ownershipPct: 100 }], carriedLosses: [] };
 
   it('rejects settings lists holding something other than records', () => {

@@ -81,6 +81,6 @@ export class DataAdapter {
   }
 
   log(message: string): void {
-    this.ctx.api.logger.info(`[au-tax] ${message}`);
+    this.ctx.api.logger.info(`[au-investor-toolkit] ${message}`);
   }
 }
