@@ -1,8 +1,29 @@
 import { Button, Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@wealthfolio/ui';
 import type { ReactNode } from 'react';
-import { discountEligibleFrom, fyLabel, SUBTYPE_DRIP, SUBTYPE_RETURN_OF_CAPITAL, worstStatus, type Issue, type Parcel, type Status, type TaxActivity } from '../engine';
+import { discountEligibleFrom, fyLabel, requiresPost2027Rules, SUBTYPE_DRIP, SUBTYPE_NOTIONAL_DISTRIBUTION, SUBTYPE_RETURN_OF_CAPITAL, worstStatus, type Issue, type Parcel, type Status, type TaxActivity } from '../engine';
 import { formatUnits, Money, StatusChip } from './bits';
 import type { StatementTarget } from './StatementsTab';
+
+/**
+ * Whether a sale of the parcel today gets the CGT discount: the 12-month test (s 115-25(1)),
+ * and none from 1 July 2027, when sales fall under the new rules (indexation, s 110-36(1A),
+ * and the 30 June 2027 value), which aren't applied yet (design spec, Phasing). A parcel that
+ * reaches 12 months only from that day never gets it under the current rules.
+ */
+export function discountToday(acquired: string, today: string): { short: string; sentence: string } {
+  const from = discountEligibleFrom(acquired);
+  if (requiresPost2027Rules(today) || requiresPost2027Rules(from)) {
+    return {
+      short: 'New rules from 1 July 2027',
+      sentence: requiresPost2027Rules(today)
+        ? 'Sales from 1 July 2027 fall under the new CGT rules (indexation instead of the discount), which aren’t applied yet.'
+        : `It reaches 12 months on ${from}, after the CGT discount ends: sales from 1 July 2027 fall under the new rules (indexation instead), which aren’t applied yet.`,
+    };
+  }
+  return from <= today
+    ? { short: 'Eligible', sentence: 'Eligible for the CGT discount if sold now.' }
+    : { short: `From ${from}`, sentence: `Eligible for the CGT discount from ${from}.` };
+}
 
 /** What a cost base change is, for the Parcels column header and this sheet. */
 export const COST_BASE_CHANGES_HELP =
@@ -48,7 +69,6 @@ export function ParcelDetailSheet({
   const opening = source?.type === 'TRANSFER_IN' && parcel.id.split('@')[0] !== `p_${parcel.sourceActivityId}`;
   const noHistory = source?.type === 'TRANSFER_IN' && !opening;
   const adjusted = parcel.adjustments.reduce((t, a) => t + a.amountAud, 0);
-  const eligibleFrom = discountEligibleFrom(parcel.acquired);
   const purchaseReasons = reasonsFor([parcel.sourceActivityId, ...parcel.via]);
   const transfers: { out?: TaxActivity; in?: TaxActivity }[] = [];
   for (let i = 0; i < parcel.via.length; i += 2) transfers.push({ out: activities.get(parcel.via[i]!), in: activities.get(parcel.via[i + 1]!) });
@@ -70,7 +90,7 @@ export function ParcelDetailSheet({
           </SheetTitle>
           <SheetDescription>
             {formatUnits(parcel.units)} units held in {accountName(parcel.accountId)}, cost base <Money value={parcel.costBase} />.{' '}
-            {eligibleFrom <= today ? 'Eligible for the CGT discount if sold now.' : `Eligible for the CGT discount from ${eligibleFrom}.`}
+            {discountToday(parcel.acquired, today).sentence}
           </SheetDescription>
         </SheetHeader>
 
@@ -118,8 +138,11 @@ export function ParcelDetailSheet({
             {parcel.adjustments.map((adj, i) => {
               const a = activities.get(adj.activityId);
               const statement = statementFor(adj.activityId);
+              // From the activity where known: a decrease that found the cost base already at
+              // nil is recorded as -0, which is not an increase.
+              const increase = a ? a.subtype === SUBTYPE_NOTIONAL_DISTRIBUTION : adj.amountAud > 0;
               const kind =
-                adj.amountAud >= 0
+                increase
                   ? 'AMIT cost base increase'
                   : statement
                     ? 'AMIT cost base decrease'
@@ -127,11 +150,12 @@ export function ParcelDetailSheet({
                       ? 'Return of capital'
                       : 'Return of capital or AMIT cost base decrease';
               return (
-                <Step key={`${adj.activityId}-${i}`} title={`${adj.date}: ${adj.amountAud >= 0 ? 'raised by' : 'lowered by'}`} amount={Math.abs(adj.amountAud)} status={adj.status}>
+                <Step key={`${adj.activityId}-${i}`} title={`${adj.date}: ${increase ? 'raised by' : 'lowered by'}`} amount={Math.abs(adj.amountAud)} status={adj.status}>
                   <p className="text-sm">
                     {kind}
                     {a ? `, from the adjustment of ${a.date} for the whole holding in ${accountName(a.accountId)}, shared across its parcels.` : '.'}
                     {statement && ` It matches the ${fyLabel(statement.fy)} annual tax statement.`}
+                    {!increase && adj.amountAud === 0 && ' The cost base was already nil, so all of it was a capital gain (CGT event E10, s 104-107E).'}
                   </p>
                   <Reasons
                     reasons={reasonsFor([adj.activityId])}

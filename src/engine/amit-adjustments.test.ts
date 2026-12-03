@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
-import { exDateForRecordDate } from './parcels';
+import { exDateForRecordDate, previewSale } from './parcels';
 import { defaultSettings, setMatchingDefault } from './settings';
 import { amitDraftsNeeded, amitPosted, checkStatement } from './statements';
 import { act, buy, divAnn, sell } from './test-helpers';
@@ -470,6 +470,87 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
     const e10 = lines.find((d) => d.kind === 'capital_return_excess' && d.notes.some((n) => n.includes('units sold')))!;
     expect(e10.matching).toBe('LIFO');
     expect(lines.find((d) => d.kind === 'sale')!.matching).toBe('LIFO');
+  });
+
+  it('a gain-based method ranks parcels with the AMIT share applied just before the sale (s 104-107A(4))', () => {
+    // A ($10) held on the record date takes all of a $30 shortfall still pending at the sale;
+    // B ($20) was bought after it. Sold at $50 on minimise gain: A's gain is $10 at the sale, B's $30.
+    const p25 = [act({ type: 'DIVIDEND', date: '2025-01-16', amount: 5 })];
+    const r = computeTax({
+      activities: [
+        buy('2024-07-01', 1, 10, { id: 'A' }),
+        ...p25,
+        buy('2025-02-01', 1, 20, { id: 'B' }),
+        sell('2025-07-20', 1, 50),
+        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2025-10-01', amount: 30 }),
+      ],
+      annotations: [amma(p25, { fy: 2025, amit: { shortfall: 30 } }), divAnn(p25[0]!.id, { recordDate: '2025-01-02' })],
+      assetDefaults: [etf],
+      settings: setMatchingDefault(defaultSettings(['acc1']), 'default', 'minimise_gain', '2000-01-01'),
+    });
+    const line = r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'sale')!;
+    expect(line.parcelId).toBe('p_A');
+    expect(line.gainOrLoss).toBeCloseTo(10, 6);
+    // The sale's pool shows the cost base the sale uses, so the parcel picker ranks the same way.
+    const pool = Object.values(r.salePools)[0]!;
+    expect(pool.parcels.find((p) => p.id === 'p_A')!.costBase).toBeCloseTo(40, 6);
+  });
+
+  it('ranking counts an E10 gain at its own date: the cost base stops at nil and the excess is discounted on its own test (s 104-107E)', () => {
+    // A: 10 units at $1, bought 2024-08-01, takes all of a $100 excess still pending at the sale:
+    // $9 a unit E10 at 30 June 2025, when A is under 12 months, so not discounted. B: 10 at $0.50,
+    // bought after the record date. Sold at $12 on 20 August 2025 (A eligible, B not), Minimise CGT.
+    // A: $12 discounted to $6, plus $9 E10 = $15 a unit. B: $11.50. So B. (Treating A's whole $21
+    // as discounted at the sale would give $10.50 and pick A.)
+    const p25 = [act({ type: 'DIVIDEND', date: '2025-01-16', amount: 5 })];
+    const r = computeTax({
+      activities: [
+        buy('2024-08-01', 10, 1, { id: 'A' }),
+        ...p25,
+        buy('2025-02-01', 10, 0.5, { id: 'B' }),
+        sell('2025-08-20', 10, 12),
+        act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2025-10-01', amount: 100 }),
+      ],
+      annotations: [amma(p25, { fy: 2025, amit: { excess: 100 } }), divAnn(p25[0]!.id, { recordDate: '2025-01-02' })],
+      assetDefaults: [etf],
+      settings: setMatchingDefault(defaultSettings(['acc1']), 'default', 'minimise_cgt', '2000-01-01'),
+    });
+    expect(r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'sale')!.parcelId).toBe('p_B');
+    // The picker's pool shows A's cost base at nil, not below it, and its E10 gain apart.
+    const pool = Object.values(r.salePools)[0]!;
+    expect(pool.parcels.find((p) => p.id === 'p_A')!.costBase).toBe(0);
+    expect(pool.excess['p_A']!.perUnit).toBeCloseTo(9, 6);
+    expect(pool.excess['p_A']!.eligiblePerUnit).toBe(0);
+  });
+
+  it('an E10 gain at the end of the fund year names no matching method: no parcels were matched', () => {
+    const pays = [act({ type: 'DIVIDEND', date: '2026-01-16', amount: 5 })];
+    const r = computeTax({
+      activities: [buy('2024-07-01', 10, 1), ...pays, act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2026-08-15', amount: 100 })],
+      annotations: [amma(pays, { amit: { excess: 100 } })],
+      assetDefaults: [etf],
+      settings: setMatchingDefault(defaultSettings(['acc1']), 'default', 'lifo', '2000-01-01'),
+    });
+    const e10 = r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'capital_return_excess')!;
+    expect(e10.matching).toBeNull();
+  });
+
+  it('a sale preview includes the E10 gain its parcels make just before it (s 104-107E)', () => {
+    // $10 parcel with a $100 excess pending, sold for $120: a $90 E10 gain and a $120 sale gain.
+    const p25 = [act({ type: 'DIVIDEND', date: '2025-01-16', amount: 5 })];
+    const r = computeTax({
+      activities: [
+        buy('2024-07-01', 10, 1),
+        ...p25,
+        sell('2025-07-20', 10, 12, { id: 's1' }),
+        act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2025-10-01', amount: 100 }),
+      ],
+      annotations: [amma(p25, { fy: 2025, amit: { excess: 100 } }), divAnn(p25[0]!.id, { recordDate: '2025-01-02' })],
+      assetDefaults: [etf],
+    });
+    const preview = previewSale(r.parcelInput, 's1', null);
+    expect(preview.disposals.map((d) => d.kind).sort()).toEqual(['capital_return_excess', 'sale']);
+    expect(preview.disposals.reduce((t, d) => t + d.gainOrLoss, 0)).toBeCloseTo(210, 6);
   });
 
   it('two years’ shares pending at a sale are applied in turn: an excess first makes an E10 gain, then a shortfall raises the base', () => {

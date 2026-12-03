@@ -1,5 +1,6 @@
 // Default settings and small helpers for editing them (design spec, "Types").
-import { defaultMethodFor } from './matching';
+import { discountPercentage } from './cgt';
+import { defaultMethodFor, keptDiscountRate } from './matching';
 import type { IsoDate, MatchingMethod, Settings, Taxpayer } from './types';
 
 export const DEFAULT_TAXPAYER_ID = 'default';
@@ -54,7 +55,17 @@ export function addTaxpayer(settings: Settings, name: string): { settings: Setti
   return { settings: { ...settings, taxpayers: [...settings.taxpayers, { id, name, entity: 'individual' }] }, id };
 }
 
-export function updateTaxpayer(settings: Settings, id: string, patch: Partial<Omit<Taxpayer, 'id'>>): Settings {
+/**
+ * Change a taxpayer's details. A new entity with a different CGT discount (s 115-100) keeps,
+ * for sales before `today`, the methods and discount their parcels were ranked with
+ * (keepAccountMatching), so Minimise CGT doesn't re-match sales already reported.
+ */
+export function updateTaxpayer(settings: Settings, id: string, patch: Partial<Omit<Taxpayer, 'id'>>, today: IsoDate): Settings {
+  const before = settings.taxpayers.find((t) => t.id === id);
+  if (before && patch.entity && discountPercentage(patch.entity) !== discountPercentage(before.entity)) {
+    // An account not listed in Settings belongs to the first taxpayer; only listed ones can be kept.
+    for (const a of settings.accounts) if (a.taxpayerId === id) settings = keepAccountMatching(settings, a.accountId, today);
+  }
   return { ...settings, taxpayers: settings.taxpayers.map((t) => (t.id === id ? { ...t, ...patch } : t)) };
 }
 
@@ -115,6 +126,7 @@ export function setMatchingDefault(settings: Settings, taxpayerId: string, metho
  */
 export function keepAccountMatching(settings: Settings, accountId: string, today: IsoDate): Settings {
   const taxpayerId = settings.accounts.find((a) => a.accountId === accountId)?.taxpayerId ?? settings.taxpayers[0]?.id;
+  const entity = settings.taxpayers.find((t) => t.id === taxpayerId)?.entity ?? 'individual';
   // Every day the method can change on: the old taxpayer's changes, and earlier kept ranges.
   const points = new Set<IsoDate>([FIRST_DAY]);
   for (const m of settings.matchingDefaults ?? []) if (m.taxpayerId === taxpayerId) points.add(m.from);
@@ -124,9 +136,11 @@ export function keepAccountMatching(settings: Settings, accountId: string, today
   days.forEach((from, i) => {
     const until = days[i + 1] ?? today;
     const method = defaultMethodFor(settings, accountId, from);
+    // The discount Minimise CGT ranked with: kept from an earlier move, else the taxpayer's now.
+    const discountRate = keptDiscountRate(settings, accountId, from) ?? discountPercentage(entity);
     const last = kept[kept.length - 1];
-    if (last && last.method === method && last.until === from) last.until = until;
-    else kept.push({ accountId, method, from, until });
+    if (last && last.method === method && last.discountRate === discountRate && last.until === from) last.until = until;
+    else kept.push({ accountId, method, from, until, discountRate });
   });
   return { ...settings, accountMatching: [...(settings.accountMatching ?? []).filter((k) => k.accountId !== accountId), ...kept] };
 }

@@ -108,7 +108,7 @@ function validSettings(v: Record<string, unknown>): boolean {
     list(v.carriedLosses, (c) => isStr(c.taxpayerId) && isNum(c.fy) && isNum(c.amountAud)) &&
     list(v.relatedPaymentsDeclaration, (d) => isStr(d.taxpayerId) && isNum(d.fy) && typeof d.noneMade === 'boolean', true) &&
     list(v.matchingDefaults, (m) => isStr(m.taxpayerId) && MATCHING_METHODS.includes(m.method as never) && isDate(m.from), true) &&
-    list(v.accountMatching, (m) => isStr(m.accountId) && MATCHING_METHODS.includes(m.method as never) && isDate(m.from) && isDate(m.until), true)
+    list(v.accountMatching, (m) => isStr(m.accountId) && MATCHING_METHODS.includes(m.method as never) && isDate(m.from) && isDate(m.until) && (m.discountRate === undefined || isNum(m.discountRate)), true)
   );
 }
 

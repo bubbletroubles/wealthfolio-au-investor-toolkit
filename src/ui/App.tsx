@@ -28,7 +28,6 @@ import {
 } from '@wealthfolio/ui';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  discountEligibleFrom,
   fyLabel,
   fyOf,
   includedActivities,
@@ -56,7 +55,7 @@ import { AmitDraftButton } from './AmitDraftButton';
 import { DividendSheet } from './DividendSheet';
 import { FirstRunDialog } from './FirstRunDialog';
 import { OpeningParcelSheet } from './OpeningParcelSheet';
-import { COST_BASE_CHANGES_HELP, ParcelDetailSheet, parcelStatus } from './ParcelDetailSheet';
+import { COST_BASE_CHANGES_HELP, discountToday, ParcelDetailSheet, parcelStatus } from './ParcelDetailSheet';
 import { ParcelPickerSheet } from './ParcelPickerSheet';
 import { isFiltered, matchesFilter, NO_FILTER, ScopeBar, type RegisterFilter, type YearMode, type YearScope } from './filters';
 import { RelatedPaymentsQuestion } from './RelatedPaymentsQuestion';
@@ -422,7 +421,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               parcelInput={data.result.parcelInput}
               accountName={data.portfolio.accounts.find((a) => a.id === pickingSale.accountId)?.name ?? 'Account'}
               fyStart={fyStart}
-              onClose={() => setPickingFor(null)}
+              onClose={() => setPickingFor((current) => (current === pickingSale.id ? null : current))}
               onSaved={refresh}
             />
           )}
@@ -593,7 +592,7 @@ function CapitalGains({
                 </TableCell>
                 <TableCell>{d.discountEligible ? `Yes (${d.heldDays} days)` : 'No'}</TableCell>
                 <TableCell className="text-sm">
-                  {d.kind === 'sale' ? METHOD_TEXT[d.matching] : '-'}
+                  {d.kind === 'sale' && d.matching ? METHOD_TEXT[d.matching] : '-'}
                   {d.kind === 'sale' && chosenForSale.has(d.activityId) && <div className="text-muted-foreground text-xs">This sale</div>}
                 </TableCell>
                 <TableCell>
@@ -827,7 +826,7 @@ function OpenParcels({
                 <TableCell>{p.symbol}</TableCell>
                 <TableCell>{accounts.find((x) => x.id === p.accountId)?.name ?? 'Account'}</TableCell>
                 <TableCell>{p.acquired}</TableCell>
-                <TableCell className="text-sm">{discountEligibleFrom(p.acquired) <= today ? 'Eligible' : `From ${discountEligibleFrom(p.acquired)}`}</TableCell>
+                <TableCell className="text-sm">{discountToday(p.acquired, today).short}</TableCell>
                 <TableCell className="text-right">{formatUnits(p.units)}</TableCell>
                 <TableCell className="text-right">
                   <Money value={p.costBase} />

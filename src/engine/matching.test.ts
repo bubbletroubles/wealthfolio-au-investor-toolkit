@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { currentMatchingDefault, defaultMethodFor, orderParcels, parcelOutcome, suggestPicks } from './matching';
 import { buildParcels, previewSale } from './parcels';
+import { addTaxpayer, assignAccount, defaultSettings, setMatchingDefault, updateTaxpayer } from './settings';
 import { buy, sell } from './test-helpers';
 import type { Parcel, ParcelSelection, Settings } from './types';
 
@@ -208,7 +209,7 @@ describe('a sale’s parcels to choose from, and a preview of a choice', () => {
     expect(changed.issues.find((i) => i.activityId === later.id)?.code).toBe('bad_parcel_selection');
   });
 
-  it('a method saved with parcels that still fit, but which the method no longer picks, keeps them and asks to check', () => {
+  it('a method saved with parcels that still fit, but which the method no longer picks, keeps them, labels them as chosen and asks to check', () => {
     // Saved "last in, first out" picking b1 (as if b2 hadn't been bought yet); b2 is newer, so it would now pick b2.
     const saved: ParcelSelection = { kind: 'parcel_selection', activityId: s.id, fingerprint: 'fp', status: 'confirmed', updatedAt: '', method: 'lifo', picks: [{ parcelId: `p_${b1.id}`, units: 100 }, { parcelId: `p_${b2.id}`, units: 50 }] };
     const r = buildParcels({ activities, parcelSelections: [saved] });
@@ -218,6 +219,8 @@ describe('a sale’s parcels to choose from, and a preview of a choice', () => {
       [`p_${b2.id}`, 50],
     ]);
     expect(lines.every((d) => d.status === 'needs_review')).toBe(true);
+    // Not "last in, first out": those aren't the newest parcels any more.
+    expect(lines.every((d) => d.matching === 'SPECIFIC')).toBe(true);
     expect(r.issues.find((i) => i.activityId === s.id)?.code).toBe('parcel_choice_changed');
   });
 
@@ -239,5 +242,35 @@ describe('a sale’s parcels to choose from, and a preview of a choice', () => {
   it('a preview whose units don’t add up to the sale is not applied', () => {
     const preview = previewSale({ activities }, s.id, { picks: [{ parcelId: `p_${b2.id}`, units: 100 }] });
     expect(preview.applied).toBe(false);
+  });
+});
+
+describe('Minimise CGT keeps the discount its sales were ranked with (s 115-100; design spec, "Parcel management")', () => {
+  // Sold 100 at $20 in June 2025. Old: $4, discount-eligible (gain $16, $8 after a 50% discount).
+  // New: $10, under 12 months (gain $10). At 50% Minimise CGT takes Old; at 0% (a company), New.
+  const acts = [buy('2020-01-10', 100, 4, { id: 'old' }), buy('2025-01-10', 100, 10, { id: 'new' }), sell('2025-06-01', 100, 20, { id: 'sale' })];
+  const individual = setMatchingDefault(defaultSettings(['acc1']), 'default', 'minimise_cgt', '2000-01-01');
+  const parcelSold = (settings: Settings) => buildParcels({ activities: acts, settings }).disposals.find((d) => d.activityId === 'sale')!.parcelId;
+
+  it('as reported: an individual (50%) takes the discounted parcel', () => {
+    expect(parcelSold(individual)).toBe('p_old');
+  });
+
+  it('moving the account to a company taxpayer later doesn’t change the parcels its past sale took', () => {
+    const added = addTaxpayer(individual, 'Pty Ltd');
+    const company = updateTaxpayer(added.settings, added.id, { entity: 'company' }, '2026-12-02');
+    const moved = assignAccount(setMatchingDefault(company, added.id, 'minimise_cgt', '2000-01-01'), 'acc1', added.id, '2026-12-02');
+    expect(parcelSold(moved)).toBe('p_old');
+  });
+
+  it('changing the taxpayer’s entity later doesn’t change the parcels its past sales took', () => {
+    expect(parcelSold(updateTaxpayer(individual, 'default', { entity: 'company' }, '2026-12-02'))).toBe('p_old');
+  });
+
+  it('a sale after the entity change ranks with the new discount', () => {
+    const later = [...acts.slice(0, 2), sell('2027-01-10', 100, 20, { id: 'sale' })];
+    const settings = updateTaxpayer(individual, 'default', { entity: 'company' }, '2026-12-02');
+    // Both are eligible by then: Old $16, New $10, no discount either way, so New.
+    expect(buildParcels({ activities: later, settings }).disposals.find((d) => d.activityId === 'sale')!.parcelId).toBe('p_new');
   });
 });

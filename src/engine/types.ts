@@ -236,7 +236,14 @@ export interface Settings {
    * [from, until) use `method`, whatever the new taxpayer's defaults say. Covers every day
    * before the move, so the move never re-matches sales already reported.
    */
-  accountMatching?: { accountId: string; method: MatchingMethod; from: IsoDate; until: IsoDate }[];
+  accountMatching?: {
+    accountId: string;
+    method: MatchingMethod;
+    from: IsoDate;
+    until: IsoDate;
+    /** The CGT discount those sales were ranked with (Minimise CGT), from the taxpayer then (s 115-100). */
+    discountRate?: number;
+  }[];
   /**
    * Always record-date weighted. The old 'units_at_30_june' choice is gone: units at 30
    * June are used only when they give the same split (units steady all year).
@@ -366,7 +373,10 @@ export interface Disposal {
   gainOrLoss: number;
   heldDays: number;
   discountEligible: boolean;
-  matching: MatchingLabel;
+  /** How the sale's parcels were chosen; null for an E10 line not made at a sale (no parcels were matched). */
+  matching: MatchingLabel | null;
+  /** An E10 line made just before a sale (its activityId is the adjustment's): that sale's activity. */
+  atSale?: string;
   status: Status;
   notes: string[];
 }
@@ -392,10 +402,12 @@ export interface SalePool {
   proceedsPerUnit: number | null;
   /** The taxpayer's CGT discount for this sale (s 115-100); 0 from 1 July 2027 until the post-2027 rules are applied. */
   discountRate: number;
-  /** The account's open parcels just before the sale, oldest first. */
+  /** The account's open parcels just before the sale, oldest first, each cost base including its share of any AMIT change applied just before the sale. */
   parcels: Parcel[];
   /** How the parcels were chosen this time. */
   matching: MatchingLabel;
+  /** Per parcel: the E10 gain per unit it makes just before the sale (SaleContext.excess). */
+  excess: Record<string, { perUnit: number; eligiblePerUnit: number }>;
   /** Whether that came from a choice saved for this sale, rather than the portfolio default. */
   chosenForSale: boolean;
   /** Used when the sale has no selection (the taxpayer's default from its date, else FIFO). */

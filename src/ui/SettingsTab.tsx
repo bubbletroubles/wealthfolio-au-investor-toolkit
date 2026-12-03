@@ -151,7 +151,7 @@ function TaxpayersCard({ adapter, settings, onSelectTaxpayer, today, onSaved }: 
                 key={t.id}
                 taxpayer={t}
                 canRemove={settings.taxpayers.length > 1}
-                onChange={(patch) => save((s) => updateTaxpayer(s, t.id, patch))}
+                onChange={(patch) => save((s) => updateTaxpayer(s, t.id, patch, today))}
                 onRemove={() => save((s) => removeTaxpayer(s, t.id, today))}
               />
             ))}

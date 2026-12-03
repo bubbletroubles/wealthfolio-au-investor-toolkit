@@ -168,6 +168,39 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     const pool = buildParcels(inp).salePools['s1']!;
     render(<ParcelPickerSheet adapter={{ store } as unknown as DataAdapter} sale={noPrice} pool={pool} existing={undefined} parcelInput={inp} accountName="Broker" fyStart="07-01" onClose={() => undefined} onSaved={() => undefined} />);
     expect(screen.getByText(/the proceeds are unknown/)).toBeTruthy();
+    expect(screen.queryByText(/Gain or loss on this sale/)).toBeNull();
+  });
+
+  it('a sale of more units than the account held can’t save a method, which couldn’t cover it', () => {
+    const few = buy('2020-01-10', 60, 4, { id: 'b-few' });
+    const inp: ParcelInput = { activities: [few, sale] };
+    const store = new AnnotationStore(new MemoryStore());
+    const pool = buildParcels(inp).salePools['s1']!;
+    render(<ParcelPickerSheet adapter={{ store } as unknown as DataAdapter} sale={sale} pool={pool} existing={undefined} parcelInput={inp} accountName="Broker" fyStart="07-01" onClose={() => undefined} onSaved={() => undefined} />);
+    choose('lifo');
+    expect(screen.getByText(/The account held 60 units before this sale, fewer than the 100 sold/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
+    // The portfolio default saves nothing, so it stays available.
+    choose('default');
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false);
+  });
+
+  it('a method saves its parcels at full precision, so a whole parcel past six decimal places still fits', async () => {
+    const fine = buy('2020-01-10', 1.0000005, 4, { id: 'b-fine' });
+    const fineSale = sell('2026-06-01', 1.0000005, 10, { id: 's1' });
+    const inp: ParcelInput = { activities: [fine, fineSale] };
+    const store = new AnnotationStore(new MemoryStore());
+    const pool = buildParcels(inp).salePools['s1']!;
+    render(<ParcelPickerSheet adapter={{ store } as unknown as DataAdapter} sale={fineSale} pool={pool} existing={undefined} parcelInput={inp} accountName="Broker" fyStart="07-01" onClose={() => undefined} onSaved={() => undefined} />);
+    choose('lifo');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(async () => {
+      const [saved] = await selections(store);
+      expect(saved?.picks).toEqual([{ parcelId: 'p_b-fine', units: 1.0000005 }]);
+    });
+    // The engine uses the saved parcels.
+    const [saved] = await selections(store);
+    expect(buildParcels({ ...inp, parcelSelections: [saved!] }).salePools['s1']!.chosenForSale).toBe(true);
   });
 
   it('a choice saved before the sale changed in Wealthfolio is flagged for checking', () => {

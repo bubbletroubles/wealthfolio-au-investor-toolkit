@@ -45,6 +45,12 @@ export interface SaleContext {
   proceedsPerUnit: number | null;
   /** CGT discount for the taxpayer (s 115-100): 0.5 individual or trust, 1/3 super fund, 0 company. */
   discountRate: number;
+  /**
+   * Per parcel id: the E10 gain per unit the parcel makes just before the sale, when a pending
+   * AMIT excess is more than its cost base (s 104-107E), and the part of it that passes the
+   * 12-month test at its own date (the sale, or the fund year end if earlier).
+   */
+  excess?: Record<string, { perUnit: number; eligiblePerUnit: number }>;
 }
 
 export interface ParcelOutcome {
@@ -61,7 +67,8 @@ export interface ParcelOutcome {
  * (s 104-10(4)). The 12-month test is s 115-25(1). No discount from 1 July 2027: those
  * sales need the post-2027 rules, which aren't applied yet. A share of an AMIT cost base
  * change not yet applied to the parcel (it is applied just before the sale, s 104-107A(4))
- * isn't in these figures; the saved sale's own figures include it.
+ * is in these figures when the parcel comes from a sale's pool (SalePool.parcels), whose
+ * cost bases include it.
  */
 export function parcelOutcome(p: Parcel, sale: SaleContext & { proceedsPerUnit: number }): ParcelOutcome {
   const perUnit = (x: number) => (p.units > 0 ? x / p.units : 0);
@@ -69,8 +76,15 @@ export function parcelOutcome(p: Parcel, sale: SaleContext & { proceedsPerUnit: 
   const reduced = perUnit(p.reducedCostBase);
   const gainPerUnit = sale.proceedsPerUnit > cost ? sale.proceedsPerUnit - cost : sale.proceedsPerUnit < reduced ? sale.proceedsPerUnit - reduced : 0;
   const discountEligible = discountTest(p.acquired, sale.date).eligible && !requiresPost2027Rules(sale.date);
-  const taxablePerUnit = gainPerUnit > 0 && discountEligible ? gainPerUnit * (1 - sale.discountRate) : gainPerUnit;
-  return { gainPerUnit, discountEligible, taxablePerUnit };
+  const saleTaxable = gainPerUnit > 0 && discountEligible ? gainPerUnit * (1 - sale.discountRate) : gainPerUnit;
+  // Selling the parcel also makes its E10 gain, discounted on its own test.
+  const e10 = sale.excess?.[p.id];
+  if (!e10) return { gainPerUnit, discountEligible, taxablePerUnit: saleTaxable };
+  return {
+    gainPerUnit: gainPerUnit + e10.perUnit,
+    discountEligible,
+    taxablePerUnit: saleTaxable + e10.perUnit - e10.eligiblePerUnit * sale.discountRate,
+  };
 }
 
 /**
@@ -174,6 +188,19 @@ export function defaultMethodFor(
     if (!best || m.from >= best.from) best = m;
   }
   return best?.method ?? 'fifo';
+}
+
+/**
+ * The CGT discount a sale was ranked with when its account's methods were kept on a move or
+ * an entity change (`accountMatching`), so Minimise CGT picks the same parcels as before.
+ * Undefined: the taxpayer's own rate now.
+ */
+export function keptDiscountRate(
+  settings: Partial<Pick<Settings, 'accountMatching'>> | undefined,
+  accountId: string,
+  saleDate: IsoDate,
+): number | undefined {
+  return settings?.accountMatching?.find((m) => m.accountId === accountId && m.from <= saleDate && saleDate < m.until)?.discountRate;
 }
 
 /** The taxpayer's default today, and from when (null: FIFO, never changed). */

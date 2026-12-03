@@ -39,7 +39,7 @@ describe('settings helpers', () => {
 
   it('adds, renames and assigns accounts to a second taxpayer (one return per taxpayer)', () => {
     const { settings: s1, id } = addTaxpayer(defaultSettings(['a', 'b']), 'Child');
-    const s2 = assignAccount(updateTaxpayer(s1, id, { name: 'Sam' }), 'b', id, TODAY);
+    const s2 = assignAccount(updateTaxpayer(s1, id, { name: 'Sam' }, TODAY), 'b', id, TODAY);
     expect(s2.taxpayers.map((t) => t.name)).toEqual(['Me', 'Sam']);
     expect(s2.accounts.find((a) => a.accountId === 'b')?.taxpayerId).toBe(id);
   });
@@ -84,7 +84,7 @@ describe('settings helpers', () => {
     expect(defaultMethodFor(moved, 'a', TODAY)).toBe('lifo'); // Sam's from the move
   });
 
-  it('removing a taxpayer keeps their accounts’ past sales on the methods they had (the review’s case)', () => {
+  it('removing a taxpayer keeps their accounts’ past sales on the methods they had', () => {
     const { settings: s1, id: a } = addTaxpayer(defaultSettings([]), 'A');
     let s = assignAccount(withAccounts(s1, ['x']), 'x', a, '2025-01-01');
     s = setMatchingDefault(s, a, 'minimise_cgt', '2026-01-01');

@@ -103,7 +103,7 @@ export function cgtScheduleReport(year: TaxYearResult, ctx: ReportContext): CsvR
       money(d.gainOrLoss),
       d.heldDays,
       d.discountEligible,
-      d.matching,
+      d.matching ?? '',
       d.kind === 'sale' ? 'A1 sale' : 'Return of capital over cost base',
       STATUS_TEXT[d.status],
       d.notes.join('; '),

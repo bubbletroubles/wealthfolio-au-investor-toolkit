@@ -839,6 +839,20 @@ describe('Parcels page explains each parcel (design spec, "Parcel management")',
     expect(await screen.findByText('Part A: tax return items')).toBeTruthy();
   });
 
+  it('a return of capital that found the cost base already nil shows as lowered by $0.00, all of it a capital gain', async () => {
+    await renderWith([
+      activity({ type: 'BUY', date: '2024-03-20', quantity: 10, unitPrice: 1, amount: 10, fee: 0, id: 'b1' }),
+      activity({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2025-07-15', amount: 10, quantity: null, id: 'roc1' }),
+      activity({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2025-09-15', amount: 5, quantity: null, id: 'roc2' }),
+    ]);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    fireEvent.click(await screen.findByRole('row', { name: 'VAS bought 2024-03-20: details' }));
+    expect(await screen.findByText('2025-09-15: lowered by')).toBeTruthy();
+    expect(screen.queryByText(/raised by/)).toBeNull();
+    expect(screen.queryByText(/AMIT cost base increase/)).toBeNull();
+    expect(screen.getByText(/The cost base was already nil, so all of it was a capital gain/)).toBeTruthy();
+  });
+
   it('a transfer in with no history says so, and its button opens the opening parcel form', async () => {
     await renderWith([activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' })]);
     fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));

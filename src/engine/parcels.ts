@@ -4,7 +4,7 @@ import { discountPercentage } from './cgt';
 import { addDays, daysBetween, parseIsoDate, POST_2027_START } from './dates';
 import { discountTest, requiresPost2027Rules } from './discount';
 import { fingerprintMatches } from './fingerprint';
-import { defaultMethodFor, effectiveMethod, METHOD_LABEL, orderParcels, samePicks } from './matching';
+import { defaultMethodFor, effectiveMethod, keptDiscountRate, METHOD_LABEL, orderParcels, samePicks } from './matching';
 import { isZeroAmount, isZeroUnits } from './money';
 import { worstStatus } from './status';
 import type {
@@ -816,6 +816,23 @@ export function buildParcels(input: ParcelInput): ParcelResult {
   }
 
   /**
+   * A parcel's shares per unit of the AMIT cost base changes not yet applied to it, as
+   * amitShareBeforeSale would give them (positive raises the cost base), earliest year
+   * first. Changes nothing.
+   */
+  function pendingAmitShares(p: Parcel): { perUnit: number; fyEnd: IsoDate }[] {
+    const shares: { perUnit: number; fyEnd: IsoDate }[] = [];
+    for (const x of weighted) {
+      if (x.applied || x.assetId !== p.assetId || !(x.totalWeight > 0) || !(p.units > 0)) continue;
+      const wgt = x.weights.get(p.id) ?? 0;
+      if (!(wgt > 0)) continue;
+      const share = (x.amount * wgt) / p.units / x.totalWeight;
+      shares.push({ perUnit: x.increase ? share : -share, fyEnd: x.w.fyEnd });
+    }
+    return shares.sort((m, n) => (m.fyEnd < n.fyEnd ? -1 : m.fyEnd > n.fyEnd ? 1 : 0));
+  }
+
+  /**
    * The AMIT shares of units about to be sold, applied just before the sale
    * (s 104-107A(4)): positive raises the sold units' cost base.
    */
@@ -897,7 +914,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         gainOrLoss: excess,
         heldDays: dt.heldDays,
         discountEligible: dt.eligible && !post2027,
-        matching: 'FIFO',
+        // Not part of a sale: no parcels were matched.
+        matching: null,
         status: worstStatus(status, p.status, ...p.adjustments.map((x) => x.status), post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined),
         notes: ['Return of capital exceeded the cost base'],
       });
@@ -967,10 +985,43 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     }
 
     const list = holding(a.accountId, assetId);
+    // The parcels as the sale sees them: each with its share of any AMIT cost base change
+    // still to apply, which is applied just before the sale (s 104-107A(4)), so a method
+    // ranks parcels on the gain the sale will realise. Copies: the parcels are not changed.
+    // As at the sale: each year's share in turn, an excess over the cost base being an E10
+    // gain at the sale or the fund year end if earlier, and the base staying at 0 (s 104-107E),
+    // exactly as the sale applies them below.
+    const excess: Record<string, { perUnit: number; eligiblePerUnit: number }> = {};
+    const atSale = list.map((p) => {
+      let cost = p.units > 0 ? p.costBase / p.units : 0;
+      let reduced = p.units > 0 ? p.reducedCostBase / p.units : 0;
+      let gain = 0;
+      let eligible = 0;
+      for (const sh of pendingAmitShares(p)) {
+        cost += sh.perUnit;
+        reduced = Math.max(0, reduced + sh.perUnit);
+        if (cost >= 0) continue;
+        const when = a.date < sh.fyEnd ? a.date : sh.fyEnd;
+        gain += -cost;
+        if (discountTest(p.acquired, when).eligible && !requiresPost2027Rules(when)) eligible += -cost;
+        cost = 0;
+      }
+      if (gain > 0) excess[p.id] = { perUnit: gain, eligiblePerUnit: eligible };
+      return { ...p, costBase: cost * p.units, reducedCostBase: reduced * p.units, adjustments: p.adjustments.map((x) => ({ ...x })) };
+    });
+    const byId = new Map(list.map((p) => [p.id, p]));
+    const pick = (m: MatchingMethod) => takeInOrder(orderParcels(m, atSale, saleContext), units).map((x) => ({ parcel: byId.get(x.parcel.id)!, units: x.units }));
     let picks: { parcel: Parcel; units: number }[] | null = null;
     // No selection: the taxpayer's default method from the date it was chosen, else FIFO
     // (design spec, "Parcel management").
-    const saleContext = { date: a.date, proceedsPerUnit: proceedsKnown ? proceedsTotal / units : null, discountRate: post2027 ? 0 : discountRateOf(a.accountId) };
+    // The discount the account's taxpayer had then, if its methods were kept on a move or an
+    // entity change, so the sale ranks its parcels as it did when reported.
+    const saleContext = {
+      date: a.date,
+      proceedsPerUnit: proceedsKnown ? proceedsTotal / units : null,
+      discountRate: post2027 ? 0 : (keptDiscountRate(input.settings, a.accountId, a.date) ?? discountRateOf(a.accountId)),
+      excess,
+    };
     // A gain-based method needs the proceeds; without them, oldest first (effectiveMethod).
     const method = effectiveMethod(defaultMethodFor(input.settings, a.accountId, a.date), saleContext);
     let matching: MatchingLabel = METHOD_LABEL[method];
@@ -983,8 +1034,9 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       units,
       proceedsPerUnit: saleContext.proceedsPerUnit,
       discountRate: saleContext.discountRate,
-      parcels: list.map((p) => ({ ...p, adjustments: p.adjustments.map((x) => ({ ...x })) })),
+      parcels: atSale,
       matching,
+      excess,
       chosenForSale: false,
       defaultMethod: method,
     };
@@ -993,7 +1045,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     const sel = selections.get(a.id);
     const selMethod = sel?.method ? effectiveMethod(sel.method, saleContext) : undefined;
     // What the sale's own method picks from what the account holds now.
-    const methodPicks = selMethod ? takeInOrder(orderParcels(selMethod, list, saleContext), units) : null;
+    const methodPicks = selMethod ? pick(selMethod) : null;
     if (sel && (!sel.method || sel.picks.length > 0)) {
       // The parcels recorded when the choice was saved. Picks are combined per parcel, so
       // two picks can't take more than a parcel holds.
@@ -1011,6 +1063,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         // The method would now take other parcels: an earlier activity or choice changed.
         if (methodPicks && !samePicks(sel.picks, methodPicks.map((x) => ({ parcelId: x.parcel.id, units: x.units })))) {
           selectionStatus = 'needs_review';
+          // The saved parcels are no longer the method's: say they were chosen, not the method.
+          matching = 'SPECIFIC';
           issues.push({
             code: 'parcel_choice_changed',
             activityId: a.id,
@@ -1047,7 +1101,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
 
     pool.matching = matching;
     // The portfolio default within the account (design spec, "Matching sales to parcels").
-    if (!picks) picks = takeInOrder(orderParcels(method, list, saleContext), units);
+    if (!picks) picks = pick(method);
 
     let matched = 0;
     for (const { parcel: p, units: take } of picks) {
@@ -1086,6 +1140,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           discountEligible: dt.eligible && !post2027,
           // Part of this sale, so its parcels were chosen the same way.
           matching,
+          atSale: a.id,
           status: worstStatus(sh.x.status, p.status, post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined),
           notes: ['AMIT excess exceeded the cost base of the units sold'],
         });
@@ -1251,7 +1306,8 @@ export function previewSale(
     parcelSelections: [...(input.parcelSelections ?? []).filter((s) => s.activityId !== saleId), ...(selection ? [selection] : [])],
   });
   return {
-    disposals: r.disposals.filter((d) => d.activityId === saleId && d.kind === 'sale'),
+    // The sale's lines, and any E10 gain its parcels make just before it.
+    disposals: r.disposals.filter((d) => (d.activityId === saleId && d.kind === 'sale') || d.atSale === saleId),
     applied: !r.issues.some((i) => i.code === 'bad_parcel_selection' && i.activityId === saleId),
   };
 }

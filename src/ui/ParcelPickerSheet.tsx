@@ -68,9 +68,17 @@ type Choice = 'default' | MatchingMethod | 'specific';
  */
 export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, accountName, fyStart, onClose, onSaved }: Props) {
   const { proceedsPerUnit } = pool;
-  const context = { date: pool.date, proceedsPerUnit, discountRate: pool.discountRate };
+  // E10 gains included, so the sheet ranks and shows gains as the sale makes them.
+  const context = { date: pool.date, proceedsPerUnit, discountRate: pool.discountRate, excess: pool.excess };
+  // Units as text: six decimal places unless that would change the value, so a prefilled
+  // whole parcel never reads as more than it holds.
+  const unitText = (u: number) => {
+    if (u === 0) return '';
+    const r = Number(u.toFixed(6));
+    return String(Math.abs(r - u) <= 1e-9 ? r : u);
+  };
   const textFor = (picks: { parcelId: string; units: number }[]) =>
-    Object.fromEntries(pool.parcels.map((p) => [p.id, String(Number(picks.filter((x) => x.parcelId === p.id).reduce((t, x) => t + x.units, 0).toFixed(6)) || '')]));
+    Object.fromEntries(pool.parcels.map((p) => [p.id, unitText(picks.filter((x) => x.parcelId === p.id).reduce((t, x) => t + x.units, 0))]));
   // Whether the saved choice is what the sale uses: the engine checks it fits the parcels held and the units sold.
   const savedFits = existing != null && pool.chosenForSale;
   const [choice, setChoice] = useState<Choice>(existing?.method ?? (existing ? 'specific' : 'default'));
@@ -88,9 +96,10 @@ export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, 
   const [error, setError] = useState<string | null>(null);
 
   const method = methodOf(choice);
-  // A method's own picks are shown, not typed.
-  const shownUnits = method ? textFor(suggestPicks(method, pool.parcels, pool.units, context)) : units;
-  const picks = pool.parcels.map((p) => ({ parcelId: p.id, units: parseAmount(shownUnits[p.id] ?? '') ?? 0 })).filter((x) => x.units !== 0);
+  // A method's own picks are shown, not typed, and saved at full precision.
+  const methodPicks = method ? suggestPicks(method, pool.parcels, pool.units, context).filter((x) => x.units > 0) : null;
+  const shownUnits = methodPicks ? textFor(methodPicks) : units;
+  const picks = methodPicks ?? pool.parcels.map((p) => ({ parcelId: p.id, units: parseAmount(units[p.id] ?? '') ?? 0 })).filter((x) => x.units !== 0);
   const rowOk = (id: string) => {
     if (method) return true;
     const text = units[id] ?? '';
@@ -155,7 +164,8 @@ export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, 
       await adapter.store.save(selection, fyOf(sale.date, fyStart));
     });
 
-  const canSave = choice !== 'specific' || (allRowsOk && adds && preview?.applied === true);
+  const held = pool.parcels.reduce((t, p) => t + p.units, 0);
+  const canSave = choice === 'default' || (method ? adds : allRowsOk && adds && preview?.applied === true);
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -245,13 +255,19 @@ export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, 
           </Table>
 
           <div className="space-y-1 rounded-md border p-3 text-sm">
+            {method && choice !== 'default' && !adds && (
+              <p className="text-destructive">
+                The account held {formatUnits(held)} units before this sale, fewer than the {formatUnits(pool.units)} sold, so no method can be saved for it.
+                Fix the units in Wealthfolio first.
+              </p>
+            )}
             {choice === 'specific' && (
               <p>
                 Chosen: {formatUnits(chosen)} of {formatUnits(pool.units)} units
                 {!adds && <span className="text-destructive"> · choose exactly {formatUnits(pool.units)} to save</span>}
               </p>
             )}
-            {preview?.applied && (
+            {preview?.applied && proceedsPerUnit != null && (
               <>
                 <p className="font-medium">
                   Gain or loss on this sale: <Money value={total} /> <StatusChip status={worstStatus(...lines.map((d) => d.status))} />
