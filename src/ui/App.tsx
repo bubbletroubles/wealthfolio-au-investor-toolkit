@@ -26,7 +26,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@wealthfolio/ui';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   fyLabel,
   fyOf,
@@ -74,7 +74,11 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   const [tab, setTab] = useState('summary');
   const [editing, setEditing] = useState<string | null>(null);
   const [openingFor, setOpeningFor] = useState<string | null>(null);
-  const [pickingFor, setPickingFor] = useState<string | null>(null);
+  // Which sale's parcel picker is open; `token` tells one opening from the next, even of the same sale.
+  const [picking, setPicking] = useState<{ saleId: string; token: number } | null>(null);
+  const pickingFor = picking?.saleId ?? null;
+  const pickerCount = useRef(0);
+  const openPicker = (saleId: string) => setPicking({ saleId, token: (pickerCount.current += 1) });
   const [viewingParcel, setViewingParcel] = useState<string | null>(null);
   const [statementTarget, setStatementTarget] = useState<StatementTarget | null>(null);
 
@@ -282,7 +286,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                       filtered={isFiltered(filter)}
                       choosable={new Set(Object.keys(data.result.salePools))}
                       chosenForSale={new Set(Object.values(data.result.salePools).filter((p) => p.chosenForSale).map((p) => p.activityId))}
-                      onChooseParcels={setPickingFor}
+                      onChooseParcels={openPicker}
                     />
                   ))
                 )}
@@ -337,7 +341,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   postDirectly={data.settings.coreActivityStatus === 'posted'}
                   onEdit={setEditing}
                   onOpeningParcels={setOpeningFor}
-                  onChooseParcels={(id) => (data.result.salePools[id] ? setPickingFor(id) : undefined)}
+                  onChooseParcels={(id) => (data.result.salePools[id] ? openPicker(id) : undefined)}
                   onOpenStatement={setStatementTarget}
                   onOpenSettings={() => setTab('settings')}
                   settings={data.settings}
@@ -413,7 +417,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
           )}
           {data && !error && pickingSale && pickingPool && (
             <ParcelPickerSheet
-              key={pickingSale.id}
+              key={`${pickingSale.id}#${picking!.token}`}
               adapter={adapter}
               sale={pickingSale}
               pool={pickingPool}
@@ -421,7 +425,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               parcelInput={data.result.parcelInput}
               accountName={data.portfolio.accounts.find((a) => a.id === pickingSale.accountId)?.name ?? 'Account'}
               fyStart={fyStart}
-              onClose={() => setPickingFor((current) => (current === pickingSale.id ? null : current))}
+              onClose={((token) => () => setPicking((cur) => (cur?.token === token ? null : cur)))(picking!.token)}
               onSaved={refresh}
             />
           )}

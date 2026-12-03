@@ -991,22 +991,28 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     // As at the sale: each year's share in turn, an excess over the cost base being an E10
     // gain at the sale or the fund year end if earlier, and the base staying at 0 (s 104-107E),
     // exactly as the sale applies them below.
-    const excess: Record<string, { perUnit: number; eligiblePerUnit: number }> = {};
+    // The taxpayer's discount (s 115-100): the one kept if the account's methods were kept on a
+    // move or an entity change, so the sale ranks its parcels as it did when reported.
+    const taxpayerRate = keptDiscountRate(input.settings, a.accountId, a.date) ?? discountRateOf(a.accountId);
+    const excess: Record<string, { perUnit: number; taxablePerUnit: number }> = {};
     const atSale = list.map((p) => {
       let cost = p.units > 0 ? p.costBase / p.units : 0;
       let reduced = p.units > 0 ? p.reducedCostBase / p.units : 0;
       let gain = 0;
-      let eligible = 0;
+      let taxable = 0;
       for (const sh of pendingAmitShares(p)) {
         cost += sh.perUnit;
         reduced = Math.max(0, reduced + sh.perUnit);
         if (cost >= 0) continue;
         const when = a.date < sh.fyEnd ? a.date : sh.fyEnd;
         gain += -cost;
-        if (discountTest(p.acquired, when).eligible && !requiresPost2027Rules(when)) eligible += -cost;
+        // Discounted at its own date, even when the sale is from 1 July 2027: the taxpayer's
+        // discount then, kept if the entity or taxpayer changed between it and the sale.
+        const whenRate = keptDiscountRate(input.settings, a.accountId, when) ?? discountRateOf(a.accountId);
+        taxable += discountTest(p.acquired, when).eligible && !requiresPost2027Rules(when) ? -cost * (1 - whenRate) : -cost;
         cost = 0;
       }
-      if (gain > 0) excess[p.id] = { perUnit: gain, eligiblePerUnit: eligible };
+      if (gain > 0) excess[p.id] = { perUnit: gain, taxablePerUnit: taxable };
       return { ...p, costBase: cost * p.units, reducedCostBase: reduced * p.units, adjustments: p.adjustments.map((x) => ({ ...x })) };
     });
     const byId = new Map(list.map((p) => [p.id, p]));
@@ -1014,12 +1020,10 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     let picks: { parcel: Parcel; units: number }[] | null = null;
     // No selection: the taxpayer's default method from the date it was chosen, else FIFO
     // (design spec, "Parcel management").
-    // The discount the account's taxpayer had then, if its methods were kept on a move or an
-    // entity change, so the sale ranks its parcels as it did when reported.
     const saleContext = {
       date: a.date,
       proceedsPerUnit: proceedsKnown ? proceedsTotal / units : null,
-      discountRate: post2027 ? 0 : (keptDiscountRate(input.settings, a.accountId, a.date) ?? discountRateOf(a.accountId)),
+      discountRate: post2027 ? 0 : taxpayerRate,
       excess,
     };
     // A gain-based method needs the proceeds; without them, oldest first (effectiveMethod).

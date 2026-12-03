@@ -53,7 +53,8 @@ interface Props {
   accountName: string;
   fyStart: string;
   onClose: () => void;
-  onSaved: () => void;
+  /** Reload the stored data; a promise that settles when the reload is done. */
+  onSaved: () => void | Promise<unknown>;
 }
 
 /** The choice for one sale: the portfolio default, a method, or the parcels themselves. */
@@ -141,6 +142,9 @@ export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, 
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      // Part of the write may have been stored: reload it before Save works again, so a
+      // second save acts on the choice as it is stored now.
+      await Promise.resolve(onSaved()).catch(() => undefined);
       setSaving(false);
     }
   };
