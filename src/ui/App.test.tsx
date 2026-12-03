@@ -808,7 +808,8 @@ describe('choosing a sale’s parcels from Capital gains (design spec, "Parcel m
     fireEvent.click(screen.getByRole('button', { name: 'Parcels sold' }));
     expect(await screen.findByLabelText('Parcels for this sale')).toBeTruthy();
     release();
-    await new Promise((r) => setTimeout(r, 20));
+    // The old save is stored and reloaded (its close was dispatched before this shows).
+    expect(await screen.findByText('This sale')).toBeTruthy();
     expect(screen.getByLabelText('Parcels for this sale')).toBeTruthy();
   });
 });

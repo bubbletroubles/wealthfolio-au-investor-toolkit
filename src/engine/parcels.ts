@@ -1006,8 +1006,10 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         if (cost >= 0) continue;
         const when = a.date < sh.fyEnd ? a.date : sh.fyEnd;
         gain += -cost;
-        // Discounted at its own date, even when the sale is from 1 July 2027.
-        taxable += discountTest(p.acquired, when).eligible && !requiresPost2027Rules(when) ? -cost * (1 - taxpayerRate) : -cost;
+        // Discounted at its own date, even when the sale is from 1 July 2027: the taxpayer's
+        // discount then, kept if the entity or taxpayer changed between it and the sale.
+        const whenRate = keptDiscountRate(input.settings, a.accountId, when) ?? discountRateOf(a.accountId);
+        taxable += discountTest(p.acquired, when).eligible && !requiresPost2027Rules(when) ? -cost * (1 - whenRate) : -cost;
         cost = 0;
       }
       if (gain > 0) excess[p.id] = { perUnit: gain, taxablePerUnit: taxable };

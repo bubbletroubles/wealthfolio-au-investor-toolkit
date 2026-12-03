@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
 import { exDateForRecordDate, previewSale } from './parcels';
-import { defaultSettings, setMatchingDefault } from './settings';
+import { defaultSettings, setMatchingDefault, updateTaxpayer } from './settings';
 import { amitDraftsNeeded, amitPosted, checkStatement } from './statements';
 import { act, buy, divAnn, sell } from './test-helpers';
 import type { AssetDefaults, DistributionAnnotation, OpeningParcel, TaxActivity } from './types';
@@ -545,6 +545,27 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
     const pool = Object.values(r.salePools)[0]!;
     expect(pool.excess['p_A']!.taxablePerUnit).toBeCloseTo(5, 6);
     expect(pool.excess['p_C']!.taxablePerUnit).toBeCloseTo(7, 6);
+    expect(r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'sale')!.parcelId).toBe('p_A');
+  });
+
+  it('an E10 gain is discounted at the rate the taxpayer had on its date, even if the entity changed before the sale (s 115-100)', () => {
+    // As above, but the individual becomes a company on 15 July 2027, between A's E10 at 30 June
+    // and the sale on 1 August. A's E10 keeps the individual's 50%: $5 a unit, so A is still first.
+    const pays = [act({ type: 'DIVIDEND', date: '2027-01-16', amount: 5 })];
+    const settings = updateTaxpayer(setMatchingDefault(defaultSettings(['acc1']), 'default', 'minimise_cgt', '2000-01-01'), 'default', { entity: 'company' }, '2027-07-15');
+    const r = computeTax({
+      activities: [
+        buy('2020-01-10', 10, 10, { id: 'A' }),
+        buy('2026-12-01', 10, 13, { id: 'C' }),
+        ...pays,
+        sell('2027-08-01', 10, 30),
+        act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2027-10-01', amount: 400 }),
+      ],
+      annotations: [amma(pays, { fy: 2027, amit: { excess: 400 } }), divAnn(pays[0]!.id, { recordDate: '2027-01-02' })],
+      assetDefaults: [etf],
+      settings,
+    });
+    expect(Object.values(r.salePools)[0]!.excess['p_A']!.taxablePerUnit).toBeCloseTo(5, 6);
     expect(r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'sale')!.parcelId).toBe('p_A');
   });
 
