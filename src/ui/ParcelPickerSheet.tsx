@@ -142,6 +142,8 @@ export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, 
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setSaving(false);
+      // Part of the write may have been stored: show the choice as it is stored now.
+      onSaved();
     }
   };
 

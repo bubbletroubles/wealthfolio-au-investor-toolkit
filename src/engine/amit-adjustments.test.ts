@@ -520,7 +520,32 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
     const pool = Object.values(r.salePools)[0]!;
     expect(pool.parcels.find((p) => p.id === 'p_A')!.costBase).toBe(0);
     expect(pool.excess['p_A']!.perUnit).toBeCloseTo(9, 6);
-    expect(pool.excess['p_A']!.eligiblePerUnit).toBe(0);
+    expect(pool.excess['p_A']!.taxablePerUnit).toBeCloseTo(9, 6);
+  });
+
+  it('a sale from 1 July 2027 still ranks an E10 gain dated before then with the discount it gets (s 104-107E, s 115-100)', () => {
+    // A $400 excess for FY 2026-27, still pending at a sale on 1 August 2027, is $20 a unit on
+    // each parcel held on the record date. A (10 at $10, held for years): $10 a unit E10 at
+    // 30 June 2027, discounted to $5. C (10 at $13, bought December 2026): $7, not discounted.
+    // The sale itself has no discount (new rules). Minimise CGT: A ($30 + $5) before C ($30 + $7).
+    // With the sale's rate of 0 for A's E10 too, A would count $40 and C would be taken.
+    const pays = [act({ type: 'DIVIDEND', date: '2027-01-16', amount: 5 })];
+    const r = computeTax({
+      activities: [
+        buy('2020-01-10', 10, 10, { id: 'A' }),
+        buy('2026-12-01', 10, 13, { id: 'C' }),
+        ...pays,
+        sell('2027-08-01', 10, 30),
+        act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2027-10-01', amount: 400 }),
+      ],
+      annotations: [amma(pays, { fy: 2027, amit: { excess: 400 } }), divAnn(pays[0]!.id, { recordDate: '2027-01-02' })],
+      assetDefaults: [etf],
+      settings: setMatchingDefault(defaultSettings(['acc1']), 'default', 'minimise_cgt', '2000-01-01'),
+    });
+    const pool = Object.values(r.salePools)[0]!;
+    expect(pool.excess['p_A']!.taxablePerUnit).toBeCloseTo(5, 6);
+    expect(pool.excess['p_C']!.taxablePerUnit).toBeCloseTo(7, 6);
+    expect(r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'sale')!.parcelId).toBe('p_A');
   });
 
   it('an E10 gain at the end of the fund year names no matching method: no parcels were matched', () => {

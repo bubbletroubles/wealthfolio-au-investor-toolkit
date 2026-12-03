@@ -185,6 +185,23 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false);
   });
 
+  it('a save that fails part way reloads what is stored, so the sheet doesn’t act on a choice it thinks isn’t there', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    const save = store.save.bind(store);
+    // Written, then the rest of the write fails.
+    store.save = async (...args: Parameters<AnnotationStore['save']>) => {
+      await save(...args);
+      throw new Error('index write failed');
+    };
+    let reloads = 0;
+    const pool = buildParcels(input).salePools['s1']!;
+    render(<ParcelPickerSheet adapter={{ store } as unknown as DataAdapter} sale={sale} pool={pool} existing={undefined} parcelInput={input} accountName="Broker" fyStart="07-01" onClose={() => undefined} onSaved={() => (reloads += 1)} />);
+    choose('lifo');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/Could not save: index write failed/)).toBeTruthy();
+    expect(reloads).toBe(1);
+  });
+
   it('a method saves its parcels at full precision, so a whole parcel past six decimal places still fits', async () => {
     const fine = buy('2020-01-10', 1.0000005, 4, { id: 'b-fine' });
     const fineSale = sell('2026-06-01', 1.0000005, 10, { id: 's1' });

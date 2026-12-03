@@ -47,10 +47,11 @@ export interface SaleContext {
   discountRate: number;
   /**
    * Per parcel id: the E10 gain per unit the parcel makes just before the sale, when a pending
-   * AMIT excess is more than its cost base (s 104-107E), and the part of it that passes the
-   * 12-month test at its own date (the sale, or the fund year end if earlier).
+   * AMIT excess is more than its cost base (s 104-107E), and what counts of it after the
+   * discount, worked out at its own date (the sale, or the fund year end if earlier): its own
+   * 12-month test, and the taxpayer's discount then, which a sale from 1 July 2027 doesn't have.
    */
-  excess?: Record<string, { perUnit: number; eligiblePerUnit: number }>;
+  excess?: Record<string, { perUnit: number; taxablePerUnit: number }>;
 }
 
 export interface ParcelOutcome {
@@ -83,7 +84,7 @@ export function parcelOutcome(p: Parcel, sale: SaleContext & { proceedsPerUnit: 
   return {
     gainPerUnit: gainPerUnit + e10.perUnit,
     discountEligible,
-    taxablePerUnit: saleTaxable + e10.perUnit - e10.eligiblePerUnit * sale.discountRate,
+    taxablePerUnit: saleTaxable + e10.taxablePerUnit,
   };
 }
 

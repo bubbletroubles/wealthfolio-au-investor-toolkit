@@ -407,7 +407,7 @@ export interface SalePool {
   /** How the parcels were chosen this time. */
   matching: MatchingLabel;
   /** Per parcel: the E10 gain per unit it makes just before the sale (SaleContext.excess). */
-  excess: Record<string, { perUnit: number; eligiblePerUnit: number }>;
+  excess: Record<string, { perUnit: number; taxablePerUnit: number }>;
   /** Whether that came from a choice saved for this sale, rather than the portfolio default. */
   chosenForSale: boolean;
   /** Used when the sale has no selection (the taxpayer's default from its date, else FIFO). */
