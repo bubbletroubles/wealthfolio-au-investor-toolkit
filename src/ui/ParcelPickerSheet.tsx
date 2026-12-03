@@ -1,0 +1,304 @@
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Input,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@wealthfolio/ui';
+import { useMemo, useState } from 'react';
+import {
+  activityFingerprint,
+  annotationKeyOf,
+  discountEligibleFrom,
+  fingerprintMatches,
+  fyOf,
+  isZeroUnits,
+  MATCHING_METHODS,
+  METHOD_HELP,
+  METHOD_LABEL,
+  METHOD_TEXT,
+  parcelOutcome,
+  previewSale,
+  requiresPost2027Rules,
+  suggestPicks,
+  worstStatus,
+  type MatchingMethod,
+  type ParcelInput,
+  type ParcelSelection,
+  type SalePool,
+  type TaxActivity,
+} from '../engine';
+import type { DataAdapter } from '../sdk/adapter';
+import { formatUnits, Money, StatusChip } from './bits';
+import { Field, NativeSelect, parseAmount } from './forms';
+
+interface Props {
+  adapter: DataAdapter;
+  /** The SELL activity. */
+  sale: TaxActivity;
+  pool: SalePool;
+  existing: ParcelSelection | undefined;
+  parcelInput: ParcelInput;
+  accountName: string;
+  fyStart: string;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+/** The choice for one sale: the portfolio default, a method, or the parcels themselves. */
+type Choice = 'default' | MatchingMethod | 'specific';
+
+/**
+ * How one sale picks its parcels (design spec, "Parcel management"): the portfolio default
+ * (Settings), a method for this sale, or the parcels themselves (specific identification),
+ * which the ATO accepts when the records show which units were sold (Guide to capital gains
+ * tax, "Identifying shares or units sold"). Saved as the sale's parcel selection;
+ * Wealthfolio's activity is not changed.
+ */
+export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, accountName, fyStart, onClose, onSaved }: Props) {
+  const { proceedsPerUnit } = pool;
+  // E10 gains included, so the sheet ranks and shows gains as the sale makes them.
+  const context = { date: pool.date, proceedsPerUnit, discountRate: pool.discountRate, excess: pool.excess };
+  // Units as text: six decimal places unless that would change the value, so a prefilled
+  // whole parcel never reads as more than it holds.
+  const unitText = (u: number) => {
+    if (u === 0) return '';
+    const r = Number(u.toFixed(6));
+    return String(Math.abs(r - u) <= 1e-9 ? r : u);
+  };
+  const textFor = (picks: { parcelId: string; units: number }[]) =>
+    Object.fromEntries(pool.parcels.map((p) => [p.id, unitText(picks.filter((x) => x.parcelId === p.id).reduce((t, x) => t + x.units, 0))]));
+  // Whether the saved choice is what the sale uses: the engine checks it fits the parcels held and the units sold.
+  const savedFits = existing != null && pool.chosenForSale;
+  const [choice, setChoice] = useState<Choice>(existing?.method ?? (existing ? 'specific' : 'default'));
+  const methodOf = (c: Choice): MatchingMethod | null => (c === 'default' ? pool.defaultMethod : c === 'specific' ? null : c);
+  // Typed units, for "Choose parcels myself": the saved parcels while they still fit, else what
+  // the sale's own method (or the portfolio default) picks now.
+  const [units, setUnits] = useState<Record<string, string>>(() =>
+    textFor(
+      existing && savedFits && existing.picks.length > 0
+        ? existing.picks
+        : suggestPicks(existing?.method ?? pool.defaultMethod, pool.parcels, pool.units, context),
+    ),
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const method = methodOf(choice);
+  // A method's own picks are shown, not typed, and saved at full precision.
+  const methodPicks = method ? suggestPicks(method, pool.parcels, pool.units, context).filter((x) => x.units > 0) : null;
+  const shownUnits = methodPicks ? textFor(methodPicks) : units;
+  const picks = methodPicks ?? pool.parcels.map((p) => ({ parcelId: p.id, units: parseAmount(units[p.id] ?? '') ?? 0 })).filter((x) => x.units !== 0);
+  const rowOk = (id: string) => {
+    if (method) return true;
+    const text = units[id] ?? '';
+    if (text.trim() === '') return true;
+    const n = parseAmount(text);
+    const held = pool.parcels.find((p) => p.id === id)!.units;
+    return n != null && n >= 0 && n <= held + 1e-9;
+  };
+  const allRowsOk = pool.parcels.every((p) => rowOk(p.id));
+  const chosen = picks.reduce((t, x) => t + x.units, 0);
+  const adds = isZeroUnits(chosen - pool.units);
+  const preview = useMemo(
+    () => {
+      if (choice === 'default') return previewSale(parcelInput, sale.id, null);
+      if (method) return previewSale(parcelInput, sale.id, { method, picks });
+      return allRowsOk && adds ? previewSale(parcelInput, sale.id, { picks }) : null;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [choice, JSON.stringify(picks), allRowsOk, adds, parcelInput, sale.id],
+  );
+  const lines = preview?.applied ? preview.disposals : [];
+  const total = lines.reduce((t, d) => t + d.gainOrLoss, 0);
+  const discountGains = lines.filter((d) => d.gainOrLoss > 0 && d.discountEligible).reduce((t, d) => t + d.gainOrLoss, 0);
+  const otherGains = lines.filter((d) => d.gainOrLoss > 0 && !d.discountEligible).reduce((t, d) => t + d.gainOrLoss, 0);
+  const losses = lines.filter((d) => d.gainOrLoss < 0).reduce((t, d) => t + d.gainOrLoss, 0);
+  const stale = existing != null && !fingerprintMatches(sale, existing.fingerprint);
+  const options = [
+    { value: 'default' as const, label: `Portfolio default: ${METHOD_TEXT[METHOD_LABEL[pool.defaultMethod]]}` },
+    ...MATCHING_METHODS.map((m) => ({ value: m, label: METHOD_TEXT[METHOD_LABEL[m]] })),
+    { value: 'specific' as const, label: 'Choose parcels myself' },
+  ];
+
+  const run = async (write: () => Promise<void>) => {
+    setSaving(true);
+    setError(null);
+    try {
+      await write();
+      onSaved();
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setSaving(false);
+    }
+  };
+
+  const save = () =>
+    run(async () => {
+      // The portfolio default is no saved choice at all.
+      if (choice === 'default') {
+        if (existing) await adapter.store.remove(annotationKeyOf(existing));
+        return;
+      }
+      const selection: ParcelSelection = {
+        kind: 'parcel_selection',
+        activityId: sale.id,
+        fingerprint: activityFingerprint(sale),
+        // With a method, the parcels it picks now are recorded too: the record of the sale.
+        ...(method ? { method, picks } : { picks }),
+        status: 'confirmed',
+        updatedAt: new Date().toISOString(),
+      };
+      await adapter.store.save(selection, fyOf(sale.date, fyStart));
+    });
+
+  const held = pool.parcels.reduce((t, p) => t + p.units, 0);
+  const canSave = choice === 'default' || (method ? adds : allRowsOk && adds && preview?.applied === true);
+
+  return (
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-3xl">
+        <SheetHeader>
+          <SheetTitle>
+            {sale.symbol ?? 'Holding'} · parcels sold
+          </SheetTitle>
+          <SheetDescription>
+            From Wealthfolio: {formatUnits(pool.units)} units sold on {pool.date} from {accountName},{' '}
+            {proceedsPerUnit != null ? (
+              <>
+                for <Money value={proceedsPerUnit} /> a unit after brokerage.
+              </>
+            ) : (
+              'with no price or amount, so the proceeds are unknown: add them in Wealthfolio.'
+            )}{' '}
+            Choose which parcels they came from.
+          </SheetDescription>
+        </SheetHeader>
+
+        <div className="space-y-4 px-4">
+          {stale && (
+            <Alert variant="warning">
+              <AlertDescription>This sale changed in Wealthfolio after its parcels were chosen. Check them and save again.</AlertDescription>
+            </Alert>
+          )}
+          {existing && !savedFits && (
+            <Alert variant="warning">
+              <AlertDescription>
+                The parcels saved for this sale are no longer all held before it, or no longer add up to the units sold, so it uses {METHOD_TEXT[pool.matching].toLowerCase()} for now. Choose again.
+              </AlertDescription>
+            </Alert>
+          )}
+          <div className="max-w-xl">
+            <Field label="Parcels for this sale" htmlFor="au-pick-method" help={method ? METHOD_HELP[method] : 'Enter the units sold from each parcel.'}>
+              <NativeSelect id="au-pick-method" value={choice} onChange={(v) => v && setChoice(v)} options={options} />
+            </Field>
+          </div>
+
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Bought</TableHead>
+                <TableHead className="text-right">Units held</TableHead>
+                <TableHead className="text-right">Cost base</TableHead>
+                <TableHead className="text-right">Gain if all sold</TableHead>
+                <TableHead>Discount</TableHead>
+                <TableHead className="text-right">Units sold</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {pool.parcels.map((p) => {
+                // Without the proceeds there is no gain to show (proceeds_unknown).
+                const o = proceedsPerUnit != null ? parcelOutcome(p, { ...context, proceedsPerUnit }) : null;
+                const eligibleFrom = discountEligibleFrom(p.acquired);
+                return (
+                  <TableRow key={p.id}>
+                    <TableCell>{p.acquired}</TableCell>
+                    <TableCell className="text-right">{formatUnits(p.units)}</TableCell>
+                    <TableCell className="text-right">
+                      <Money value={p.costBase} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {o ? <Money value={o.gainPerUnit * p.units} /> : '-'}
+                    </TableCell>
+                    <TableCell className="text-sm">{eligibleFrom <= pool.date && !requiresPost2027Rules(pool.date) ? 'Yes' : eligibleFrom > pool.date ? `From ${eligibleFrom}` : 'No'}</TableCell>
+                    <TableCell className="text-right">
+                      {method ? (
+                        <span aria-label={`Units sold from the parcel bought ${p.acquired}`}>{shownUnits[p.id] ? formatUnits(Number(shownUnits[p.id])) : '-'}</span>
+                      ) : (
+                        <Input
+                          aria-label={`Units sold from the parcel bought ${p.acquired}`}
+                          className="ml-auto w-28 text-right"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          value={units[p.id] ?? ''}
+                          onChange={(e) => setUnits((u) => ({ ...u, [p.id]: e.target.value }))}
+                        />
+                      )}
+                      {!rowOk(p.id) && <p className="text-destructive text-xs">0 to {formatUnits(p.units)}</p>}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+
+          <div className="space-y-1 rounded-md border p-3 text-sm">
+            {method && choice !== 'default' && !adds && (
+              <p className="text-destructive">
+                The account held {formatUnits(held)} units before this sale, fewer than the {formatUnits(pool.units)} sold, so no method can be saved for it.
+                Fix the units in Wealthfolio first.
+              </p>
+            )}
+            {choice === 'specific' && (
+              <p>
+                Chosen: {formatUnits(chosen)} of {formatUnits(pool.units)} units
+                {!adds && <span className="text-destructive"> · choose exactly {formatUnits(pool.units)} to save</span>}
+              </p>
+            )}
+            {preview?.applied && proceedsPerUnit != null && (
+              <>
+                <p className="font-medium">
+                  Gain or loss on this sale: <Money value={total} /> <StatusChip status={worstStatus(...lines.map((d) => d.status))} />
+                </p>
+                <p className="text-muted-foreground">
+                  Discount-eligible gains <Money value={discountGains} /> · other gains <Money value={otherGains} /> · losses <Money value={losses} />
+                </p>
+                <p className="text-muted-foreground text-xs">
+                  Before the year’s other gains and losses, carried-forward losses and the CGT discount, which the Summary applies to the whole year.
+                </p>
+              </>
+            )}
+          </div>
+
+          <p className="text-muted-foreground text-xs">
+            The ATO accepts your choice of parcels when your records show which units you sold: keep a record made at the time of the sale, such as
+            this saved choice{existing ? ` (saved ${existing.updatedAt.slice(0, 10)})` : ''}. Any choice other than first in, first out changes the
+            parcels left for later sales, and won’t match Wealthfolio’s own cost basis, which sells the oldest first.
+          </p>
+          {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
+        </div>
+
+        <SheetFooter className="flex-row justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={save} disabled={!canSave || saving}>
+            Save
+          </Button>
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
+  );
+}

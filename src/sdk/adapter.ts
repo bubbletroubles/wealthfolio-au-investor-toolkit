@@ -80,6 +80,11 @@ export class DataAdapter {
     return (await this.ctx.api.files.openSaveDialog(content, fileName)) === true;
   }
 
+  /** Open one activity on Wealthfolio's Activities page (its `activity` filter shows only that one). */
+  async openActivity(activityId: string): Promise<void> {
+    await this.ctx.api.navigation.navigate(`/activities?activity=${encodeURIComponent(activityId)}`);
+  }
+
   log(message: string): void {
     this.ctx.api.logger.info(`[au-investor-toolkit] ${message}`);
   }

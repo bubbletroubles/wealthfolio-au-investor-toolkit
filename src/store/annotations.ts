@@ -1,5 +1,6 @@
 // Annotation persistence (design spec, "Storage keys"). Works against a minimal
 // key-value interface, so it has no SDK import: src/sdk passes ctx.api.storage in.
+import { MATCHING_METHODS } from '../engine/matching';
 import type { Annotation, AssetDefaults, Settings } from '../engine/types';
 
 export interface KeyValueStore {
@@ -69,13 +70,23 @@ export interface BackupFile {
 const isObj = (v: unknown): v is Record<string, unknown> => v != null && typeof v === 'object' && !Array.isArray(v);
 const isStr = (v: unknown) => typeof v === 'string' && v !== '';
 const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+const isDate = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 /** The fields the add-on reads without checking, per saved record type. */
 function validRecord(r: Record<string, unknown>): boolean {
   switch (r.kind) {
     case 'dividend':
-    case 'parcel_selection':
       return isStr(r.activityId) && typeof r.fingerprint === 'string' && isStr(r.status);
+    case 'parcel_selection':
+      // Either a method, or the parcels themselves.
+      return (
+        isStr(r.activityId) &&
+        typeof r.fingerprint === 'string' &&
+        isStr(r.status) &&
+        Array.isArray(r.picks) &&
+        r.picks.every((p) => isObj(p) && isStr(p.parcelId) && isNum(p.units)) &&
+        (r.method === undefined || MATCHING_METHODS.includes(r.method as never))
+      );
     case 'opening_parcel':
       return isStr(r.activityId) && isStr(r.parcelId) && isNum(r.units) && isNum(r.costBaseAud);
     case 'transition_snapshot':
@@ -95,7 +106,9 @@ function validSettings(v: Record<string, unknown>): boolean {
     list(v.taxpayers, (t) => isStr(t.id) && typeof t.name === 'string' && isStr(t.entity)) &&
     list(v.accounts, (a) => isStr(a.accountId) && isStr(a.taxpayerId) && isNum(a.ownershipPct)) &&
     list(v.carriedLosses, (c) => isStr(c.taxpayerId) && isNum(c.fy) && isNum(c.amountAud)) &&
-    list(v.relatedPaymentsDeclaration, (d) => isStr(d.taxpayerId) && isNum(d.fy) && typeof d.noneMade === 'boolean', true)
+    list(v.relatedPaymentsDeclaration, (d) => isStr(d.taxpayerId) && isNum(d.fy) && typeof d.noneMade === 'boolean', true) &&
+    list(v.matchingDefaults, (m) => isStr(m.taxpayerId) && MATCHING_METHODS.includes(m.method as never) && isDate(m.from), true) &&
+    list(v.accountMatching, (m) => isStr(m.accountId) && MATCHING_METHODS.includes(m.method as never) && isDate(m.from) && isDate(m.until) && (m.discountRate === undefined || isNum(m.discountRate)), true)
   );
 }
 

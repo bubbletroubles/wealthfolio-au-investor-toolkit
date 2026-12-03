@@ -27,6 +27,15 @@ export function discountTest(acquired: IsoDate, disposed: IsoDate): DiscountTest
 }
 
 /**
+ * The first day a sale of the parcel gets the 12-month discount test (s 115-25(1)): the day
+ * after the first anniversary of the contract date (see discountTest). A 29 February
+ * acquisition takes 28 February as its anniversary, a reading discountTest flags.
+ */
+export function discountEligibleFrom(acquired: IsoDate): IsoDate {
+  return addDays(addYears(acquired, 1), 1);
+}
+
+/**
  * CGT events on or after 1 July 2027 fall under the new rules (Subdiv 112-E deemed
  * sale, indexation under s 110-36(1A), Div 119 minimum tax). Phase 1 does not apply
  * them: such events stay Needs review and get no discount (design spec, Phasing).

@@ -14,7 +14,7 @@ Full design: [docs/design-spec.md](docs/design-spec.md). Legislation and sources
 - **Saved details that depend on an activity carry its fingerprint.** If the fingerprint no longer matches, whatever reads those details is Needs review, for every kind of detail. Any activity field a calculation reads must be in the fingerprint (`src/engine/fingerprint.ts`). The add-on is unreleased, so the fingerprint is changed in place; once released, a change needs a versioned comparison so existing saved details aren't all flagged.
 - **Matching is one-to-one.** A Wealthfolio activity matched to something the add-on saved (a payment to a statement, an adjustment to a statement) counts for one of them only.
 - **Only `status === 'POSTED'` activities count.** Dates from the SDK arrive as ISO strings.
-- **Parcels are matched FIFO per account**, with per-sale parcel selection. Never pool across accounts.
+- **Parcels are matched per account**: the portfolio default (Settings: FIFO, LIFO, maximise gain, minimise gain or minimise CGT; FIFO until changed, each change applying from its date only), unless a sale has its own method or chosen parcels. Never pool across accounts.
 - **Trust/ETF distributions belong to the FY their distribution period ends** (period ending 30 June 2026 = FY 2025/26), not the payment date. Without a period end the FY is estimated from the record date or payment date (design spec, "Financial year attribution").
 
 ## Data privacy

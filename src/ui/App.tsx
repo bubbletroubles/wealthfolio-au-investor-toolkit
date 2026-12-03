@@ -22,12 +22,16 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from '@wealthfolio/ui';
 import { useEffect, useMemo, useState } from 'react';
 import {
   fyLabel,
   fyOf,
   includedActivities,
+  METHOD_TEXT,
   openingSetStatus,
   worstStatus,
   type Annotation,
@@ -36,6 +40,7 @@ import {
   type Issue,
   type IssueCode,
   type OpeningParcel,
+  type ParcelSelection,
   type Settings,
   type Status,
   type Parcel,
@@ -45,11 +50,13 @@ import {
 } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import type { ShapeReport } from '../sdk/shapes';
-import { DISCLAIMER_VERSION, DisclaimerBanner, formatUnits, Money, StatusChip } from './bits';
+import { DISCLAIMER_VERSION, DisclaimerBanner, formatUnits, Money, PINNED_HEADER, PINNED_TABLE, StatusChip } from './bits';
 import { AmitDraftButton } from './AmitDraftButton';
 import { DividendSheet } from './DividendSheet';
 import { FirstRunDialog } from './FirstRunDialog';
 import { OpeningParcelSheet } from './OpeningParcelSheet';
+import { COST_BASE_CHANGES_HELP, discountToday, ParcelDetailSheet, parcelStatus } from './ParcelDetailSheet';
+import { ParcelPickerSheet } from './ParcelPickerSheet';
 import { isFiltered, matchesFilter, NO_FILTER, ScopeBar, type RegisterFilter, type YearMode, type YearScope } from './filters';
 import { RelatedPaymentsQuestion } from './RelatedPaymentsQuestion';
 import { ReportsTab } from './ReportsTab';
@@ -67,6 +74,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   const [tab, setTab] = useState('summary');
   const [editing, setEditing] = useState<string | null>(null);
   const [openingFor, setOpeningFor] = useState<string | null>(null);
+  const [pickingFor, setPickingFor] = useState<string | null>(null);
+  const [viewingParcel, setViewingParcel] = useState<string | null>(null);
   const [statementTarget, setStatementTarget] = useState<StatementTarget | null>(null);
 
   const [selectedTaxpayer, setSelectedTaxpayer] = useState<string | null>(null);
@@ -141,6 +150,9 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   const needsAck = data != null && (data.ack == null || data.ack.textVersion < DISCLAIMER_VERSION);
   const editingActivity = editing ? data?.portfolio.activities.find((a) => a.id === editing) : undefined;
   const openingActivity = openingFor ? data?.portfolio.activities.find((a) => a.id === openingFor) : undefined;
+  const pickingSale = pickingFor ? data?.portfolio.activities.find((a) => a.id === pickingFor) : undefined;
+  const pickingPool = pickingFor ? data?.result.salePools[pickingFor] : undefined;
+  const viewedParcel = viewingParcel ? data?.result.parcels.find((p) => p.id === viewingParcel) : undefined;
 
   return (
     <Page>
@@ -268,6 +280,9 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                       year={y}
                       disposals={y.disposals.filter((d) => shown(d.accountId, d.assetId))}
                       filtered={isFiltered(filter)}
+                      choosable={new Set(Object.keys(data.result.salePools))}
+                      chosenForSale={new Set(Object.values(data.result.salePools).filter((p) => p.chosenForSale).map((p) => p.activityId))}
+                      onChooseParcels={setPickingFor}
                     />
                   ))
                 )}
@@ -300,6 +315,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   openingSets={openingSets(data.annotations, data.portfolio.activities, includedActivities(data.portfolio.activities, data.settings)).filter((o) => shown(o.activity.accountId, o.activity.assetId))}
                   accounts={data.portfolio.accounts}
                   onEditOpening={setOpeningFor}
+                  onOpenParcel={setViewingParcel}
+                  today={localToday(data.portfolio.timeZone)}
                 />
                 <TransitionCard
                   key={data.result.transition.map((h) => h.assetId).join('|')}
@@ -320,6 +337,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   postDirectly={data.settings.coreActivityStatus === 'posted'}
                   onEdit={setEditing}
                   onOpeningParcels={setOpeningFor}
+                  onChooseParcels={(id) => (data.result.salePools[id] ? setPickingFor(id) : undefined)}
                   onOpenStatement={setStatementTarget}
                   onOpenSettings={() => setTab('settings')}
                   settings={data.settings}
@@ -348,6 +366,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   assetDefaults={data.assetDefaults}
                   years={years}
                   ack={data.ack}
+                  today={localToday(data.portfolio.timeZone)}
                   onSaved={refresh}
                 />
               </TabsContent>
@@ -365,6 +384,44 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               existing={data.annotations.filter((a): a is OpeningParcel => a.kind === 'opening_parcel' && a.activityId === openingActivity.id)}
               fyStart={fyStart}
               onClose={() => setOpeningFor(null)}
+              onSaved={refresh}
+            />
+          )}
+          {data && !error && viewedParcel && (
+            <ParcelDetailSheet
+              key={viewedParcel.id}
+              parcel={viewedParcel}
+              issues={data.result.issues}
+              activities={byActivity}
+              accounts={data.portfolio.accounts}
+              today={localToday(data.portfolio.timeZone)}
+              statementFor={(id) => {
+                const st = data.result.statements.find((s) => s.amitPosted.ids?.includes(id));
+                return st ? { accountId: st.statement.accountId, assetId: st.statement.assetId, fy: st.statement.fy } : undefined;
+              }}
+              onEditOpening={(id) => {
+                setViewingParcel(null);
+                setOpeningFor(id);
+              }}
+              onOpenActivity={(id) => void adapter.openActivity(id)}
+              onOpenStatement={(target) => {
+                setViewingParcel(null);
+                setStatementTarget(target);
+              }}
+              onClose={() => setViewingParcel(null)}
+            />
+          )}
+          {data && !error && pickingSale && pickingPool && (
+            <ParcelPickerSheet
+              key={pickingSale.id}
+              adapter={adapter}
+              sale={pickingSale}
+              pool={pickingPool}
+              existing={data.annotations.find((a): a is ParcelSelection => a.kind === 'parcel_selection' && a.activityId === pickingSale.id)}
+              parcelInput={data.result.parcelInput}
+              accountName={data.portfolio.accounts.find((a) => a.id === pickingSale.accountId)?.name ?? 'Account'}
+              fyStart={fyStart}
+              onClose={() => setPickingFor((current) => (current === pickingSale.id ? null : current))}
               onSaved={refresh}
             />
           )}
@@ -453,7 +510,31 @@ function Summary({ year, adapter, settings, onSaved }: { year: TaxYearResult; ad
   );
 }
 
-function CapitalGains({ year, disposals, filtered }: { year: TaxYearResult; disposals: Disposal[]; filtered: boolean }) {
+function CapitalGains({
+  year,
+  disposals,
+  filtered,
+  choosable,
+  chosenForSale,
+  onChooseParcels,
+}: {
+  year: TaxYearResult;
+  disposals: Disposal[];
+  filtered: boolean;
+  /** Sales whose parcels can be chosen. */
+  choosable: Set<string>;
+  /** Sales with their own choice, not the portfolio default. */
+  chosenForSale: Set<string>;
+  onChooseParcels: (saleId: string) => void;
+}) {
+  // The parcel choice is per sale: offered on each sale's first line.
+  const firstLine = new Set<Disposal>();
+  const seen = new Set<string>();
+  for (const d of disposals) {
+    if (d.kind !== 'sale' || seen.has(d.activityId)) continue;
+    seen.add(d.activityId);
+    firstLine.add(d);
+  }
   if (disposals.length === 0) return <Empty />;
   return (
     <Card>
@@ -477,8 +558,8 @@ function CapitalGains({ year, disposals, filtered }: { year: TaxYearResult; disp
         )}
       </CardHeader>
       <CardContent>
-        <Table>
-          <TableHeader>
+        <Table containerClassName={PINNED_TABLE}>
+          <TableHeader className={PINNED_HEADER}>
             <TableRow>
               <TableHead>Asset</TableHead>
               <TableHead>Acquired</TableHead>
@@ -488,7 +569,9 @@ function CapitalGains({ year, disposals, filtered }: { year: TaxYearResult; disp
               <TableHead className="text-right">Proceeds</TableHead>
               <TableHead className="text-right">Gain / loss</TableHead>
               <TableHead>Discount</TableHead>
+              <TableHead>Parcels</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -508,8 +591,19 @@ function CapitalGains({ year, disposals, filtered }: { year: TaxYearResult; disp
                   <Money value={d.gainOrLoss} />
                 </TableCell>
                 <TableCell>{d.discountEligible ? `Yes (${d.heldDays} days)` : 'No'}</TableCell>
+                <TableCell className="text-sm">
+                  {d.kind === 'sale' && d.matching ? METHOD_TEXT[d.matching] : '-'}
+                  {d.kind === 'sale' && chosenForSale.has(d.activityId) && <div className="text-muted-foreground text-xs">This sale</div>}
+                </TableCell>
                 <TableCell>
                   <StatusChip status={d.status} />
+                </TableCell>
+                <TableCell className="text-right">
+                  {firstLine.has(d) && choosable.has(d.activityId) && (
+                    <Button variant="ghost" size="sm" onClick={() => onChooseParcels(d.activityId)}>
+                      Parcels sold
+                    </Button>
+                  )}
                 </TableCell>
               </TableRow>
             ))}
@@ -525,8 +619,8 @@ function Income({ income, onEdit }: { income: TaxYearResult['income']; onEdit: (
   return (
     <Card>
       <CardContent className="pt-6">
-        <Table>
-          <TableHeader>
+        <Table containerClassName={PINNED_TABLE}>
+          <TableHeader className={PINNED_HEADER}>
             <TableRow>
               <TableHead>Paid</TableHead>
               <TableHead>Asset</TableHead>
@@ -617,15 +711,19 @@ function Parcels({
   openingSets,
   accounts,
   onEditOpening,
+  onOpenParcel,
+  today,
 }: {
+  today: string;
   parcels: Parcel[];
   openingSets: OpeningSet[];
   accounts: { id: string; name: string }[];
   onEditOpening: (activityId: string) => void;
+  onOpenParcel: (parcelId: string) => void;
 }) {
   return (
     <>
-      {parcels.length === 0 ? <p className="text-muted-foreground p-6 text-sm">No open parcels.</p> : <OpenParcels parcels={parcels} />}
+      {parcels.length === 0 ? <p className="text-muted-foreground p-6 text-sm">No open parcels.</p> : <OpenParcels parcels={parcels} accounts={accounts} today={today} onOpen={onOpenParcel} />}
       {openingSets.length > 0 && (
         <Card>
           <CardHeader>
@@ -672,33 +770,73 @@ function Parcels({
   );
 }
 
-function OpenParcels({ parcels }: { parcels: Parcel[] }) {
+/**
+ * Parcels held now (design spec, "Parcel management"): each with its account, cost base and
+ * the first day a sale gets the CGT discount (s 115-25(1)).
+ */
+function OpenParcels({
+  parcels,
+  accounts,
+  today,
+  onOpen,
+}: {
+  parcels: Parcel[];
+  accounts: { id: string; name: string }[];
+  today: string;
+  onOpen: (parcelId: string) => void;
+}) {
+  const sorted = [...parcels].sort((a, b) => (a.symbol ?? '').localeCompare(b.symbol ?? '') || a.accountId.localeCompare(b.accountId) || a.acquired.localeCompare(b.acquired));
   return (
     <Card>
-      <CardContent className="pt-6">
-        <Table>
-          <TableHeader>
+      <CardContent className="space-y-2 pt-6">
+        <p className="text-muted-foreground text-sm">Select a parcel to see where its cost base and status come from.</p>
+        <Table containerClassName={PINNED_TABLE}>
+          <TableHeader className={PINNED_HEADER}>
             <TableRow>
               <TableHead>Asset</TableHead>
+              <TableHead>Account</TableHead>
               <TableHead>Acquired</TableHead>
+              <TableHead>Discount</TableHead>
               <TableHead className="text-right">Units</TableHead>
               <TableHead className="text-right">Cost base</TableHead>
-              <TableHead className="text-right">Adjustments</TableHead>
-              <TableHead>Status</TableHead>
+              <TableHead className="text-right">Per unit</TableHead>
+              <TableHead className="text-right">
+                <HeaderHelp label="Cost base changes" help={COST_BASE_CHANGES_HELP} />
+              </TableHead>
+              <TableHead>
+                <HeaderHelp label="Status" help="The least certain of the parcel's purchase and its cost base changes. Select a parcel to see why." />
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {parcels.map((p) => (
-              <TableRow key={p.id}>
+            {sorted.map((p) => (
+              <TableRow
+                key={p.id}
+                className="cursor-pointer"
+                tabIndex={0}
+                aria-label={`${p.symbol ?? 'Parcel'} bought ${p.acquired}: details`}
+                onClick={() => onOpen(p.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onOpen(p.id);
+                  }
+                }}
+              >
                 <TableCell>{p.symbol}</TableCell>
+                <TableCell>{accounts.find((x) => x.id === p.accountId)?.name ?? 'Account'}</TableCell>
                 <TableCell>{p.acquired}</TableCell>
+                <TableCell className="text-sm">{discountToday(p.acquired, today).short}</TableCell>
                 <TableCell className="text-right">{formatUnits(p.units)}</TableCell>
                 <TableCell className="text-right">
                   <Money value={p.costBase} />
                 </TableCell>
-                <TableCell className="text-right">{p.adjustments.length}</TableCell>
+                <TableCell className="text-right">
+                  <Money value={p.units > 0 ? p.costBase / p.units : 0} />
+                </TableCell>
+                <TableCell className="text-right">{p.adjustments.length === 0 ? '-' : <Money value={p.adjustments.reduce((t, a) => t + a.amountAud, 0)} />}</TableCell>
                 <TableCell>
-                  <StatusChip status={worstStatus(p.status, ...p.adjustments.map((a) => a.status))} />
+                  <StatusChip status={parcelStatus(p)} />
                 </TableCell>
               </TableRow>
             ))}
@@ -706,6 +844,16 @@ function OpenParcels({ parcels }: { parcels: Parcel[] }) {
         </Table>
       </CardContent>
     </Card>
+  );
+}
+
+/** A column heading with an explanation on hover or focus. */
+function HeaderHelp({ label, help }: { label: string; help: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span tabIndex={0} className="cursor-help underline decoration-dotted underline-offset-4" />}>{label}</TooltipTrigger>
+      <TooltipContent className="max-w-xs text-xs">{help}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -738,6 +886,8 @@ const INBOX_TITLES: Partial<Record<IssueCode, string>> = {
   amit_adjustment_unmatched: 'AMIT cost base changes not matched to an annual tax statement',
   amit_share_unapplied: 'AMIT cost base changes with a share on units transferred out with no transfer in',
   amit_ex_date_estimated: 'AMIT cost base changes with an estimated ex-date: enter the ex-date on the distribution (Income → Edit)',
+  bad_parcel_selection: 'Sales whose chosen parcels no longer fit: choose them again',
+  parcel_choice_changed: 'Sales whose method would now pick other parcels: check and save again',
   amit_record_dates_missing: 'Sales in a year with an AMIT cost base change: enter record dates on that year’s distributions (Income → Edit)',
 };
 
@@ -783,6 +933,7 @@ function Inbox({
   activities,
   onEdit,
   onOpeningParcels,
+  onChooseParcels,
   onOpenStatement,
   onOpenSettings,
   settings,
@@ -802,6 +953,7 @@ function Inbox({
   onRefresh: () => void;
   onEdit: (activityId: string) => void;
   onOpeningParcels: (activityId: string) => void;
+  onChooseParcels: (saleId: string) => void;
   onOpenStatement: (target: StatementTarget) => void;
   onOpenSettings: () => void;
   settings: Settings;
@@ -884,6 +1036,12 @@ function Inbox({
                           a?.type === 'TRANSFER_IN' && (
                           <Button variant="outline" size="sm" onClick={() => onOpeningParcels(a.id)}>
                             {code === 'missing_opening_parcel' ? 'Add parcels' : 'Open'}
+                          </Button>
+                        )}
+                        {(code === 'bad_parcel_selection' || code === 'parcel_choice_changed' || (code === 'annotation_stale' && i.annotationKey?.startsWith('parcel_selection:'))) &&
+                          a?.type === 'SELL' && (
+                          <Button variant="outline" size="sm" onClick={() => onChooseParcels(a.id)}>
+                            Choose parcels
                           </Button>
                         )}
                         {code === 'annotation_orphaned' && i.annotationKey && (

@@ -21,15 +21,22 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   addTaxpayer,
   assignAccount,
+  currentMatchingDefault,
   EXCLUDED_TAXPAYER_ID,
   fyLabel,
+  MATCHING_METHODS,
+  METHOD_HELP,
+  METHOD_LABEL,
+  METHOD_TEXT,
   removeTaxpayer,
   setCarriedLoss,
+  setMatchingDefault,
   updateTaxpayer,
   withAccounts,
   type AssetDefaults,
   type AssetStructure,
   type EntityType,
+  type MatchingMethod,
   type Settings,
   type TaxActivity,
   type Taxpayer,
@@ -64,6 +71,8 @@ interface Props {
   assetDefaults: AssetDefaults[];
   years: number[];
   ack: Acknowledgement | undefined;
+  /** Today in the profile's time zone: a change of default matching method applies from it. */
+  today: string;
   onSaved: () => void;
 }
 
@@ -74,6 +83,7 @@ export function SettingsTab(props: Props) {
       <AccountsCard {...props} />
       <HoldingsCard {...props} />
       <LossesCard {...props} />
+      <MatchingCard {...props} />
       <CoreWritesCard {...props} />
       <BackupCard {...props} />
       <DisclaimerCard ack={props.ack} />
@@ -114,7 +124,7 @@ export function useSaveSettings(adapter: DataAdapter, settings: Settings, onSave
 }
 
 /** Taxpayers: one tax return each (design spec, "Taxpayers and filters"). */
-function TaxpayersCard({ adapter, settings, onSelectTaxpayer, onSaved }: Props) {
+function TaxpayersCard({ adapter, settings, onSelectTaxpayer, today, onSaved }: Props) {
   const { save, error } = useSaveSettings(adapter, settings, onSaved);
   return (
     <Card>
@@ -141,8 +151,8 @@ function TaxpayersCard({ adapter, settings, onSelectTaxpayer, onSaved }: Props) 
                 key={t.id}
                 taxpayer={t}
                 canRemove={settings.taxpayers.length > 1}
-                onChange={(patch) => save((s) => updateTaxpayer(s, t.id, patch))}
-                onRemove={() => save((s) => removeTaxpayer(s, t.id))}
+                onChange={(patch) => save((s) => updateTaxpayer(s, t.id, patch, today))}
+                onRemove={() => save((s) => removeTaxpayer(s, t.id, today))}
               />
             ))}
           </TableBody>
@@ -229,7 +239,7 @@ function TaxpayerRow({
 }
 
 /** Which taxpayer's return each Wealthfolio account belongs to, or none. */
-function AccountsCard({ adapter, settings, accounts, onSaved }: Props) {
+function AccountsCard({ adapter, settings, accounts, today, onSaved }: Props) {
   const { save, error } = useSaveSettings(adapter, settings, onSaved);
   if (accounts.length === 0) return null;
   const options = [
@@ -255,7 +265,7 @@ function AccountsCard({ adapter, settings, accounts, onSaved }: Props) {
                   <NativeSelect
                     aria-label={`Taxpayer for ${a.name}`}
                     value={settings.accounts.find((x) => x.accountId === a.id)?.taxpayerId ?? settings.taxpayers[0]?.id ?? ''}
-                    onChange={(v) => v && save((s) => assignAccount(s, a.id, v))}
+                    onChange={(v) => v && save((s) => assignAccount(s, a.id, v, today))}
                     options={options}
                   />
                 </TableCell>
@@ -504,6 +514,69 @@ function LossesCard({ adapter, settings, taxpayerId: initialTaxpayer, years, onS
             Save
           </Button>
         </div>
+        {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+const METHOD_OPTIONS = MATCHING_METHODS.map((m) => ({ value: m, label: METHOD_TEXT[METHOD_LABEL[m]] }));
+
+/**
+ * The default way sales pick parcels when none are chosen for the sale (design spec,
+ * "Parcel management"; ATO Guide to capital gains tax, "Identifying shares or units sold").
+ * A change applies from today, so sales already reported keep their parcels.
+ */
+function MatchingCard({ adapter, settings, taxpayerId: initialTaxpayer, today, onSaved }: Props) {
+  const { save, error } = useSaveSettings(adapter, settings, onSaved);
+  const { taxpayerId, picker } = useCardTaxpayer(settings, initialTaxpayer);
+  const current = currentMatchingDefault(settings, taxpayerId, today);
+  const history = (settings.matchingDefaults ?? []).filter((m) => m.taxpayerId === taxpayerId);
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle className="text-base">Portfolio default: which parcels a sale uses</CardTitle>
+          {picker}
+        </div>
+        <CardDescription>
+          For sales left on the portfolio default (Capital gains → Parcels sold lets you choose for one sale). Parcels are always taken from
+          the account the sale was made in. A change applies to sales from today, so sales already reported keep their parcels.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="max-w-xl">
+          <Field label="From today" htmlFor="au-matching-method" help={METHOD_HELP[current?.method ?? 'fifo']}>
+            <NativeSelect
+              id="au-matching-method"
+              value={current?.method ?? 'fifo'}
+              onChange={(v) =>
+                v &&
+                save((s) => {
+                  if (!s.taxpayers.some((t) => t.id === taxpayerId)) throw new Error('This taxpayer no longer exists. Choose a taxpayer and try again.');
+                  return setMatchingDefault(s, taxpayerId, v as MatchingMethod, today);
+                })
+              }
+              options={METHOD_OPTIONS}
+            />
+          </Field>
+        </div>
+        {history.length > 0 && (
+          <Table>
+            <TableBody>
+              <TableRow>
+                <TableCell>Before {history[0]!.from}</TableCell>
+                <TableCell>{METHOD_TEXT.FIFO}</TableCell>
+              </TableRow>
+              {history.map((m) => (
+                <TableRow key={m.from}>
+                  <TableCell>From {m.from}</TableCell>
+                  <TableCell>{METHOD_TEXT[METHOD_LABEL[m.method]]}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
         {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
       </CardContent>
     </Card>
