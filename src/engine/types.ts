@@ -95,8 +95,16 @@ export interface DividendAnnotation extends AnnotationBase {
   relatedPayment?: 'none' | 'made' | 'unknown';
 }
 
+/**
+ * How one sale picks its parcels, in place of the portfolio default: a method, or the
+ * parcels themselves (specific identification). Either way `picks` records the parcels
+ * chosen when it was saved, the record the ATO expects; with a method, the sale is Needs
+ * review if the method would now pick other parcels (an earlier activity changed). Empty
+ * `picks` with a method: the method picks each time.
+ */
 export interface ParcelSelection extends AnnotationBase {
   kind: 'parcel_selection';
+  method?: MatchingMethod;
   picks: { parcelId: string; units: number }[];
 }
 
@@ -202,11 +210,33 @@ export interface Taxpayer {
   residency?: 'resident' | 'foreign_resident';
 }
 
+/**
+ * How a sale picks its parcels (design spec, "Parcel management"): fifo, oldest first; lifo,
+ * newest first; maximise_gain, largest gain before the discount first; minimise_gain,
+ * smallest gain before the discount first; minimise_cgt, lowest gain after the discount first.
+ */
+export type MatchingMethod = 'fifo' | 'lifo' | 'maximise_gain' | 'minimise_gain' | 'minimise_cgt';
+
+/** How a sale's parcels were chosen, as the CGT schedule's matching column shows it. */
+export type MatchingLabel = 'FIFO' | 'LIFO' | 'MAXIMISE_GAIN' | 'MINIMISE_GAIN' | 'MINIMISE_CGT' | 'SPECIFIC';
+
 export interface Settings {
   schemaVersion: 1;
   taxpayers: Taxpayer[];
   accounts: { accountId: string; taxpayerId: string; ownershipPct: number }[];
   matching: 'fifo_account';
+  /**
+   * Changes to a taxpayer's default matching method, each in force from `from` (the day it
+   * was made) until the next: a change never re-matches sales already reported. Before the
+   * first, and when missing: FIFO.
+   */
+  matchingDefaults?: { taxpayerId: string; method: MatchingMethod; from: IsoDate }[];
+  /**
+   * Methods kept for an account's past sales when it moved to another taxpayer: sales in
+   * [from, until) use `method`, whatever the new taxpayer's defaults say. Covers every day
+   * before the move, so the move never re-matches sales already reported.
+   */
+  accountMatching?: { accountId: string; method: MatchingMethod; from: IsoDate; until: IsoDate }[];
   /**
    * Always record-date weighted. The old 'units_at_30_june' choice is gone: units at 30
    * June are used only when they give the same split (units steady all year).
@@ -238,6 +268,7 @@ export type IssueCode =
   | 'transfer_between_taxpayers'
   | 'split_without_ratio'
   | 'bad_parcel_selection'
+  | 'parcel_choice_changed'
   | 'cost_adjustment_without_parcels'
   | 'amit_apportionment_estimated'
   | 'cost_adjustment_by_units'
@@ -310,6 +341,8 @@ export interface Parcel {
   reducedCostBase: number;
   adjustments: CostAdjustment[];
   sourceActivityId: string;
+  /** Transfers the parcel came through to this account, in order: each transfer out, then its transfer in. */
+  via: string[];
   status: Status;
 }
 
@@ -333,7 +366,7 @@ export interface Disposal {
   gainOrLoss: number;
   heldDays: number;
   discountEligible: boolean;
-  matching: 'FIFO' | 'SPECIFIC';
+  matching: MatchingLabel;
   status: Status;
   notes: string[];
 }
@@ -344,4 +377,27 @@ export interface ParcelResult {
   issues: Issue[];
   /** Holdings open at the end of 30 June 2027, with the account holding them then. */
   heldAtTransition: { accountId: string; assetId: string; symbol: string | null }[];
+  /** Each sale's parcels to choose from: what its account held just before it (design spec, "Parcel management"). */
+  salePools: Record<string, SalePool>;
+}
+
+/** The open parcels a sale could use, and what it sold. */
+export interface SalePool {
+  activityId: string;
+  accountId: string;
+  assetId: string;
+  date: IsoDate;
+  units: number;
+  /** Capital proceeds per unit, net of brokerage. Null when the sale has no price or amount. */
+  proceedsPerUnit: number | null;
+  /** The taxpayer's CGT discount for this sale (s 115-100); 0 from 1 July 2027 until the post-2027 rules are applied. */
+  discountRate: number;
+  /** The account's open parcels just before the sale, oldest first. */
+  parcels: Parcel[];
+  /** How the parcels were chosen this time. */
+  matching: MatchingLabel;
+  /** Whether that came from a choice saved for this sale, rather than the portfolio default. */
+  chosenForSale: boolean;
+  /** Used when the sale has no selection (the taxpayer's default from its date, else FIFO). */
+  defaultMethod: MatchingMethod;
 }

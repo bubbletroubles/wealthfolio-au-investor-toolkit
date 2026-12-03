@@ -247,7 +247,7 @@ describe('Taxpayers and register filters (design spec, "Taxpayers and filters")'
     await store.saveAssetDefaults({ assetId: 'KID', structure: 'ordinary_share' });
     const base = defaultSettings(['acc1', 'acc2', 'acc3']);
     const { settings: withKid, id } = addTaxpayer(base, 'Kid');
-    await store.saveSettings(assignAccount(assignAccount(withKid, 'acc2', id), 'acc3', 'excluded'));
+    await store.saveSettings(assignAccount(assignAccount(withKid, 'acc2', id, '2026-12-02'), 'acc3', 'excluded', '2026-12-02'));
     const div = (accountId: string, assetId: string, amount: number) =>
       activity({ type: 'DIVIDEND', date: '2025-10-15', accountId, assetId, symbol: assetId, amount });
     const portfolio: PortfolioData = {
@@ -446,7 +446,7 @@ describe('Settings saves, statement payments and switching taxpayer', () => {
         await s.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' });
         const added = addTaxpayer(defaultSettings(['acc1', 'acc2']), 'Kid');
         kid = added.id;
-        await s.saveSettings(assignAccount(added.settings, 'acc2', kid));
+        await s.saveSettings(assignAccount(added.settings, 'acc2', kid, '2026-12-02'));
       },
       {
         accounts,
@@ -781,6 +781,78 @@ describe('the related payments question is asked where the franking credits are 
   });
 });
 
+describe('Parcels page explains each parcel (design spec, "Parcel management")', () => {
+  it('a parcel is Estimated because of its cost base change, and selecting it says why', async () => {
+    await renderWith([
+      activity({ type: 'BUY', date: '2024-03-20', quantity: 100, unitPrice: 10, amount: 1000, id: 'b1' }),
+      activity({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2025-07-15', amount: 50, quantity: null, id: 'roc' }),
+    ]);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    expect(screen.getByText('Cost base changes')).toBeTruthy();
+    const row = await screen.findByRole('row', { name: 'VAS bought 2024-03-20: details' });
+    expect(row.textContent).toContain('-$50.00');
+    expect(row.textContent).toContain('Estimated');
+    fireEvent.click(row);
+    expect(await screen.findByText(/Bought on 2024-03-20 in Broker/)).toBeTruthy();
+    expect(screen.getByText(/From Wealthfolio, in Australian dollars, with nothing missing/)).toBeTruthy();
+    expect(screen.getByText('2025-07-15: lowered by')).toBeTruthy();
+    expect(screen.getByText(/spread across parcels by units held on the activity date/)).toBeTruthy();
+  });
+
+  it('links to the purchase and the adjustment in Wealthfolio, and to the annual tax statement the adjustment matches', async () => {
+    const opened: string[] = [];
+    const pay = activity({ type: 'DIVIDEND', date: '2025-10-15', assetId: 'ETF', symbol: 'ETF', amount: 12, id: 'pay' });
+    await renderWith(
+      [
+        activity({ type: 'BUY', date: '2025-01-10', assetId: 'ETF', symbol: 'ETF', quantity: 10, unitPrice: 50, amount: 500, fee: 0, id: 'b1' }),
+        pay,
+        activity({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2026-06-30', assetId: 'ETF', symbol: 'ETF', amount: 3, quantity: null, id: 'adj' }),
+      ],
+      async (store) => {
+        await store.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
+        await store.save(
+          {
+            kind: 'distribution',
+            accountId: 'acc1',
+            assetId: 'ETF',
+            fy: 2026,
+            status: 'confirmed',
+            updatedAt: '',
+            labels: { '13U': 12 },
+            capitalGains: { discountedShownAs: 'grossed_up' },
+            cash: {},
+            amit: { excess: 3 },
+            payments: [{ activityId: pay.id, fingerprint: activityFingerprint(pay) }],
+          },
+          2026,
+        );
+      },
+      { openActivity: async (id: string) => void opened.push(id) } as Partial<DataAdapter>,
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    fireEvent.click(await screen.findByRole('row', { name: 'ETF bought 2025-01-10: details' }));
+    expect(await screen.findByText(/AMIT cost base decrease, from the adjustment of 2026-06-30/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the purchase in Wealthfolio' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open the adjustment in Wealthfolio' }));
+    expect(opened).toEqual(['b1', 'adj']);
+    fireEvent.click(screen.getByRole('button', { name: 'Open the annual tax statement' }));
+    expect(await screen.findByText('Part A: tax return items')).toBeTruthy();
+  });
+
+  it('a transfer in with no history says so, and its button opens the opening parcel form', async () => {
+    await renderWith([activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' })]);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    const row = await screen.findByRole('row', { name: 'VAS bought 2025-08-01: details' });
+    expect(row.textContent).toContain('Needs review');
+    fireEvent.keyDown(row, { key: 'Enter' });
+    expect(await screen.findByText(/Transferred in on 2025-08-01 with no purchase history/)).toBeTruthy();
+    expect(screen.getByText(/Transfer in with no history: add an opening parcel/)).toBeTruthy();
+    expect(screen.getByText('None since it was bought.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add opening parcels' }));
+    expect(await screen.findByLabelText('Bought on')).toBeTruthy();
+  });
+});
+
 describe('saved opening parcels can be reopened from Parcels', () => {
   it('an estimated opening parcel has Edit, which opens its form with the saved figures', async () => {
     const transfer = activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' });
@@ -834,7 +906,7 @@ describe('saved opening parcels can be reopened from Parcels', () => {
     const out = activity({ type: 'TRANSFER_OUT', date: '2025-08-01', quantity: 100, accountId: 'acc9' });
     const transfer = activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' });
     await renderWith([out, transfer], async (store) => {
-      await store.saveSettings(assignAccount(defaultSettings(['acc1', 'acc9']), 'acc9', 'excluded'));
+      await store.saveSettings(assignAccount(defaultSettings(['acc1', 'acc9']), 'acc9', 'excluded', '2026-12-02'));
       await store.save(
         {
           kind: 'opening_parcel',

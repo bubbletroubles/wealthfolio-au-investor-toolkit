@@ -6,7 +6,7 @@ _Last updated 30 November 2026 · Status: Phase 1 built (see Phasing); not yet c
 
 Australian Investor Toolkit is a Wealthfolio add-on for Australian investors. Built so far, it turns the transactions already in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, trust distribution components, and figures by tax return label for each financial year (1 Jul - 30 Jun).
 
-Planned beyond tax (not built; each to be specified here before it is built): franking yield; more reports (parcel holdings, the order parcels were sold in, a CGT report); CGT analysis and what-if scenarios (see "Future: parcel management"); calculators; and super tracking. The name changed from Australian Tax Tracker to reflect that scope (December 2026, before any public release).
+Planned beyond tax (not built; each to be specified here before it is built): franking yield; more reports (the order parcels were sold in, a CGT report); CGT analysis and what-if scenarios (building on "Parcel management", which is built, with the parcel holdings view); calculators; and super tracking. The name changed from Australian Tax Tracker to reflect that scope (December 2026, before any public release).
 
 **Principles**
 
@@ -262,7 +262,7 @@ interface DistributionAnnotation {   // built so far (AMIT trusts); fields marke
   // later: l19K, non-AMIT taxDeferred/returnOfCapital, coreActivityIds
 }
 
-interface ParcelSelection extends AnnotationBase { kind: 'parcel_selection'; picks: { parcelId: string; units: number }[]; }
+interface ParcelSelection extends AnnotationBase { kind: 'parcel_selection'; method?: 'fifo' | 'lifo' | 'maximise_gain' | 'minimise_gain' | 'minimise_cgt'; picks: { parcelId: string; units: number }[]; }  // a method for this sale or the parcels themselves; picks records the parcels chosen at save
 interface OpeningParcel   extends AnnotationBase { kind: 'opening_parcel'; acquired: string; costBaseAud: number; units: number; }
 interface DemergerSplit   extends AnnotationBase { kind: 'demerger'; parentAssetId: string; childAssetId: string; costSplitPct: number; }
 
@@ -295,6 +295,8 @@ interface Settings {
   taxpayers: { id: string; name: string; entity: 'individual' | 'super_member_direct' | 'smsf' | 'company' | 'trust' }[];
   accounts: { accountId: string; taxpayerId: string; ownershipPct: number }[];
   matching: 'fifo_account';   // per account (HIN); specific identification via ParcelSelection
+  matchingDefaults?: { taxpayerId: string; method: 'fifo' | 'lifo' | 'maximise_gain' | 'minimise_gain' | 'minimise_cgt'; from: string }[];  // each change in force from its date until the next; FIFO before the first
+  accountMatching?: { accountId: string; method: 'fifo' | 'lifo' | 'maximise_gain' | 'minimise_gain' | 'minimise_cgt'; from: string; until: string }[];  // kept for an account's sales before it moved taxpayer
   amitApportionment: 'record_date_weighted' | 'units_at_30_june';  // always record-date weighted; 'units_at_30_june' is no longer offered and is ignored
   cgtRules: { version: string; smsfDiscount: number; withinCategoryLossOrder: 'largest_gain_first' | 'manual' };  // category order fixed by s 102-5
   cpi: { source: 'abs' | 'manual'; series?: string; table?: { quarter: string; index: number }[] };
@@ -350,22 +352,30 @@ Every event that adds units creates a parcel; every event that removes units con
 
 ### Matching sales to parcels
 
-- **Default:** FIFO within each account. Shares bought through different brokers sit on different HINs, and a sale through one broker can only deliver that account's shares, so parcels never pool across accounts. This also matches core and broker statements.
-- **Override:** a per-sale Parcel selection annotation (specific identification), allowed by the ATO when the parcels are identifiable.
-- **Helpers:** "Minimise gain" proposes a selection (losses first, then non-discount gains with the highest cost base); the user confirms it and it is saved as an annotation.
-- **Built so far:** FIFO per account only. The engine applies a saved Parcel selection (and falls back to FIFO, Needs review, when it no longer fits), but there is no screen to make one yet, and no helpers. See "Future: parcel management".
-
-### Future: parcel management (to do)
-
-Not built; planned with specific identification in Phase 2. Before building, check each rule against its source and cite it (CLAUDE.md).
-
-- **Choose parcels for each sale:** on Capital gains, a sale row opens a parcel picker for that account: each open parcel with its acquisition date, units, cost base, whether it is discount eligible, and the gain or loss if sold, with a live total. Saved as the sale's Parcel selection (fingerprinted, so editing the sale in Wealthfolio flags it).
-- **A default method per taxpayer,** applied to sales with no selection: FIFO (as now), LIFO, highest cost first, or "minimise gain" (losses first, then non-discount gains, highest cost base first, so the discount and losses do the most). Each is only a way of picking identifiable parcels, so the result is recorded per sale as the parcels used, and the CGT schedule's matching column says which method chose them.
-- **Helpers on the picker:** "Minimise gain" and "Use discount-eligible parcels first" propose a selection the user confirms; nothing is chosen silently.
-- **Records:** the ATO expects the choice to be supported by records made at the time of the sale; the picker should say so, and show the date a selection was saved.
-- **Effects to show:** a different parcel choice changes which parcels remain (later sales, the cost base register, the 30 June 2027 values), and differs from Wealthfolio's own cost basis, which is FIFO; the reconciliation view should explain the difference rather than flag it.
-- **From 1 July 2027:** with the deemed sale (Subdiv 112-E), the choice also decides how much of each gain is deferred and how much is indexed; the helpers need the post-2027 rules (Phase 2).
+- **Source:** shares or units bought at different times can be told apart when the records show which were sold; where they can't, the ATO accepts the taxpayer's selection, such as first in, first out (ATO Guide to capital gains tax, "Identifying shares or units sold"). Every method below is only a way of picking identifiable parcels, so the parcels used are recorded per sale, and the CGT schedule's `matching` column says what chose them (`FIFO`, `LIFO`, `MAXIMISE_GAIN`, `MINIMISE_GAIN`, `MINIMISE_CGT` or `SPECIFIC`).
+- **Within the account:** parcels never pool across accounts. Shares bought through different brokers sit on different HINs, and a sale through one broker can only deliver that account's shares. This also matches core and broker statements.
+- **Methods:** first in, first out (oldest first); last in, first out (newest first) (the UI spells these out, never FIFO or LIFO; the CSV keeps the codes, which accountants know); Maximise gain (largest gain per unit before the discount first, such as to use up capital losses; ties, lowest cost base first); Minimise gain (smallest gain per unit before the discount first, so the largest losses lead; ties, highest cost base first); Minimise CGT (see below). Ties otherwise keep the oldest first.
+- **Per sale:** each sale is on the portfolio default unless a Parcel selection annotation says otherwise: a method for that sale (`method`), or the parcels themselves (specific identification). Either way `picks` records the parcels chosen when it was saved, the record of the sale, and the sale uses them. It carries the sale's fingerprint.
+- **When a saved choice stops fitting:** saved parcels that are no longer all held before the sale, or no longer add up to the units sold, give way to the sale's method (or the portfolio default, for parcels chosen by hand), and the sale is Needs review (`bad_parcel_selection`). Saved parcels that still fit but that the saved method would no longer pick (an earlier activity or parcel choice changed) are kept, and the sale is Needs review (`parcel_choice_changed`) until it is saved again.
+- **Unknown proceeds:** a sale with no price or amount can't rank parcels by gain, so the gain-based methods use oldest first until the proceeds are entered; the sale is Needs review anyway (`proceeds_unknown`), and the sheet says the proceeds are unknown.
+- **Portfolio default per taxpayer:** for sales with no selection, one of the five methods. Settings keeps each change with the date it was made (`matchingDefaults`), and a change applies from that day until the next, so sales already reported keep the parcels they were matched with. Before the first change, FIFO.
+- **Moving an account:** when an account moves to another taxpayer (Settings → Accounts, or removing a taxpayer), the method its sales used on every day before the move is kept for that account (`accountMatching`), so the new taxpayer's defaults apply only from the move.
 - **Not affected:** the 45-day holding period rule always uses last in, first out across the taxpayer's accounts, whatever parcels are chosen for CGT.
+
+### Parcel management
+
+Built (`src/engine/matching.ts`, `src/ui/ParcelPickerSheet.tsx`).
+
+- **Parcels sold:** on Capital gains, each sale's first line has **Parcels sold**, and the Parcels column says which method chose them ("This sale" when chosen for that sale). The sheet lists the parcels the account held just before the sale (`salePools`), each with its acquisition date, units, cost base, gain or loss if all sold, and whether the discount applies (or the date it would).
+- **The choice:** Portfolio default (naming it), First in, first out, Last in, first out, Maximise gain, Minimise gain, Minimise CGT, or Choose parcels myself. With a method, the units it takes from each parcel are shown; by hand, the user types them and the total must equal the units sold. Saving the portfolio default deletes the sale's saved choice.
+- **Preview:** once the units add up, the sale's CGT lines are rebuilt with that choice (`previewSale`), AMIT shares applied before the sale included, and the total gain or loss is shown with its discount-eligible gains, other gains and losses. The year's netting and discount stay on the Summary.
+- **Minimise CGT:** ranks parcels by gain per unit after the discount, so losses come first, then the gains that add least to the net capital gain. A discount-eligible gain counts at its discounted amount (s 102-5(1) step 3, s 115-100), so it can rank ahead of a smaller gain without the discount; a company, with no discount (s 115-10), ranks by the gain itself. Ties: highest cost base per unit. Each parcel is ranked on its own: how the year's other gains and losses offset each other (s 102-5(1) steps 1 and 2) can change which choice is best overall. No discount is assumed for a sale from 1 July 2027 until the post-2027 rules are applied.
+- **Records:** the picker says the ATO expects a record made at the time of the sale, and shows the date the choice was saved.
+- **Effects:** a different choice changes which parcels remain (later sales, the cost base register, the 30 June 2027 values) and won't match Wealthfolio's own cost basis, which is FIFO; the picker says so. The reconciliation view (not built) should explain the difference rather than flag it.
+- **Needs data:** a selection that no longer fits, one whose method would now pick other parcels, or one whose sale changed in Wealthfolio, is listed with **Choose parcels**, which opens the same sheet.
+- **Parcel holdings:** the Parcels page lists each open parcel with its account, acquisition date, the first day a sale gets the discount (the day after the first anniversary, s 115-25(1)), units, cost base, cost per unit, the net of its cost base changes (returns of capital and AMIT cost base changes, explained on hover) and its status. The cost base register CSV has the same date in `discount_eligible_from`.
+- **Why a parcel has its status:** selecting a parcel opens a sheet that splits its status into its parts: the purchase (with any transfers it came through to this account, kept on the parcel as `via`) and each cost base change, each with its own status and the Needs data messages raised on its activity. A parcel's status is the least certain of these. Each part links to its activity in Wealthfolio (Activities, filtered to that one activity), and a cost base change matched to an annual tax statement also opens that statement. A transfer in with no history, or an opening parcel, has a button to add or edit the opening parcels.
+- **Not built:** the post-2027 split of each gain (Subdiv 112-E) in the preview and helpers (Phase 2), and what-if sales that haven't happened.
 
 ### Gain calculation
 
@@ -582,6 +592,7 @@ One sidebar entry, **AU Investor**, opens six pages under `/addons/au-investor-t
   - **Account and Holding** show on the list tabs (Capital gains, Income, Tax statements, Parcels, Needs data).
   - **Reset filters** appears when anything differs from the tab's default and restores it, years included.
   - **No toolbar:** Settings and Diagnostics. Settings covers the whole profile, and its per-taxpayer card (carried-forward losses) has its own taxpayer picker when there is more than one taxpayer.
+- **Long tables:** the Capital gains, Income and Parcels tables keep their column headings in view while the page scrolls, just under the page header, as Wealthfolio's own activity table does.
 - **Filters narrow lists, never totals.** The Summary labels always cover the whole taxpayer, because carried losses, the CGT discount (s 102-5) and the $5,000 small shareholder threshold (former ITAA 1936 s 160APHT, applied by s 207-145) apply across all holdings. A filtered Capital gains list shows the shown rows' gains less losses, labelled as before losses and the discount.
 - **Joint accounts** are not split yet (`ownershipPct` stays 100); the user assigns a joint account to one person. Splitting by percentage is Phase 3.
 - **Minors:** a child under 18 is a separate taxpayer. Their labels are correct, but the special rates for minors (ITAA 1936 Div 6AA) are not applied; Settings says so.
@@ -591,18 +602,18 @@ One sidebar entry, **AU Investor**, opens six pages under `/addons/au-investor-t
 | Page | Route | Purpose | Key elements |
 | --- | --- | --- | --- |
 | Dashboard | `/` | Year at a glance | Net capital gain, assessable dividends, franking credits, foreign offsets; Needs data count; Draft or Ready badge |
-| Capital gains | `/cgt` | CGT register for the year | Table of sales with parcels used, held days, discount flag, gain; expand a sale to change parcel selection; unrealised gains tab with discount-eligible dates |
+| Capital gains | `/cgt` | CGT register for the year | Table of sales with parcels used, held days, discount flag, gain, and how the parcels were chosen; **Parcels sold** on each sale chooses the portfolio default, a method or the parcels for that sale (see "Parcel management"); unrealised gains tab with discount-eligible dates not built |
 | Income | `/income` | Dividends and distributions | Table per payment: record date, FY, cash or DRP, franked, unfranked, credit, withholding, source, status; inline edit of the annotation; 45-day result column |
 | Needs data | `/inbox` | Everything blocking a confirmed report | Grouped by type: dividends without franking, transfers without opening parcels, ETFs without AMMA for the year, stale or orphaned annotations, AMMA statements that do not reconcile, trust distributions without a distribution period end, AMMA adjustment drafts not yet posted. Every label that is Needs review has an item saying why, including year-level reasons: a year with franking credits and no related payments answer (answered in place, with the same checkbox the Summary shows), trust franking credits over $5,000 (45-day rule not checked for trust units), and a statement whose 20F no check confirms (Open goes to the statement) |
 | Reports | `/reports` | Exports | Four CSV files: tax return label summary, CGT schedule, income schedule, cost base register (JSON not built) |
-| Settings | `/settings` | Configuration and data | Entity type per account, CGT method, per-asset defaults, carried-forward losses, backup and restore, disclaimer |
+| Settings | `/settings` | Configuration and data | Entity type per account, which parcels a sale uses by default (per taxpayer, from the day it is changed), per-asset defaults, carried-forward losses, backup and restore, disclaimer |
 
 **Flows**
 
 1. **First run:** disclaimer acknowledgement → choose entity type for each account → enter prior-year carried-forward losses → Needs data inbox.
 2. **Fix a dividend:** inbox item → side panel with the dividend from Wealthfolio (read-only) and the annotation form (franked, unfranked, credit, ex-date) → Save marks it Confirmed.
 3. **AMMA import:** Income → Enter AMMA (a form laid out like the statement) → match rows to assets and distributions → preview of income and cost base changes → confirm.
-4. **Choose parcels for a sale:** Capital gains → sale row → parcel picker with live gain total → Save as Parcel selection.
+4. **Choose parcels for a sale:** Capital gains → sale row → Parcels sold → a method or the parcels, with the sale's gain shown → Save as Parcel selection (or back to the portfolio default).
 
 **States**
 
@@ -687,7 +698,7 @@ The summary shows one column per holding plus a total. ETF distributions are ent
 - **CGT schedule:** one row per parcel consumed — asset, acquired, disposed, units, cost base, proceeds, gain, discount method, matching method.
 - **Income schedule:** one row per payment — date, asset, cash, franked, unfranked, credit, withholding, 45-day result, status.
 - **Unrealised gains:** open parcels with cost base, market value, gain, the date each becomes discount-eligible, and from 30 June 2027 the locked-in pre-2027 gain.
-- **Cost base register:** per asset, parcels with every AMIT and return-of-capital adjustment applied.
+- **Cost base register:** per asset, parcels with every AMIT and return-of-capital adjustment applied, and the first day a sale of each gets the discount (`discount_eligible_from`).
 
 ### AMMA cash reconciliation
 
@@ -725,7 +736,7 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 
 1. **Phase 0 — Spike (2 days):** scaffold, read all activities, confirm field shapes on real data, test whether UI edits keep `metadata.addons`.
 2. **Phase 1 — MVP (built 30 November 2026, version 0.2.0):** 30 June 2027 snapshot capture (must ship before July 2027), settings, dividend annotations with period ends, record dates and per-asset defaults, FY by distribution period, record-date-weighted AMIT apportionment, full AMMA annotations with cash reconciliation, DRAFT `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activities created when an AMMA is saved (after matching existing core adjustments, see below), parcels (FIFO per account), discount, losses, 45-day holding period rule with the small shareholder exemption, FY income and CGT reports, label summary, CSV export, backup/restore, disclaimer.
-3. **Phase 2:** split-gain calculation with CPI indexation and minimum tax estimate, AMMA PDF import if manual entry proves slow, specific identification; reconciliation view.
+3. **Phase 2:** split-gain calculation with CPI indexation and minimum tax estimate, AMMA PDF import if manual entry proves slow; reconciliation view. (Specific identification and the default matching methods are built: see "Parcel management".)
    Phase 1 does not apply the CGT rules that start on 1 July 2027. Any sale on or after that date, and every report for FY 2027/28 onward, stays Needs review with "requires post-2027 CGT rules" and cannot be confirmed or exported as final until Phase 2 ships; no discount is applied to such a sale in the meantime. Phase 2 must ship before FY 2027/28 returns are due.
 4. **Phase 3:** foreign shares with FX, demergers, SMSF and company rates, joint ownership, unrealised gains and tax-loss planning view, returns including franking credits (Wealthfolio's own performance excludes them).
 
@@ -760,7 +771,7 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 | --- | --- |
 | Taxpayers in v1 | Individuals and industry super Member Direct accounts; SMSFs later |
 | AMMA cost base adjustments | After an AMMA is saved, **Draft cost base change** (asked for by the user, not done on save) creates DRAFT ADJUSTMENT activities in Wealthfolio: for an AMIT, `RETURN_OF_CAPITAL` for the AMIT excess and `NOTIONAL_DISTRIBUTION` for the AMIT shortfall (tax-deferred amounts are already in these); for a non-AMIT, `RETURN_OF_CAPITAL` for tax-deferred amounts and returns of capital. An existing matching adjustment in core is linked instead of duplicated. The user reviews and posts the drafts. Needs `activities.create` |
-| Parcel matching | FIFO per account, with per-sale parcel selection within that account |
+| Parcel matching | Per account: the taxpayer's default method (FIFO unless changed, each change from its date), with per-sale parcel selection within that account |
 | AMMA entry | Manual form laid out like the statement; PDF import later if needed |
 | Name and repo | Australian Investor Toolkit (formerly Australian Tax Tracker); repo `wealthfolio-au-investor-toolkit`; MIT licence |
 | Stale annotations | Still applied, but the figures they feed become Needs review until saved again; checked by fingerprint on every load |

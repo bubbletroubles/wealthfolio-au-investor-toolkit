@@ -4,6 +4,7 @@ export * from './money';
 export * from './status';
 export * from './discount';
 export * from './parcels';
+export * from './matching';
 export * from './cgt';
 export * from './franking';
 export * from './income';

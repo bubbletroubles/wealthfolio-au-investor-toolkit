@@ -268,6 +268,27 @@ describe('backup validation of nested fields', () => {
     expect(() => parseBackup(file({ [KEYS.settings]: { ...goodSettings, taxpayers: [{ name: 'No id' }] } }))).toThrow(/damaged/);
   });
 
+  it('accepts default matching methods, and rejects an unknown method or a bad date', () => {
+    const ok = { taxpayerId: 'me', method: 'lifo', from: '2026-12-01' };
+    expect(() => parseBackup(file({ [KEYS.settings]: { ...goodSettings, matchingDefaults: [ok] } }))).not.toThrow();
+    expect(() => parseBackup(file({ [KEYS.settings]: { ...goodSettings, matchingDefaults: [{ ...ok, method: 'average' }] } }))).toThrow(/damaged/);
+    expect(() => parseBackup(file({ [KEYS.settings]: { ...goodSettings, matchingDefaults: [{ ...ok, from: 'today' }] } }))).toThrow(/damaged/);
+  });
+
+  it('accepts methods kept for a moved account, and rejects a range without an end date', () => {
+    const kept = { accountId: 'a', method: 'lifo', from: '0001-01-01', until: '2026-12-02' };
+    expect(() => parseBackup(file({ [KEYS.settings]: { ...goodSettings, accountMatching: [kept] } }))).not.toThrow();
+    expect(() => parseBackup(file({ [KEYS.settings]: { ...goodSettings, accountMatching: [{ ...kept, until: undefined }] } }))).toThrow(/damaged/);
+  });
+
+  it('a sale’s parcel choice needs its parcels list, and a known method if it has one', () => {
+    const sel = { kind: 'parcel_selection', activityId: 's1', fingerprint: 'fp', status: 'confirmed', updatedAt: '' };
+    expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'parcel_selection:s1': { ...sel, method: 'minimise_cgt', picks: [] } } }))).not.toThrow();
+    expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'parcel_selection:s1': { ...sel, picks: [{ parcelId: 'p1', units: 5 }] } } }))).not.toThrow();
+    expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'parcel_selection:s1': sel } }))).toThrow(/damaged record/);
+    expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'parcel_selection:s1': { ...sel, method: 'average', picks: [] } } }))).toThrow(/damaged record/);
+  });
+
   it('rejects saved details missing the fields they are read by', () => {
     expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'dividend:x': { kind: 'dividend' } } }))).toThrow(/damaged record/);
     expect(() => parseBackup(file({ [KEYS.assetDefaults]: { CBA: { assetId: 'CBA' } } }))).toThrow(/damaged record/);

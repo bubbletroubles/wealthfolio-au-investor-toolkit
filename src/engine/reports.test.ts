@@ -86,6 +86,16 @@ describe('year exports (design spec, "Reports and exports")', () => {
   });
 });
 
+describe('parcel holdings (design spec, "Other reports": cost base register)', () => {
+  it('each parcel shows the first day a sale gets the CGT discount: the day after its first anniversary (s 115-25(1))', () => {
+    // The fixture's parcel was bought 10 January 2024; 60 units are still held.
+    const r = result();
+    const lines = costBaseRegisterReport(r.years.find((y) => y.fy === 2025)!, r.parcels, ctx).csv.split('\r\n');
+    expect(lines.some((l) => l.startsWith('account,symbol,parcel_id,acquired,discount_eligible_from,units,'))).toBe(true);
+    expect(lines.some((l) => l.includes(',2024-01-10,2025-01-11,60,600,'))).toBe(true);
+  });
+});
+
 describe('cost base register after units move (design spec, "Other reports")', () => {
   it('a parcel’s adjustments follow its units: moving half doesn’t count the adjustment twice', () => {
     const r = computeTax({

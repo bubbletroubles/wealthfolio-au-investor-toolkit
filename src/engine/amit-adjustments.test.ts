@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
 import { exDateForRecordDate } from './parcels';
+import { defaultSettings, setMatchingDefault } from './settings';
 import { amitDraftsNeeded, amitPosted, checkStatement } from './statements';
 import { act, buy, divAnn, sell } from './test-helpers';
 import type { AssetDefaults, DistributionAnnotation, OpeningParcel, TaxActivity } from './types';
@@ -449,6 +450,26 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
     expect(e10).toMatchObject({ disposed: '2026-06-30' });
     expect(e10.gainOrLoss).toBeCloseTo(90, 6);
     expect(r.years.find((y) => y.fy === 2027)?.disposals.some((d) => d.kind === 'capital_return_excess') ?? false).toBe(false);
+  });
+
+  it('an E10 gain made at a sale says the parcels were chosen the same way as the sale’s own lines (s 104-107E)', () => {
+    // $10 parcel, $100 excess for FY2025 pending when it is sold; the portfolio default is last in, first out.
+    const p25 = [act({ type: 'DIVIDEND', date: '2025-01-16', amount: 5 })];
+    const r = computeTax({
+      activities: [
+        buy('2024-07-01', 10, 1),
+        ...p25,
+        sell('2025-07-20', 10, 12),
+        act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2025-10-01', amount: 100 }),
+      ],
+      annotations: [amma(p25, { fy: 2025, amit: { excess: 100 } }), divAnn(p25[0]!.id, { recordDate: '2025-01-02' })],
+      assetDefaults: [etf],
+      settings: setMatchingDefault(defaultSettings(['acc1']), 'default', 'lifo', '2000-01-01'),
+    });
+    const lines = r.years.flatMap((y) => y.disposals);
+    const e10 = lines.find((d) => d.kind === 'capital_return_excess' && d.notes.some((n) => n.includes('units sold')))!;
+    expect(e10.matching).toBe('LIFO');
+    expect(lines.find((d) => d.kind === 'sale')!.matching).toBe('LIFO');
   });
 
   it('two years’ shares pending at a sale are applied in turn: an excess first makes an E10 gain, then a shortfall raises the base', () => {

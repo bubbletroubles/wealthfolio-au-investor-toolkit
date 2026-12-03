@@ -145,6 +145,19 @@ describe('transfers between accounts', () => {
     expect(r.disposals[0]!.status).toBe('confirmed');
   });
 
+  it('a moved parcel records the transfers it came through, so its status can be explained', () => {
+    const r = buildParcels({
+      activities: [
+        buy('2020-01-10', 100, 10, { accountId: 'A', id: 'b1' }),
+        act({ type: 'TRANSFER_OUT', date: '2024-03-01', accountId: 'A', quantity: 100, id: 'o1' }),
+        act({ type: 'TRANSFER_IN', date: '2024-03-02', accountId: 'B', quantity: 100, id: 'i1' }),
+        act({ type: 'TRANSFER_OUT', date: '2025-03-01', accountId: 'B', quantity: 100, id: 'o2' }),
+        act({ type: 'TRANSFER_IN', date: '2025-03-02', accountId: 'C', quantity: 100, id: 'i2' }),
+      ],
+    });
+    expect(r.parcels.filter((p) => p.units > 0).map((p) => [p.accountId, p.sourceActivityId, p.via])).toEqual([['C', 'b1', ['o1', 'i1', 'o2', 'i2']]]);
+  });
+
   it('transfer in with no history needs an opening parcel', () => {
     const r = buildParcels({ activities: [act({ type: 'TRANSFER_IN', date: '2024-03-02', quantity: 50, amount: 500 })] });
     expect(r.issues.map((i) => i.code)).toContain('missing_opening_parcel');

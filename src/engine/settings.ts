@@ -1,5 +1,6 @@
 // Default settings and small helpers for editing them (design spec, "Types").
-import type { Settings, Taxpayer } from './types';
+import { defaultMethodFor } from './matching';
+import type { IsoDate, MatchingMethod, Settings, Taxpayer } from './types';
 
 export const DEFAULT_TAXPAYER_ID = 'default';
 
@@ -59,12 +60,15 @@ export function updateTaxpayer(settings: Settings, id: string, patch: Partial<Om
 
 /**
  * Remove a taxpayer (never the last one). Their accounts move to the first
- * remaining taxpayer; their carried losses and declarations are dropped.
+ * remaining taxpayer, keeping for sales before `today` the matching methods they had
+ * (keepAccountMatching); their carried losses, declarations and matching defaults are dropped.
  */
-export function removeTaxpayer(settings: Settings, id: string): Settings {
+export function removeTaxpayer(settings: Settings, id: string, today: IsoDate): Settings {
   const remaining = settings.taxpayers.filter((t) => t.id !== id);
   if (remaining.length === 0 || remaining.length === settings.taxpayers.length) return settings;
   const to = remaining[0]!.id;
+  const moving = settings.accounts.filter((a) => a.taxpayerId === id).map((a) => a.accountId);
+  for (const accountId of moving) settings = keepAccountMatching(settings, accountId, today);
   return {
     ...settings,
     taxpayers: remaining,
@@ -74,12 +78,18 @@ export function removeTaxpayer(settings: Settings, id: string): Settings {
       relatedPaymentsDeclaration: settings.relatedPaymentsDeclaration.filter((d) => d.taxpayerId !== id),
     }),
     ...(settings.minTaxEstimate && { minTaxEstimate: settings.minTaxEstimate.filter((m) => m.taxpayerId !== id) }),
+    ...(settings.matchingDefaults && { matchingDefaults: settings.matchingDefaults.filter((m) => m.taxpayerId !== id) }),
   };
 }
 
-/** Assign an account to a taxpayer, or to EXCLUDED_TAXPAYER_ID. */
-export function assignAccount(settings: Settings, accountId: string, taxpayerId: string): Settings {
+/**
+ * Assign an account to a taxpayer, or to EXCLUDED_TAXPAYER_ID. Sales before `today` keep the
+ * matching methods they had (keepAccountMatching).
+ */
+export function assignAccount(settings: Settings, accountId: string, taxpayerId: string, today: IsoDate): Settings {
   const exists = settings.accounts.some((a) => a.accountId === accountId);
+  const current = settings.accounts.find((a) => a.accountId === accountId)?.taxpayerId ?? settings.taxpayers[0]?.id;
+  if (current !== taxpayerId) settings = keepAccountMatching(settings, accountId, today);
   return {
     ...settings,
     accounts: exists
@@ -87,6 +97,42 @@ export function assignAccount(settings: Settings, accountId: string, taxpayerId:
       : [...settings.accounts, { accountId, taxpayerId, ownershipPct: 100 }],
   };
 }
+
+/**
+ * Change a taxpayer's default matching method from `from` (today) on. Earlier entries stay,
+ * so sales before today keep the method they were matched with; a change made again the
+ * same day replaces that day's entry.
+ */
+export function setMatchingDefault(settings: Settings, taxpayerId: string, method: MatchingMethod, from: IsoDate): Settings {
+  const rest = (settings.matchingDefaults ?? []).filter((m) => !(m.taxpayerId === taxpayerId && m.from === from));
+  return { ...settings, matchingDefaults: [...rest, { taxpayerId, method, from }].sort((a, b) => a.from.localeCompare(b.from)) };
+}
+
+/**
+ * Before an account changes taxpayer: record, for every day before `today`, the matching
+ * method its sales use now (design spec, "Parcel management"), so the new taxpayer's
+ * defaults apply only from `today` and sales already reported keep their parcels.
+ */
+export function keepAccountMatching(settings: Settings, accountId: string, today: IsoDate): Settings {
+  const taxpayerId = settings.accounts.find((a) => a.accountId === accountId)?.taxpayerId ?? settings.taxpayers[0]?.id;
+  // Every day the method can change on: the old taxpayer's changes, and earlier kept ranges.
+  const points = new Set<IsoDate>([FIRST_DAY]);
+  for (const m of settings.matchingDefaults ?? []) if (m.taxpayerId === taxpayerId) points.add(m.from);
+  for (const k of settings.accountMatching ?? []) if (k.accountId === accountId) points.add(k.from).add(k.until);
+  const days = [...points].filter((d) => d < today).sort();
+  const kept: NonNullable<Settings['accountMatching']> = [];
+  days.forEach((from, i) => {
+    const until = days[i + 1] ?? today;
+    const method = defaultMethodFor(settings, accountId, from);
+    const last = kept[kept.length - 1];
+    if (last && last.method === method && last.until === from) last.until = until;
+    else kept.push({ accountId, method, from, until });
+  });
+  return { ...settings, accountMatching: [...(settings.accountMatching ?? []).filter((k) => k.accountId !== accountId), ...kept] };
+}
+
+/** Before any sale: the start of every kept range. */
+const FIRST_DAY = '0001-01-01';
 
 /** Replace or remove (amount null) the carried-forward loss for a taxpayer and year. */
 export function setCarriedLoss(settings: Settings, taxpayerId: string, fy: number, amountAud: number | null): Settings {

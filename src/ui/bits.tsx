@@ -39,6 +39,16 @@ export function Money({ value }: { value: number }) {
 export const formatUnits = (u: number) => u.toLocaleString('en-AU', { maximumFractionDigits: 6 });
 
 /**
+ * A long table's header row stays in view while the page scrolls, just under the page
+ * header (Wealthfolio's own activity table does the same). Use
+ * `<Table containerClassName={PINNED_TABLE}>` with `<TableHeader className={PINNED_HEADER}>`:
+ * otherwise the table's own sideways scroller is what the header sticks to.
+ */
+export const PINNED_TABLE = 'overflow-visible';
+export const PINNED_HEADER =
+  'bg-card sticky top-0 z-10 [&_th]:shadow-[inset_0_-1px_0_var(--color-border)] [&_tr]:border-b-0 supports-[overflow:clip]:top-[var(--page-header-height,0px)] [@media(width>1024px)]:top-[var(--page-header-height,0px)]';
+
+/**
  * Shown on every page that reports figures (CLAUDE.md, "Not tax advice"). "Full
  * notice" opens the notice the user accepted, word for word, with when they did.
  */

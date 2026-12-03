@@ -1,0 +1,177 @@
+// @vitest-environment jsdom
+// Choosing a sale's parcels (design spec, "Parcel management"). Synthetic fixtures only.
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { activityFingerprint, buildParcels, type ParcelInput, type ParcelSelection } from '../engine';
+import { buy, sell } from '../engine/test-helpers';
+import type { DataAdapter } from '../sdk/adapter';
+import { AnnotationStore, MemoryStore } from '../store/annotations';
+import { ParcelPickerSheet } from './ParcelPickerSheet';
+
+// jsdom has no matchMedia; the side sheet asks for it.
+if (!window.matchMedia) {
+  window.matchMedia = (query: string) =>
+    ({ matches: false, media: query, onchange: null, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false }) as MediaQueryList;
+}
+
+afterEach(cleanup);
+
+// Old parcel: $4 a unit, held over 12 months. Recent: $12 a unit, at a loss when sold at $10.
+const old = buy('2020-01-10', 100, 4, { id: 'b-old' });
+const recent = buy('2026-01-10', 100, 12, { id: 'b-recent' });
+const sale = sell('2026-06-01', 100, 10, { id: 's1' });
+const input: ParcelInput = { activities: [old, recent, sale] };
+
+function setup(existing?: ParcelSelection) {
+  const store = new AnnotationStore(new MemoryStore());
+  const adapter = { store } as unknown as DataAdapter;
+  const pool = buildParcels({ ...input, parcelSelections: existing ? [existing] : [] }).salePools['s1']!;
+  render(
+    <ParcelPickerSheet
+      adapter={adapter}
+      sale={sale}
+      pool={pool}
+      existing={existing}
+      parcelInput={input}
+      accountName="Broker"
+      fyStart="07-01"
+      onClose={() => undefined}
+      onSaved={() => undefined}
+    />,
+  );
+  return store;
+}
+
+const unitsBox = (acquired: string) => screen.getByLabelText(`Units sold from the parcel bought ${acquired}`) as HTMLInputElement;
+const choose = (value: string) => fireEvent.change(screen.getByLabelText('Parcels for this sale'), { target: { value } });
+const selections = async (store: AnnotationStore) => (await store.loadAll()).filter((a): a is ParcelSelection => a.kind === 'parcel_selection');
+
+describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
+  it('offers the portfolio default, the five methods and choosing parcels by hand', () => {
+    setup();
+    const labels = [...(screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).options].map((o) => o.textContent);
+    expect(labels).toEqual([
+      'Portfolio default: First in, first out',
+      'First in, first out',
+      'Last in, first out',
+      'Maximise gain',
+      'Minimise gain',
+      'Minimise CGT',
+      'Choose parcels myself',
+    ]);
+  });
+
+  it('starts on the portfolio default, showing the parcels it takes', () => {
+    setup();
+    expect((screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).value).toBe('default');
+    expect(unitsBox('2020-01-10').textContent).toBe('100');
+    expect(unitsBox('2026-01-10').textContent).toBe('-');
+  });
+
+  it('a method for this sale shows its parcels and gain, and saving records the method against the sale', async () => {
+    const store = setup();
+    choose('minimise_cgt');
+    expect(unitsBox('2026-01-10').textContent).toBe('100');
+    // The preview is the sale's own CGT line: 1,000 proceeds less 1,200 cost base.
+    expect(screen.getByText(/Gain or loss on this sale/).textContent).toMatch(/200/);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(async () => {
+      const [saved] = await selections(store);
+      expect(saved?.activityId).toBe('s1');
+      expect(saved?.method).toBe('minimise_cgt');
+      expect(saved?.picks).toEqual([{ parcelId: 'p_b-recent', units: 100 }]);
+      expect(saved?.fingerprint).toBe(activityFingerprint(sale));
+    });
+  });
+
+  it('chosen by hand: saves the parcels, once their units add up to the units sold', async () => {
+    const store = setup();
+    choose('specific');
+    fireEvent.change(unitsBox('2020-01-10'), { target: { value: '60' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
+    expect(screen.getByText(/choose exactly 100 to save/)).toBeTruthy();
+    fireEvent.change(unitsBox('2026-01-10'), { target: { value: '40' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(async () => {
+      const [saved] = await selections(store);
+      expect(saved?.method).toBeUndefined();
+      expect(saved?.picks).toEqual([
+        { parcelId: 'p_b-old', units: 60 },
+        { parcelId: 'p_b-recent', units: 40 },
+      ]);
+    });
+  });
+
+  it('chosen by hand: can’t take more units from a parcel than it holds', () => {
+    setup();
+    choose('specific');
+    fireEvent.change(unitsBox('2020-01-10'), { target: { value: '150' } });
+    expect(screen.getByText('0 to 100')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
+  });
+
+  it('a saved choice opens as saved, and going back to the portfolio default removes it', async () => {
+    const existing: ParcelSelection = {
+      kind: 'parcel_selection',
+      activityId: 's1',
+      fingerprint: activityFingerprint(sale),
+      method: 'lifo',
+      picks: [],
+      status: 'confirmed',
+      updatedAt: '2026-06-01T10:00:00Z',
+    };
+    const store = setup(existing);
+    await store.save(existing, 2026);
+    expect((screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).value).toBe('lifo');
+    expect(screen.getByText(/saved 2026-06-01/)).toBeTruthy();
+    choose('default');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(async () => expect(await selections(store)).toEqual([]));
+  });
+
+  it('saved parcels that no longer add up to the units sold: warned, and not filled in as if they still applied', () => {
+    // Saved when the sale was 100 units; Wealthfolio now says 80.
+    const smaller = { ...sale, quantity: 80, amount: 800 };
+    const store = new AnnotationStore(new MemoryStore());
+    const existing: ParcelSelection = { kind: 'parcel_selection', activityId: 's1', fingerprint: activityFingerprint(smaller), picks: [{ parcelId: 'p_b-old', units: 100 }], status: 'confirmed', updatedAt: '2026-06-01T10:00:00Z' };
+    const inp: ParcelInput = { activities: [old, recent, smaller] };
+    const pool = buildParcels({ ...inp, parcelSelections: [existing] }).salePools['s1']!;
+    render(<ParcelPickerSheet adapter={{ store } as unknown as DataAdapter} sale={smaller} pool={pool} existing={existing} parcelInput={inp} accountName="Broker" fyStart="07-01" onClose={() => undefined} onSaved={() => undefined} />);
+    expect(screen.getByText(/no longer add up to the units sold/)).toBeTruthy();
+    expect((screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).value).toBe('specific');
+    expect(unitsBox('2020-01-10').value).toBe('80');
+  });
+
+  it('choosing by hand after a method was saved starts from the parcels that method picks', () => {
+    setup({ kind: 'parcel_selection', activityId: 's1', fingerprint: activityFingerprint(sale), method: 'lifo', picks: [{ parcelId: 'p_b-recent', units: 100 }], status: 'confirmed', updatedAt: '2026-06-01T10:00:00Z' });
+    choose('specific');
+    expect(unitsBox('2026-01-10').value).toBe('100');
+    expect(unitsBox('2020-01-10').value).toBe('');
+  });
+
+  it('saving a method records the parcels it picks, the record of the sale', async () => {
+    const store = setup();
+    choose('lifo');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(async () => {
+      const [saved] = await selections(store);
+      expect(saved?.method).toBe('lifo');
+      expect(saved?.picks).toEqual([{ parcelId: 'p_b-recent', units: 100 }]);
+    });
+  });
+
+  it('a sale with no price or amount says its proceeds are unknown and shows no gains', () => {
+    const noPrice = { ...sale, unitPrice: null, amount: null };
+    const store = new AnnotationStore(new MemoryStore());
+    const inp: ParcelInput = { activities: [old, recent, noPrice] };
+    const pool = buildParcels(inp).salePools['s1']!;
+    render(<ParcelPickerSheet adapter={{ store } as unknown as DataAdapter} sale={noPrice} pool={pool} existing={undefined} parcelInput={inp} accountName="Broker" fyStart="07-01" onClose={() => undefined} onSaved={() => undefined} />);
+    expect(screen.getByText(/the proceeds are unknown/)).toBeTruthy();
+  });
+
+  it('a choice saved before the sale changed in Wealthfolio is flagged for checking', () => {
+    setup({ kind: 'parcel_selection', activityId: 's1', fingerprint: 'old', picks: [{ parcelId: 'p_b-old', units: 100 }], status: 'confirmed', updatedAt: '2026-06-01T10:00:00Z' });
+    expect(screen.getByText(/This sale changed in Wealthfolio/)).toBeTruthy();
+  });
+});

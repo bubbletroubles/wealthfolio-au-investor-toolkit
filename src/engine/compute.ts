@@ -9,7 +9,7 @@ import { roundCents } from './money';
 import { fingerprintMatches } from './fingerprint';
 import { holdingPeriodTest, type HoldingPeriodResult } from './holding-period';
 import { transitionHoldings, transitionIssues, type TransitionHolding } from './transition';
-import { buildParcels, pairTransfers, SUBTYPE_DRIP, SUBTYPE_NOTIONAL_DISTRIBUTION, SUBTYPE_RETURN_OF_CAPITAL, type AmitWeighting } from './parcels';
+import { buildParcels, pairTransfers, SUBTYPE_DRIP, SUBTYPE_NOTIONAL_DISTRIBUTION, SUBTYPE_RETURN_OF_CAPITAL, type AmitWeighting, type ParcelInput } from './parcels';
 import { EXCLUDED_TAXPAYER_ID, includedActivities } from './settings';
 import { AMIT_MATCH_MONTHS_AFTER, amitDraftsNeeded, amitPosted, checkStatement, nzCreditConfirmed, nzCreditInE, nzCreditShort20M, returnLabel20E, type AmitDraft, statementStatus, trustGainItems, type StatementCheck } from './statements';
 import { worstStatus } from './status';
@@ -24,6 +24,7 @@ import type {
   OpeningParcel,
   Parcel,
   ParcelSelection,
+  SalePool,
   Settings,
   StatementLabel,
   Status,
@@ -107,6 +108,10 @@ export interface ComputeResult {
   integrity: IntegrityResult;
   /** Holdings that need (or have) a 30 June 2027 value. */
   transition: TransitionHolding[];
+  /** Each sale's parcels to choose from (design spec, "Parcel management"). */
+  salePools: Record<string, SalePool>;
+  /** What the parcels were built from, so a parcel choice can be previewed (previewSale). */
+  parcelInput: ParcelInput;
 }
 
 const isTrustStructure = (s: string) => s === 'etf_amit' || s === 'managed_fund';
@@ -260,7 +265,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
     });
   }
 
-  const parcelResult = buildParcels({ activities, parcelSelections, openingParcels, settings, amitWeighting });
+  const parcelInput: ParcelInput = { activities, parcelSelections, openingParcels, ...(settings && { settings }), amitWeighting };
+  const parcelResult = buildParcels(parcelInput);
 
   // A sale after a statement's year uses the wrong cost base until its AMIT
   // adjustment is posted in Wealthfolio (design spec, "States").
@@ -434,7 +440,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     ...years.flatMap((y) => y.issues.filter((i) => YEAR_ISSUE_CODES.has(i.code))),
     ...years.flatMap((y) => y.issues.filter((i) => i.code === 'non_aud_currency' && interestIds.has(i.activityId ?? ''))),
   ];
-  return { parcels: parcelResult.parcels, years, statements, issues: dedupeIssues(allIssues), integrity, transition };
+  return { parcels: parcelResult.parcels, years, statements, issues: dedupeIssues(allIssues), integrity, transition, salePools: parcelResult.salePools, parcelInput };
 }
 
 /** Check every AMMA statement and raise its issues (design spec, "AMMA statements"). */

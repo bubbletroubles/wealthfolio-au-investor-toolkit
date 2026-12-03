@@ -2,6 +2,7 @@
 // CGT schedule, income schedule and cost base register, as CSV. Pure functions: the UI
 // saves the text through the host's save dialog.
 import { fyLabel } from './dates';
+import { discountEligibleFrom } from './discount';
 import type { TaxYearResult } from './compute';
 import type { Parcel, Status } from './types';
 
@@ -163,12 +164,14 @@ export function costBaseRegisterReport(year: TaxYearResult, parcels: Parcel[], c
   const unconfirmed = open.filter((p) => statusOf(p) !== 'confirmed').length;
   const rows: Cell[][] = [
     ...header('Cost base register (parcels held now)', year, unconfirmed),
-    ['account', 'symbol', 'parcel_id', 'acquired', 'units', 'cost_base_aud', 'reduced_cost_base_aud', 'adjustments_aud', 'adjustment_count', 'status'],
+    ['account', 'symbol', 'parcel_id', 'acquired', 'discount_eligible_from', 'units', 'cost_base_aud', 'reduced_cost_base_aud', 'adjustments_aud', 'adjustment_count', 'status'],
     ...open.map((p) => [
       ctx.accountName(p.accountId),
       p.symbol ?? p.assetId,
       p.id,
       p.acquired,
+      // A sale from this day passes the 12-month test (s 115-25(1)).
+      discountEligibleFrom(p.acquired),
       p.units,
       money(p.costBase),
       money(p.reducedCostBase),
