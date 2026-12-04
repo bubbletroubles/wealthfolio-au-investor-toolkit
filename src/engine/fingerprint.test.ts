@@ -16,6 +16,8 @@ describe('fingerprint covers currency and the transfer link', () => {
     expect(fingerprintMatches({ ...div, currency: 'USD' }, activityFingerprint(div))).toBe(false);
   });
   it('a transfer link change is detected', () => {
-    expect(fingerprintMatches({ ...div, sourceGroupId: 'g1' }, activityFingerprint(div))).toBe(false);
+    expect(fingerprintMatches({ ...div, sourceGroupId: 'g1' }, activityFingerprint(div))).toBe(
+      false,
+    );
   });
 });

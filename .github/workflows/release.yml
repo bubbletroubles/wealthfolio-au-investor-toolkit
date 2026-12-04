@@ -34,6 +34,7 @@ jobs:
             exit 1
           fi
 
+      - run: pnpm format:check
       - run: pnpm type-check
       - run: pnpm test
       - run: pnpm bundle

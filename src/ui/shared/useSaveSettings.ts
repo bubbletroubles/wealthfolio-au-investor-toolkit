@@ -24,7 +24,12 @@ export function useSaveSettings(adapter: DataAdapter, settings: Settings, onSave
     setError(null);
     const run = inSettingsQueue(async () => {
       const saved = await adapter.store.loadSettings();
-      const latest = saved ? withAccounts(saved, settings.accounts.map((a) => a.accountId)) : settings;
+      const latest = saved
+        ? withAccounts(
+            saved,
+            settings.accounts.map((a) => a.accountId),
+          )
+        : settings;
       await adapter.store.saveSettings(update(latest));
     });
     return run.then(

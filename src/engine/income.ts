@@ -82,7 +82,9 @@ export function isIncomeDividend(a: TaxActivity): boolean {
 export function attributeFy(
   a: TaxActivity,
   structure: AssetStructure | 'unknown',
-  annotation: (Pick<DividendAnnotation, 'periodEnd' | 'recordDate'> & { status?: Status }) | undefined,
+  annotation:
+    | (Pick<DividendAnnotation, 'periodEnd' | 'recordDate'> & { status?: Status })
+    | undefined,
   opts: IncomeOptions = {},
 ): { fy: number; status: Status; issue?: Issue } {
   const fyStart = opts.fyStart ?? '07-01';
@@ -91,7 +93,10 @@ export function attributeFy(
   if (opts.statementFy != null) return { fy: opts.statementFy, status: 'confirmed' };
   // A period end saved on details whose activity has since changed needs checking again.
   if (annotation?.periodEnd) {
-    return { fy: fyOf(annotation.periodEnd, fyStart), status: annotation.status === 'needs_review' ? 'needs_review' : 'confirmed' };
+    return {
+      fy: fyOf(annotation.periodEnd, fyStart),
+      status: annotation.status === 'needs_review' ? 'needs_review' : 'confirmed',
+    };
   }
 
   const startMonth = Number(fyStart.slice(0, 2));
@@ -167,7 +172,12 @@ function withholding(
   const inferred = taxField > 0 && stated == null && !isTrust(structure);
   const means = stated ?? (inferred ? inferTaxField(a, resident) : null);
   const fromField = (kind: TaxFieldMeans) => (means === kind ? taxField : 0);
-  const label = { tfn: 'TFN withholding', foreign: 'foreign tax', non_resident: 'non-resident withholding', none: '' };
+  const label = {
+    tfn: 'TFN withholding',
+    foreign: 'foreign tax',
+    non_resident: 'non-resident withholding',
+    none: '',
+  };
   const issue: Issue | undefined = inferred
     ? {
         code: 'tax_field_inferred',
@@ -227,7 +237,8 @@ function incomeItemAud(
       code: 'asset_structure_unknown',
       activityId: a.id,
       assetId: a.assetId,
-      message: 'Set whether this holding is a company share, ETF or managed fund: it decides how the payment is taxed.',
+      message:
+        'Set whether this holding is a company share, ETF or managed fund: it decides how the payment is taxed.',
     });
   }
   const fy = attributeFy(a, structure, annotation, opts);
@@ -273,14 +284,19 @@ function incomeItemAud(
     // A statement figure always wins over the calculated one.
     const credit = annotation.frankingCreditAud ?? frankingCreditFor(franked, rate);
     // TFN withheld entered on the annotation but not in the activity's tax field.
-    const tfnOutsideField = wh.means === 'tfn' || annotation.tfnWithheldAud == null ? 0 : annotation.tfnWithheldAud;
+    const tfnOutsideField =
+      wh.means === 'tfn' || annotation.tfnWithheldAud == null ? 0 : annotation.tfnWithheldAud;
     const mismatch = Math.abs(franked + unfranked - (gross + tfnOutsideField)) > 0.02;
     return {
       ...base,
       frankedAud: roundCents(franked),
       unfrankedAud: roundCents(unfranked),
       frankingCreditAud: roundCents(credit),
-      amountsStatus: worstStatus(annotation.status, withholdingStatus, mismatch ? 'needs_review' : undefined),
+      amountsStatus: worstStatus(
+        annotation.status,
+        withholdingStatus,
+        mismatch ? 'needs_review' : undefined,
+      ),
       issues,
     };
   }
@@ -293,9 +309,16 @@ function incomeItemAud(
       frankedAud: roundCents(franked),
       unfrankedAud: roundCents(gross - franked),
       // A credit copied from a statement wins over the estimate from the default %.
-      frankingCreditAud: annotation?.frankingCreditAud != null ? roundCents(annotation.frankingCreditAud) : frankingCreditFor(franked, rate),
+      frankingCreditAud:
+        annotation?.frankingCreditAud != null
+          ? roundCents(annotation.frankingCreditAud)
+          : frankingCreditFor(franked, rate),
       // A saved credit on details whose activity changed needs checking again.
-      amountsStatus: worstStatus('estimated', withholdingStatus, annotation?.frankingCreditAud != null ? annotation.status : undefined),
+      amountsStatus: worstStatus(
+        'estimated',
+        withholdingStatus,
+        annotation?.frankingCreditAud != null ? annotation.status : undefined,
+      ),
       issues,
     };
   }
@@ -310,7 +333,8 @@ function incomeItemAud(
     ...base,
     frankedAud: 0,
     unfrankedAud: roundCents(gross),
-    frankingCreditAud: annotation?.frankingCreditAud != null ? roundCents(annotation.frankingCreditAud) : 0,
+    frankingCreditAud:
+      annotation?.frankingCreditAud != null ? roundCents(annotation.frankingCreditAud) : 0,
     amountsStatus: 'needs_review',
     issues,
   };

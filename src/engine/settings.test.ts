@@ -104,7 +104,11 @@ describe('settings helpers', () => {
     expect(defaultMethodFor(s, 'a', '2026-08-01')).toBe('lifo');
     expect(defaultMethodFor(s, 'a', TODAY)).toBe('maximise_gain');
     // One run of ranges per account, joined where the method is the same.
-    expect(keepAccountMatching(s, 'a', TODAY).accountMatching!.filter((k) => k.accountId === 'a').map((k) => [k.method, k.from, k.until])).toEqual([
+    expect(
+      keepAccountMatching(s, 'a', TODAY)
+        .accountMatching!.filter((k) => k.accountId === 'a')
+        .map((k) => [k.method, k.from, k.until]),
+    ).toEqual([
       ['fifo', '0001-01-01', '2026-01-01'],
       ['maximise_gain', '2026-01-01', '2026-06-01'],
       ['lifo', '2026-06-01', TODAY],
@@ -118,7 +122,9 @@ describe('settings helpers', () => {
 
   it('records and clears a related payments declaration (ITAA 1997 s 207-145)', () => {
     const s = setRelatedPayments(defaultSettings([]), 'default', 2026, true);
-    expect(s.relatedPaymentsDeclaration).toEqual([{ taxpayerId: 'default', fy: 2026, noneMade: true }]);
+    expect(s.relatedPaymentsDeclaration).toEqual([
+      { taxpayerId: 'default', fy: 2026, noneMade: true },
+    ]);
     expect(setRelatedPayments(s, 'default', 2026, null).relatedPaymentsDeclaration).toEqual([]);
   });
 });

@@ -26,7 +26,8 @@ export function stepOf(a: TaxActivity): Step {
       if (a.subtype === SUBTYPE_RETURN_OF_CAPITAL) return 'cost';
       return 'ignore';
     case 'ADJUSTMENT':
-      if (a.subtype === SUBTYPE_RETURN_OF_CAPITAL || a.subtype === SUBTYPE_NOTIONAL_DISTRIBUTION) return 'cost';
+      if (a.subtype === SUBTYPE_RETURN_OF_CAPITAL || a.subtype === SUBTYPE_NOTIONAL_DISTRIBUTION)
+        return 'cost';
       return 'ignore';
     default:
       return 'ignore';

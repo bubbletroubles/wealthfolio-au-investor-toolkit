@@ -58,8 +58,8 @@ export function DisclaimerBanner({ ack }: { ack: Acknowledgement | undefined }) 
     <>
       <Alert variant="warning">
         <AlertDescription>
-          Not tax or financial advice. Check every figure against your statements and a registered tax agent before you
-          lodge. ·{' '}
+          Not tax or financial advice. Check every figure against your statements and a registered
+          tax agent before you lodge. ·{' '}
           <Button variant="link" size="xs" className="h-auto p-0" onClick={() => setOpen(true)}>
             Full notice
           </Button>
@@ -74,10 +74,17 @@ export function DisclaimerBanner({ ack }: { ack: Acknowledgement | undefined }) 
 export const DISCLAIMER_TITLE = 'Before you start: not tax advice';
 
 /** "29 Nov 2026", in the user's local time. */
-const acceptedDate = (iso: string) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+const acceptedDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** The notice as accepted, reopened from the banner, with the acceptance line. */
-function DisclaimerNoticeDialog({ ack, onClose }: { ack: Acknowledgement | undefined; onClose: () => void }) {
+function DisclaimerNoticeDialog({
+  ack,
+  onClose,
+}: {
+  ack: Acknowledgement | undefined;
+  onClose: () => void;
+}) {
   return (
     <AlertDialog open onOpenChange={(o) => !o && onClose()}>
       <AlertDialogContent className="sm:max-w-2xl lg:max-w-3xl">
@@ -114,43 +121,46 @@ export function DisclaimerParagraphs() {
   return (
     <>
       <p>
-        Australian Investor Toolkit is a free calculation tool that gives general information only. Its authors are not registered tax agents
-        with the Tax Practitioners Board and do not hold an Australian financial services licence. It is not tax advice or
-        financial product advice, and it does not lodge anything for you or send anything to the ATO. It is not affiliated with or
-        endorsed by the ATO.
+        Australian Investor Toolkit is a free calculation tool that gives general information only.
+        Its authors are not registered tax agents with the Tax Practitioners Board and do not hold
+        an Australian financial services licence. It is not tax advice or financial product advice,
+        and it does not lodge anything for you or send anything to the ATO. It is not affiliated
+        with or endorsed by the ATO.
       </p>
       <p>
-        It doesn’t take into account your objectives, financial situation or needs, and it doesn’t recommend buying, selling or
-        holding any investment.
+        It doesn’t take into account your objectives, financial situation or needs, and it doesn’t
+        recommend buying, selling or holding any investment.
       </p>
       <p>
-        Figures are worked out from the transactions in Wealthfolio and the details you enter. They are only as complete and
-        accurate as that data. The rules are applied as written in the add-on, which may be wrong or out of date.
+        Figures are worked out from the transactions in Wealthfolio and the details you enter. They
+        are only as complete and accurate as that data. The rules are applied as written in the
+        add-on, which may be wrong or out of date.
       </p>
       <div className="space-y-1">
         <p>
-          Every figure is marked <StatusChip status="confirmed" />, <StatusChip status="estimated" /> or{' '}
-          <StatusChip status="needs_review" />:
+          Every figure is marked <StatusChip status="confirmed" />,{' '}
+          <StatusChip status="estimated" /> or <StatusChip status="needs_review" />:
         </p>
         <ul className="list-disc space-y-1 ps-5">
           <li>
-            <StatusChip status="estimated" /> and <StatusChip status="needs_review" /> figures are guesses or have missing
-            information, and must not be lodged as they are.
+            <StatusChip status="estimated" /> and <StatusChip status="needs_review" /> figures are
+            guesses or have missing information, and must not be lodged as they are.
           </li>
           <li>
-            <StatusChip status="confirmed" /> means the add-on has the data it needs, not that the figure is correct for your
-            circumstances.
+            <StatusChip status="confirmed" /> means the add-on has the data it needs, not that the
+            figure is correct for your circumstances.
           </li>
         </ul>
       </div>
       <p>
-        You are legally responsible for what you put in your tax return, even if you use a tool or an agent. Check every figure
-        against your statements (payment advices, AMMA statements, contract notes) and get advice from a registered tax agent
-        before you lodge. You can check an agent’s registration at tpb.gov.au.
+        You are legally responsible for what you put in your tax return, even if you use a tool or
+        an agent. Check every figure against your statements (payment advices, AMMA statements,
+        contract notes) and get advice from a registered tax agent before you lodge. You can check
+        an agent’s registration at tpb.gov.au.
       </p>
       <p>
-        Provided as is, without warranty of any kind. To the extent the law allows, the authors aren’t liable for any loss from
-        using it, including tax shortfalls, penalties or interest.
+        Provided as is, without warranty of any kind. To the extent the law allows, the authors
+        aren’t liable for any loss from using it, including tax shortfalls, penalties or interest.
       </p>
       <p>
         Tax rules last reviewed: {RULES_REVIEWED.date} for the {RULES_REVIEWED.fy} financial year.

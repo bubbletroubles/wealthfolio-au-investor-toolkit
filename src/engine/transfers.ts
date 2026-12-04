@@ -42,7 +42,9 @@ export function pairTransfers(activities: TaxActivity[]): Map<string, TransferPa
 
   for (const i of ins) {
     if (!i.sourceGroupId) continue;
-    const o = outs.find((x) => !used.has(x.id) && x.sourceGroupId === i.sourceGroupId && x.assetId === i.assetId);
+    const o = outs.find(
+      (x) => !used.has(x.id) && x.sourceGroupId === i.sourceGroupId && x.assetId === i.assetId,
+    );
     if (o) link(o, i);
   }
   for (const i of ins) {
@@ -58,7 +60,9 @@ export function pairTransfers(activities: TaxActivity[]): Map<string, TransferPa
           isZeroUnits(Math.abs(o.quantity) - Math.abs(i.quantity)) &&
           Math.abs(daysBetween(o.date, i.date)) <= TRANSFER_PAIR_WINDOW_DAYS,
       )
-      .sort((x, y) => Math.abs(daysBetween(x.date, i.date)) - Math.abs(daysBetween(y.date, i.date)));
+      .sort(
+        (x, y) => Math.abs(daysBetween(x.date, i.date)) - Math.abs(daysBetween(y.date, i.date)),
+      );
     const o = candidates[0];
     if (o) link(o, i);
   }
@@ -71,7 +75,11 @@ export function pairTransfers(activities: TaxActivity[]): Map<string, TransferPa
  * (CLAUDE.md, fingerprints), when they don't add up to the units transferred, or when
  * the transfer is now paired with a transfer out, so they aren't used at all.
  */
-export function openingSetStatus(transfer: TaxActivity, parcels: OpeningParcel[], activities: TaxActivity[]): Status {
+export function openingSetStatus(
+  transfer: TaxActivity,
+  parcels: OpeningParcel[],
+  activities: TaxActivity[],
+): Status {
   const units = Math.abs(transfer.quantity ?? 0);
   const total = parcels.reduce((t, p) => t + p.units, 0);
   const review =

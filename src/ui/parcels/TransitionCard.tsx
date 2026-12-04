@@ -1,6 +1,25 @@
-import { Button, Card, CardContent, CardHeader, CardTitle, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@wealthfolio/ui';
 import { useEffect, useRef, useState } from 'react';
-import { fyOf, TRANSITION_DATE, transitionClose, type TransitionHolding, type TransitionSnapshot } from '../../engine';
+import {
+  fyOf,
+  TRANSITION_DATE,
+  transitionClose,
+  type TransitionHolding,
+  type TransitionSnapshot,
+} from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { StatusChip } from '../shared/bits';
 import { parseAmount } from '../shared/forms';
@@ -21,7 +40,9 @@ interface Pending {
 }
 
 const fromSnapshot = (s: TransitionSnapshot | undefined): Pending =>
-  s ? { value: String(s.valuePerUnitAud), priceDate: s.priceDate, source: s.valuationSource } : { value: '', priceDate: TRANSITION_DATE, source: 'manual' };
+  s
+    ? { value: String(s.valuePerUnitAud), priceDate: s.priceDate, source: s.valuationSource }
+    : { value: '', priceDate: TRANSITION_DATE, source: 'manual' };
 
 /**
  * 30 June 2027 values (design spec, "CGT changes from 1 July 2027"; ITAA 1997
@@ -52,7 +73,11 @@ export function TransitionCard({ adapter, holdings, asOf, onSaved }: Props) {
         if (s == null) return false;
         // A fetched quote never stands over a saved value (a typed price stays until saved).
         if (e.source === 'quote') return true;
-        return parseAmount(e.value) === s.valuePerUnitAud && e.priceDate === s.priceDate && e.source === s.valuationSource;
+        return (
+          parseAmount(e.value) === s.valuePerUnitAud &&
+          e.priceDate === s.priceDate &&
+          e.source === s.valuationSource
+        );
       });
       if (done.length === 0) return p;
       const next = { ...p };
@@ -98,13 +123,22 @@ export function TransitionCard({ adapter, holdings, asOf, onSaved }: Props) {
           continue;
         }
         if (close) {
-          setPending((p) => ({ ...p, [h.assetId]: { value: String(close.close), priceDate: close.date, source: 'quote' } }));
+          setPending((p) => ({
+            ...p,
+            [h.assetId]: { value: String(close.close), priceDate: close.date, source: 'quote' },
+          }));
           setNote(h.assetId, undefined);
           continue;
         }
-        setNote(h.assetId, 'No AUD close in Wealthfolio for the week to 30 June 2027: enter it from the exchange or your broker.');
+        setNote(
+          h.assetId,
+          'No AUD close in Wealthfolio for the week to 30 June 2027: enter it from the exchange or your broker.',
+        );
       } catch (e) {
-        setNote(h.assetId, `Couldn't read Wealthfolio's prices for this holding (${e instanceof Error ? e.message : String(e)}): enter the close yourself.`);
+        setNote(
+          h.assetId,
+          `Couldn't read Wealthfolio's prices for this holding (${e instanceof Error ? e.message : String(e)}): enter the close yourself.`,
+        );
       }
       dropQuote(h.assetId);
     }
@@ -142,9 +176,12 @@ export function TransitionCard({ adapter, holdings, asOf, onSaved }: Props) {
       <CardHeader>
         <CardTitle className="text-base">30 June 2027 values</CardTitle>
         <p className="text-muted-foreground text-sm">
-          From 1 July 2027 each holding is treated as sold and bought back at its market value just before that day, so a later sale
-          has a gain to 30 June 2027 and a gain after it. For listed shares and ETFs that value is the 30 June 2027 closing price.
-          {open ? ' Record it for each holding below.' : ' You can record it here from 1 July 2027.'}
+          From 1 July 2027 each holding is treated as sold and bought back at its market value just
+          before that day, so a later sale has a gain to 30 June 2027 and a gain after it. For
+          listed shares and ETFs that value is the 30 June 2027 closing price.
+          {open
+            ? ' Record it for each holding below.'
+            : ' You can record it here from 1 July 2027.'}
         </p>
       </CardHeader>
       {open && (
@@ -166,7 +203,11 @@ export function TransitionCard({ adapter, holdings, asOf, onSaved }: Props) {
               {holdings.map((h) => {
                 const d = shown(h);
                 const value = parseAmount(d.value);
-                const changed = !h.snapshot || value !== h.snapshot.valuePerUnitAud || d.priceDate !== h.snapshot.priceDate || d.source !== h.snapshot.valuationSource;
+                const changed =
+                  !h.snapshot ||
+                  value !== h.snapshot.valuePerUnitAud ||
+                  d.priceDate !== h.snapshot.priceDate ||
+                  d.source !== h.snapshot.valuationSource;
                 return (
                   <TableRow key={h.assetId}>
                     <TableCell className="font-medium">{h.symbol ?? h.assetId}</TableCell>
@@ -178,17 +219,41 @@ export function TransitionCard({ adapter, holdings, asOf, onSaved }: Props) {
                         disabled={busy}
                         value={d.value}
                         // A price typed in is the 30 June 2027 close: its date is that day.
-                        onChange={(e) => setPending((p) => ({ ...p, [h.assetId]: { value: e.target.value, priceDate: TRANSITION_DATE, source: 'manual' } }))}
+                        onChange={(e) =>
+                          setPending((p) => ({
+                            ...p,
+                            [h.assetId]: {
+                              value: e.target.value,
+                              priceDate: TRANSITION_DATE,
+                              source: 'manual',
+                            },
+                          }))
+                        }
                       />
-                      {notes[h.assetId] && <p className="text-xs text-amber-700 dark:text-amber-400">{notes[h.assetId]}</p>}
+                      {notes[h.assetId] && (
+                        <p className="text-xs text-amber-700 dark:text-amber-400">
+                          {notes[h.assetId]}
+                        </p>
+                      )}
                     </TableCell>
                     <TableCell className="text-sm">
                       {d.priceDate}
                       {d.source === 'quote' ? ' (Wealthfolio)' : ''}
                     </TableCell>
-                    <TableCell>{h.snapshot ? <StatusChip status={h.snapshot.status} /> : <StatusChip status="needs_review" />}</TableCell>
+                    <TableCell>
+                      {h.snapshot ? (
+                        <StatusChip status={h.snapshot.status} />
+                      ) : (
+                        <StatusChip status="needs_review" />
+                      )}
+                    </TableCell>
                     <TableCell className="text-right">
-                      <Button size="sm" variant="outline" disabled={busy || !changed || value == null || !(value > 0)} onClick={() => save(h)}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy || !changed || value == null || !(value > 0)}
+                        onClick={() => save(h)}
+                      >
                         Save
                       </Button>
                     </TableCell>

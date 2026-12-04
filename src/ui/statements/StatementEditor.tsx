@@ -1,5 +1,15 @@
-import { Button, Card, CardContent, CardHeader, CardTitle, Checkbox, Input, Label, Textarea } from '@wealthfolio/ui';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  Input,
+  Label,
+  Textarea,
+} from '@wealthfolio/ui';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   activityFingerprint,
   attributeFy,
@@ -23,87 +33,8 @@ import {
 import type { DataAdapter } from '../../sdk/adapter';
 import { Money, StatusChip } from '../shared/bits';
 import { amountText, Field, NativeSelect, parseAmount, amountOk } from '../shared/forms';
-
-/** Scroll the nearest scrolling ancestor (overflow auto/scroll only) back to the top. */
-function scrollToTop(el: HTMLElement | null) {
-  for (let p = el?.parentElement; p; p = p.parentElement) {
-    const y = getComputedStyle(p).overflowY;
-    if ((y === 'auto' || y === 'scroll') && p.scrollTop > 0) {
-      p.scrollTop = 0;
-      return;
-    }
-  }
-  if (window.scrollY > 0) window.scrollTo(0, 0);
-}
-
-/**
- * Bring a field into view in the nearest scrolling ancestor and focus it, without
- * scrollIntoView or a scrolling focus (see scrollToTop).
- */
-function showField(id: string) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  let scrolled = false;
-  for (let p = el.parentElement; p; p = p.parentElement) {
-    const y = getComputedStyle(p).overflowY;
-    if ((y === 'auto' || y === 'scroll') && p.scrollHeight > p.clientHeight) {
-      p.scrollTop += el.getBoundingClientRect().top - p.getBoundingClientRect().top - p.clientHeight / 3;
-      scrolled = true;
-      break;
-    }
-  }
-  if (!scrolled) window.scrollBy(0, el.getBoundingClientRect().top - window.innerHeight / 3);
-  el.focus({ preventScroll: true });
-}
-
-/** The amount fields in the order they appear on the form, top to bottom. */
-const FIELD_ORDER: string[] = [
-  ...PART_A.map((p) => p.label),
-  'discounted',
-  'otherMethod',
-  'amitGrossUp',
-  'nane',
-  'gross',
-  'attributionTotal',
-  'excess',
-  'shortfall',
-  'tfnWithheld',
-  'nonResidentWithheld',
-  'net',
-];
-
-/** One statement line: the label or wording on the left, the amount on the right (as printed). */
-function Line({
-  id,
-  code,
-  text,
-  help,
-  invalid,
-  missing,
-  children,
-}: {
-  id: string;
-  code?: string;
-  text: string;
-  help?: string;
-  invalid?: boolean;
-  /** Blank, and a check needs it: amber, not red (red wins). */
-  missing?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-4 border-b py-2 last:border-b-0">
-      <label htmlFor={id} className={invalid ? 'text-destructive flex-1 text-sm' : missing ? 'text-warning flex-1 text-sm' : 'flex-1 text-sm'}>
-        {code && <span className="mr-2 inline-block w-9 font-mono font-medium">{code}</span>}
-        {text}
-        {help && <span className="text-muted-foreground block text-xs">{help}</span>}
-      </label>
-      <div className="w-36 shrink-0">{children}</div>
-    </div>
-  );
-}
 import { ISSUER_OPTIONS, nameOf, PART_A } from '../shared/options';
-
+import { FIELD_ORDER, Line, scrollToTop, showField } from './statement-form';
 
 interface Props {
   adapter: DataAdapter;
@@ -130,7 +61,21 @@ type Amounts = Record<string, string>;
  * labels, then the Part B figures the add-on needs, then the payments it covers.
  */
 export function StatementEditor(props: Props) {
-  const { adapter, accountId, accountName, assetId, symbol, fy, existing, allStatements, activities, defaults, fyStart, onClose, onSaved } = props;
+  const {
+    adapter,
+    accountId,
+    accountName,
+    assetId,
+    symbol,
+    fy,
+    existing,
+    allStatements,
+    activities,
+    defaults,
+    fyStart,
+    onClose,
+    onSaved,
+  } = props;
   const s = existing?.statement;
   const key = statementKey(accountId, assetId, fy);
 
@@ -151,13 +96,22 @@ export function StatementEditor(props: Props) {
     excess: amountText(s?.amit.excess),
     shortfall: amountText(s?.amit.shortfall),
   }));
-  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setAmounts((a) => ({ ...a, [k]: e.target.value }));
+  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setAmounts((a) => ({ ...a, [k]: e.target.value }));
   const n = (k: string) => parseAmount(amounts[k] ?? '');
 
   // Payments for this holding in this account, near the statement's year.
-  const dividendAnn = useMemo(() => new Map(props.dividendAnnotations.map((a) => [a.activityId, a])), [props.dividendAnnotations]);
+  const dividendAnn = useMemo(
+    () => new Map(props.dividendAnnotations.map((a) => [a.activityId, a])),
+    [props.dividendAnnotations],
+  );
   const linkedElsewhere = useMemo(
-    () => new Set(allStatements.filter((st) => st.key !== key).flatMap((st) => st.statement.payments.map((p) => p.activityId))),
+    () =>
+      new Set(
+        allStatements
+          .filter((st) => st.key !== key)
+          .flatMap((st) => st.statement.payments.map((p) => p.activityId)),
+      ),
     [allStatements, key],
   );
   const linkedHere = useMemo(() => new Set(s?.payments.map((p) => p.activityId) ?? []), [s]);
@@ -173,7 +127,11 @@ export function StatementEditor(props: Props) {
             !linkedElsewhere.has(a.id),
         )
         // Payments this statement already covers stay listed even if their estimated year moved.
-        .filter((a) => linkedHere.has(a.id) || Math.abs(attributeFy(a, 'etf_amit', dividendAnn.get(a.id), { fyStart }).fy - fy) <= 1)
+        .filter(
+          (a) =>
+            linkedHere.has(a.id) ||
+            Math.abs(attributeFy(a, 'etf_amit', dividendAnn.get(a.id), { fyStart }).fy - fy) <= 1,
+        )
         .sort((a, b) => a.date.localeCompare(b.date)),
     [activities, accountId, assetId, linkedElsewhere, linkedHere, dividendAnn, fy, fyStart],
   );
@@ -182,7 +140,15 @@ export function StatementEditor(props: Props) {
       new Set(
         s
           ? s.payments.map((p) => p.activityId)
-          : suggestPayments({ accountId, assetId, fy, activities, dividendAnnotations: dividendAnn, linkedElsewhere, fyStart }).map((a) => a.id),
+          : suggestPayments({
+              accountId,
+              assetId,
+              fy,
+              activities,
+              dividendAnnotations: dividendAnn,
+              linkedElsewhere,
+              fyStart,
+            }).map((a) => a.id),
       ),
   );
   const selectedPayments = candidates.filter((a) => selected.has(a.id));
@@ -194,7 +160,9 @@ export function StatementEditor(props: Props) {
       if (v != null) labels[p.label] = v;
     }
     const pick = <K extends string>(...ks: K[]) =>
-      Object.fromEntries(ks.map((k) => [k, n(k)]).filter(([, v]) => v != null)) as Partial<Record<K, number>>;
+      Object.fromEntries(ks.map((k) => [k, n(k)]).filter(([, v]) => v != null)) as Partial<
+        Record<K, number>
+      >;
     return {
       kind: 'distribution',
       accountId,
@@ -214,7 +182,10 @@ export function StatementEditor(props: Props) {
       ...(n('nane') != null && { nane: n('nane') }),
       ...(n('attributionTotal') != null && { attributionTotal: n('attributionTotal') }),
       amit: pick('excess', 'shortfall'),
-      payments: selectedPayments.map((a) => ({ activityId: a.id, fingerprint: activityFingerprint(a) })),
+      payments: selectedPayments.map((a) => ({
+        activityId: a.id,
+        fingerprint: activityFingerprint(a),
+      })),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [amounts, statementDate, notes, selectedPayments, accountId, assetId, fy]);
@@ -233,10 +204,17 @@ export function StatementEditor(props: Props) {
   // A blank field a skipped check needs turns amber once the user has moved past it:
   // a field further down the form has a value. Fields not reached yet stay plain, so
   // nothing nags mid-entry. A saved statement being reopened has been finished.
-  const lastFilled = FIELD_ORDER.reduce((last, k, i) => ((amounts[k] ?? '').trim() !== '' ? i : last), -1);
+  const lastFilled = FIELD_ORDER.reduce(
+    (last, k, i) => ((amounts[k] ?? '').trim() !== '' ? i : last),
+    -1,
+  );
   const neededBlank = useMemo(() => new Set(unchecked.flatMap((u) => u.fields)), [unchecked]);
   const missing = (k: string) =>
-    hasFigures && !suspect(k) && !invalid.includes(k) && neededBlank.has(k as StatementField) && (existing != null || FIELD_ORDER.indexOf(k) < lastFilled);
+    hasFigures &&
+    !suspect(k) &&
+    !invalid.includes(k) &&
+    neededBlank.has(k as StatementField) &&
+    (existing != null || FIELD_ORDER.indexOf(k) < lastFilled);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -310,7 +288,8 @@ export function StatementEditor(props: Props) {
             {symbol} annual tax statement · year ended 30 June {fy}
           </h2>
           <p className="text-muted-foreground text-sm">
-            {accountName} · {fyLabel(fy)}. Copy the figures down the page as printed. Blank means $0.00.
+            {accountName} · {fyLabel(fy)}. Copy the figures down the page as printed. Blank means
+            $0.00.
           </p>
         </div>
       </div>
@@ -320,10 +299,21 @@ export function StatementEditor(props: Props) {
           <Card>
             <CardContent className="grid gap-4 pt-6 sm:grid-cols-2">
               <Field label="Issued by" htmlFor="au-st-issuer">
-                <NativeSelect id="au-st-issuer" value={issuer} onChange={setIssuer} options={ISSUER_OPTIONS} placeholder="Choose…" />
+                <NativeSelect
+                  id="au-st-issuer"
+                  value={issuer}
+                  onChange={setIssuer}
+                  options={ISSUER_OPTIONS}
+                  placeholder="Choose…"
+                />
               </Field>
               <Field label="Date on the statement" htmlFor="au-st-date">
-                <Input id="au-st-date" type="date" value={statementDate} onChange={(e) => setStatementDate(e.target.value)} />
+                <Input
+                  id="au-st-date"
+                  type="date"
+                  value={statementDate}
+                  onChange={(e) => setStatementDate(e.target.value)}
+                />
               </Field>
             </CardContent>
           </Card>
@@ -334,7 +324,14 @@ export function StatementEditor(props: Props) {
             </CardHeader>
             <CardContent>
               {PART_A.map((p) => (
-                <Line key={p.label} id={`au-st-${p.label}`} code={p.label} text={p.text} invalid={suspect(p.label)} missing={missing(p.label)}>
+                <Line
+                  key={p.label}
+                  id={`au-st-${p.label}`}
+                  code={p.label}
+                  text={p.text}
+                  invalid={suspect(p.label)}
+                  missing={missing(p.label)}
+                >
                   {amountInput(p.label)}
                 </Line>
               ))}
@@ -347,9 +344,21 @@ export function StatementEditor(props: Props) {
             </CardHeader>
             <CardContent>
               <div>
-                {money('discounted', 'Discounted capital gains', 'Add up every “Discounted capital gains” line.')}
-                {money('otherMethod', 'Capital gains - other method', 'Add up every “other method” line.')}
-                {money('amitGrossUp', 'AMIT CGT gross up amount', 'Leave blank if your statement has no such line.')}
+                {money(
+                  'discounted',
+                  'Discounted capital gains',
+                  'Add up every “Discounted capital gains” line.',
+                )}
+                {money(
+                  'otherMethod',
+                  'Capital gains - other method',
+                  'Add up every “other method” line.',
+                )}
+                {money(
+                  'amitGrossUp',
+                  'AMIT CGT gross up amount',
+                  'Leave blank if your statement has no such line.',
+                )}
               </div>
             </CardContent>
           </Card>
@@ -361,11 +370,23 @@ export function StatementEditor(props: Props) {
             <CardContent>
               {money('nane', 'Non-assessable non-exempt amount')}
               {money('gross', 'Gross Amount - Cash Distribution column')}
-              {money('attributionTotal', 'Gross Amount - Attribution column', 'Optional. Helps find a mistyped figure if the checks don’t add up.')}
+              {money(
+                'attributionTotal',
+                'Gross Amount - Attribution column',
+                'Optional. Helps find a mistyped figure if the checks don’t add up.',
+              )}
               {money('excess', 'AMIT cost base net amount - excess', 'Reduces the cost base.')}
-              {money('shortfall', 'AMIT cost base net amount - shortfall', 'Increases the cost base.')}
+              {money(
+                'shortfall',
+                'AMIT cost base net amount - shortfall',
+                'Increases the cost base.',
+              )}
               {money('tfnWithheld', 'Less TFN amounts withheld')}
-              {money('nonResidentWithheld', 'Less non-resident withholding tax', 'Add both lines if there are two.')}
+              {money(
+                'nonResidentWithheld',
+                'Less non-resident withholding tax',
+                'Add both lines if there are two.',
+              )}
               {money('net', 'Net Cash Distribution')}
             </CardContent>
           </Card>
@@ -373,7 +394,13 @@ export function StatementEditor(props: Props) {
           <Card>
             <CardContent className="pt-6">
               <Field label="Notes" htmlFor="au-st-notes">
-                <Textarea id="au-st-notes" rows={2} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+                <Textarea
+                  id="au-st-notes"
+                  rows={2}
+                  maxLength={2000}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
               </Field>
             </CardContent>
           </Card>
@@ -386,10 +413,13 @@ export function StatementEditor(props: Props) {
             </CardHeader>
             <CardContent className="space-y-2">
               <p className="text-muted-foreground text-xs">
-                Usually four quarterly payments, the last paid in July after the year ends. Ticked ones count in {fyLabel(fy)}.
+                Usually four quarterly payments, the last paid in July after the year ends. Ticked
+                ones count in {fyLabel(fy)}.
               </p>
               {candidates.length === 0 ? (
-                <p className="text-muted-foreground text-sm">No payments from {symbol} in this account near this year.</p>
+                <p className="text-muted-foreground text-sm">
+                  No payments from {symbol} in this account near this year.
+                </p>
               ) : (
                 candidates.map((a) => (
                   <div key={a.id} className="flex items-center gap-2 text-sm">
@@ -428,18 +458,28 @@ export function StatementEditor(props: Props) {
             </CardHeader>
             <CardContent className="space-y-1.5">
               {!hasFigures && (
-                <p className="text-muted-foreground text-xs">Fill in the figures and the cash section to check the statement.</p>
+                <p className="text-muted-foreground text-xs">
+                  Fill in the figures and the cash section to check the statement.
+                </p>
               )}
               {hasFigures &&
                 checks.map((c) => (
-                  <p key={c.id} className={c.ok ? 'text-muted-foreground text-xs' : 'text-xs text-amber-700 dark:text-amber-400'}>
+                  <p
+                    key={c.id}
+                    className={
+                      c.ok
+                        ? 'text-muted-foreground text-xs'
+                        : 'text-xs text-amber-700 dark:text-amber-400'
+                    }
+                  >
                     {c.ok ? '✓' : '✗'} {c.label}
                     {!c.ok && (
                       <>
                         {' '}
-                        — expected <Money value={c.expected} />, got <Money value={c.actual} /> (off by{' '}
-                        <Money value={Math.abs(c.expected - c.actual)} />)
-                        {looksTransposed(c.expected - c.actual) && ': a difference that divides by 9 often means two digits were swapped'}
+                        — expected <Money value={c.expected} />, got <Money value={c.actual} /> (off
+                        by <Money value={Math.abs(c.expected - c.actual)} />)
+                        {looksTransposed(c.expected - c.actual) &&
+                          ': a difference that divides by 9 often means two digits were swapped'}
                       </>
                     )}
                   </p>
@@ -466,21 +506,30 @@ export function StatementEditor(props: Props) {
                 </>
               )}
               {hasFigures && suspects.size > 0 && (
-                <p className="text-destructive text-xs">Check the figures marked in red against the statement.</p>
+                <p className="text-destructive text-xs">
+                  Check the figures marked in red against the statement.
+                </p>
               )}
               {hasFigures && !allOk && checks.length > 0 && (
                 <p className="text-xs">
-                  You can still save; the statement stays <StatusChip status="needs_review" /> until the figures add up.
+                  You can still save; the statement stays <StatusChip status="needs_review" /> until
+                  the figures add up.
                 </p>
               )}
             </CardContent>
           </Card>
 
           {invalid.length > 0 && (
-            <p className="text-destructive text-sm">Amounts must be numbers of zero or more. Fix the figures marked in red to save.</p>
+            <p className="text-destructive text-sm">
+              Amounts must be numbers of zero or more. Fix the figures marked in red to save.
+            </p>
           )}
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
-          {issuer && <p className="text-muted-foreground text-xs">Source: {nameOf(ISSUER_OPTIONS, issuer)} · Annual tax statement · {fyLabel(fy)}</p>}
+          {issuer && (
+            <p className="text-muted-foreground text-xs">
+              Source: {nameOf(ISSUER_OPTIONS, issuer)} · Annual tax statement · {fyLabel(fy)}
+            </p>
+          )}
           <div className="flex flex-wrap justify-between gap-2">
             {existing ? (
               <Button variant="ghost" onClick={remove} disabled={saving}>

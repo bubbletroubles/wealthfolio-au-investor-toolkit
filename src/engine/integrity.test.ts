@@ -10,7 +10,11 @@ const share = { assetId: 'VAS', structure: 'ordinary_share' as const };
 describe('annotation integrity (design spec, "Integrity")', () => {
   it('an annotation saved against the current activity is neither stale nor orphaned', () => {
     const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 70, id: 'd1' });
-    const r = checkAnnotations([d], [divAnn('d1', { fingerprint: activityFingerprint(d) })], activityFingerprint);
+    const r = checkAnnotations(
+      [d],
+      [divAnn('d1', { fingerprint: activityFingerprint(d) })],
+      activityFingerprint,
+    );
     expect(r.stale.size).toBe(0);
     expect(r.orphaned).toHaveLength(0);
   });
@@ -18,7 +22,11 @@ describe('annotation integrity (design spec, "Integrity")', () => {
   it('an activity edited after the annotation was saved makes it stale', () => {
     const before = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 70, id: 'd1' });
     const after = { ...before, amount: 75 };
-    const r = checkAnnotations([after], [divAnn('d1', { fingerprint: activityFingerprint(before) })], activityFingerprint);
+    const r = checkAnnotations(
+      [after],
+      [divAnn('d1', { fingerprint: activityFingerprint(before) })],
+      activityFingerprint,
+    );
     expect([...r.stale]).toEqual(['dividend:d1']);
     expect(r.issues[0]).toMatchObject({ code: 'annotation_stale', annotationKey: 'dividend:d1' });
   });
@@ -32,7 +40,12 @@ describe('annotation integrity (design spec, "Integrity")', () => {
   it('a stale dividend annotation still applies but its amounts become Needs review', () => {
     const before = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 70, id: 'd1' });
     const after = { ...before, date: '2026-03-02' };
-    const ann = divAnn('d1', { fingerprint: activityFingerprint(before), frankedAud: 70, unfrankedAud: 0, frankingCreditAud: 30 });
+    const ann = divAnn('d1', {
+      fingerprint: activityFingerprint(before),
+      frankedAud: 70,
+      unfrankedAud: 0,
+      frankingCreditAud: 30,
+    });
     const r = computeTax({
       activities: [after],
       annotations: [ann],
@@ -64,7 +77,12 @@ describe('stale parcel selections need review (design spec, "Integrity")', () =>
       updatedAt: '',
       picks: [{ parcelId: 'p_b1', units: 100 }],
     };
-    const r = computeTax({ activities: [b, s], annotations: [selection], assetDefaults: [], fingerprint: activityFingerprint });
+    const r = computeTax({
+      activities: [b, s],
+      annotations: [selection],
+      assetDefaults: [],
+      fingerprint: activityFingerprint,
+    });
     expect(r.years[0]!.disposals[0]!.status).toBe('needs_review');
   });
 });

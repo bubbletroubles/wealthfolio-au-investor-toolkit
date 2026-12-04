@@ -48,7 +48,9 @@ export function asxHoliday(date: IsoDate): 'holiday' | 'maybe' | null {
   if (dow === 1 || dow === 2) {
     for (const fixed of ['01-01', '01-26', '04-25', '12-25', '12-26']) {
       const h = `${y}-${fixed}`;
-      const hd = new Date(Date.UTC(y, Number(fixed.slice(0, 2)) - 1, Number(fixed.slice(3)))).getUTCDay();
+      const hd = new Date(
+        Date.UTC(y, Number(fixed.slice(0, 2)) - 1, Number(fixed.slice(3))),
+      ).getUTCDay();
       const gap = daysBetween(h, date);
       if ((hd === 0 || hd === 6) && gap >= 1 && gap <= 3) return 'maybe';
     }

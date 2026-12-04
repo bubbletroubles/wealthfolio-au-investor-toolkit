@@ -67,10 +67,25 @@ type Choice = 'default' | MatchingMethod | 'specific';
  * tax, "Identifying shares or units sold"). Saved as the sale's parcel selection;
  * Wealthfolio's activity is not changed.
  */
-export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, accountName, fyStart, onClose, onSaved }: Props) {
+export function ParcelPickerSheet({
+  adapter,
+  sale,
+  pool,
+  existing,
+  parcelInput,
+  accountName,
+  fyStart,
+  onClose,
+  onSaved,
+}: Props) {
   const { proceedsPerUnit } = pool;
   // E10 gains included, so the sheet ranks and shows gains as the sale makes them.
-  const context = { date: pool.date, proceedsPerUnit, discountRate: pool.discountRate, excess: pool.excess };
+  const context = {
+    date: pool.date,
+    proceedsPerUnit,
+    discountRate: pool.discountRate,
+    excess: pool.excess,
+  };
   // Units as text: six decimal places unless that would change the value, so a prefilled
   // whole parcel never reads as more than it holds.
   const unitText = (u: number) => {
@@ -79,11 +94,19 @@ export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, 
     return String(Math.abs(r - u) <= 1e-9 ? r : u);
   };
   const textFor = (picks: { parcelId: string; units: number }[]) =>
-    Object.fromEntries(pool.parcels.map((p) => [p.id, unitText(picks.filter((x) => x.parcelId === p.id).reduce((t, x) => t + x.units, 0))]));
+    Object.fromEntries(
+      pool.parcels.map((p) => [
+        p.id,
+        unitText(picks.filter((x) => x.parcelId === p.id).reduce((t, x) => t + x.units, 0)),
+      ]),
+    );
   // Whether the saved choice is what the sale uses: the engine checks it fits the parcels held and the units sold.
   const savedFits = existing != null && pool.chosenForSale;
-  const [choice, setChoice] = useState<Choice>(existing?.method ?? (existing ? 'specific' : 'default'));
-  const methodOf = (c: Choice): MatchingMethod | null => (c === 'default' ? pool.defaultMethod : c === 'specific' ? null : c);
+  const [choice, setChoice] = useState<Choice>(
+    existing?.method ?? (existing ? 'specific' : 'default'),
+  );
+  const methodOf = (c: Choice): MatchingMethod | null =>
+    c === 'default' ? pool.defaultMethod : c === 'specific' ? null : c;
   // Typed units, for "Choose parcels myself": the saved parcels while they still fit, else what
   // the sale's own method (or the portfolio default) picks now.
   const [units, setUnits] = useState<Record<string, string>>(() =>
@@ -98,9 +121,15 @@ export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, 
 
   const method = methodOf(choice);
   // A method's own picks are shown, not typed, and saved at full precision.
-  const methodPicks = method ? suggestPicks(method, pool.parcels, pool.units, context).filter((x) => x.units > 0) : null;
+  const methodPicks = method
+    ? suggestPicks(method, pool.parcels, pool.units, context).filter((x) => x.units > 0)
+    : null;
   const shownUnits = methodPicks ? textFor(methodPicks) : units;
-  const picks = methodPicks ?? pool.parcels.map((p) => ({ parcelId: p.id, units: parseAmount(units[p.id] ?? '') ?? 0 })).filter((x) => x.units !== 0);
+  const picks =
+    methodPicks ??
+    pool.parcels
+      .map((p) => ({ parcelId: p.id, units: parseAmount(units[p.id] ?? '') ?? 0 }))
+      .filter((x) => x.units !== 0);
   const rowOk = (id: string) => {
     if (method) return true;
     const text = units[id] ?? '';
@@ -123,12 +152,19 @@ export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, 
   );
   const lines = preview?.applied ? preview.disposals : [];
   const total = lines.reduce((t, d) => t + d.gainOrLoss, 0);
-  const discountGains = lines.filter((d) => d.gainOrLoss > 0 && d.discountEligible).reduce((t, d) => t + d.gainOrLoss, 0);
-  const otherGains = lines.filter((d) => d.gainOrLoss > 0 && !d.discountEligible).reduce((t, d) => t + d.gainOrLoss, 0);
+  const discountGains = lines
+    .filter((d) => d.gainOrLoss > 0 && d.discountEligible)
+    .reduce((t, d) => t + d.gainOrLoss, 0);
+  const otherGains = lines
+    .filter((d) => d.gainOrLoss > 0 && !d.discountEligible)
+    .reduce((t, d) => t + d.gainOrLoss, 0);
   const losses = lines.filter((d) => d.gainOrLoss < 0).reduce((t, d) => t + d.gainOrLoss, 0);
   const stale = existing != null && !fingerprintMatches(sale, existing.fingerprint);
   const options = [
-    { value: 'default' as const, label: `Portfolio default: ${METHOD_TEXT[METHOD_LABEL[pool.defaultMethod]]}` },
+    {
+      value: 'default' as const,
+      label: `Portfolio default: ${METHOD_TEXT[METHOD_LABEL[pool.defaultMethod]]}`,
+    },
     ...MATCHING_METHODS.map((m) => ({ value: m, label: METHOD_TEXT[METHOD_LABEL[m]] })),
     { value: 'specific' as const, label: 'Choose parcels myself' },
   ];
@@ -169,17 +205,17 @@ export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, 
     });
 
   const held = pool.parcels.reduce((t, p) => t + p.units, 0);
-  const canSave = choice === 'default' || (method ? adds : allRowsOk && adds && preview?.applied === true);
+  const canSave =
+    choice === 'default' || (method ? adds : allRowsOk && adds && preview?.applied === true);
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-3xl">
         <SheetHeader>
-          <SheetTitle>
-            {sale.symbol ?? 'Holding'} · parcels sold
-          </SheetTitle>
+          <SheetTitle>{sale.symbol ?? 'Holding'} · parcels sold</SheetTitle>
           <SheetDescription>
-            From Wealthfolio: {formatUnits(pool.units)} units sold on {pool.date} from {accountName},{' '}
+            From Wealthfolio: {formatUnits(pool.units)} units sold on {pool.date} from {accountName}
+            ,{' '}
             {proceedsPerUnit != null ? (
               <>
                 for <Money value={proceedsPerUnit} /> a unit after brokerage.
@@ -194,19 +230,33 @@ export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, 
         <div className="space-y-4 px-4">
           {stale && (
             <Alert variant="warning">
-              <AlertDescription>This sale changed in Wealthfolio after its parcels were chosen. Check them and save again.</AlertDescription>
+              <AlertDescription>
+                This sale changed in Wealthfolio after its parcels were chosen. Check them and save
+                again.
+              </AlertDescription>
             </Alert>
           )}
           {existing && !savedFits && (
             <Alert variant="warning">
               <AlertDescription>
-                The parcels saved for this sale are no longer all held before it, or no longer add up to the units sold, so it uses {METHOD_TEXT[pool.matching].toLowerCase()} for now. Choose again.
+                The parcels saved for this sale are no longer all held before it, or no longer add
+                up to the units sold, so it uses {METHOD_TEXT[pool.matching].toLowerCase()} for now.
+                Choose again.
               </AlertDescription>
             </Alert>
           )}
           <div className="max-w-xl">
-            <Field label="Parcels for this sale" htmlFor="au-pick-method" help={method ? METHOD_HELP[method] : 'Enter the units sold from each parcel.'}>
-              <NativeSelect id="au-pick-method" value={choice} onChange={(v) => v && setChoice(v)} options={options} />
+            <Field
+              label="Parcels for this sale"
+              htmlFor="au-pick-method"
+              help={method ? METHOD_HELP[method] : 'Enter the units sold from each parcel.'}
+            >
+              <NativeSelect
+                id="au-pick-method"
+                value={choice}
+                onChange={(v) => v && setChoice(v)}
+                options={options}
+              />
             </Field>
           </div>
 
@@ -224,7 +274,10 @@ export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, 
             <TableBody>
               {pool.parcels.map((p) => {
                 // Without the proceeds there is no gain to show (proceeds_unknown).
-                const o = proceedsPerUnit != null ? parcelOutcome(p, { ...context, proceedsPerUnit }) : null;
+                const o =
+                  proceedsPerUnit != null
+                    ? parcelOutcome(p, { ...context, proceedsPerUnit })
+                    : null;
                 const eligibleFrom = discountEligibleFrom(p.acquired);
                 return (
                   <TableRow key={p.id}>
@@ -236,10 +289,18 @@ export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, 
                     <TableCell className="text-right">
                       {o ? <Money value={o.gainPerUnit * p.units} /> : '-'}
                     </TableCell>
-                    <TableCell className="text-sm">{eligibleFrom <= pool.date && !requiresPost2027Rules(pool.date) ? 'Yes' : eligibleFrom > pool.date ? `From ${eligibleFrom}` : 'No'}</TableCell>
+                    <TableCell className="text-sm">
+                      {eligibleFrom <= pool.date && !requiresPost2027Rules(pool.date)
+                        ? 'Yes'
+                        : eligibleFrom > pool.date
+                          ? `From ${eligibleFrom}`
+                          : 'No'}
+                    </TableCell>
                     <TableCell className="text-right">
                       {method ? (
-                        <span aria-label={`Units sold from the parcel bought ${p.acquired}`}>{shownUnits[p.id] ? formatUnits(Number(shownUnits[p.id])) : '-'}</span>
+                        <span aria-label={`Units sold from the parcel bought ${p.acquired}`}>
+                          {shownUnits[p.id] ? formatUnits(Number(shownUnits[p.id])) : '-'}
+                        </span>
                       ) : (
                         <Input
                           aria-label={`Units sold from the parcel bought ${p.acquired}`}
@@ -250,7 +311,9 @@ export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, 
                           onChange={(e) => setUnits((u) => ({ ...u, [p.id]: e.target.value }))}
                         />
                       )}
-                      {!rowOk(p.id) && <p className="text-destructive text-xs">0 to {formatUnits(p.units)}</p>}
+                      {!rowOk(p.id) && (
+                        <p className="text-destructive text-xs">0 to {formatUnits(p.units)}</p>
+                      )}
                     </TableCell>
                   </TableRow>
                 );
@@ -261,35 +324,46 @@ export function ParcelPickerSheet({ adapter, sale, pool, existing, parcelInput, 
           <div className="space-y-1 rounded-md border p-3 text-sm">
             {method && choice !== 'default' && !adds && (
               <p className="text-destructive">
-                The account held {formatUnits(held)} units before this sale, fewer than the {formatUnits(pool.units)} sold, so no method can be saved for it.
-                Fix the units in Wealthfolio first.
+                The account held {formatUnits(held)} units before this sale, fewer than the{' '}
+                {formatUnits(pool.units)} sold, so no method can be saved for it. Fix the units in
+                Wealthfolio first.
               </p>
             )}
             {choice === 'specific' && (
               <p>
                 Chosen: {formatUnits(chosen)} of {formatUnits(pool.units)} units
-                {!adds && <span className="text-destructive"> · choose exactly {formatUnits(pool.units)} to save</span>}
+                {!adds && (
+                  <span className="text-destructive">
+                    {' '}
+                    · choose exactly {formatUnits(pool.units)} to save
+                  </span>
+                )}
               </p>
             )}
             {preview?.applied && proceedsPerUnit != null && (
               <>
                 <p className="font-medium">
-                  Gain or loss on this sale: <Money value={total} /> <StatusChip status={worstStatus(...lines.map((d) => d.status))} />
+                  Gain or loss on this sale: <Money value={total} />{' '}
+                  <StatusChip status={worstStatus(...lines.map((d) => d.status))} />
                 </p>
                 <p className="text-muted-foreground">
-                  Discount-eligible gains <Money value={discountGains} /> · other gains <Money value={otherGains} /> · losses <Money value={losses} />
+                  Discount-eligible gains <Money value={discountGains} /> · other gains{' '}
+                  <Money value={otherGains} /> · losses <Money value={losses} />
                 </p>
                 <p className="text-muted-foreground text-xs">
-                  Before the year’s other gains and losses, carried-forward losses and the CGT discount, which the Summary applies to the whole year.
+                  Before the year’s other gains and losses, carried-forward losses and the CGT
+                  discount, which the Summary applies to the whole year.
                 </p>
               </>
             )}
           </div>
 
           <p className="text-muted-foreground text-xs">
-            The ATO accepts your choice of parcels when your records show which units you sold: keep a record made at the time of the sale, such as
-            this saved choice{existing ? ` (saved ${existing.updatedAt.slice(0, 10)})` : ''}. Any choice other than first in, first out changes the
-            parcels left for later sales, and won’t match Wealthfolio’s own cost basis, which sells the oldest first.
+            The ATO accepts your choice of parcels when your records show which units you sold: keep
+            a record made at the time of the sale, such as this saved choice
+            {existing ? ` (saved ${existing.updatedAt.slice(0, 10)})` : ''}. Any choice other than
+            first in, first out changes the parcels left for later sales, and won’t match
+            Wealthfolio’s own cost basis, which sells the oldest first.
           </p>
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
         </div>

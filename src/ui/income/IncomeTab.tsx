@@ -1,9 +1,25 @@
 // Income: dividends and distributions for the year (design spec, "UI and screens").
-import { Button, Card, CardContent, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
+import {
+  Button,
+  Card,
+  CardContent,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@wealthfolio/ui';
 import { type TaxYearResult, worstStatus } from '../../engine';
 import { Empty, Money, PINNED_HEADER, PINNED_TABLE, StatusChip } from '../shared/bits';
 
-export function Income({ income, onEdit }: { income: TaxYearResult['income']; onEdit: (activityId: string) => void }) {
+export function Income({
+  income,
+  onEdit,
+}: {
+  income: TaxYearResult['income'];
+  onEdit: (activityId: string) => void;
+}) {
   if (income.length === 0) return <Empty />;
   return (
     <Card>
@@ -67,4 +83,10 @@ export function Income({ income, onEdit }: { income: TaxYearResult['income']; on
 }
 
 /** The 45-day result per payment (design spec, "UI and screens": Income). */
-export const HOLDING_LABEL = { pass: 'Passed', fail: 'Failed', partial: 'Part passed', no_units: 'No units', none: '-' } as const;
+export const HOLDING_LABEL = {
+  pass: 'Passed',
+  fail: 'Failed',
+  partial: 'Part passed',
+  no_units: 'No units',
+  none: '-',
+} as const;

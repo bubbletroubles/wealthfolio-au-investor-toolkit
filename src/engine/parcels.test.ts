@@ -12,15 +12,23 @@ describe('cost base (ITAA 1997 s 110-25)', () => {
   });
   it('does not add brokerage twice when the amount already includes it (Wealthfolio shape; s 110-25(3))', () => {
     // Shape seen in real data (synthetic figures): 10 × 50.00 = 500.00, fee 9.50, amount 509.50.
-    const r = buildParcels({ activities: [buy('2020-04-16', 10, 50, { fee: 9.5, amount: 509.5 })] });
+    const r = buildParcels({
+      activities: [buy('2020-04-16', 10, 50, { fee: 9.5, amount: 509.5 })],
+    });
     expect(r.parcels[0]!.costBase).toBeCloseTo(509.5, 6);
   });
   it('falls back to the amount, with no fee added, when quantity × price is unknown', () => {
-    const r = buildParcels({ activities: [act({ type: 'BUY', date: '2024-01-10', quantity: 10, amount: 1019.95, fee: 19.95 })] });
+    const r = buildParcels({
+      activities: [
+        act({ type: 'BUY', date: '2024-01-10', quantity: 10, amount: 1019.95, fee: 19.95 }),
+      ],
+    });
     expect(r.parcels[0]!.costBase).toBeCloseTo(1019.95, 6);
   });
   it('nets brokerage off sale proceeds once (s 110-25(2))', () => {
-    const r = buildParcels({ activities: [buy('2020-01-10', 10, 10), sell('2024-01-10', 10, 20, { fee: 10, amount: 190 })] });
+    const r = buildParcels({
+      activities: [buy('2020-01-10', 10, 10), sell('2024-01-10', 10, 20, { fee: 10, amount: 190 })],
+    });
     expect(r.disposals[0]!.proceeds).toBeCloseTo(190, 6);
   });
   it('uses the trade date as the acquisition date, not settlement (s 109-5 item 1)', () => {
@@ -40,7 +48,11 @@ describe('gain or loss (s 104-10(4))', () => {
 describe('matching sales to parcels (design spec: FIFO per account, specific identification)', () => {
   it('FIFO consumes the oldest parcel first and splits a parcel pro rata', () => {
     const r = buildParcels({
-      activities: [buy('2023-01-10', 100, 10), buy('2024-01-10', 100, 20), sell('2024-06-10', 150, 30, { fee: 30 })],
+      activities: [
+        buy('2023-01-10', 100, 10),
+        buy('2024-01-10', 100, 20),
+        sell('2024-06-10', 150, 30, { fee: 30 }),
+      ],
     });
     expect(r.disposals).toHaveLength(2);
     const [first, second] = r.disposals;
@@ -73,7 +85,12 @@ describe('matching sales to parcels (design spec: FIFO per account, specific ide
     const b1 = buy('2023-01-10', 100, 10, { id: 'b1' });
     const b2 = buy('2024-01-10', 100, 20, { id: 'b2' });
     const s = sell('2024-06-10', 100, 15, { id: 's1' });
-    const selection: ParcelSelection = { ...ann, kind: 'parcel_selection', activityId: 's1', picks: [{ parcelId: 'p_b2', units: 100 }] };
+    const selection: ParcelSelection = {
+      ...ann,
+      kind: 'parcel_selection',
+      activityId: 's1',
+      picks: [{ parcelId: 'p_b2', units: 100 }],
+    };
     const r = buildParcels({ activities: [b1, b2, s], parcelSelections: [selection] });
     expect(r.disposals[0]!.parcelId).toBe('p_b2');
     expect(r.disposals[0]!.matching).toBe('SPECIFIC');
@@ -82,8 +99,16 @@ describe('matching sales to parcels (design spec: FIFO per account, specific ide
 
   it('a selection that no longer fits falls back to FIFO and needs review', () => {
     const s = sell('2024-06-10', 100, 15, { id: 's2' });
-    const selection: ParcelSelection = { ...ann, kind: 'parcel_selection', activityId: 's2', picks: [{ parcelId: 'gone', units: 100 }] };
-    const r = buildParcels({ activities: [buy('2023-01-10', 100, 10), s], parcelSelections: [selection] });
+    const selection: ParcelSelection = {
+      ...ann,
+      kind: 'parcel_selection',
+      activityId: 's2',
+      picks: [{ parcelId: 'gone', units: 100 }],
+    };
+    const r = buildParcels({
+      activities: [buy('2023-01-10', 100, 10), s],
+      parcelSelections: [selection],
+    });
     expect(r.disposals[0]!.matching).toBe('FIFO');
     expect(r.disposals[0]!.status).toBe('needs_review');
     expect(r.issues.map((i) => i.code)).toContain('bad_parcel_selection');
@@ -101,7 +126,10 @@ describe('matching sales to parcels (design spec: FIFO per account, specific ide
 describe('corporate actions and DRP', () => {
   it('split scales units and keeps cost base and acquisition date (ATO share splits: no CGT event)', () => {
     const r = buildParcels({
-      activities: [buy('2023-01-10', 100, 10), act({ type: 'SPLIT', date: '2023-06-01', amount: 2 })],
+      activities: [
+        buy('2023-01-10', 100, 10),
+        act({ type: 'SPLIT', date: '2023-06-01', amount: 2 }),
+      ],
     });
     expect(r.parcels[0]!.units).toBe(200);
     expect(r.parcels[0]!.costBase).toBeCloseTo(1000);
@@ -110,7 +138,16 @@ describe('corporate actions and DRP', () => {
 
   it('DRP as a DIVIDEND with subtype DRIP creates a parcel at the reinvested amount (ATO DRP guidance)', () => {
     const r = buildParcels({
-      activities: [act({ type: 'DIVIDEND', subtype: 'DRIP', date: '2024-07-16', quantity: 2, unitPrice: 60.5, amount: 125 })],
+      activities: [
+        act({
+          type: 'DIVIDEND',
+          subtype: 'DRIP',
+          date: '2024-07-16',
+          quantity: 2,
+          unitPrice: 60.5,
+          amount: 125,
+        }),
+      ],
     });
     expect(r.parcels).toHaveLength(1);
     expect(r.parcels[0]!.costBase).toBeCloseTo(121);
@@ -154,11 +191,15 @@ describe('transfers between accounts', () => {
         act({ type: 'TRANSFER_IN', date: '2025-03-02', accountId: 'C', quantity: 100, id: 'i2' }),
       ],
     });
-    expect(r.parcels.filter((p) => p.units > 0).map((p) => [p.accountId, p.sourceActivityId, p.via])).toEqual([['C', 'b1', ['o1', 'i1', 'o2', 'i2']]]);
+    expect(
+      r.parcels.filter((p) => p.units > 0).map((p) => [p.accountId, p.sourceActivityId, p.via]),
+    ).toEqual([['C', 'b1', ['o1', 'i1', 'o2', 'i2']]]);
   });
 
   it('transfer in with no history needs an opening parcel', () => {
-    const r = buildParcels({ activities: [act({ type: 'TRANSFER_IN', date: '2024-03-02', quantity: 50, amount: 500 })] });
+    const r = buildParcels({
+      activities: [act({ type: 'TRANSFER_IN', date: '2024-03-02', quantity: 50, amount: 500 })],
+    });
     expect(r.issues.map((i) => i.code)).toContain('missing_opening_parcel');
     expect(r.parcels[0]!.status).toBe('needs_review');
   });
@@ -166,8 +207,24 @@ describe('transfers between accounts', () => {
   it('opening parcel annotations supply acquisition dates and cost bases', () => {
     const tin = act({ type: 'TRANSFER_IN', date: '2024-03-02', quantity: 50, id: 't1' });
     const ops: OpeningParcel[] = [
-      { ...ann, kind: 'opening_parcel', activityId: 't1', parcelId: 'op1', acquired: '2015-05-01', units: 30, costBaseAud: 900 },
-      { ...ann, kind: 'opening_parcel', activityId: 't1', parcelId: 'op2', acquired: '2018-05-01', units: 20, costBaseAud: 800 },
+      {
+        ...ann,
+        kind: 'opening_parcel',
+        activityId: 't1',
+        parcelId: 'op1',
+        acquired: '2015-05-01',
+        units: 30,
+        costBaseAud: 900,
+      },
+      {
+        ...ann,
+        kind: 'opening_parcel',
+        activityId: 't1',
+        parcelId: 'op2',
+        acquired: '2018-05-01',
+        units: 20,
+        costBaseAud: 800,
+      },
     ];
     const r = buildParcels({ activities: [tin], openingParcels: ops });
     expect(r.parcels.map((p) => [p.id, p.acquired, p.units])).toEqual([
@@ -198,7 +255,10 @@ describe('transfers between accounts', () => {
 describe('cost base adjustments', () => {
   it('return of capital lowers the cost base (CGT event G1 s 104-135 / E4 s 104-70)', () => {
     const r = buildParcels({
-      activities: [buy('2023-01-10', 100, 10), act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2024-01-10', amount: 150 })],
+      activities: [
+        buy('2023-01-10', 100, 10),
+        act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2024-01-10', amount: 150 }),
+      ],
     });
     expect(r.parcels[0]!.costBase).toBeCloseTo(850);
     expect(r.disposals).toHaveLength(0);
@@ -206,7 +266,10 @@ describe('cost base adjustments', () => {
 
   it('return of capital exceeding the cost base is a capital gain, discountable after 12 months (s 104-135(3), s 115-25)', () => {
     const r = buildParcels({
-      activities: [buy('2023-01-10', 10, 10), act({ type: 'DIVIDEND', subtype: 'RETURN_OF_CAPITAL', date: '2024-02-10', amount: 130 })],
+      activities: [
+        buy('2023-01-10', 10, 10),
+        act({ type: 'DIVIDEND', subtype: 'RETURN_OF_CAPITAL', date: '2024-02-10', amount: 130 }),
+      ],
     });
     expect(r.parcels[0]!.costBase).toBeCloseTo(0);
     expect(r.disposals).toHaveLength(1);
@@ -220,7 +283,12 @@ describe('cost base adjustments', () => {
       activities: [
         buy('2023-01-10', 100, 10),
         buy('2023-03-10', 300, 10),
-        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2023-06-30', amount: 40 }),
+        act({
+          type: 'ADJUSTMENT',
+          subtype: 'NOTIONAL_DISTRIBUTION',
+          date: '2023-06-30',
+          amount: 40,
+        }),
       ],
     });
     expect(r.parcels[0]!.costBase).toBeCloseTo(1010);
@@ -232,7 +300,12 @@ describe('cost base adjustments', () => {
     const r = buildParcels({
       activities: [
         buy('2023-01-10', 100, 10),
-        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2023-06-30', amount: 40 }),
+        act({
+          type: 'ADJUSTMENT',
+          subtype: 'NOTIONAL_DISTRIBUTION',
+          date: '2023-06-30',
+          amount: 40,
+        }),
         sell('2024-06-01', 100, 12),
       ],
     });
@@ -283,7 +356,12 @@ describe('parcels: same-day transfers, unknown cost, parcel picks', () => {
   });
 
   it('a buy with no price or amount has an unknown cost base, not a Confirmed zero', () => {
-    const r = buildParcels({ activities: [act({ type: 'BUY', date: '2024-01-10', quantity: 10 }), sell('2025-03-01', 10, 20)] });
+    const r = buildParcels({
+      activities: [
+        act({ type: 'BUY', date: '2024-01-10', quantity: 10 }),
+        sell('2025-03-01', 10, 20),
+      ],
+    });
     expect(r.issues.some((i) => i.code === 'cost_base_unknown')).toBe(true);
     expect(r.disposals[0]!.status).toBe('needs_review');
   });
@@ -311,7 +389,12 @@ describe('parcels: same-day transfers, unknown cost, parcel picks', () => {
 
 describe('sale proceeds', () => {
   it('a sale with no price or amount has unknown proceeds, not a Confirmed loss', () => {
-    const r = buildParcels({ activities: [buy('2024-01-10', 10, 10), act({ type: 'SELL', date: '2025-03-01', quantity: 10 })] });
+    const r = buildParcels({
+      activities: [
+        buy('2024-01-10', 10, 10),
+        act({ type: 'SELL', date: '2025-03-01', quantity: 10 }),
+      ],
+    });
     expect(r.issues.some((i) => i.code === 'proceeds_unknown')).toBe(true);
     expect(r.disposals[0]!.status).toBe('needs_review');
   });

@@ -6,7 +6,13 @@ import { openingSetStatus } from './transfers';
 import type { OpeningParcel } from './types';
 
 describe('status of a saved opening parcel set, as the parcels see it (CLAUDE.md, fingerprints)', () => {
-  const tin = act({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin', accountId: 'acc2' });
+  const tin = act({
+    type: 'TRANSFER_IN',
+    date: '2025-08-01',
+    quantity: 100,
+    id: 'tin',
+    accountId: 'acc2',
+  });
   const op = (units: number, fingerprint = activityFingerprint(tin)): OpeningParcel => ({
     kind: 'opening_parcel',
     activityId: 'tin',

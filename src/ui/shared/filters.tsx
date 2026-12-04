@@ -9,8 +9,11 @@ export interface RegisterFilter {
 
 export const NO_FILTER: RegisterFilter = { accountId: '', assetId: '' };
 
-export const matchesFilter = (f: RegisterFilter, accountId: string, assetId: string | null | undefined) =>
-  (!f.accountId || f.accountId === accountId) && (!f.assetId || f.assetId === assetId);
+export const matchesFilter = (
+  f: RegisterFilter,
+  accountId: string,
+  assetId: string | null | undefined,
+) => (!f.accountId || f.accountId === accountId) && (!f.assetId || f.assetId === assetId);
 
 export const isFiltered = (f: RegisterFilter) => f.accountId !== '' || f.assetId !== '';
 
@@ -20,7 +23,8 @@ export type YearScope = 'one' | 'all';
 /** What the Year slot does on a tab. */
 export type YearMode = 'required' | 'optional' | 'now' | 'none';
 
-const selectClass = 'border-input bg-background h-9 rounded-md border px-3 text-sm disabled:opacity-60';
+const selectClass =
+  'border-input bg-background h-9 rounded-md border px-3 text-sm disabled:opacity-60';
 
 /**
  * The one toolbar above the tabs (design spec, "Taxpayers and filters"). Every
@@ -65,10 +69,16 @@ export function ScopeBar({
   canReset: boolean;
   onReset: () => void;
 }) {
-  const yearValue = yearMode === 'optional' && yearScope === 'all' ? 'all' : fy != null ? String(fy) : '';
+  const yearValue =
+    yearMode === 'optional' && yearScope === 'all' ? 'all' : fy != null ? String(fy) : '';
   return (
     <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="What to show">
-      <select aria-label="Taxpayer" className={`${selectClass} w-44`} value={taxpayerId} onChange={(e) => onTaxpayer(e.target.value)}>
+      <select
+        aria-label="Taxpayer"
+        className={`${selectClass} w-44`}
+        value={taxpayerId}
+        onChange={(e) => onTaxpayer(e.target.value)}
+      >
         {taxpayers.map((t) => (
           <option key={t.id} value={t.id}>
             {t.name}
@@ -78,7 +88,12 @@ export function ScopeBar({
 
       {yearMode !== 'none' &&
         (yearMode === 'now' ? (
-          <select aria-label="Financial year" className={`${selectClass} w-40`} disabled value="now">
+          <select
+            aria-label="Financial year"
+            className={`${selectClass} w-40`}
+            disabled
+            value="now"
+          >
             <option value="now">Held now</option>
           </select>
         ) : (

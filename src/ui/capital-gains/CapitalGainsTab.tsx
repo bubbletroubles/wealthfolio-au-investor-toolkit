@@ -1,5 +1,17 @@
 // Capital gains: the CGT register for the year (design spec, "UI and screens").
-import { Button, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@wealthfolio/ui';
 import { type Disposal, METHOD_TEXT, type TaxYearResult } from '../../engine';
 import { Empty, formatUnits, Money, PINNED_HEADER, PINNED_TABLE, StatusChip } from '../shared/bits';
 
@@ -35,7 +47,8 @@ export function CapitalGains({
         <CardTitle>
           {filtered ? (
             <>
-              CGT events shown · gains less losses <Money value={disposals.reduce((t, d) => t + d.gainOrLoss, 0)} />
+              CGT events shown · gains less losses{' '}
+              <Money value={disposals.reduce((t, d) => t + d.gainOrLoss, 0)} />
             </>
           ) : (
             <>
@@ -45,8 +58,8 @@ export function CapitalGains({
         </CardTitle>
         {filtered && (
           <p className="text-muted-foreground text-sm">
-            Before carried-forward losses and the CGT discount, which apply to all your holdings together. The net capital gain for
-            the year is on the Summary.
+            Before carried-forward losses and the CGT discount, which apply to all your holdings
+            together. The net capital gain for the year is on the Summary.
           </p>
         )}
       </CardHeader>
@@ -86,7 +99,9 @@ export function CapitalGains({
                 <TableCell>{d.discountEligible ? `Yes (${d.heldDays} days)` : 'No'}</TableCell>
                 <TableCell className="text-sm">
                   {d.kind === 'sale' && d.matching ? METHOD_TEXT[d.matching] : '-'}
-                  {d.kind === 'sale' && chosenForSale.has(d.activityId) && <div className="text-muted-foreground text-xs">This sale</div>}
+                  {d.kind === 'sale' && chosenForSale.has(d.activityId) && (
+                    <div className="text-muted-foreground text-xs">This sale</div>
+                  )}
                 </TableCell>
                 <TableCell>
                   <StatusChip status={d.status} />

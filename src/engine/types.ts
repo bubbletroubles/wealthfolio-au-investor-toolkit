@@ -158,7 +158,19 @@ export interface DistributionAnnotation extends SavedBase {
  * company) appears on a statement whenever the fund received such credits, whoever
  * the issuer. Some issuers print 20E with it inside, others without (see nzCreditInE).
  */
-export const STATEMENT_LABELS = ['13U', '13C', '13Q', '13R', '13A', '18A', '18H', '20E', '20M', '20O', '20F'] as const;
+export const STATEMENT_LABELS = [
+  '13U',
+  '13C',
+  '13Q',
+  '13R',
+  '13A',
+  '18A',
+  '18H',
+  '20E',
+  '20M',
+  '20O',
+  '20F',
+] as const;
 export type StatementLabel = (typeof STATEMENT_LABELS)[number];
 
 /**
@@ -175,7 +187,12 @@ export interface TransitionSnapshot extends SavedBase {
   priceDate: IsoDate;
 }
 
-export type Annotation = DividendAnnotation | ParcelSelection | OpeningParcel | DistributionAnnotation | TransitionSnapshot;
+export type Annotation =
+  | DividendAnnotation
+  | ParcelSelection
+  | OpeningParcel
+  | DistributionAnnotation
+  | TransitionSnapshot;
 /** Annotations tied to a single activity. */
 export type ActivityAnnotation = DividendAnnotation | ParcelSelection | OpeningParcel;
 
@@ -218,7 +235,13 @@ export interface Taxpayer {
 export type MatchingMethod = 'fifo' | 'lifo' | 'maximise_gain' | 'minimise_gain' | 'minimise_cgt';
 
 /** How a sale's parcels were chosen, as the CGT schedule's matching column shows it. */
-export type MatchingLabel = 'FIFO' | 'LIFO' | 'MAXIMISE_GAIN' | 'MINIMISE_GAIN' | 'MINIMISE_CGT' | 'SPECIFIC';
+export type MatchingLabel =
+  | 'FIFO'
+  | 'LIFO'
+  | 'MAXIMISE_GAIN'
+  | 'MINIMISE_GAIN'
+  | 'MINIMISE_CGT'
+  | 'SPECIFIC';
 
 export interface Settings {
   schemaVersion: 1;
@@ -249,9 +272,18 @@ export interface Settings {
    * June are used only when they give the same split (units steady all year).
    */
   amitApportionment: 'record_date_weighted' | 'units_at_30_june';
-  cgtRules: { version: string; smsfDiscount: number; withinCategoryLossOrder: 'largest_gain_first' | 'manual' };
+  cgtRules: {
+    version: string;
+    smsfDiscount: number;
+    withinCategoryLossOrder: 'largest_gain_first' | 'manual';
+  };
   cpi: { source: 'abs' | 'manual'; series?: string; table?: { quarter: string; index: number }[] };
-  minTaxEstimate?: { taxpayerId: string; fy: number; taxableIncomeAud: number; incomeSupportExempt: boolean }[];
+  minTaxEstimate?: {
+    taxpayerId: string;
+    fy: number;
+    taxableIncomeAud: number;
+    incomeSupportExempt: boolean;
+  }[];
   carriedLosses: { taxpayerId: string; fy: number; amountAud: number }[];
   relatedPaymentsDeclaration?: { taxpayerId: string; fy: number; noneMade: boolean }[];
   disclaimerAcceptedAt?: string;

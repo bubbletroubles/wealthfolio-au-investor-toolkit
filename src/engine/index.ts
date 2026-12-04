@@ -19,6 +19,7 @@ export * from './integrity';
 export * from './keys';
 export * from './settings';
 export * from './statements';
+export * from './statement-fields';
 export * from './amit-adjustments';
 export * from './holding-period';
 export * from './reports';

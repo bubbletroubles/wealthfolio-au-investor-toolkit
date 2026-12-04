@@ -31,7 +31,12 @@ export function toLocalDate(value: string | Date, timeZone = DEFAULT_TIMEZONE): 
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
   const date = typeof value === 'string' ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) throw new Error(`Unparseable activity date: ${String(value)}`);
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
@@ -82,11 +87,17 @@ export function normaliseActivity(a: ActivityDetails, timeZone = DEFAULT_TIMEZON
   };
 }
 
-export function normaliseActivities(rows: ActivityDetails[], timeZone = DEFAULT_TIMEZONE): TaxActivity[] {
+export function normaliseActivities(
+  rows: ActivityDetails[],
+  timeZone = DEFAULT_TIMEZONE,
+): TaxActivity[] {
   return rows.filter(isPosted).map((r) => normaliseActivity(r, timeZone));
 }
 
 /** DRAFT rows, never counted; used only to tell whether an AMIT adjustment is already drafted. */
-export function normaliseDrafts(rows: ActivityDetails[], timeZone = DEFAULT_TIMEZONE): TaxActivity[] {
+export function normaliseDrafts(
+  rows: ActivityDetails[],
+  timeZone = DEFAULT_TIMEZONE,
+): TaxActivity[] {
   return rows.filter((r) => r.status === 'DRAFT').map((r) => normaliseActivity(r, timeZone));
 }

@@ -9,7 +9,9 @@ const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
 
 if (pkg.version !== manifest.version) {
-  console.error(`Version mismatch: package.json ${pkg.version} vs manifest.json ${manifest.version}`);
+  console.error(
+    `Version mismatch: package.json ${pkg.version} vs manifest.json ${manifest.version}`,
+  );
   process.exit(1);
 }
 if (!existsSync(join(root, 'dist', 'addon.js'))) {

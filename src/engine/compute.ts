@@ -1,20 +1,44 @@
 // (activities, annotations, settings) → tax results per taxpayer and income year.
 import { netCapitalGain, type NetCapitalGainResult } from './cgt';
 import { addDays, fyLabel, fyOf, fyRange } from './dates';
-import { applyFrankingRules, type IncomeLine, isTrustStructure, trustFrankingStatus } from './franking';
+import {
+  applyFrankingRules,
+  type IncomeLine,
+  isTrustStructure,
+  trustFrankingStatus,
+} from './franking';
 import { checkAnnotations, type IntegrityResult } from './integrity';
 import { incomeItem, isIncomeDividend, type IncomeItem, type IncomeOptions } from './income';
 import { annotationKeyOf } from './keys';
 import { roundCents } from './money';
 import { transitionHoldings, transitionIssues, type TransitionHolding } from './transition';
-import { SUBTYPE_DRIP, SUBTYPE_NOTIONAL_DISTRIBUTION, SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
+import {
+  SUBTYPE_DRIP,
+  SUBTYPE_NOTIONAL_DISTRIBUTION,
+  SUBTYPE_RETURN_OF_CAPITAL,
+} from './activity-steps';
 import { buildParcels, type AmitWeighting, type ParcelInput } from './parcels';
 import { pairTransfers } from './transfers';
 import { EXCLUDED_TAXPAYER_ID, includedActivities } from './settings';
 import { AMIT_MATCH_MONTHS_AFTER } from './amit-adjustments';
 import { evaluateStatements, type StatementResult, trustGainItems } from './statements';
 import { worstStatus } from './status';
-import type { Annotation, AssetDefaults, Disposal, DividendAnnotation, Issue, OpeningParcel, Parcel, ParcelSelection, SalePool, Settings, Status, TaxActivity, Taxpayer, TransitionSnapshot } from './types';
+import type {
+  Annotation,
+  AssetDefaults,
+  Disposal,
+  DividendAnnotation,
+  Issue,
+  OpeningParcel,
+  Parcel,
+  ParcelSelection,
+  SalePool,
+  Settings,
+  Status,
+  TaxActivity,
+  Taxpayer,
+  TransitionSnapshot,
+} from './types';
 import { buildLabels, type LabelLine } from './labels';
 import { dedupeIssues, YEAR_ISSUE_CODES, yearLevelIssues } from './year-issues';
 
@@ -43,7 +67,14 @@ export interface TaxYearResult {
   disposals: Disposal[];
   cgt: NetCapitalGainResult;
   income: IncomeLine[];
-  interest: { activityId: string; accountId: string; date: string; amountAud: number; tfnWithheldAud: number; status: Status }[];
+  interest: {
+    activityId: string;
+    accountId: string;
+    date: string;
+    amountAud: number;
+    tfnWithheldAud: number;
+    status: Status;
+  }[];
   labels: LabelLine[];
   statements: StatementResult[];
   issues: Issue[];
@@ -67,7 +98,8 @@ export interface ComputeResult {
 export function computeTax(input: ComputeInput): ComputeResult {
   const { settings } = input;
   const fyStart = input.fyStart ?? '07-01';
-  const asOf = input.asOf ?? input.activities.reduce((m, a) => (a.date > m ? a.date : m), '0000-00-00');
+  const asOf =
+    input.asOf ?? input.activities.reduce((m, a) => (a.date > m ? a.date : m), '0000-00-00');
 
   // Integrity looks at every activity, so details saved for an excluded account
   // are not reported as orphaned.
@@ -77,7 +109,9 @@ export function computeTax(input: ComputeInput): ComputeResult {
 
   // Accounts assigned to no tax return are left out of everything else.
   const excluded = new Set(
-    (settings?.accounts ?? []).filter((a) => a.taxpayerId === EXCLUDED_TAXPAYER_ID).map((a) => a.accountId),
+    (settings?.accounts ?? [])
+      .filter((a) => a.taxpayerId === EXCLUDED_TAXPAYER_ID)
+      .map((a) => a.accountId),
   );
   const activities = includedActivities(input.activities, settings);
   const annotations = excluded.size
@@ -87,29 +121,49 @@ export function computeTax(input: ComputeInput): ComputeResult {
   // A stale annotation still applies, but its figures need checking again (design spec, "Integrity").
   const reviewIfStale = <T extends Annotation>(x: T): T =>
     integrity.stale.has(annotationKeyOf(x)) ? { ...x, status: 'needs_review' as const } : x;
-  const parcelSelections = annotations.filter((a): a is ParcelSelection => a.kind === 'parcel_selection').map(reviewIfStale);
-  const openingParcels = annotations.filter((a): a is OpeningParcel => a.kind === 'opening_parcel').map(reviewIfStale);
+  const parcelSelections = annotations
+    .filter((a): a is ParcelSelection => a.kind === 'parcel_selection')
+    .map(reviewIfStale);
+  const openingParcels = annotations
+    .filter((a): a is OpeningParcel => a.kind === 'opening_parcel')
+    .map(reviewIfStale);
   const dividendAnn = new Map(
     annotations
       .filter((a): a is DividendAnnotation => a.kind === 'dividend')
       // A stale annotation still applies, but its figures need checking again.
-      .map((a) => [a.activityId, integrity.stale.has(`dividend:${a.activityId}`) ? { ...a, status: 'needs_review' as const } : a]),
+      .map((a) => [
+        a.activityId,
+        integrity.stale.has(`dividend:${a.activityId}`)
+          ? { ...a, status: 'needs_review' as const }
+          : a,
+      ]),
   );
   const defaultsByAsset = new Map(input.assetDefaults.map((d) => [d.assetId, d]));
   const activityById = new Map(activities.map((a) => [a.id, a]));
 
   const taxpayers = settings?.taxpayers.length ? settings.taxpayers : [DEFAULT_TAXPAYER];
-  const accountTaxpayer = new Map((settings?.accounts ?? []).map((a) => [a.accountId, a.taxpayerId]));
+  const accountTaxpayer = new Map(
+    (settings?.accounts ?? []).map((a) => [a.accountId, a.taxpayerId]),
+  );
   const taxpayerById = new Map(taxpayers.map((t) => [t.id, t]));
   const fallbackTaxpayer = taxpayers[0]!;
   const taxpayerFor = (accountId: string): Taxpayer =>
     taxpayerById.get(accountTaxpayer.get(accountId) ?? '') ?? fallbackTaxpayer;
 
-  const { statements: evaluated, issues: statementIssues } = evaluateStatements(annotations, activities, activityById, fyStart, input.fingerprint, input.draftActivities ?? []);
+  const { statements: evaluated, issues: statementIssues } = evaluateStatements(
+    annotations,
+    activities,
+    activityById,
+    fyStart,
+    input.fingerprint,
+    input.draftActivities ?? [],
+  );
   // A payment belongs to one statement. The editor enforces it; a restored backup might
   // not, and then neither statement can be Confirmed on the strength of that payment.
   const coverCount = new Map<string, number>();
-  for (const st of evaluated) for (const p of st.statement.payments) coverCount.set(p.activityId, (coverCount.get(p.activityId) ?? 0) + 1);
+  for (const st of evaluated)
+    for (const p of st.statement.payments)
+      coverCount.set(p.activityId, (coverCount.get(p.activityId) ?? 0) + 1);
   const statements = evaluated.map((st): StatementResult => {
     if (!st.statement.payments.some((p) => (coverCount.get(p.activityId) ?? 0) > 1)) return st;
     statementIssues.push({
@@ -118,12 +172,15 @@ export function computeTax(input: ComputeInput): ComputeResult {
       accountId: st.statement.accountId,
       fy: st.statement.fy,
       annotationKey: st.key,
-      message: fyLabel(st.statement.fy) + ' annual tax statement: a payment it covers is also on another statement. Open both and untick it on the wrong one.',
+      message:
+        fyLabel(st.statement.fy) +
+        ' annual tax statement: a payment it covers is also on another statement. Open both and untick it on the wrong one.',
     });
     return { ...st, status: 'needs_review' };
   });
   const statementByPayment = new Map<string, StatementResult>();
-  for (const st of statements) for (const p of st.statement.payments) statementByPayment.set(p.activityId, st);
+  for (const st of statements)
+    for (const p of st.statement.payments) statementByPayment.set(p.activityId, st);
 
   const income = activities.filter(isIncomeDividend).map((a) => {
     const st = statementByPayment.get(a.id);
@@ -132,29 +189,42 @@ export function computeTax(input: ComputeInput): ComputeResult {
       resident: taxpayerFor(a.accountId).residency !== 'foreign_resident',
       ...(st && { statementFy: st.statement.fy, statementStatus: st.status }),
     };
-    return incomeItem(a, dividendAnn.get(a.id), a.assetId ? defaultsByAsset.get(a.assetId) : undefined, opts);
+    return incomeItem(
+      a,
+      dividendAnn.get(a.id),
+      a.assetId ? defaultsByAsset.get(a.assetId) : undefined,
+      opts,
+    );
   });
 
   // AMIT cost base adjustments on trust holdings are spread by the record dates of the
   // fund year's distributions (design spec, "AMIT apportionment across parcels"). The fund
   // year is the statement's the adjustment was matched to, else the year it is dated in.
   const adjustmentFy = new Map<string, number>();
-  for (const st of statements) for (const id of st.amitPosted.ids ?? []) adjustmentFy.set(id, st.statement.fy);
+  for (const st of statements)
+    for (const id of st.amitPosted.ids ?? []) adjustmentFy.set(id, st.statement.fy);
   const amitWeighting = new Map<string, AmitWeighting>();
   const recordDateIssues: Issue[] = [];
   const transferPairs = pairTransfers(activities);
   for (const a of activities) {
     if (a.type !== 'ADJUSTMENT' || !a.assetId) continue;
-    if (a.subtype !== SUBTYPE_RETURN_OF_CAPITAL && a.subtype !== SUBTYPE_NOTIONAL_DISTRIBUTION) continue;
+    if (a.subtype !== SUBTYPE_RETURN_OF_CAPITAL && a.subtype !== SUBTYPE_NOTIONAL_DISTRIBUTION)
+      continue;
     const structure = defaultsByAsset.get(a.assetId)?.structure;
     if (!structure || !isTrustStructure(structure)) continue;
     // Not matched to a statement: one dated in the months after a year end (as drafted
     // or imported adjustments usually are) is taken as that year's, Estimated.
     const matchedFy = adjustmentFy.get(a.id);
     const datedFy = fyOf(a.date, fyStart);
-    const fy = matchedFy ?? (a.date <= monthsAfter(fyRange(datedFy - 1, fyStart).end, AMIT_MATCH_MONTHS_AFTER) ? datedFy - 1 : datedFy);
+    const fy =
+      matchedFy ??
+      (a.date <= monthsAfter(fyRange(datedFy - 1, fyStart).end, AMIT_MATCH_MONTHS_AFTER)
+        ? datedFy - 1
+        : datedFy);
     const range = fyRange(fy, fyStart);
-    const payments = income.filter((i) => i.accountId === a.accountId && i.assetId === a.assetId && i.fy === fy);
+    const payments = income.filter(
+      (i) => i.accountId === a.accountId && i.assetId === a.assetId && i.fy === fy,
+    );
     const byRecordDate = payments.length > 0 && payments.every((p) => p.recordDate != null);
     // Units unchanged from the start of the year to just past its end (a June-quarter
     // record date can be in early July): every record date then saw the same units, so
@@ -173,7 +243,11 @@ export function computeTax(input: ComputeInput): ComputeResult {
         x.assetId === a.assetId &&
         movedOn(x) >= range.start &&
         movedOn(x) <= steadyUntil &&
-        (x.type === 'BUY' || x.type === 'SELL' || x.type === 'TRANSFER_IN' || x.type === 'TRANSFER_OUT' || (x.type === 'DIVIDEND' && x.subtype === SUBTYPE_DRIP)),
+        (x.type === 'BUY' ||
+          x.type === 'SELL' ||
+          x.type === 'TRANSFER_IN' ||
+          x.type === 'TRANSFER_OUT' ||
+          (x.type === 'DIVIDEND' && x.subtype === SUBTYPE_DRIP)),
     );
     // Units changed: the record dates decide each parcel's share, so they are required.
     if (!byRecordDate && !unitsSteady) {
@@ -204,16 +278,30 @@ export function computeTax(input: ComputeInput): ComputeResult {
       fyEnd: range.end,
       unitsSteady,
       recordDates: byRecordDate
-        ? payments.map((p) => ({ recordDate: p.recordDate!, ...(dividendAnn.get(p.activityId)?.exDate && { exDate: dividendAnn.get(p.activityId)!.exDate }) }))
+        ? payments.map((p) => ({
+            recordDate: p.recordDate!,
+            ...(dividendAnn.get(p.activityId)?.exDate && {
+              exDate: dividendAnn.get(p.activityId)!.exDate,
+            }),
+          }))
         : null,
       ...(matchedFy == null && { yearEstimated: true }),
       // Dates read from details whose activity changed since they were saved need checking
       // again (CLAUDE.md, "Saved details that depend on an activity carry its fingerprint").
-      ...(byRecordDate && payments.some((p) => integrity.stale.has(`dividend:${p.activityId}`)) && { datesStatus: 'needs_review' as const }),
+      ...(byRecordDate &&
+        payments.some((p) => integrity.stale.has(`dividend:${p.activityId}`)) && {
+          datesStatus: 'needs_review' as const,
+        }),
     });
   }
 
-  const parcelInput: ParcelInput = { activities, parcelSelections, openingParcels, ...(settings && { settings }), amitWeighting };
+  const parcelInput: ParcelInput = {
+    activities,
+    parcelSelections,
+    openingParcels,
+    ...(settings && { settings }),
+    amitWeighting,
+  };
   const parcelResult = buildParcels(parcelInput);
 
   // A sale after a statement's year uses the wrong cost base until its AMIT
@@ -230,18 +318,30 @@ export function computeTax(input: ComputeInput): ComputeResult {
         return {
           ...d,
           status: 'needs_review',
-          notes: [...d.notes, 'Sold during the year of the ' + fyLabel(u.statement.fy) + ' statement, whose AMIT cost base change is not posted in Wealthfolio: its share is missing.'],
+          notes: [
+            ...d.notes,
+            'Sold during the year of the ' +
+              fyLabel(u.statement.fy) +
+              ' statement, whose AMIT cost base change is not posted in Wealthfolio: its share is missing.',
+          ],
         };
       }
-      const before = posted && u.amitPosted.latestDate != null && d.disposed < u.amitPosted.latestDate;
+      const before =
+        posted && u.amitPosted.latestDate != null && d.disposed < u.amitPosted.latestDate;
       if (posted && !before) continue;
       // Spread by record dates (or units at 30 June), the sold units already took their
       // share just before the sale (s 104-107A(4)), whatever date the adjustment carries.
       const ids = u.amitPosted.ids ?? [];
       if (posted && ids.length > 0 && ids.every((id) => amitWeighting.has(id))) continue;
       const note = posted
-        ? 'Sold before the AMIT cost base change from the ' + fyLabel(u.statement.fy) + ' statement, which is dated ' + u.amitPosted.latestDate + ' in Wealthfolio: date it on or before the sale.'
-        : 'AMIT cost base change from the ' + fyLabel(u.statement.fy) + ' statement is not posted in Wealthfolio.';
+        ? 'Sold before the AMIT cost base change from the ' +
+          fyLabel(u.statement.fy) +
+          ' statement, which is dated ' +
+          u.amitPosted.latestDate +
+          ' in Wealthfolio: date it on or before the sale.'
+        : 'AMIT cost base change from the ' +
+          fyLabel(u.statement.fy) +
+          ' statement is not posted in Wealthfolio.';
       return { ...d, status: 'needs_review', notes: [...d.notes, note] };
     }
     return d;
@@ -260,7 +360,10 @@ export function computeTax(input: ComputeInput): ComputeResult {
       accountId: i.accountId,
       fy: i.fy,
       message:
-        'No ' + fyLabel(i.fy) + ' annual tax statement (AMMA) entered for ' + (i.symbol ?? 'this holding') +
+        'No ' +
+        fyLabel(i.fy) +
+        ' annual tax statement (AMMA) entered for ' +
+        (i.symbol ?? 'this holding') +
         ': its income, gains and offsets are missing.',
     });
   }
@@ -281,14 +384,18 @@ export function computeTax(input: ComputeInput): ComputeResult {
     let byFy = buckets.get(tpId);
     if (!byFy) buckets.set(tpId, (byFy = new Map()));
     let b = byFy.get(fy);
-    if (!b) byFy.set(fy, (b = { disposals: [], income: [], interest: [], statements: [], issues: [] }));
+    if (!b)
+      byFy.set(fy, (b = { disposals: [], income: [], interest: [], statements: [], issues: [] }));
     return b;
   };
   // CGT event A1 happens at the contract date (s 104-10(3)).
-  for (const d of disposals) bucket(taxpayerFor(d.accountId).id, fyOf(d.disposed, fyStart)).disposals.push(d);
+  for (const d of disposals)
+    bucket(taxpayerFor(d.accountId).id, fyOf(d.disposed, fyStart)).disposals.push(d);
   for (const i of income) bucket(taxpayerFor(i.accountId).id, i.fy).income.push(i);
-  for (const i of interest) bucket(taxpayerFor(i.accountId).id, fyOf(i.date, fyStart)).interest.push(i);
-  for (const st of statements) bucket(taxpayerFor(st.statement.accountId).id, st.statement.fy).statements.push(st);
+  for (const i of interest)
+    bucket(taxpayerFor(i.accountId).id, fyOf(i.date, fyStart)).interest.push(i);
+  for (const st of statements)
+    bucket(taxpayerFor(st.statement.accountId).id, st.statement.fy).statements.push(st);
   for (const iss of [...statementIssues, ...missing.values(), ...recordDateIssues]) {
     bucket(taxpayerFor(iss.accountId ?? '').id, iss.fy!).issues.push(iss);
   }
@@ -319,13 +426,26 @@ export function computeTax(input: ComputeInput): ComputeResult {
       carried = cgt.lossesCarriedForward;
       // Trust gains not yet entered could use up this year's losses, so what carries forward
       // can't be Confirmed while a trust payment has no statement.
-      const linkedHere = new Set(b.statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)));
-      const trustGainsMissing = b.income.some((i) => isTrustStructure(i.structure) && !linkedHere.has(i.activityId));
+      const linkedHere = new Set(
+        b.statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)),
+      );
+      const trustGainsMissing = b.income.some(
+        (i) => isTrustStructure(i.structure) && !linkedHere.has(i.activityId),
+      );
       // Likewise a statement in review (figures that don't add up, say): its gains may be wrong.
-      carriedStatus = worstStatus(cgt.status, trustGainsMissing ? 'needs_review' : undefined, ...b.statements.map((st) => st.status));
+      carriedStatus = worstStatus(
+        cgt.status,
+        trustGainsMissing ? 'needs_review' : undefined,
+        ...b.statements.map((st) => st.status),
+      );
 
       const ownActivities = activities.filter((a) => taxpayerFor(a.accountId).id === tpId);
-      const franking = applyFrankingRules(b.income, b.statements, dividendAnn, settings, tpId, fy, { activities: ownActivities, openingParcels, asOf, entity: taxpayer.entity });
+      const franking = applyFrankingRules(b.income, b.statements, dividendAnn, settings, tpId, fy, {
+        activities: ownActivities,
+        openingParcels,
+        asOf,
+        entity: taxpayer.entity,
+      });
       const incomeLines = franking.lines;
       const interestLines = b.interest.map((i) => ({
         activityId: i.id,
@@ -345,8 +465,23 @@ export function computeTax(input: ComputeInput): ComputeResult {
           fy,
           message: `Interest in ${i.currency}: foreign currency conversion is not supported yet, so the amount is used as entered.`,
         }));
-      const trustCreditStatus = trustFrankingStatus(b.income, b.statements, settings, tpId, fy, taxpayer.entity);
-      const yearIssues = yearLevelIssues(incomeLines, b.statements, dividendAnn, settings, tpId, fy, taxpayer.entity);
+      const trustCreditStatus = trustFrankingStatus(
+        b.income,
+        b.statements,
+        settings,
+        tpId,
+        fy,
+        taxpayer.entity,
+      );
+      const yearIssues = yearLevelIssues(
+        incomeLines,
+        b.statements,
+        dividendAnn,
+        settings,
+        tpId,
+        fy,
+        taxpayer.entity,
+      );
       const labels = buildLabels(cgt, incomeLines, interestLines, b.statements, trustCreditStatus);
       const issues = [
         ...b.issues,
@@ -355,7 +490,9 @@ export function computeTax(input: ComputeInput): ComputeResult {
         ...yearIssues,
         ...b.income.flatMap((i) => i.issues),
         ...integrity.issues.filter((iss) => b.income.some((i) => i.activityId === iss.activityId)),
-        ...parcelResult.issues.filter((iss) => b.disposals.some((d) => d.activityId === iss.activityId)),
+        ...parcelResult.issues.filter((iss) =>
+          b.disposals.some((d) => d.activityId === iss.activityId),
+        ),
       ];
       years.push({
         taxpayer,
@@ -371,7 +508,9 @@ export function computeTax(input: ComputeInput): ComputeResult {
       });
     }
   }
-  years.sort((a, b) => (a.fy === b.fy ? a.taxpayer.name.localeCompare(b.taxpayer.name) : b.fy - a.fy));
+  years.sort((a, b) =>
+    a.fy === b.fy ? a.taxpayer.name.localeCompare(b.taxpayer.name) : b.fy - a.fy,
+  );
 
   const transition = transitionHoldings(
     parcelResult.heldAtTransition,
@@ -386,9 +525,20 @@ export function computeTax(input: ComputeInput): ComputeResult {
     ...parcelResult.issues,
     ...income.flatMap((i) => i.issues),
     ...years.flatMap((y) => y.issues.filter((i) => YEAR_ISSUE_CODES.has(i.code))),
-    ...years.flatMap((y) => y.issues.filter((i) => i.code === 'non_aud_currency' && interestIds.has(i.activityId ?? ''))),
+    ...years.flatMap((y) =>
+      y.issues.filter((i) => i.code === 'non_aud_currency' && interestIds.has(i.activityId ?? '')),
+    ),
   ];
-  return { parcels: parcelResult.parcels, years, statements, issues: dedupeIssues(allIssues), integrity, transition, salePools: parcelResult.salePools, parcelInput };
+  return {
+    parcels: parcelResult.parcels,
+    years,
+    statements,
+    issues: dedupeIssues(allIssues),
+    integrity,
+    transition,
+    salePools: parcelResult.salePools,
+    parcelInput,
+  };
 }
 
 /** Days after a year end a June-quarter record date can fall (design spec, "Missing period end"). */

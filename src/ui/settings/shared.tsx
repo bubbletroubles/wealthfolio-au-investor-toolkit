@@ -29,7 +29,9 @@ export interface Props {
  */
 export function useCardTaxpayer(settings: Settings, initial: string) {
   const [id, setId] = useState(initial);
-  const taxpayerId = settings.taxpayers.some((t) => t.id === id) ? id : (settings.taxpayers[0]?.id ?? initial);
+  const taxpayerId = settings.taxpayers.some((t) => t.id === id)
+    ? id
+    : (settings.taxpayers[0]?.id ?? initial);
   const picker =
     settings.taxpayers.length > 1 ? (
       <div className="w-44">

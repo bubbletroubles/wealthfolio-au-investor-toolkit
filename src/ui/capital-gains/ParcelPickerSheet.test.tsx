@@ -2,7 +2,12 @@
 // Choosing a sale's parcels (design spec, "Parcel management"). Synthetic fixtures only.
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { activityFingerprint, buildParcels, type ParcelInput, type ParcelSelection } from '../../engine';
+import {
+  activityFingerprint,
+  buildParcels,
+  type ParcelInput,
+  type ParcelSelection,
+} from '../../engine';
 import { buy, sell } from '../../engine/test-helpers';
 import type { DataAdapter } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
@@ -18,7 +23,9 @@ const input: ParcelInput = { activities: [old, recent, sale] };
 function setup(existing?: ParcelSelection) {
   const store = new AnnotationStore(new MemoryStore());
   const adapter = { store } as unknown as DataAdapter;
-  const pool = buildParcels({ ...input, parcelSelections: existing ? [existing] : [] }).salePools['s1']!;
+  const pool = buildParcels({ ...input, parcelSelections: existing ? [existing] : [] }).salePools[
+    's1'
+  ]!;
   render(
     <ParcelPickerSheet
       adapter={adapter}
@@ -35,14 +42,19 @@ function setup(existing?: ParcelSelection) {
   return store;
 }
 
-const unitsBox = (acquired: string) => screen.getByLabelText(`Units sold from the parcel bought ${acquired}`) as HTMLInputElement;
-const choose = (value: string) => fireEvent.change(screen.getByLabelText('Parcels for this sale'), { target: { value } });
-const selections = async (store: AnnotationStore) => (await store.loadAll()).filter((a): a is ParcelSelection => a.kind === 'parcel_selection');
+const unitsBox = (acquired: string) =>
+  screen.getByLabelText(`Units sold from the parcel bought ${acquired}`) as HTMLInputElement;
+const choose = (value: string) =>
+  fireEvent.change(screen.getByLabelText('Parcels for this sale'), { target: { value } });
+const selections = async (store: AnnotationStore) =>
+  (await store.loadAll()).filter((a): a is ParcelSelection => a.kind === 'parcel_selection');
 
 describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
   it('offers the portfolio default, the five methods and choosing parcels by hand', () => {
     setup();
-    const labels = [...(screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).options].map((o) => o.textContent);
+    const labels = [
+      ...(screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).options,
+    ].map((o) => o.textContent);
     expect(labels).toEqual([
       'Portfolio default: First in, first out',
       'First in, first out',
@@ -56,7 +68,9 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
 
   it('starts on the portfolio default, showing the parcels it takes', () => {
     setup();
-    expect((screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).value).toBe('default');
+    expect((screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).value).toBe(
+      'default',
+    );
     expect(unitsBox('2020-01-10').textContent).toBe('100');
     expect(unitsBox('2026-01-10').textContent).toBe('-');
   });
@@ -116,7 +130,9 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     };
     const store = setup(existing);
     await store.save(existing, 2026);
-    expect((screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).value).toBe('lifo');
+    expect((screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).value).toBe(
+      'lifo',
+    );
     expect(screen.getByText(/saved 2026-06-01/)).toBeTruthy();
     choose('default');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -127,17 +143,46 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     // Saved when the sale was 100 units; Wealthfolio now says 80.
     const smaller = { ...sale, quantity: 80, amount: 800 };
     const store = new AnnotationStore(new MemoryStore());
-    const existing: ParcelSelection = { kind: 'parcel_selection', activityId: 's1', fingerprint: activityFingerprint(smaller), picks: [{ parcelId: 'p_b-old', units: 100 }], status: 'confirmed', updatedAt: '2026-06-01T10:00:00Z' };
+    const existing: ParcelSelection = {
+      kind: 'parcel_selection',
+      activityId: 's1',
+      fingerprint: activityFingerprint(smaller),
+      picks: [{ parcelId: 'p_b-old', units: 100 }],
+      status: 'confirmed',
+      updatedAt: '2026-06-01T10:00:00Z',
+    };
     const inp: ParcelInput = { activities: [old, recent, smaller] };
     const pool = buildParcels({ ...inp, parcelSelections: [existing] }).salePools['s1']!;
-    render(<ParcelPickerSheet adapter={{ store } as unknown as DataAdapter} sale={smaller} pool={pool} existing={existing} parcelInput={inp} accountName="Broker" fyStart="07-01" onClose={() => undefined} onSaved={() => undefined} />);
+    render(
+      <ParcelPickerSheet
+        adapter={{ store } as unknown as DataAdapter}
+        sale={smaller}
+        pool={pool}
+        existing={existing}
+        parcelInput={inp}
+        accountName="Broker"
+        fyStart="07-01"
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
     expect(screen.getByText(/no longer add up to the units sold/)).toBeTruthy();
-    expect((screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).value).toBe('specific');
+    expect((screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).value).toBe(
+      'specific',
+    );
     expect(unitsBox('2020-01-10').value).toBe('80');
   });
 
   it('choosing by hand after a method was saved starts from the parcels that method picks', () => {
-    setup({ kind: 'parcel_selection', activityId: 's1', fingerprint: activityFingerprint(sale), method: 'lifo', picks: [{ parcelId: 'p_b-recent', units: 100 }], status: 'confirmed', updatedAt: '2026-06-01T10:00:00Z' });
+    setup({
+      kind: 'parcel_selection',
+      activityId: 's1',
+      fingerprint: activityFingerprint(sale),
+      method: 'lifo',
+      picks: [{ parcelId: 'p_b-recent', units: 100 }],
+      status: 'confirmed',
+      updatedAt: '2026-06-01T10:00:00Z',
+    });
     choose('specific');
     expect(unitsBox('2026-01-10').value).toBe('100');
     expect(unitsBox('2020-01-10').value).toBe('');
@@ -159,7 +204,19 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     const store = new AnnotationStore(new MemoryStore());
     const inp: ParcelInput = { activities: [old, recent, noPrice] };
     const pool = buildParcels(inp).salePools['s1']!;
-    render(<ParcelPickerSheet adapter={{ store } as unknown as DataAdapter} sale={noPrice} pool={pool} existing={undefined} parcelInput={inp} accountName="Broker" fyStart="07-01" onClose={() => undefined} onSaved={() => undefined} />);
+    render(
+      <ParcelPickerSheet
+        adapter={{ store } as unknown as DataAdapter}
+        sale={noPrice}
+        pool={pool}
+        existing={undefined}
+        parcelInput={inp}
+        accountName="Broker"
+        fyStart="07-01"
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
     expect(screen.getByText(/the proceeds are unknown/)).toBeTruthy();
     expect(screen.queryByText(/Gain or loss on this sale/)).toBeNull();
   });
@@ -169,9 +226,23 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     const inp: ParcelInput = { activities: [few, sale] };
     const store = new AnnotationStore(new MemoryStore());
     const pool = buildParcels(inp).salePools['s1']!;
-    render(<ParcelPickerSheet adapter={{ store } as unknown as DataAdapter} sale={sale} pool={pool} existing={undefined} parcelInput={inp} accountName="Broker" fyStart="07-01" onClose={() => undefined} onSaved={() => undefined} />);
+    render(
+      <ParcelPickerSheet
+        adapter={{ store } as unknown as DataAdapter}
+        sale={sale}
+        pool={pool}
+        existing={undefined}
+        parcelInput={inp}
+        accountName="Broker"
+        fyStart="07-01"
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
     choose('lifo');
-    expect(screen.getByText(/The account held 60 units before this sale, fewer than the 100 sold/)).toBeTruthy();
+    expect(
+      screen.getByText(/The account held 60 units before this sale, fewer than the 100 sold/),
+    ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
     // The portfolio default saves nothing, so it stays available.
     choose('default');
@@ -193,7 +264,19 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
       reloads += 1;
       return new Promise<void>((r) => (reloaded = r));
     };
-    render(<ParcelPickerSheet adapter={{ store } as unknown as DataAdapter} sale={sale} pool={pool} existing={undefined} parcelInput={input} accountName="Broker" fyStart="07-01" onClose={() => undefined} onSaved={onSaved} />);
+    render(
+      <ParcelPickerSheet
+        adapter={{ store } as unknown as DataAdapter}
+        sale={sale}
+        pool={pool}
+        existing={undefined}
+        parcelInput={input}
+        accountName="Broker"
+        fyStart="07-01"
+        onClose={() => undefined}
+        onSaved={onSaved}
+      />,
+    );
     choose('lifo');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/Could not save: index write failed/)).toBeTruthy();
@@ -201,7 +284,9 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     // Save stays off until the reload is done.
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
     reloaded();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false),
+    );
   });
 
   it('a method saves its parcels at full precision, so a whole parcel past six decimal places still fits', async () => {
@@ -210,7 +295,19 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     const inp: ParcelInput = { activities: [fine, fineSale] };
     const store = new AnnotationStore(new MemoryStore());
     const pool = buildParcels(inp).salePools['s1']!;
-    render(<ParcelPickerSheet adapter={{ store } as unknown as DataAdapter} sale={fineSale} pool={pool} existing={undefined} parcelInput={inp} accountName="Broker" fyStart="07-01" onClose={() => undefined} onSaved={() => undefined} />);
+    render(
+      <ParcelPickerSheet
+        adapter={{ store } as unknown as DataAdapter}
+        sale={fineSale}
+        pool={pool}
+        existing={undefined}
+        parcelInput={inp}
+        accountName="Broker"
+        fyStart="07-01"
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
     choose('lifo');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(async () => {
@@ -219,11 +316,20 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     });
     // The engine uses the saved parcels.
     const [saved] = await selections(store);
-    expect(buildParcels({ ...inp, parcelSelections: [saved!] }).salePools['s1']!.chosenForSale).toBe(true);
+    expect(
+      buildParcels({ ...inp, parcelSelections: [saved!] }).salePools['s1']!.chosenForSale,
+    ).toBe(true);
   });
 
   it('a choice saved before the sale changed in Wealthfolio is flagged for checking', () => {
-    setup({ kind: 'parcel_selection', activityId: 's1', fingerprint: 'old', picks: [{ parcelId: 'p_b-old', units: 100 }], status: 'confirmed', updatedAt: '2026-06-01T10:00:00Z' });
+    setup({
+      kind: 'parcel_selection',
+      activityId: 's1',
+      fingerprint: 'old',
+      picks: [{ parcelId: 'p_b-old', units: 100 }],
+      status: 'confirmed',
+      updatedAt: '2026-06-01T10:00:00Z',
+    });
     expect(screen.getByText(/This sale changed in Wealthfolio/)).toBeTruthy();
   });
 });

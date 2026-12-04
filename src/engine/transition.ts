@@ -37,7 +37,12 @@ export function transitionHoldings(
   }
   const byAsset = new Map(snapshots.map((s) => [s.assetId, s]));
   return [...held]
-    .map(([assetId, h]) => ({ assetId, symbol: h.symbol, accountIds: [...h.accounts], snapshot: byAsset.get(assetId) }))
+    .map(([assetId, h]) => ({
+      assetId,
+      symbol: h.symbol,
+      accountIds: [...h.accounts],
+      snapshot: byAsset.get(assetId),
+    }))
     .sort((a, b) => (a.symbol ?? a.assetId).localeCompare(b.symbol ?? b.assetId));
 }
 
@@ -58,10 +63,19 @@ export function transitionIssues(holdings: TransitionHolding[], asOf: IsoDate): 
  * 2027 (a weekend or holiday falls back to the last trading day), and not more than a
  * week older. Null when there is none, or it isn't in AUD.
  */
-export function transitionClose(quotes: { date: IsoDate; close: number; currency: string }[]): { date: IsoDate; close: number } | null {
+export function transitionClose(
+  quotes: { date: IsoDate; close: number; currency: string }[],
+): { date: IsoDate; close: number } | null {
   const earliest = addDays(TRANSITION_DATE, -TRANSITION_QUOTE_MAX_AGE_DAYS);
   const candidates = quotes
-    .filter((q) => q.date <= TRANSITION_DATE && q.date >= earliest && Number.isFinite(q.close) && q.close > 0 && (!q.currency || q.currency === 'AUD'))
+    .filter(
+      (q) =>
+        q.date <= TRANSITION_DATE &&
+        q.date >= earliest &&
+        Number.isFinite(q.close) &&
+        q.close > 0 &&
+        (!q.currency || q.currency === 'AUD'),
+    )
     .sort((a, b) => (a.date < b.date ? 1 : -1));
   const best = candidates[0];
   if (!best) return null;

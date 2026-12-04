@@ -34,11 +34,20 @@ export function yearLevelIssues(
   entity: EntityType,
 ): Issue[] {
   const issues: Issue[] = [];
-  const declared = settings?.relatedPaymentsDeclaration?.some((d) => d.taxpayerId === taxpayerId && d.fy === fy && d.noneMade) ?? false;
-  const trustCredits = statements.reduce((t, st) => t + (st.statement.labels['13Q'] ?? 0) + (st.statement.labels['20F'] ?? 0), 0);
-  const companyCredit = (i: IncomeLine) => !isTrustStructure(i.structure) && i.frankingCreditAud > 0;
+  const declared =
+    settings?.relatedPaymentsDeclaration?.some(
+      (d) => d.taxpayerId === taxpayerId && d.fy === fy && d.noneMade,
+    ) ?? false;
+  const trustCredits = statements.reduce(
+    (t, st) => t + (st.statement.labels['13Q'] ?? 0) + (st.statement.labels['20F'] ?? 0),
+    0,
+  );
+  const companyCredit = (i: IncomeLine) =>
+    !isTrustStructure(i.structure) && i.frankingCreditAud > 0;
   // A payment's own answer overrides the year's, so only payments without one need it.
-  const companyUnanswered = income.some((i) => companyCredit(i) && annotations.get(i.activityId)?.relatedPayment == null);
+  const companyUnanswered = income.some(
+    (i) => companyCredit(i) && annotations.get(i.activityId)?.relatedPayment == null,
+  );
   for (const i of income) {
     if (!companyCredit(i) || annotations.get(i.activityId)?.relatedPayment !== 'unknown') continue;
     issues.push({
@@ -47,7 +56,8 @@ export function yearLevelIssues(
       assetId: i.assetId,
       accountId: i.accountId,
       fy,
-      message: 'Related payments are marked "Not sure" on this payment, so its franking credit can’t be confirmed whatever the year’s answer: change it on the payment.',
+      message:
+        'Related payments are marked "Not sure" on this payment, so its franking credit can’t be confirmed whatever the year’s answer: change it on the payment.',
     });
   }
   if (!declared && (companyUnanswered || trustCredits > 0)) {
@@ -58,8 +68,13 @@ export function yearLevelIssues(
       message: `Say whether you made any related payments in ${fyLabel(fy)}. Until you do, that year's franking credits can't be confirmed.`,
     });
   }
-  const companyCredits = income.filter((i) => !isTrustStructure(i.structure)).reduce((t, i) => t + i.frankingCreditAud, 0);
-  if (trustCredits > 0 && (entity !== 'individual' || companyCredits + trustCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD)) {
+  const companyCredits = income
+    .filter((i) => !isTrustStructure(i.structure))
+    .reduce((t, i) => t + i.frankingCreditAud, 0);
+  if (
+    trustCredits > 0 &&
+    (entity !== 'individual' || companyCredits + trustCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD)
+  ) {
     issues.push({
       code: 'trust_credits_over_threshold',
       taxpayerId,
