@@ -1,6 +1,6 @@
 // The only module that calls the Wealthfolio SDK (CLAUDE.md, "Core rules").
 import type { Account, AddonContext } from '@wealthfolio/addon-sdk';
-import type { AmitDraft } from '../engine/statements';
+import type { AmitDraft } from '../engine/amit-adjustments';
 import type { TaxActivity } from '../engine/types';
 import { AnnotationStore } from '../store/annotations';
 import { DEFAULT_TIMEZONE, normaliseActivities, normaliseDrafts, quoteDay, toNumber } from './normalise';

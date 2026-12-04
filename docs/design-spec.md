@@ -175,9 +175,9 @@ These are the permissions the code calls today, matching `manifest.json`. Declar
 ### Code layout
 
 - `src/sdk/` — data adapter; normalises dates (ISO strings), filters `status === 'POSTED'`, fills untyped fields.
-- `src/engine/` — parcels, cgt, income, franking, holdingPeriod, labels; pure functions with tests beside them.
+- `src/engine/` — one module per concept, all exported through `index.ts`: parcels, transfers, activity-steps, ex-dates, matching, discount, cgt, income, franking, holding-period, statements, amit-adjustments, labels, year-issues, compute (ties them together for a year), reports, transition, fingerprint, integrity, settings, with dates, money, status, keys and types underneath; pure functions with tests beside them.
 - `src/store/` — storage shards, index, fingerprints, migrations, backup.
-- `src/ui/` — pages built with `@wealthfolio/ui` and React Query; the add-on invalidates its own queries after recalculation.
+- `src/ui/` — pages built with `@wealthfolio/ui` and React Query; the add-on invalidates its own queries after recalculation. `App.tsx` is the shell (toolbar, tabs, sheets); each tab has a folder (`summary/`, `capital-gains/`, `income/`, `parcels/`, `statements/`, `inbox/`, `reports/`, `settings/`, `diagnostics/`) holding its tab, its sheets and their screen tests; `shared/` holds what several tabs use (status chips, forms, filters, the data hook, screen test helpers).
 
 ## Annotation data model
 
@@ -365,7 +365,7 @@ Every event that adds units creates a parcel; every event that removes units con
 
 ### Parcel management
 
-Built (`src/engine/matching.ts`, `src/ui/ParcelPickerSheet.tsx`).
+Built (`src/engine/matching.ts`, `src/ui/capital-gains/ParcelPickerSheet.tsx`).
 
 - **Parcels sold:** on Capital gains, each sale's first line has **Parcels sold**, and the Parcels column says which method chose them ("This sale" when chosen for that sale). The sheet lists the parcels the account held just before the sale (`salePools`), each with its acquisition date, units, cost base, gain or loss if all sold, and whether the discount applies (or the date it would). Each cost base includes the parcel's share of any AMIT cost base change applied just before the sale (s 104-107A(4)), stopping at nil, and an excess over it is the parcel's E10 gain (s 104-107E), discounted on its own 12-month test and with the taxpayer's discount at its own date (the sale, or the fund year end if earlier), even when the sale is from 1 July 2027. The gain-based methods rank on both, so they rank on the gains the sale realises. The sale's total includes any E10 gain its parcels make just before it (s 104-107E). With the proceeds unknown, no total is shown.
 - **The choice:** Portfolio default (naming it), First in, first out, Last in, first out, Maximise gain, Minimise gain, Minimise CGT, or Choose parcels myself. With a method, the units it takes from each parcel are shown; by hand, the user types them and the total must equal the units sold. Saving the portfolio default deletes the sale's saved choice.
@@ -636,7 +636,7 @@ One sidebar entry, **AU Investor**, opens six pages under `/addons/au-investor-t
 - Orphaned annotation (activity deleted): listed in the inbox with Delete or Keep.
 - Loading and calculation errors (for example `getHoldings` failing while Wealthfolio recalculates) show a retry banner, never stale numbers.
 
-**When the tax rules are reviewed:** update `RULES_REVIEWED` in `src/ui/bits.tsx` (the review date and the financial year the rules cover) in the same change, so the disclaimer's "Tax rules last reviewed" line stays true. A new date alone does not bump `DISCLAIMER_VERSION`, because what the user agrees to is unchanged; any change to the disclaimer's other wording does.
+**When the tax rules are reviewed:** update `RULES_REVIEWED` in `src/ui/shared/bits.tsx` (the review date and the financial year the rules cover) in the same change, so the disclaimer's "Tax rules last reviewed" line stays true. A new date alone does not bump `DISCLAIMER_VERSION`, because what the user agrees to is unchanged; any change to the disclaimer's other wording does.
 
 **Disclaimer placement:** first-run acknowledgement dialog, a one-line banner on every report page, footer on every export, full text in Settings.
 
@@ -648,7 +648,7 @@ One sidebar entry, **AU Investor**, opens six pages under `/addons/au-investor-t
   - no lodging or sending anything to the ATO;
   - not affiliated with or endorsed by the ATO;
   - personal circumstances not considered and no buy/sell/hold recommendations;
-  - figures only as good as the data and the rules as written, with the date the tax rules were last reviewed and the financial year (`RULES_REVIEWED` in `src/ui/bits.tsx`, update it with each rules review);
+  - figures only as good as the data and the rules as written, with the date the tax rules were last reviewed and the financial year (`RULES_REVIEWED` in `src/ui/shared/bits.tsx`, update it with each rules review);
   - what each status means;
   - the user is legally responsible for their return, should check every figure and get advice from a registered tax agent (registration checkable at tpb.gov.au);
   - provided as is without warranty, liability excluded to the extent the law allows.

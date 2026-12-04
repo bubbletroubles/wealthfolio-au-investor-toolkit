@@ -20,7 +20,7 @@ The add-on's ID (`au-investor-toolkit` in `manifest.json`) never changes. Wealth
 ## Steps
 
 1. On a branch, set the new version in **both** `package.json` and `manifest.json`.
-2. If saved data changed shape since the last release, check it still loads (a release can't ask users to re-enter details). Update `RULES_REVIEWED` in `src/ui/bits.tsx` if the tax rules were reviewed.
+2. If saved data changed shape since the last release, check it still loads (a release can't ask users to re-enter details). Update `RULES_REVIEWED` in `src/ui/shared/bits.tsx` if the tax rules were reviewed.
 3. Run `pnpm type-check`, `pnpm test` and `pnpm bundle`. Install the zip in a Wealthfolio dev profile (**Settings → Add-ons → Install from file**) over the previous version, and check your saved details are still there.
 4. Open a pull request and merge it into `main`.
 5. Tag the merged commit and push the tag:

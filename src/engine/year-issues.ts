@@ -1,0 +1,81 @@
+// Issues about a taxpayer's year as a whole, and removing duplicate issues (design spec,
+// "Needs data").
+import type { IncomeLine } from './franking';
+import type { StatementResult } from './statements';
+import { fyLabel } from './dates';
+import { isTrustStructure, SMALL_SHAREHOLDER_THRESHOLD_AUD } from './franking';
+import type { DividendAnnotation, EntityType, Issue, Settings } from './types';
+
+/** Year issues computed per taxpayer and year, collected into the overall list too. */
+export const YEAR_ISSUE_CODES = new Set<Issue['code']>([
+  'ex_date_missing',
+  'holding_period_no_units',
+  'dividend_without_holding',
+  'related_payments_undeclared',
+  'related_payment_unsure',
+  'trust_credits_over_threshold',
+]);
+
+/**
+ * Why a year's franking credits can't be confirmed, when the reason belongs to the
+ * year rather than one payment (design spec, "45-day holding period rule"): no answer
+ * on related payments (s 207-145), or trust credits over the $5,000 small shareholder
+ * threshold (former ITAA 1936 s 160APHT, applied by s 207-145; You and your shares 2026,
+ * "Holding period rule"), where the holding period rule applies to the units in a widely
+ * held trust and isn't checked yet.
+ */
+export function yearLevelIssues(
+  income: IncomeLine[],
+  statements: StatementResult[],
+  annotations: Map<string, DividendAnnotation>,
+  settings: Settings | undefined,
+  taxpayerId: string,
+  fy: number,
+  entity: EntityType,
+): Issue[] {
+  const issues: Issue[] = [];
+  const declared = settings?.relatedPaymentsDeclaration?.some((d) => d.taxpayerId === taxpayerId && d.fy === fy && d.noneMade) ?? false;
+  const trustCredits = statements.reduce((t, st) => t + (st.statement.labels['13Q'] ?? 0) + (st.statement.labels['20F'] ?? 0), 0);
+  const companyCredit = (i: IncomeLine) => !isTrustStructure(i.structure) && i.frankingCreditAud > 0;
+  // A payment's own answer overrides the year's, so only payments without one need it.
+  const companyUnanswered = income.some((i) => companyCredit(i) && annotations.get(i.activityId)?.relatedPayment == null);
+  for (const i of income) {
+    if (!companyCredit(i) || annotations.get(i.activityId)?.relatedPayment !== 'unknown') continue;
+    issues.push({
+      code: 'related_payment_unsure',
+      activityId: i.activityId,
+      assetId: i.assetId,
+      accountId: i.accountId,
+      fy,
+      message: 'Related payments are marked "Not sure" on this payment, so its franking credit can’t be confirmed whatever the year’s answer: change it on the payment.',
+    });
+  }
+  if (!declared && (companyUnanswered || trustCredits > 0)) {
+    issues.push({
+      code: 'related_payments_undeclared',
+      taxpayerId,
+      fy,
+      message: `Say whether you made any related payments in ${fyLabel(fy)}. Until you do, that year's franking credits can't be confirmed.`,
+    });
+  }
+  const companyCredits = income.filter((i) => !isTrustStructure(i.structure)).reduce((t, i) => t + i.frankingCreditAud, 0);
+  if (trustCredits > 0 && (entity !== 'individual' || companyCredits + trustCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD)) {
+    issues.push({
+      code: 'trust_credits_over_threshold',
+      taxpayerId,
+      fy,
+      message: `${entity === 'individual' ? `Your franking credits for ${fyLabel(fy)} are over $5,000` : 'The small shareholder exemption is for individuals only'}, so the 45-day holding period rule applies to your ETF and managed fund credits (13Q, 20F) too. The add-on doesn't check it for trust units yet: check you held the units for 45 days around each ex-date, and confirm with your tax agent.`,
+    });
+  }
+  return issues;
+}
+
+export function dedupeIssues(issues: Issue[]): Issue[] {
+  const seen = new Set<string>();
+  return issues.filter((i) => {
+    const key = `${i.code}|${i.activityId ?? ''}|${i.assetId ?? ''}|${i.annotationKey ?? ''}|${i.fy ?? ''}|${i.taxpayerId ?? ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

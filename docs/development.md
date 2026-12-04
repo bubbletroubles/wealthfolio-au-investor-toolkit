@@ -38,11 +38,11 @@ To try a packaged build instead, run `pnpm bundle` and install `dist/au-investor
 - `src/engine/`: the tax engine. Pure functions with no SDK imports.
 - `src/store/`: saved details (`au:v1:*` keys, split by financial year). No SDK imports either; it takes a key-value store.
 - `src/sdk/`: the only code that calls the Wealthfolio SDK.
-- `src/ui/`: screens.
+- `src/ui/`: screens. `App.tsx` is the shell (toolbar, tabs, sheets); each tab has its own folder with its sheets and screen tests, and `shared/` holds what several tabs use.
 - `docs/`: design spec, legislation notes, this guide and the release process.
 
 Project rules (tax rule citations, statuses, privacy, UI conventions, how tests are organised) are in [CLAUDE.md](../CLAUDE.md).
 
 ## Tests
 
-Tests are organised by feature: a test goes in the file for the area it covers (`parcels.test.ts`, `income.test.ts`, `amit-adjustments.test.ts`, `annotations.test.ts`, `App.test.tsx` …), named for the behaviour. Test data is synthetic or from published ATO examples; never real financial data.
+Tests are organised by feature: a test goes in the file for the area it covers (`parcels.test.ts`, `income.test.ts`, `amit-weighting.test.ts`, `annotations.test.ts`, `parcels/ParcelsTab.test.tsx` …), named for the behaviour. Screen tests render the whole add-on with the helpers in `src/ui/shared/test-utils.tsx`; import it in every screen test file, as it also cleans up after each test. Test data is synthetic or from published ATO examples; never real financial data.

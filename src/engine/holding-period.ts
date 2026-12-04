@@ -20,7 +20,8 @@
 // (hedges, options, futures). Shares are taken to be ordinary shares held at risk.
 import { addDays, daysBetween } from './dates';
 import { isZeroUnits } from './money';
-import { pairTransfers, SUBTYPE_DRIP } from './parcels';
+import { SUBTYPE_DRIP } from './activity-steps';
+import { pairTransfers } from './transfers';
 import { worstStatus } from './status';
 import type { IsoDate, OpeningParcel, Status, TaxActivity } from './types';
 

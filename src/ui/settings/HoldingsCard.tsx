@@ -1,0 +1,135 @@
+// Settings: per-holding defaults.
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
+import { useMemo, useState } from 'react';
+import type { AssetDefaults, AssetStructure } from '../../engine';
+import { StatusChip } from '../shared/bits';
+import { NativeSelect, parseAmount } from '../shared/forms';
+import { ISSUER_OPTIONS, REGISTRY_OPTIONS, STRUCTURE_OPTIONS } from '../shared/options';
+import type { Props } from './shared';
+
+/** Per-holding defaults (design spec, AssetDefaults): holding type, franking, tax field meaning. */
+export function HoldingsCard({ adapter, activities, assetDefaults, onSaved }: Props) {
+  const [error, setError] = useState<string | null>(null);
+  const assets = useMemo(() => {
+    const map = new Map<string, { symbol: string; dividends: number }>();
+    for (const a of activities) {
+      if (!a.assetId) continue;
+      const row = map.get(a.assetId) ?? { symbol: a.symbol ?? a.assetId, dividends: 0 };
+      if (a.type === 'DIVIDEND') row.dividends += 1;
+      map.set(a.assetId, row);
+    }
+    return [...map].sort((a, b) => a[1].symbol.localeCompare(b[1].symbol));
+  }, [activities]);
+  const byId = new Map(assetDefaults.map((d) => [d.assetId, d]));
+
+  const saveDefaults = async (assetId: string, patch: Partial<AssetDefaults>) => {
+    setError(null);
+    try {
+      if (await adapter.store.updateAssetDefaults(assetId, patch)) onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Holdings</CardTitle>
+        <CardDescription>
+          Defaults for every payment from a holding. Details entered on a single dividend override them. Payments that use a
+          default franking % are <StatusChip status="estimated" /> until you enter the payment advice.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {assets.length === 0 ? (
+          <p className="text-muted-foreground text-sm">No holdings in Wealthfolio yet.</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Holding</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead>Share registry</TableHead>
+                <TableHead>Statement issued by</TableHead>
+                <TableHead>Usual franking %</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {assets.map(([assetId, info]) => {
+                const d = byId.get(assetId);
+                const company = d?.structure === 'ordinary_share';
+                const trust = d?.structure === 'etf_amit' || d?.structure === 'managed_fund';
+                return (
+                  <TableRow key={assetId}>
+                    <TableCell>
+                      <div className="font-medium">{info.symbol}</div>
+                      <div className="text-muted-foreground text-xs">{info.dividends} payments</div>
+                    </TableCell>
+                    <TableCell className="min-w-48">
+                      <NativeSelect
+                        aria-label={`${info.symbol} type`}
+                        value={d?.structure ?? ''}
+                        onChange={(v) => (v ? saveDefaults(assetId, { structure: v as AssetStructure }) : undefined)}
+                        options={STRUCTURE_OPTIONS}
+                        placeholder="Not set"
+                      />
+                    </TableCell>
+                    <TableCell className="min-w-40">
+                      {d ? (
+                        <NativeSelect
+                          aria-label={`${info.symbol} share registry`}
+                          value={d.registry ?? ''}
+                          onChange={(v) => saveDefaults(assetId, { registry: v || undefined })}
+                          options={REGISTRY_OPTIONS}
+                          placeholder="Not set"
+                        />
+                      ) : (
+                        <span className="text-muted-foreground text-xs">Set the type first</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="min-w-40">
+                      {trust ? (
+                        <NativeSelect
+                          aria-label={`${info.symbol} statement issuer`}
+                          value={d.issuer ?? ''}
+                          onChange={(v) => saveDefaults(assetId, { issuer: v || undefined })}
+                          options={ISSUER_OPTIONS}
+                          placeholder="Not set"
+                        />
+                      ) : (
+                        <span className="text-muted-foreground text-xs">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="w-28">
+                      {company ? (
+                        <FrankingInput
+                          key={`${assetId}-${d?.frankingPct ?? ''}`}
+                          label={`${info.symbol} franking percentage`}
+                          value={d?.frankingPct}
+                          onSave={(pct) => saveDefaults(assetId, { frankingPct: pct })}
+                        />
+                      ) : (
+                        <span className="text-muted-foreground text-xs">{trust ? 'From the annual statement' : '—'}</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+        {error && <p className="text-destructive mt-2 text-sm">Could not save: {error}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function FrankingInput({ label, value, onSave }: { label: string; value: number | undefined; onSave: (pct: number | undefined) => void }) {
+  const [text, setText] = useState(value == null ? '' : String(Math.round(value * 10000) / 100));
+  const commit = () => {
+    const n = parseAmount(text);
+    const pct = n == null ? undefined : Math.min(100, Math.max(0, n)) / 100;
+    if (pct !== value) onSave(pct);
+  };
+  return <Input aria-label={label} inputMode="decimal" autoComplete="off" placeholder="—" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} />;
+}
