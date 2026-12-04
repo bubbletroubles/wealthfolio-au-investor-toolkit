@@ -1,7 +1,8 @@
 // Synthetic fixtures only (CLAUDE.md, "Data privacy").
 import type { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
-import type { AssetDefaults, DistributionAnnotation, DividendAnnotation, Settings, TaxActivity } from './types';
+import { holdingPeriodTest } from './holding-period';
+import type { AssetDefaults, DistributionAnnotation, DividendAnnotation, OpeningParcel, Settings, TaxActivity } from './types';
 
 let seq = 0;
 
@@ -81,3 +82,49 @@ export const settings = (extra: Partial<Settings> = {}): Settings => ({
 /** One myTax label of a year's result. */
 export const label = (r: ReturnType<typeof computeTax>, fy: number, code: string) =>
   r.years.find((y) => y.fy === fy)!.labels.find((l) => l.label === code)!;
+
+/** A full annual tax statement for the year ended 30 June 2026, with its two payments. */
+// Year ended 30 June 2026. Attributed = 13U 50 + 13C 70 + 18H 70 + 20E 40 + NANE 5 = 235.
+// Paid = cash 200 + 13Q 21 + 20O 4 = 225. Shortfall = 10 (cost base up).
+export const statementPaymentA = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 120, id: 'pA' });
+export const statementPaymentB = act({ type: 'DIVIDEND', date: '2026-07-16', amount: 80, id: 'pB' });
+
+export function ammaStatement(extra: Partial<DistributionAnnotation> = {}, payments: TaxActivity[] = [statementPaymentA, statementPaymentB]): DistributionAnnotation {
+  return {
+    kind: 'distribution',
+    accountId: 'acc1',
+    assetId: 'VAS',
+    fy: 2026,
+    status: 'confirmed',
+    sourceDoc: 'annual_statement',
+    updatedAt: '2026-08-01T00:00:00Z',
+    labels: { '13U': 50, '13C': 70, '13Q': 21, '13R': 0, '13A': 0, '18A': 40, '18H': 70, '20E': 40, '20M': 40, '20O': 4 },
+    capitalGains: { discounted: 30, discountedShownAs: 'post_discount', otherMethod: 10, amitGrossUp: 30 },
+    cash: { gross: 200, tfnWithheld: 0, nonResidentWithheld: 0, net: 200 },
+    nane: 5,
+    amit: { excess: 0, shortfall: 10 },
+    payments: payments.map((p) => ({ activityId: p.id, fingerprint: activityFingerprint(p) })),
+    ...extra,
+  };
+}
+
+/** Settings for the 45-day rule tests: one individual with two accounts, no related payments in FY 2025/26. */
+export const holdingSettings = (extra: Partial<Settings> = {}): Settings => ({
+  schemaVersion: 1,
+  taxpayers: [{ id: 'me', name: 'Me', entity: 'individual' }],
+  accounts: [
+    { accountId: 'acc1', taxpayerId: 'me', ownershipPct: 100 },
+    { accountId: 'acc2', taxpayerId: 'me', ownershipPct: 100 },
+  ],
+  matching: 'fifo_account',
+  amitApportionment: 'record_date_weighted',
+  cgtRules: { version: '2026.1', smsfDiscount: 1 / 3, withinCategoryLossOrder: 'largest_gain_first' },
+  cpi: { source: 'abs' },
+  carriedLosses: [],
+  relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }],
+  ...extra,
+});
+
+/** The 45-day test for VAS in acc1, as at 30 June 2027 unless given. */
+export const holdingTest = (activities: ReturnType<typeof act>[], exDate: string, extra: { secondary?: boolean; asOf?: string; openingParcels?: OpeningParcel[] } = {}) =>
+  holdingPeriodTest({ activities, accountId: 'acc1', assetId: 'VAS', exDate, asOf: extra.asOf ?? '2027-06-30', ...extra });

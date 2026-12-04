@@ -1,10 +1,11 @@
-// myTax label totals for a taxpayer's year (design spec, "myTax labels").
+// myTax label totals for a taxpayer's year (design spec, "Tax return label summary (individual)").
 import type { NetCapitalGainResult } from './cgt';
 import type { IncomeLine } from './franking';
 import type { StatementResult } from './statements';
 import { isTrustStructure } from './franking';
 import { roundCents } from './money';
-import { nzCreditConfirmed, nzCreditInE, nzCreditShort20M, returnLabel20E } from './statements';
+import { nzCreditConfirmed } from './statement-fields';
+import { nzCreditInE, nzCreditShort20M, returnLabel20E } from './statements';
 import { worstStatus } from './status';
 import type { StatementLabel, Status } from './types';
 
