@@ -1,7 +1,10 @@
 // Rendering the whole add-on for screen tests, with synthetic data (CLAUDE.md, "Data privacy").
-// Importing this also adds the matchMedia shim and cleans up after each test.
+// Importing this also sets up what Wealthfolio provides at run time (a translation instance) and
+// what jsdom lacks (matchMedia, scrollBy), and cleans up after each test.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import i18next from 'i18next';
+import { initReactI18next } from 'react-i18next';
 import { afterEach } from 'vitest';
 import { act as activity } from '../../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
@@ -57,6 +60,13 @@ export async function renderApp() {
   fireEvent.click(await screen.findByRole('button', { name: 'Enter statement' }));
   await screen.findByText(/annual tax statement · year ended 30 June 2026/);
 }
+
+// @wealthfolio/ui translates with react-i18next; in Wealthfolio the host app provides the instance.
+// With none, every component warns. No resources: text falls back to the component's default.
+void i18next.use(initReactI18next).init({ lng: 'en', resources: {}, initAsync: false });
+
+// jsdom has scrollBy but only logs "Not implemented"; the statement form scrolls to a field.
+window.scrollBy = () => {};
 
 // jsdom has no matchMedia; the side sheet asks for it.
 if (!window.matchMedia) {
