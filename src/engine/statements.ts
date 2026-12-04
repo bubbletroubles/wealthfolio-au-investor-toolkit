@@ -4,8 +4,12 @@
 import type { GainItem } from './cgt';
 import { attributeFy } from './income';
 import { roundCents } from './money';
-import { SUBTYPE_NOTIONAL_DISTRIBUTION, SUBTYPE_RETURN_OF_CAPITAL } from './parcels';
-import type { DistributionAnnotation, DividendAnnotation, StatementLabel, Status, TaxActivity } from './types';
+import { SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
+import type { Annotation, DistributionAnnotation, DividendAnnotation, Issue, StatementLabel, Status, TaxActivity } from './types';
+import { fyLabel, fyRange } from './dates';
+import { fingerprintMatches } from './fingerprint';
+import { statementKey } from './keys';
+import { type AmitDraft, amitDraftsNeeded, amitPosted } from './amit-adjustments';
 
 /** First income year under the CGT rules that start on 1 July 2027 (FY 2027/28). */
 export const FIRST_POST_2027_FY = 2028;
@@ -391,109 +395,98 @@ export function suggestPayments(input: {
   );
 }
 
-/**
- * Whether the statement's AMIT cost base change is already in Wealthfolio as an
- * adjustment for the same account and holding, of the same amount, dated after the
- * income year started (design spec: the add-on links an existing adjustment instead
- * of drafting a duplicate). Matching and drafting proper come with the draft step.
- */
-/**
- * A DRAFT ADJUSTMENT activity for Wealthfolio, created from an AMMA's AMIT cost
- * base net amount. The user reviews and posts it in Wealthfolio; the add-on never
- * posts it itself (CLAUDE.md, "Core rules").
- */
-export interface AmitDraft {
-  accountId: string;
-  assetId: string;
-  /** NOTIONAL_DISTRIBUTION raises the cost base (shortfall); RETURN_OF_CAPITAL lowers it (excess). */
-  subtype: typeof SUBTYPE_RETURN_OF_CAPITAL | typeof SUBTYPE_NOTIONAL_DISTRIBUTION;
-  amount: number;
-  /** Last day of the statement's income year. */
-  date: string;
-  currency: string;
-  comment: string;
-  /** Which side of the AMIT net amount it records. */
-  side: 'excess' | 'shortfall';
-}
-
-/**
- * Draft activities still needed for a statement's AMIT cost base net amount.
- * ITAA 1997 s 104-107B: an AMIT cost base net amount — excess reduces the cost
- * base, a shortfall increases it, for the income year. The draft is dated the
- * last day of that year. Sides already posted or drafted in Wealthfolio are skipped.
- */
-export function amitDraftsNeeded(
-  s: DistributionAnnotation,
-  posted: { excess: boolean; shortfall: boolean },
-  drafted: { excess: boolean; shortfall: boolean },
-  fyEnd: string,
-  currency: string,
-  fyText: string,
-): AmitDraft[] {
-  const out: AmitDraft[] = [];
-  if ((s.amit.excess ?? 0) > 0 && (s.amit.shortfall ?? 0) > 0) return out;
-  const add = (side: 'excess' | 'shortfall', amount: number | undefined) => {
-    if (!amount || posted[side] || drafted[side]) return;
-    out.push({
-      accountId: s.accountId,
-      assetId: s.assetId,
-      subtype: side === 'excess' ? SUBTYPE_RETURN_OF_CAPITAL : SUBTYPE_NOTIONAL_DISTRIBUTION,
-      amount: roundCents(amount),
-      date: fyEnd,
-      currency,
-      side,
-      comment:
-        'AMIT cost base net amount - ' +
-        (side === 'excess' ? 'excess (reduce cost base)' : 'shortfall (increase cost base)') +
-        ', from the ' + fyText + ' annual tax statement. Created by Australian Investor Toolkit.',
-    });
-  };
-  add('excess', s.amit.excess);
-  add('shortfall', s.amit.shortfall);
-  return out;
-}
-
-/** Months after the income year in which a matching adjustment still counts (statements arrive July to September). */
-export const AMIT_MATCH_MONTHS_AFTER = 6;
-
-/**
- * Whether each side of a statement's AMIT cost base net amount is in Wealthfolio:
- * an ADJUSTMENT with the matching subtype, account, holding and amount, dated in
- * the statement's year or up to AMIT_MATCH_MONTHS_AFTER months after it. Each
- * activity counts for one statement only: `claimed` holds ids already matched
- * (call in year order, earliest first), and matches are added to it.
- */
-export function amitPosted(
-  s: DistributionAnnotation,
+/** Check every AMMA statement and raise its issues (design spec, "AMMA statements"). */
+export function evaluateStatements(
+  annotations: Annotation[],
   activities: TaxActivity[],
-  range: { start: string; end: string },
-  claimed: Set<string> = new Set(),
-): { excess: boolean; shortfall: boolean; latestDate?: string; ids: string[] } {
-  let latestDate: string | undefined;
-  const ids: string[] = [];
-  const [y, m, d] = range.end.split('-').map(Number) as [number, number, number];
-  const lastDate = new Date(Date.UTC(y, m - 1 + AMIT_MATCH_MONTHS_AFTER, d)).toISOString().slice(0, 10);
-  const found = (subtype: string, amount: number | undefined) => {
-    if (!amount) return true;
-    const hit = activities.find(
-      (a) =>
-        !claimed.has(a.id) &&
-        a.type === 'ADJUSTMENT' &&
-        a.subtype === subtype &&
-        a.accountId === s.accountId &&
-        a.assetId === s.assetId &&
-        a.date >= range.start &&
-        a.date <= lastDate &&
-        Math.abs(Math.abs(a.amount ?? 0) - amount) <= 0.01,
-    );
-    if (hit) {
-      claimed.add(hit.id);
-      ids.push(hit.id);
-      if (!latestDate || hit.date > latestDate) latestDate = hit.date;
-    }
-    return hit != null;
-  };
-  const excess = found(SUBTYPE_RETURN_OF_CAPITAL, s.amit.excess);
-  const shortfall = found(SUBTYPE_NOTIONAL_DISTRIBUTION, s.amit.shortfall);
-  return { excess, shortfall, ids, ...(latestDate && { latestDate }) };
+  activityById: Map<string, TaxActivity>,
+  fyStart: string,
+  fingerprint: ((a: TaxActivity) => string) | undefined,
+  drafts: TaxActivity[],
+): { statements: StatementResult[]; issues: Issue[] } {
+  const issues: Issue[] = [];
+  // Earliest year first, so an adjustment is matched to the oldest statement it fits.
+  const claimedPosted = new Set<string>();
+  const claimedDrafts = new Set<string>();
+  const statements = annotations
+    .filter((a): a is DistributionAnnotation => a.kind === 'distribution')
+    .sort((a, b) => a.fy - b.fy)
+    .map((s): StatementResult => {
+      const key = statementKey(s.accountId, s.assetId, s.fy);
+      const payments = s.payments.map((p) => activityById.get(p.activityId)).filter((a): a is TaxActivity => a != null);
+      const paymentsChanged = s.payments.some((p) => {
+        const a = activityById.get(p.activityId);
+        return !a || (fingerprint != null && !fingerprintMatches(a, p.fingerprint, fingerprint));
+      });
+      const checks = checkStatement(s, payments);
+      const range = fyRange(s.fy, fyStart);
+      const posted = amitPosted(s, activities, range, claimedPosted);
+      const drafted = amitPosted(s, drafts, range, claimedDrafts);
+      const currency = payments[0]?.currency ?? 'AUD';
+      const amitDrafts = amitDraftsNeeded(s, posted, drafted, range.end, currency, fyLabel(s.fy));
+      const ref = { assetId: s.assetId, accountId: s.accountId, fy: s.fy, annotationKey: key };
+      const title = fyLabel(s.fy) + ' annual tax statement: ';
+      if (checks.some((c) => !c.ok)) {
+        issues.push({ code: 'statement_does_not_add_up', ...ref, message: title + 'some figures do not add up.' });
+      }
+      if ((s.labels['20F'] ?? 0) !== 0 && (!nzCreditConfirmed(checks) || nzCreditInE(s) === 'unknown')) {
+        issues.push({
+          code: 'statement_20f_unconfirmed',
+          ...ref,
+          message:
+            title +
+            'no check confirms its 20F (Australian franking credits from a New Zealand franking company), so 20E, 20M and 20F can’t be confirmed. Open it and enter what its "Not checked" list asks for: the attribution total, or the gross cash and AMIT excess or shortfall.',
+        });
+      }
+      if (paymentsChanged) {
+        issues.push({
+          code: 'statement_payments_changed',
+          ...ref,
+          message: title + 'a payment it covers changed or was deleted in Wealthfolio. Open it and save again.',
+        });
+      }
+      if (!posted.excess || !posted.shortfall) {
+        issues.push({
+          code: 'amit_adjustment_not_posted',
+          ...ref,
+          message:
+            title +
+            (v(s.amit.excess) > 0 && v(s.amit.shortfall) > 0
+              ? 'it shows both an AMIT excess and a shortfall. A statement has one or the other: correct the figures before the cost base change can be added.'
+              : amitDrafts.length === 0
+              ? 'its AMIT cost base change is drafted in Wealthfolio. Approve the draft in Activities to post it.'
+              : 'its AMIT cost base change is not in Wealthfolio yet, so later sales use the wrong cost base.'),
+        });
+      }
+      return {
+        key,
+        statement: s,
+        payments,
+        checks,
+        paymentsChanged,
+        amitPosted: posted,
+        amitDrafted: drafted,
+        amitDrafts,
+        status: statementStatus(s, checks, paymentsChanged),
+      };
+    });
+  return { statements, issues };
+}
+
+/** An AMMA statement after its checks (design spec, "AMMA statements"). */
+export interface StatementResult {
+  key: string;
+  statement: DistributionAnnotation;
+  /** Linked payments that still exist in Wealthfolio. */
+  payments: TaxActivity[];
+  checks: StatementCheck[];
+  /** A linked payment changed or was deleted since the statement was saved. */
+  paymentsChanged: boolean;
+  /** latestDate: when the matched adjustment is dated (a sale before it used the old cost base). */
+  amitPosted: { excess: boolean; shortfall: boolean; latestDate?: string; ids?: string[] };
+  /** A matching DRAFT activity exists in Wealthfolio, waiting to be posted. */
+  amitDrafted: { excess: boolean; shortfall: boolean };
+  /** Draft activities still to create for the AMIT cost base net amount. */
+  amitDrafts: AmitDraft[];
+  status: Status;
 }

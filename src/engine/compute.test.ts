@@ -1,41 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
-import { act, buy, divAnn, sell } from './test-helpers';
-import type { AssetDefaults, Settings } from './types';
-import { activityFingerprint } from './fingerprint';
-import type { DistributionAnnotation, TaxActivity } from './types';
-
-const etf: AssetDefaults = { assetId: 'VAS', structure: 'etf_amit' };
-// A minimal synthetic annual tax statement.
-const amma = (payments: TaxActivity[], extra: Partial<DistributionAnnotation> = {}): DistributionAnnotation => ({
-  kind: 'distribution',
-  accountId: 'acc1',
-  assetId: 'VAS',
-  fy: 2026,
-  status: 'confirmed',
-  updatedAt: '',
-  labels: { '13U': 10 },
-  capitalGains: { discountedShownAs: 'grossed_up' },
-  cash: {},
-  amit: {},
-  payments: payments.map((p) => ({ activityId: p.id, fingerprint: activityFingerprint(p) })),
-  ...extra,
-});
-
-const settings = (extra: Partial<Settings> = {}): Settings => ({
-  schemaVersion: 1,
-  taxpayers: [{ id: 'me', name: 'Me', entity: 'individual' }],
-  accounts: [{ accountId: 'acc1', taxpayerId: 'me', ownershipPct: 100 }],
-  matching: 'fifo_account',
-  amitApportionment: 'record_date_weighted',
-  cgtRules: { version: '2026.1', smsfDiscount: 1 / 3, withinCategoryLossOrder: 'largest_gain_first' },
-  cpi: { source: 'abs' },
-  carriedLosses: [],
-  ...extra,
-});
-
-const label = (r: ReturnType<typeof computeTax>, fy: number, code: string) =>
-  r.years.find((y) => y.fy === fy)!.labels.find((l) => l.label === code)!;
+import { act, amma, buy, divAnn, etf, label, sell, settings } from './test-helpers';
+import type { AssetDefaults, DistributionAnnotation } from './types';
 
 describe('computeTax', () => {
   it('splits results into one return per taxpayer by account, and leaves excluded accounts out', () => {
@@ -184,6 +150,18 @@ describe('trust franking credits (13Q) follow the franking eligibility rules', (
     });
     expect(label(r, 2026, '13Q').status).toBe('confirmed');
   });
+  it('under the threshold only on an estimated dividend franking credit, 13Q is Estimated like 11U (former ITAA 1936 s 160APHT; s 207-145)', () => {
+    // $4,000 estimated + $900 13Q = $4,900: the estimate could take the total over $5,000.
+    const co = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 9333.33, id: 'co', assetId: 'CO', symbol: 'CO' });
+    const r = computeTax({
+      activities: [pay, co],
+      annotations: [amma([pay], { labels: { '13C': 2100, '13Q': 900 } }), divAnn('co', { status: 'estimated', frankedAud: 9333.33, unfrankedAud: 0, frankingCreditAud: 4000 })],
+      assetDefaults: [etf, { assetId: 'CO', structure: 'ordinary_share' }],
+      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+    });
+    expect(label(r, 2026, '11U').status).toBe('estimated');
+    expect(label(r, 2026, '13Q').status).toBe('estimated');
+  });
 });
 
 describe('NZ franking credits (20F) follow the franking eligibility rules (ITAA 1997 s 220-25, s 207-145)', () => {
@@ -211,13 +189,6 @@ describe('NZ franking credits (20F) follow the franking eligibility rules (ITAA 
   it('a $0 13Q is not made Needs review by 20F credits alone', () => {
     const r = computeTax({ activities: [pay], annotations: [nz({})], assetDefaults: [etf], settings: settings() });
     expect(label(r, 2026, '13Q').status).toBe('confirmed');
-  });
-});
-
-describe('CGT labels with a trust statement missing', () => {
-  it('18H, 18A and 18V need review, since the trust gains are not in yet', () => {
-    const r = computeTax({ activities: [act({ type: 'DIVIDEND', date: '2026-01-16', amount: 50 })], annotations: [], assetDefaults: [etf] });
-    for (const code of ['18H', '18A', '18V']) expect(label(r, 2026, code).status).toBe('needs_review');
   });
 });
 
@@ -270,48 +241,6 @@ describe('one payment, one statement', () => {
     });
     expect(r.statements.every((st) => st.status === 'needs_review')).toBe(true);
     expect(r.issues.some((i) => i.code === 'statement_payments_changed' && /also on another statement/.test(i.message))).toBe(true);
-  });
-});
-
-describe('Needs data says why a year’s franking credits are Needs review (s 207-145)', () => {
-  const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 100 });
-  const year = { activities: [pay], assetDefaults: [etf] };
-  // A statement that adds up: 13U 10 + 13C 70 − 13Q 21 + 20E 41 = 100 cash.
-  const st = (labels: DistributionAnnotation['labels']) => amma([pay], { labels, cash: { gross: 100, net: 100 } });
-
-  it('no related payments answer for a year with trust franking credits: one item for that taxpayer and year', () => {
-    const r = computeTax({ ...year, annotations: [st({ '13U': 10, '13C': 70, '13Q': 21, '20E': 41 })], settings: settings() });
-    const item = r.issues.find((i) => i.code === 'related_payments_undeclared')!;
-    expect(item).toMatchObject({ taxpayerId: 'me', fy: 2026 });
-    expect(label(r, 2026, '13Q').status).toBe('needs_review');
-  });
-
-  it('answered: no item, and 13Q follows the statement', () => {
-    const r = computeTax({
-      ...year,
-      annotations: [st({ '13U': 10, '13C': 70, '13Q': 21, '20E': 41 })],
-      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
-    });
-    expect(r.issues.some((i) => i.code === 'related_payments_undeclared')).toBe(false);
-    expect(r.issues.some((i) => i.code === 'trust_credits_over_threshold')).toBe(false);
-  });
-
-  it('trust credits over $5,000 (former ITAA 1936 s 160APHT; You and your shares 2026): an item explaining the 45-day rule isn’t checked for trust units', () => {
-    const r = computeTax({
-      ...year,
-      annotations: [st({ '13U': 10, '13C': 70, '13Q': 6000, '20E': 41 })],
-      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
-    });
-    expect(r.issues.find((i) => i.code === 'trust_credits_over_threshold')).toMatchObject({ taxpayerId: 'me', fy: 2026 });
-    expect(label(r, 2026, '13Q').status).toBe('needs_review');
-  });
-
-  it('a 20F that no check confirms: an item on that statement', () => {
-    // No attribution total, gross cash or AMIT figures: nothing can confirm 20F.
-    const s = amma([pay], { labels: { '13U': 10, '20E': 5, '20F': 1 } });
-    const r = computeTax({ ...year, annotations: [s], settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }) });
-    expect(r.issues.find((i) => i.code === 'statement_20f_unconfirmed')).toMatchObject({ accountId: 'acc1', assetId: 'VAS', fy: 2026 });
-    expect(label(r, 2026, '20F').status).toBe('needs_review');
   });
 });
 

@@ -4,7 +4,7 @@
 import { fyOf, parseIsoDate } from './dates';
 import { frankingCreditFor } from './franking';
 import { roundCents } from './money';
-import { SUBTYPE_RETURN_OF_CAPITAL } from './parcels';
+import { SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
 import { worstStatus } from './status';
 import type {
   AssetDefaults,

@@ -9,7 +9,7 @@ import {
 } from '@wealthfolio/ui';
 import { useState } from 'react';
 import type { DataAdapter } from '../sdk/adapter';
-import { DISCLAIMER_TITLE, DISCLAIMER_VERSION, DisclaimerParagraphs } from './bits';
+import { DISCLAIMER_TITLE, DISCLAIMER_VERSION, DisclaimerParagraphs } from './shared/bits';
 
 /**
  * First-run acknowledgement (design spec, "Disclaimer placement"; CLAUDE.md, "Not

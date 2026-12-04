@@ -22,13 +22,22 @@ Full design: [docs/design-spec.md](docs/design-spec.md). Legislation and sources
 - Never commit real financial data. Spreadsheets, AMMA PDFs, payment advices, backups and personal notes live in `private/` (git-ignored).
 - Test fixtures are synthetic or built from published worked examples (ATO guides, the Tax Reform No. 1 Explanatory Memorandum).
 
+## File size and layout
+
+Keep every file, tests included, under 600 lines; aim for under 400. When a change would take a file past 600, split it by feature in the same change rather than leaving it for a later refactor. The only exception is `src/engine/parcels.ts`, because `buildParcels` is one pass that doesn't split cleanly; move its helpers out instead.
+
+- Engine: one module per concept (`ex-dates.ts`, `transfers.ts`, `labels.ts`, `year-issues.ts` …), exported through `src/engine/index.ts`. UI code imports from the engine index, not from module paths. The exception is test code (test files and `src/ui/shared/test-utils.tsx`) importing `src/engine/test-helpers.ts`, which stays out of the index so test fixtures never become part of the engine's API.
+- UI: `src/ui/App.tsx` is only the shell (toolbar, tabs, sheets). Each tab has a folder (`src/ui/<tab>/`) holding its tab, its sheets and their screen tests. Code used by more than one tab goes in `src/ui/shared/`. Settings has one file per card.
+- Tests sit beside the code they cover, split by feature like the code. Every screen test file imports `src/ui/shared/test-utils.tsx`, which also cleans up after each test.
+- A split only moves code: keep names and behaviour unchanged, and make any behaviour change in a separate step.
+
 ## UI conventions
 
 The add-on ships no CSS: it uses the Tailwind classes Wealthfolio compiles from its own source. Use only classes the host already uses (check `apps/frontend/src` in the Wealthfolio checkout); arbitrary values like `grid-cols-[1fr_9rem]` silently do nothing. Use `@wealthfolio/ui` components and native elements.
 
 Use a plain hyphen (-), never an en dash (–), in UI text, code and docs, including ranges such as 2025-26.
 
-When a status (Confirmed, Estimated, Needs review) appears in a sentence of UI text, render it with `<StatusChip status="…" />` from `src/ui/bits.tsx`, never as plain words, so it reads as the same status shown on figures.
+When a status (Confirmed, Estimated, Needs review) appears in a sentence of UI text, render it with `<StatusChip status="…" />` from `src/ui/shared/bits.tsx`, never as plain words, so it reads as the same status shown on figures.
 
 ## Not tax advice
 

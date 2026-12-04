@@ -1,4 +1,4 @@
-import type { TaxActivity } from '../engine/types';
+import type { TaxActivity } from './types';
 
 /**
  * Fingerprint of every activity field a calculation reads. A different
