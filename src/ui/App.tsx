@@ -185,7 +185,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
     <Page>
       <PageHeader
         heading="AU Investor"
-        text="Australian tax figures from your Wealthfolio transactions"
+        text="A toolkit for Australian investors, built on your Wealthfolio transactions"
       />
       <PageContent>
         <div className="space-y-4">

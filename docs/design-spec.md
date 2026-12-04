@@ -6,7 +6,7 @@ _Last updated 30 November 2026 · Status: Phase 1 built (see Phasing); not yet c
 
 Australian Investor Toolkit is a Wealthfolio add-on for Australian investors. Built so far, it turns the transactions already in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, trust distribution components, and figures by tax return label for each financial year (1 Jul - 30 Jun).
 
-Planned beyond tax (not built; each to be specified here before it is built): franking yield; more reports (the order parcels were sold in, a CGT report); CGT analysis and what-if scenarios (building on "Parcel management", which is built, with the parcel holdings view); calculators; and super tracking. The name changed from Australian Tax Tracker to reflect that scope (December 2026, before any public release).
+Planned beyond tax (not built; each to be specified here before it is built): franking yield; more reports (the order parcels were sold in, a CGT report); CGT analysis and what-if scenarios (building on "Parcel management", which is built, with the parcel holdings view); calculators; and super tracking. The name changed from Australian Tax Tracker to reflect that scope (December 2026, after 0.1.0, the only release under the old name).
 
 **Principles**
 
@@ -323,7 +323,7 @@ A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it.
 
 ### Integrity
 
-- **Stale:** the activity's current fingerprint differs from the saved one → Needs review, for every kind of detail (dividend details, parcel selections, opening parcels, statement payments). The fingerprint includes every activity field a calculation reads. Before the first release it is changed in place; after release, changing its fields needs a versioned comparison so existing saved details are not all flagged at once.
+- **Stale:** the activity's current fingerprint differs from the saved one → Needs review, for every kind of detail (dividend details, parcel selections, opening parcels, statement payments). The fingerprint includes every activity field a calculation reads. Versions have been published, so its fields are never changed in place: a change needs a versioned comparison (the current fingerprint is version 1, with no prefix; a new version is prefixed, and a saved fingerprint is compared using the version it was made with), so existing saved details are not all flagged at once.
 - **One copy per key:** saving details writes them to the shard of the activity's current year and removes any copy in another year's shard (the date may have moved in Wealthfolio); delete removes every copy. If an older version left copies, the newest `updatedAt` wins on load.
 - **Settings saves** apply each change to the latest saved settings, one save at a time, so two quick changes can't overwrite each other.
 - **Orphaned:** the activity id no longer exists → listed in the inbox to delete or keep.

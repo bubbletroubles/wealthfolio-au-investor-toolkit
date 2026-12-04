@@ -15,7 +15,7 @@ Users install the add-on from a zip, so each version is a **GitHub release with 
   - Bump the patch for fixes only.
 - **Release candidates:** a tag like `v0.2.0-rc.1` publishes a pre-release for testing.
 
-The add-on's ID (`au-investor-toolkit` in `manifest.json`) never changes. Wealthfolio files saved details under it, so a new ID would leave them behind. (It was `au-tax` until the rename from Australian Tax Tracker, before any public release.)
+The add-on's ID (`au-investor-toolkit` in `manifest.json`) never changes. Wealthfolio files saved details under it, so a new ID would leave them behind. (It was `au-tax` in 0.1.0, before the rename from Australian Tax Tracker.)
 
 ## Steps
 
