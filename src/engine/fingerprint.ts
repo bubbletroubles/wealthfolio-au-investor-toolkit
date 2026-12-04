@@ -5,6 +5,10 @@ import type { TaxActivity } from './types';
  * fingerprint later means the activity was edited in Wealthfolio and the details
  * saved for it are stale (design spec, "Integrity"). FNV-1a 32-bit: a change
  * detector, not a security hash.
+ *
+ * Released versions have saved these, so never change the fields in place: every saved
+ * detail would turn Needs review. Add a new prefixed version and compare saved
+ * fingerprints by the version they were made with (CLAUDE.md, "Core rules").
  */
 export function activityFingerprint(a: TaxActivity): string {
   const text = [

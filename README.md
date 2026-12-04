@@ -1,6 +1,6 @@
 # Australian Investor Toolkit for Wealthfolio
 
-A [Wealthfolio](https://wealthfolio.app) add-on that turns the transactions already in Wealthfolio into Australian tax records: CGT parcels and gains, franking credits, ETF and managed fund annual tax statements (AMMA), and myTax label totals for each financial year (1 July - 30 June).
+A [Wealthfolio](https://wealthfolio.app) add-on: a toolkit for Australian investors in shares, ETFs and managed funds, built on the transactions already in Wealthfolio. It keeps your CGT parcels and cost bases, works out capital gains, dividends and franking credits, checks ETF and managed fund annual tax statements (AMMA), and totals the myTax labels for each financial year (1 July - 30 June).
 
 > **Not tax advice.** This is a calculation aid that gives general information only. Every figure is marked Confirmed, Estimated or Needs review. Check every figure against your statements, and get advice from a registered tax agent, before you lodge.
 

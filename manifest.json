@@ -1,8 +1,8 @@
 {
   "id": "au-investor-toolkit",
   "name": "Australian Investor Toolkit",
-  "version": "0.2.0",
-  "description": "Australian tax figures from your Wealthfolio transactions: CGT parcels and gains, franking credits and estimated tax return label totals per financial year. A calculation aid, not tax or financial advice. Check every figure before you lodge.",
+  "version": "0.3.0",
+  "description": "A toolkit for Australian investors, built on your Wealthfolio transactions: CGT parcels and cost bases, capital gains, dividends and franking credits, ETF annual tax statements, and tax return figures for each financial year. A calculation aid, not tax or financial advice. Check every figure before you lodge.",
   "author": "bubbletroubles",
   "main": "dist/addon.js",
   "sdkVersion": "3.13.1",
@@ -64,6 +64,6 @@
       "purpose": "Recalculate after your portfolio changes"
     }
   ],
-  "keywords": ["wealthfolio", "addon", "australia", "tax", "cgt"],
+  "keywords": ["wealthfolio", "addon", "australia", "investor", "tax", "cgt", "franking"],
   "license": "MIT"
 }
