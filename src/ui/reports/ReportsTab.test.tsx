@@ -1,0 +1,125 @@
+// @vitest-environment jsdom
+// Reports tab screens (design spec, "Portfolio reports"). Synthetic data only.
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { act as activity } from '../../engine/test-helpers';
+import { renderWith } from '../shared/test-utils';
+import { localToday } from '../shared/useTaxData';
+
+const today = localToday('Australia/Sydney');
+
+async function openReports() {
+  const result = await renderWith(
+    [
+      activity({
+        type: 'BUY',
+        date: '2024-01-10',
+        quantity: 10,
+        unitPrice: 10,
+        amount: 100,
+        fee: 0,
+      }),
+      activity({
+        type: 'SELL',
+        date: '2025-08-01',
+        quantity: 4,
+        unitPrice: 15,
+        amount: 60,
+        fee: 0,
+      }),
+      activity({ type: 'DIVIDEND', date: '2025-10-15', amount: 12 }),
+    ],
+    (store) => store.saveAssetDefaults({ assetId: 'VAS', structure: 'etf_amit' }),
+    { quoteHistory: async () => [{ date: today, close: 12, currency: 'AUD' }] },
+  );
+  fireEvent.click(await screen.findByRole('tab', { name: 'Reports' }));
+  return result;
+}
+
+const rowOf = (name: string) =>
+  screen.getAllByRole('row').find((r) => within(r).queryByText(name))!;
+
+describe('Reports tab', () => {
+  it('opens on the files for a tax agent, and switches between reports', async () => {
+    await openReports();
+    expect(await screen.findByRole('button', { name: 'CGT schedule' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
+    expect(await screen.findByText('Sold securities - FY 2025/26')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'CGT schedule' })).toBeNull();
+  });
+
+  it('shows performance since first purchase with a total row, and a distribution no statement covers as Needs review', async () => {
+    await openReports();
+    fireEvent.click(screen.getByRole('button', { name: 'Performance' }));
+    // The period is the toolbar's Year: All years is since first purchase.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Financial year' }), {
+      target: { value: 'all' },
+    });
+    expect(await screen.findByText('Performance - since first purchase')).toBeTruthy();
+    await screen.findByText('Total');
+    // Paid 100, sold 4 for 60, 6 left at 12 = 72: capital gain 32.
+    const total = rowOf('Total');
+    expect(within(total).getAllByText('$32.00').length).toBeGreaterThan(0);
+    expect(within(total).getByText('$12.00')).toBeTruthy();
+    expect(within(total).getByText('Needs review')).toBeTruthy();
+    expect(screen.getByText(/no annual tax statement yet/)).toBeTruthy();
+  });
+
+  it('saves the sold securities report as CSV with the disclaimer footer', async () => {
+    const { saved } = await openReports();
+    fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save as CSV' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]!.fileName).toBe('au-tax-me-fy2026-sold-securities.csv');
+    expect(saved[0]!.content).toContain('2025-08-01,VAS,Broker,Sale,4,1,60,40,20,0,0,FIFO,');
+    expect(saved[0]!.content).toContain('Not tax or financial advice.');
+  });
+
+  it('lists the parcel held now in the unrealised CGT report, with the discount applied', async () => {
+    await openReports();
+    fireEvent.click(screen.getByRole('button', { name: 'Unrealised CGT' }));
+    await screen.findByText('Total');
+    const row = rowOf('2024-01-10');
+    // 6 units: cost base 60, value 72, gain 12, half of it taxable.
+    expect(within(row).getByText('$60.00')).toBeTruthy();
+    expect(within(row).getByText('$72.00')).toBeTruthy();
+    expect(within(row).getByText('$6.00')).toBeTruthy();
+    expect(within(row).getByText('Now')).toBeTruthy();
+  });
+
+  it('saves the unrealised CGT CSV with a footer saying the 2027 rules are applied, not that they are not', async () => {
+    const { saved } = await openReports();
+    fireEvent.click(screen.getByRole('button', { name: 'Unrealised CGT' }));
+    await screen.findByText('Total');
+    fireEvent.click(screen.getByRole('button', { name: 'Save as CSV' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]!.fileName).toContain(today);
+    expect(saved[0]!.content).toContain('the CGT rules that start then are applied');
+    expect(saved[0]!.content).not.toContain('are not applied yet');
+  });
+
+  it('has one period control: the toolbar Year, with All years for Performance only and Held now for Unrealised CGT', async () => {
+    await openReports();
+    const year = () =>
+      screen.getByRole('combobox', { name: 'Financial year' }) as HTMLSelectElement;
+    const options = () => [...year().options].map((o) => o.text);
+    fireEvent.click(screen.getByRole('button', { name: 'Performance' }));
+    expect(options()).toContain('All years');
+    expect(screen.queryByRole('button', { name: 'Since first purchase' })).toBeNull();
+    expect(await screen.findByText('Performance - FY 2025/26')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
+    expect(options()).not.toContain('All years');
+    fireEvent.click(screen.getByRole('button', { name: 'Unrealised CGT' }));
+    expect(year().value).toBe('now');
+    expect(year().disabled).toBe(true);
+  });
+
+  it('offers no Account or Holding filter on the files for a tax agent, which always cover the whole taxpayer', async () => {
+    await openReports();
+    expect(await screen.findByRole('button', { name: 'CGT schedule' })).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Account' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Holding' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
+    expect(screen.getByRole('combobox', { name: 'Account' })).toBeTruthy();
+  });
+});

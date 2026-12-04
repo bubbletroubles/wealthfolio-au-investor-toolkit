@@ -12,6 +12,7 @@ import {
 } from '../../engine';
 import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import type { Acknowledgement } from '../../store/annotations';
+import { PRICES_QUERY_KEY } from './usePrices';
 
 export const TAX_QUERY_KEY = ['au-tax', 'result'] as const;
 
@@ -35,7 +36,11 @@ export function useTaxData(adapter: DataAdapter) {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
     adapter
-      .onPortfolioUpdated(() => client.invalidateQueries({ queryKey: TAX_QUERY_KEY }))
+      .onPortfolioUpdated(() => {
+        // A market data refresh updates prices, so the reports' price history goes too.
+        void client.invalidateQueries({ queryKey: TAX_QUERY_KEY });
+        void client.invalidateQueries({ queryKey: PRICES_QUERY_KEY });
+      })
       .then((fn) => (cancelled ? fn() : (unlisten = fn)))
       .catch(() => undefined);
     return () => {
