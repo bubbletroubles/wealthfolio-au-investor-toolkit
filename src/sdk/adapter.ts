@@ -3,7 +3,13 @@ import type { Account, AddonContext } from '@wealthfolio/addon-sdk';
 import type { AmitDraft } from '../engine/amit-adjustments';
 import type { TaxActivity } from '../engine/types';
 import { AnnotationStore } from '../store/annotations';
-import { DEFAULT_TIMEZONE, normaliseActivities, normaliseDrafts, quoteDay, toNumber } from './normalise';
+import {
+  DEFAULT_TIMEZONE,
+  normaliseActivities,
+  normaliseDrafts,
+  quoteDay,
+  toNumber,
+} from './normalise';
 import { describeShapes, type ShapeReport } from './shapes';
 
 export interface PortfolioData {
@@ -34,7 +40,14 @@ export class DataAdapter {
     // An Australian individual's income year is always 1 July to 30 June (ITAA 1997
     // s 995-1, "income year"), whatever tax year Wealthfolio is set to.
     const fyStart = '07-01';
-    return { accounts, activities: normaliseActivities(rows, timeZone), drafts: normaliseDrafts(rows, timeZone), shapes: describeShapes(rows), timeZone, fyStart };
+    return {
+      accounts,
+      activities: normaliseActivities(rows, timeZone),
+      drafts: normaliseDrafts(rows, timeZone),
+      shapes: describeShapes(rows),
+      timeZone,
+      fyStart,
+    };
   }
 
   /**
@@ -62,7 +75,9 @@ export class DataAdapter {
    * "CGT changes from 1 July 2027"). Wealthfolio keeps one quote per UTC day, so the day
    * is the timestamp's UTC date, not the local one (activity dates are local).
    */
-  async quoteHistory(assetId: string): Promise<{ date: string; close: number; currency: string }[]> {
+  async quoteHistory(
+    assetId: string,
+  ): Promise<{ date: string; close: number; currency: string }[]> {
     const quotes = await this.ctx.api.quotes.getHistory(assetId);
     return quotes.flatMap((q) => {
       const close = toNumber(q.close);
@@ -82,7 +97,9 @@ export class DataAdapter {
 
   /** Open one activity on Wealthfolio's Activities page (its `activity` filter shows only that one). */
   async openActivity(activityId: string): Promise<void> {
-    await this.ctx.api.navigation.navigate(`/activities?activity=${encodeURIComponent(activityId)}`);
+    await this.ctx.api.navigation.navigate(
+      `/activities?activity=${encodeURIComponent(activityId)}`,
+    );
   }
 
   log(message: string): void {

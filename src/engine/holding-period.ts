@@ -80,11 +80,19 @@ interface TaggedPortion {
 }
 
 /** Qualifying days for units acquired `acquired` and disposed `disposed` (undefined: still held). */
-export function qualifyingDays(acquired: IsoDate, disposed: IsoDate | undefined, exDate: IsoDate, secondary: boolean): number {
+export function qualifyingDays(
+  acquired: IsoDate,
+  disposed: IsoDate | undefined,
+  exDate: IsoDate,
+  secondary: boolean,
+): number {
   const windowEnd = addDays(exDate, HOLDING_PERIOD_DAYS);
   // The day of acquisition and the day of disposal don't count (ATO, You and your shares 2026, "Holding period rule").
   const afterAcquisition = addDays(acquired, 1);
-  const start = secondary && addDays(exDate, -HOLDING_PERIOD_DAYS) > afterAcquisition ? addDays(exDate, -HOLDING_PERIOD_DAYS) : afterAcquisition;
+  const start =
+    secondary && addDays(exDate, -HOLDING_PERIOD_DAYS) > afterAcquisition
+      ? addDays(exDate, -HOLDING_PERIOD_DAYS)
+      : afterAcquisition;
   const lastHeld = disposed ? addDays(disposed, -1) : windowEnd;
   const end = lastHeld < windowEnd ? lastHeld : windowEnd;
   return end < start ? 0 : daysBetween(start, end) + 1;
@@ -108,7 +116,8 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
   const activities = input.activities.filter((a) => a.assetId === assetId);
   const pairs = pairTransfers(activities);
   const openings = new Map<string, OpeningParcel[]>();
-  for (const op of input.openingParcels ?? []) openings.set(op.activityId, [...(openings.get(op.activityId) ?? []), op]);
+  for (const op of input.openingParcels ?? [])
+    openings.set(op.activityId, [...(openings.get(op.activityId) ?? []), op]);
 
   const dateOf = (a: TaxActivity) => {
     const pair = pairs.get(a.id);
@@ -119,22 +128,24 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
   // out before in. A sale in the account units arrive in that day comes after the arrival,
   // so it can take them.
   const arrivals = new Set(
-    activities.filter((a) => a.type === 'TRANSFER_IN' && pairs.has(a.id)).map((a) => `${pairs.get(a.id)!.inDate}|${a.accountId}`),
+    activities
+      .filter((a) => a.type === 'TRANSFER_IN' && pairs.has(a.id))
+      .map((a) => `${pairs.get(a.id)!.inDate}|${a.accountId}`),
   );
   const rank = (a: TaxActivity) =>
     a.type === 'BUY' || (a.type === 'DIVIDEND' && a.subtype === SUBTYPE_DRIP)
       ? 0
       : a.type === 'SPLIT'
-      ? 2
-      : a.type === 'SELL'
-      ? arrivals.has(`${a.date}|${a.accountId}`)
-        ? 5.5
-        : 3
-      : a.type === 'TRANSFER_OUT'
-      ? 4
-      : a.type === 'TRANSFER_IN'
-      ? 5
-      : 9;
+        ? 2
+        : a.type === 'SELL'
+          ? arrivals.has(`${a.date}|${a.accountId}`)
+            ? 5.5
+            : 3
+          : a.type === 'TRANSFER_OUT'
+            ? 4
+            : a.type === 'TRANSFER_IN'
+              ? 5
+              : 9;
   const ordered = activities
     .filter((a) => rank(a) < 9)
     .sort((x, y) => {
@@ -155,8 +166,10 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
   const takenStatuses: Status[] = [];
   let seq = 0;
   let tagged = false;
-  const add = (lot: Omit<Lot, 'seq' | 'tagged' | 'scale'>) => lots.push({ ...lot, seq: seq++, tagged: false, scale: 1 });
-  const byAcquired = (x: Lot, y: Lot) => (x.acquired === y.acquired ? x.seq - y.seq : x.acquired < y.acquired ? -1 : 1);
+  const add = (lot: Omit<Lot, 'seq' | 'tagged' | 'scale'>) =>
+    lots.push({ ...lot, seq: seq++, tagged: false, scale: 1 });
+  const byAcquired = (x: Lot, y: Lot) =>
+    x.acquired === y.acquired ? x.seq - y.seq : x.acquired < y.acquired ? -1 : 1;
 
   // Every unit held at the start of the ex-date carries a dividend, wherever it is.
   const tag = () => {
@@ -179,11 +192,18 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
     for (let i = lots.length - 1; i >= 0 && !isZeroUnits(remaining); i--) {
       const lot = lots[i]!;
       const take = Math.min(lot.units, remaining);
-      if (lot.tagged) portions.push({ status: lot.status, acquired: lot.acquired, units: take / lot.scale, disposed: date });
+      if (lot.tagged)
+        portions.push({
+          status: lot.status,
+          acquired: lot.acquired,
+          units: take / lot.scale,
+          disposed: date,
+        });
       // A stand-in or estimated date on units taken decides which units are left: with the
       // real date the sale could have taken others.
       else takenStatuses.push(lot.status);
-      if (lot.accountId !== seller) takenFrom.set(lot.accountId, (takenFrom.get(lot.accountId) ?? 0) + take);
+      if (lot.accountId !== seller)
+        takenFrom.set(lot.accountId, (takenFrom.get(lot.accountId) ?? 0) + take);
       lot.units -= take;
       remaining -= take;
     }
@@ -204,7 +224,8 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
     }
     // Before the ex-date, a disposal that leaves no units at all (none in transit either)
     // means earlier choices can't change which units are held on it: forget their statuses.
-    if (!tagged && lots.length === 0 && [...inTransit.values()].every((list) => list.length === 0)) takenStatuses.length = 0;
+    if (!tagged && lots.length === 0 && [...inTransit.values()].every((list) => list.length === 0))
+      takenStatuses.length = 0;
   };
 
   /** Units leaving one account for another of the taxpayer's: still held, dates kept. */
@@ -229,7 +250,8 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
     switch (a.type) {
       case 'BUY':
       case 'DIVIDEND':
-        if (!isZeroUnits(units)) add({ accountId: a.accountId, status: 'confirmed', acquired: a.date, units });
+        if (!isZeroUnits(units))
+          add({ accountId: a.accountId, status: 'confirmed', acquired: a.date, units });
         break;
       case 'SPLIT': {
         const ratio = a.amount ?? a.quantity;
@@ -263,9 +285,18 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
           // Only when the out leg found all its units; otherwise the counts differ for
           // another reason, and scaling would invent units.
           const out = moved.reduce((t, l) => t + l.units, 0);
-          const ratio = completeOut.has(pair!.outId) && out > 0 && units > 0 && !isZeroUnits(units - out) ? units / out : 1;
+          const ratio =
+            completeOut.has(pair!.outId) && out > 0 && units > 0 && !isZeroUnits(units - out)
+              ? units / out
+              : 1;
           for (const lot of moved) {
-            lots.push({ ...lot, accountId: a.accountId, units: lot.units * ratio, scale: lot.tagged ? lot.scale * ratio : lot.scale, seq: seq++ });
+            lots.push({
+              ...lot,
+              accountId: a.accountId,
+              units: lot.units * ratio,
+              scale: lot.tagged ? lot.scale * ratio : lot.scale,
+              seq: seq++,
+            });
           }
           inTransit.delete(pair!.outId);
           break;
@@ -274,7 +305,13 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
         if (ops?.length) {
           // Opening parcels that don't add up to the transfer are Needs review, as the parcels are.
           const mismatch = !isZeroUnits(ops.reduce((t, op) => t + op.units, 0) - units);
-          for (const op of ops) add({ accountId: a.accountId, status: mismatch ? 'needs_review' : op.status, acquired: op.acquired, units: op.units });
+          for (const op of ops)
+            add({
+              accountId: a.accountId,
+              status: mismatch ? 'needs_review' : op.status,
+              acquired: op.acquired,
+              units: op.units,
+            });
         } else if (!isZeroUnits(units)) {
           // No purchase history: the transfer date stands in for the real purchase date, which
           // may be earlier, so the result is Needs review until opening parcels are entered
@@ -288,11 +325,19 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
   if (!tagged) tag();
   // Tagged units still held, in whichever account (or on their way between accounts).
   for (const lot of [...lots, ...[...inTransit.values()].flat()]) {
-    if (lot.tagged) portions.push({ status: lot.status, acquired: lot.acquired, units: lot.units / lot.scale });
+    if (lot.tagged)
+      portions.push({ status: lot.status, acquired: lot.acquired, units: lot.units / lot.scale });
   }
 
   const unitsAtEx = portions.reduce((t, p) => t + p.units, 0);
-  if (isZeroUnits(unitsAtEx)) return { outcome: 'no_units', unitsAtEx: 0, qualifyingUnits: 0, pending: false, acquisitionStatus: 'confirmed' };
+  if (isZeroUnits(unitsAtEx))
+    return {
+      outcome: 'no_units',
+      unitsAtEx: 0,
+      qualifyingUnits: 0,
+      pending: false,
+      acquisitionStatus: 'confirmed',
+    };
   let qualifyingUnits = 0;
   let pending = false;
   for (const p of portions) {
@@ -300,10 +345,23 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
     qualifyingUnits += p.units;
     // Still held, and the 45th qualifying day hasn't passed: selling now would fail it.
     if (!p.disposed) {
-      const firstDay = secondary && addDays(exDate, -HOLDING_PERIOD_DAYS) > addDays(p.acquired, 1) ? addDays(exDate, -HOLDING_PERIOD_DAYS) : addDays(p.acquired, 1);
+      const firstDay =
+        secondary && addDays(exDate, -HOLDING_PERIOD_DAYS) > addDays(p.acquired, 1)
+          ? addDays(exDate, -HOLDING_PERIOD_DAYS)
+          : addDays(p.acquired, 1);
       if (input.asOf < addDays(firstDay, HOLDING_PERIOD_DAYS)) pending = true;
     }
   }
-  const outcome = isZeroUnits(qualifyingUnits) ? 'fail' : isZeroUnits(unitsAtEx - qualifyingUnits) ? 'pass' : 'partial';
-  return { outcome, unitsAtEx, qualifyingUnits, pending, acquisitionStatus: worstStatus(...portions.map((p) => p.status), ...takenStatuses) };
+  const outcome = isZeroUnits(qualifyingUnits)
+    ? 'fail'
+    : isZeroUnits(unitsAtEx - qualifyingUnits)
+      ? 'pass'
+      : 'partial';
+  return {
+    outcome,
+    unitsAtEx,
+    qualifyingUnits,
+    pending,
+    acquisitionStatus: worstStatus(...portions.map((p) => p.status), ...takenStatuses),
+  };
 }

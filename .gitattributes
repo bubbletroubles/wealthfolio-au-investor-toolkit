@@ -1,0 +1,2 @@
+# LF everywhere, matching the formatter (endOfLine in .oxfmtrc.json).
+* text=auto eol=lf

@@ -31,15 +31,26 @@ describe('backup and restore (design spec, "Integrity": Settings → Export / Im
     await store.save(divAnn('d2'), 2025);
     await store.importBackup(JSON.stringify(backup));
     expect(kv.data.has(KEYS.shard(2025))).toBe(false);
-    expect((await store.loadAll()).map((a) => ('activityId' in a ? a.activityId : ''))).toEqual(['d1']);
+    expect((await store.loadAll()).map((a) => ('activityId' in a ? a.activityId : ''))).toEqual([
+      'd1',
+    ]);
   });
 
   it('rejects a file that is not a backup, or has foreign keys, before writing anything', async () => {
     const { kv, store } = await seed();
     const snapshot = new Map(kv.data);
-    await expect(store.importBackup('{"hello":1}')).rejects.toThrow('Not an Australian Investor Toolkit backup');
+    await expect(store.importBackup('{"hello":1}')).rejects.toThrow(
+      'Not an Australian Investor Toolkit backup',
+    );
     await expect(
-      store.importBackup(JSON.stringify({ format: 'au-investor-toolkit-backup', version: 1, exportedAt: '', values: { other: 1 } })),
+      store.importBackup(
+        JSON.stringify({
+          format: 'au-investor-toolkit-backup',
+          version: 1,
+          exportedAt: '',
+          values: { other: 1 },
+        }),
+      ),
     ).rejects.toThrow('does not own');
     await expect(store.importBackup('not json')).rejects.toThrow('not valid JSON');
     expect(kv.data).toEqual(snapshot);
@@ -49,7 +60,9 @@ describe('backup and restore (design spec, "Integrity": Settings → Export / Im
     const { store } = await seed();
     const backup = await store.exportBackup();
     delete backup.values[KEYS.shard(2026)];
-    await expect(store.importBackup(JSON.stringify(backup))).rejects.toThrow('missing from the file');
+    await expect(store.importBackup(JSON.stringify(backup))).rejects.toThrow(
+      'missing from the file',
+    );
   });
 });
 
@@ -74,56 +87,131 @@ describe('backup reminder (design spec, "Integrity": every 30 days)', () => {
 });
 
 describe('backup validation and shard discovery', () => {
-  const file = (values: Record<string, unknown>) => JSON.stringify({ format: 'au-investor-toolkit-backup', version: 1, values });
+  const file = (values: Record<string, unknown>) =>
+    JSON.stringify({ format: 'au-investor-toolkit-backup', version: 1, values });
 
   it('a backup with a damaged record is refused before anything is overwritten', () => {
-    expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'dividend:x': null } }))).toThrow(/damaged record/);
+    expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'dividend:x': null } }))).toThrow(
+      /damaged record/,
+    );
     expect(() => parseBackup(file({ [KEYS.settings]: { taxpayers: 'x' } }))).toThrow(/damaged/);
-    expect(() => parseBackup(file({ [KEYS.assetDefaults]: { CBA: null } }))).toThrow(/damaged record/);
+    expect(() => parseBackup(file({ [KEYS.assetDefaults]: { CBA: null } }))).toThrow(
+      /damaged record/,
+    );
   });
 
   it('a part the index lists is read even when an earlier part is missing (sync order)', async () => {
     const kv = new MemoryStore();
     const store = new AnnotationStore(kv);
     await kv.set(KEYS.shard(2026, 2), JSON.stringify({ 'dividend:b': divAnn('b') }));
-    await kv.set(KEYS.index, JSON.stringify({ version: 1, shards: [{ key: KEYS.shard(2026, 2), fy: 2026, bytes: 10 }] }));
-    expect((await store.loadAll()).map((a) => ('activityId' in a ? a.activityId : ''))).toEqual(['b']);
+    await kv.set(
+      KEYS.index,
+      JSON.stringify({ version: 1, shards: [{ key: KEYS.shard(2026, 2), fy: 2026, bytes: 10 }] }),
+    );
+    expect((await store.loadAll()).map((a) => ('activityId' in a ? a.activityId : ''))).toEqual([
+      'b',
+    ]);
   });
 });
 
 describe('backup validation of nested fields', () => {
-  const file = (values: Record<string, unknown>) => JSON.stringify({ format: 'au-investor-toolkit-backup', version: 1, values });
-  const goodSettings = { taxpayers: [{ id: 'me', name: 'Me', entity: 'individual' }], accounts: [{ accountId: 'a', taxpayerId: 'me', ownershipPct: 100 }], carriedLosses: [] };
+  const file = (values: Record<string, unknown>) =>
+    JSON.stringify({ format: 'au-investor-toolkit-backup', version: 1, values });
+  const goodSettings = {
+    taxpayers: [{ id: 'me', name: 'Me', entity: 'individual' }],
+    accounts: [{ accountId: 'a', taxpayerId: 'me', ownershipPct: 100 }],
+    carriedLosses: [],
+  };
 
   it('rejects settings lists holding something other than records', () => {
-    expect(() => parseBackup(file({ [KEYS.settings]: { ...goodSettings, accounts: [null] } }))).toThrow(/damaged/);
-    expect(() => parseBackup(file({ [KEYS.settings]: { ...goodSettings, taxpayers: [{ name: 'No id' }] } }))).toThrow(/damaged/);
+    expect(() =>
+      parseBackup(file({ [KEYS.settings]: { ...goodSettings, accounts: [null] } })),
+    ).toThrow(/damaged/);
+    expect(() =>
+      parseBackup(file({ [KEYS.settings]: { ...goodSettings, taxpayers: [{ name: 'No id' }] } })),
+    ).toThrow(/damaged/);
   });
 
   it('accepts default matching methods, and rejects an unknown method or a bad date', () => {
     const ok = { taxpayerId: 'me', method: 'lifo', from: '2026-12-01' };
-    expect(() => parseBackup(file({ [KEYS.settings]: { ...goodSettings, matchingDefaults: [ok] } }))).not.toThrow();
-    expect(() => parseBackup(file({ [KEYS.settings]: { ...goodSettings, matchingDefaults: [{ ...ok, method: 'average' }] } }))).toThrow(/damaged/);
-    expect(() => parseBackup(file({ [KEYS.settings]: { ...goodSettings, matchingDefaults: [{ ...ok, from: 'today' }] } }))).toThrow(/damaged/);
+    expect(() =>
+      parseBackup(file({ [KEYS.settings]: { ...goodSettings, matchingDefaults: [ok] } })),
+    ).not.toThrow();
+    expect(() =>
+      parseBackup(
+        file({
+          [KEYS.settings]: { ...goodSettings, matchingDefaults: [{ ...ok, method: 'average' }] },
+        }),
+      ),
+    ).toThrow(/damaged/);
+    expect(() =>
+      parseBackup(
+        file({
+          [KEYS.settings]: { ...goodSettings, matchingDefaults: [{ ...ok, from: 'today' }] },
+        }),
+      ),
+    ).toThrow(/damaged/);
   });
 
   it('accepts methods kept for a moved account, and rejects a range without an end date', () => {
     const kept = { accountId: 'a', method: 'lifo', from: '0001-01-01', until: '2026-12-02' };
-    expect(() => parseBackup(file({ [KEYS.settings]: { ...goodSettings, accountMatching: [kept] } }))).not.toThrow();
-    expect(() => parseBackup(file({ [KEYS.settings]: { ...goodSettings, accountMatching: [{ ...kept, until: undefined }] } }))).toThrow(/damaged/);
+    expect(() =>
+      parseBackup(file({ [KEYS.settings]: { ...goodSettings, accountMatching: [kept] } })),
+    ).not.toThrow();
+    expect(() =>
+      parseBackup(
+        file({
+          [KEYS.settings]: { ...goodSettings, accountMatching: [{ ...kept, until: undefined }] },
+        }),
+      ),
+    ).toThrow(/damaged/);
   });
 
   it('a sale’s parcel choice needs its parcels list, and a known method if it has one', () => {
-    const sel = { kind: 'parcel_selection', activityId: 's1', fingerprint: 'fp', status: 'confirmed', updatedAt: '' };
-    expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'parcel_selection:s1': { ...sel, method: 'minimise_cgt', picks: [] } } }))).not.toThrow();
-    expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'parcel_selection:s1': { ...sel, picks: [{ parcelId: 'p1', units: 5 }] } } }))).not.toThrow();
-    expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'parcel_selection:s1': sel } }))).toThrow(/damaged record/);
-    expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'parcel_selection:s1': { ...sel, method: 'average', picks: [] } } }))).toThrow(/damaged record/);
+    const sel = {
+      kind: 'parcel_selection',
+      activityId: 's1',
+      fingerprint: 'fp',
+      status: 'confirmed',
+      updatedAt: '',
+    };
+    expect(() =>
+      parseBackup(
+        file({
+          [KEYS.shard(2026)]: {
+            'parcel_selection:s1': { ...sel, method: 'minimise_cgt', picks: [] },
+          },
+        }),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      parseBackup(
+        file({
+          [KEYS.shard(2026)]: {
+            'parcel_selection:s1': { ...sel, picks: [{ parcelId: 'p1', units: 5 }] },
+          },
+        }),
+      ),
+    ).not.toThrow();
+    expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'parcel_selection:s1': sel } }))).toThrow(
+      /damaged record/,
+    );
+    expect(() =>
+      parseBackup(
+        file({
+          [KEYS.shard(2026)]: { 'parcel_selection:s1': { ...sel, method: 'average', picks: [] } },
+        }),
+      ),
+    ).toThrow(/damaged record/);
   });
 
   it('rejects saved details missing the fields they are read by', () => {
-    expect(() => parseBackup(file({ [KEYS.shard(2026)]: { 'dividend:x': { kind: 'dividend' } } }))).toThrow(/damaged record/);
-    expect(() => parseBackup(file({ [KEYS.assetDefaults]: { CBA: { assetId: 'CBA' } } }))).toThrow(/damaged record/);
+    expect(() =>
+      parseBackup(file({ [KEYS.shard(2026)]: { 'dividend:x': { kind: 'dividend' } } })),
+    ).toThrow(/damaged record/);
+    expect(() => parseBackup(file({ [KEYS.assetDefaults]: { CBA: { assetId: 'CBA' } } }))).toThrow(
+      /damaged record/,
+    );
   });
 
   it('accepts a backup the add-on exported', async () => {
@@ -132,7 +220,15 @@ describe('backup validation of nested fields', () => {
     await store.saveAssetDefaults({ assetId: 'CBA', structure: 'ordinary_share' });
     await store.save(divAnn('a'), 2026);
     await store.save(
-      { kind: 'transition_snapshot', assetId: 'CBA', valuePerUnitAud: 150, valuationSource: 'quote', priceDate: '2027-06-30', status: 'confirmed', updatedAt: '2027-07-01T00:00:00Z' },
+      {
+        kind: 'transition_snapshot',
+        assetId: 'CBA',
+        valuePerUnitAud: 150,
+        valuationSource: 'quote',
+        priceDate: '2027-06-30',
+        status: 'confirmed',
+        updatedAt: '2027-07-01T00:00:00Z',
+      },
       2027,
     );
     const exported = await store.exportBackup();
@@ -140,14 +236,24 @@ describe('backup validation of nested fields', () => {
   });
 
   it('rejects a 30 June 2027 value missing its price', () => {
-    expect(() => parseBackup(file({ [KEYS.shard(2027)]: { 'transition_snapshot:CBA': { kind: 'transition_snapshot', assetId: 'CBA' } } }))).toThrow(/damaged record/);
+    expect(() =>
+      parseBackup(
+        file({
+          [KEYS.shard(2027)]: {
+            'transition_snapshot:CBA': { kind: 'transition_snapshot', assetId: 'CBA' },
+          },
+        }),
+      ),
+    ).toThrow(/damaged record/);
   });
 
   it('a refused backup leaves saved data unchanged', async () => {
     const store = new AnnotationStore(new MemoryStore());
     await store.save(divAnn('keep'), 2026);
     await store.saveAssetDefaults({ assetId: 'CBA', structure: 'ordinary_share' });
-    await expect(store.importBackup(file({ [KEYS.settings]: { ...goodSettings, accounts: [null] } }))).rejects.toThrow();
+    await expect(
+      store.importBackup(file({ [KEYS.settings]: { ...goodSettings, accounts: [null] } })),
+    ).rejects.toThrow();
     expect((await store.loadAll()).length).toBe(1);
     expect((await store.loadAssetDefaults()).length).toBe(1);
   });

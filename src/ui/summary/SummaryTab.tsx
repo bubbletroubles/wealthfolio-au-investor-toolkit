@@ -1,13 +1,37 @@
 // Summary: the myTax labels for the year (design spec, "UI and screens").
-import { Badge, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
+import {
+  Badge,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@wealthfolio/ui';
 import { fyLabel, type Settings, type TaxYearResult } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { RelatedPaymentsQuestion } from '../shared/RelatedPaymentsQuestion';
 import { Money, StatusChip } from '../shared/bits';
 
-export function Summary({ year, adapter, settings, onSaved }: { year: TaxYearResult; adapter: DataAdapter; settings: Settings; onSaved: () => void }) {
+export function Summary({
+  year,
+  adapter,
+  settings,
+  onSaved,
+}: {
+  year: TaxYearResult;
+  adapter: DataAdapter;
+  settings: Settings;
+  onSaved: () => void;
+}) {
   // The year's related payments answer is asked wherever it has franking credits (s 207-145).
-  const hasCredits = year.labels.some((l) => ['11U', '13Q', '20F'].includes(l.label) && l.amountAud !== 0) || year.income.some((i) => i.frankingCreditAud > 0);
+  const hasCredits =
+    year.labels.some((l) => ['11U', '13Q', '20F'].includes(l.label) && l.amountAud !== 0) ||
+    year.income.some((i) => i.frankingCreditAud > 0);
   return (
     <Card>
       <CardHeader>
@@ -45,11 +69,18 @@ export function Summary({ year, adapter, settings, onSaved }: { year: TaxYearRes
         </Table>
         {hasCredits && (
           <div className="mt-4 rounded-md border p-3">
-            <RelatedPaymentsQuestion adapter={adapter} settings={settings} taxpayerId={year.taxpayer.id} fy={year.fy} onSaved={onSaved} />
+            <RelatedPaymentsQuestion
+              adapter={adapter}
+              settings={settings}
+              taxpayerId={year.taxpayer.id}
+              fy={year.fy}
+              onSaved={onSaved}
+            />
           </div>
         )}
         <p className="text-muted-foreground mt-3 text-xs">
-          Items 13 and 20, and trust capital gains in 18H and 18A, come from the annual tax statements entered in Tax statements.
+          Items 13 and 20, and trust capital gains in 18H and 18A, come from the annual tax
+          statements entered in Tax statements.
         </p>
       </CardContent>
     </Card>

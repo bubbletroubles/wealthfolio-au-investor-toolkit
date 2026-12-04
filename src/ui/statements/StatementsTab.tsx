@@ -1,5 +1,18 @@
 import type { Account } from '@wealthfolio/addon-sdk';
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@wealthfolio/ui';
 import { fyLabel, type ComputeResult, type StatementResult } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { AmitDraftButton } from '../shared/AmitDraftButton';
@@ -34,12 +47,28 @@ function CostBaseCell({
   onRefresh: () => void;
 }) {
   const { amit } = st.statement;
-  if (!amit.excess && !amit.shortfall) return <span className="text-muted-foreground text-sm">None</span>;
-  if (amit.excess && amit.shortfall) return <span className="text-destructive text-sm">Correct the figures: excess or shortfall, not both</span>;
+  if (!amit.excess && !amit.shortfall)
+    return <span className="text-muted-foreground text-sm">None</span>;
+  if (amit.excess && amit.shortfall)
+    return (
+      <span className="text-destructive text-sm">
+        Correct the figures: excess or shortfall, not both
+      </span>
+    );
   if (st.amitDrafts.length > 0) {
-    return <AmitDraftButton adapter={adapter} statement={st} accountName={accountName} symbol={symbol} onDone={onRefresh} posted={posted} />;
+    return (
+      <AmitDraftButton
+        adapter={adapter}
+        statement={st}
+        accountName={accountName}
+        symbol={symbol}
+        onDone={onRefresh}
+        posted={posted}
+      />
+    );
   }
-  const inWealthfolio = (!amit.excess || st.amitPosted.excess) && (!amit.shortfall || st.amitPosted.shortfall);
+  const inWealthfolio =
+    (!amit.excess || st.amitPosted.excess) && (!amit.shortfall || st.amitPosted.shortfall);
   return inWealthfolio ? (
     <span className="text-sm">In Wealthfolio</span>
   ) : (
@@ -72,7 +101,10 @@ export function StatementsTab({
   include: (accountId: string, assetId: string) => boolean;
   onOpen: (target: StatementTarget) => void;
 }) {
-  const groups = new Map<string, { accountId: string; assetId: string; symbol: string; rows: Map<number, Row> }>();
+  const groups = new Map<
+    string,
+    { accountId: string; assetId: string; symbol: string; rows: Map<number, Row> }
+  >();
   const group = (accountId: string, assetId: string, symbol: string) => {
     const k = `${accountId}|${assetId}`;
     let g = groups.get(k);
@@ -86,7 +118,12 @@ export function StatementsTab({
   };
   for (const y of result.years) {
     for (const i of y.income) {
-      if ((i.structure !== 'etf_amit' && i.structure !== 'managed_fund') || !i.assetId || !include(i.accountId, i.assetId)) continue;
+      if (
+        (i.structure !== 'etf_amit' && i.structure !== 'managed_fund') ||
+        !i.assetId ||
+        !include(i.accountId, i.assetId)
+      )
+        continue;
       const r = row(group(i.accountId, i.assetId, i.symbol ?? i.assetId), i.fy);
       r.payments += 1;
       r.cash += i.cashAud;
@@ -100,12 +137,15 @@ export function StatementsTab({
   }
 
   const visibleRows = (g: { rows: Map<number, Row> }) =>
-    [...g.rows.values()].filter((r) => allYears || fy == null || r.fy === fy).sort((a, b) => b.fy - a.fy);
+    [...g.rows.values()]
+      .filter((r) => allYears || fy == null || r.fy === fy)
+      .sort((a, b) => b.fy - a.fy);
 
   if (groups.size === 0) {
     return (
       <p className="text-muted-foreground p-6 text-sm">
-        No ETF or trust holdings yet. Set a holding’s type to “ETF or AMIT trust” in Settings and its years appear here.
+        No ETF or trust holdings yet. Set a holding’s type to “ETF or AMIT trust” in Settings and
+        its years appear here.
       </p>
     );
   }
@@ -114,8 +154,9 @@ export function StatementsTab({
   return (
     <div className="space-y-4">
       <p className="text-muted-foreground text-sm">
-        ETFs and managed funds send an annual tax statement (AMMA) each year, usually in July or August. Enter it here: trust
-        income, capital gains and offsets come from it, not from the payments.
+        ETFs and managed funds send an annual tax statement (AMMA) each year, usually in July or
+        August. Enter it here: trust income, capital gains and offsets come from it, not from the
+        payments.
       </p>
       {[...groups.values()].every((g) => visibleRows(g).length === 0) && (
         <p className="text-muted-foreground p-6 text-sm">No ETF or trust payments in this year.</p>
@@ -143,40 +184,46 @@ export function StatementsTab({
                 </TableHeader>
                 <TableBody>
                   {visibleRows(g).map((r) => (
-                      <TableRow key={r.fy}>
-                        <TableCell>{fyLabel(r.fy)}</TableCell>
-                        <TableCell className="text-right">{r.payments}</TableCell>
-                        <TableCell className="text-right">
-                          <Money value={r.cash} />
-                        </TableCell>
-                        <TableCell>
-                          {r.statement ? <StatusChip status={r.statement.status} /> : <span className="text-muted-foreground text-sm">Not entered</span>}
-                        </TableCell>
-                        <TableCell>
-                          {r.statement ? (
-                            <CostBaseCell
-                              st={r.statement}
-                              adapter={adapter}
-                              accountName={accountName(g.accountId)}
-                              symbol={g.symbol}
-                              onRefresh={onRefresh}
-                              posted={postDirectly}
-                            />
-                          ) : (
-                            <span className="text-muted-foreground text-sm">—</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            variant={r.statement ? 'ghost' : 'outline'}
-                            size="sm"
-                            onClick={() => onOpen({ accountId: g.accountId, assetId: g.assetId, fy: r.fy })}
-                          >
-                            {r.statement ? 'Open' : 'Enter statement'}
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    <TableRow key={r.fy}>
+                      <TableCell>{fyLabel(r.fy)}</TableCell>
+                      <TableCell className="text-right">{r.payments}</TableCell>
+                      <TableCell className="text-right">
+                        <Money value={r.cash} />
+                      </TableCell>
+                      <TableCell>
+                        {r.statement ? (
+                          <StatusChip status={r.statement.status} />
+                        ) : (
+                          <span className="text-muted-foreground text-sm">Not entered</span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {r.statement ? (
+                          <CostBaseCell
+                            st={r.statement}
+                            adapter={adapter}
+                            accountName={accountName(g.accountId)}
+                            symbol={g.symbol}
+                            onRefresh={onRefresh}
+                            posted={postDirectly}
+                          />
+                        ) : (
+                          <span className="text-muted-foreground text-sm">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          variant={r.statement ? 'ghost' : 'outline'}
+                          size="sm"
+                          onClick={() =>
+                            onOpen({ accountId: g.accountId, assetId: g.assetId, fy: r.fy })
+                          }
+                        >
+                          {r.statement ? 'Open' : 'Enter statement'}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
                 </TableBody>
               </Table>
             </CardContent>

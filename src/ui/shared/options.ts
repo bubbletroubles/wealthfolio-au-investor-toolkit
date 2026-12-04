@@ -32,8 +32,10 @@ export const ISSUER_OPTIONS = [
  * How an issuer prints discounted capital gains, where known. Vanguard prints the
  * gain after the discount plus an "AMIT CGT gross up amount" line.
  */
-export const nameOf = (options: readonly { value: string; label: string }[], value: string | undefined) =>
-  options.find((o) => o.value === value)?.label;
+export const nameOf = (
+  options: readonly { value: string; label: string }[],
+  value: string | undefined,
+) => options.find((o) => o.value === value)?.label;
 
 export const PAYMENT_SOURCE_OPTIONS = [
   { value: 'payment_advice', label: 'Payment advice (dividend statement)' },
@@ -58,7 +60,10 @@ export const TAX_TAKEN_OPTIONS = [
 
 /** Part A of an AMMA, in statement order, with the statement's own wording. */
 export const PART_A = [
-  { label: '13U', text: 'Share of net income from trusts, less net capital gains, foreign income and franked distributions' },
+  {
+    label: '13U',
+    text: 'Share of net income from trusts, less net capital gains, foreign income and franked distributions',
+  },
   { label: '13C', text: 'Franked distributions from trusts' },
   { label: '13Q', text: 'Share of franking credits from franked dividends' },
   { label: '13R', text: 'Share of credit for TFN amounts withheld' },
@@ -68,5 +73,8 @@ export const PART_A = [
   { label: '20E', text: 'Assessable foreign source income' },
   { label: '20M', text: 'Other net foreign source income' },
   { label: '20O', text: 'Foreign income tax offset' },
-  { label: '20F', text: 'Australian franking credits from a New Zealand franking company (if shown)' },
+  {
+    label: '20F',
+    text: 'Australian franking credits from a New Zealand franking company (if shown)',
+  },
 ] as const;

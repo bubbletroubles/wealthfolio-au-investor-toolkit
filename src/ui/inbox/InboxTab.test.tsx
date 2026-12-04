@@ -12,7 +12,10 @@ import { App } from '../App';
 import { renderApp, renderWith } from '../shared/test-utils';
 
 describe('input checks and saved details', () => {
-  async function mountWith(setup: (store: AnnotationStore) => Promise<void>, activities: PortfolioData['activities']) {
+  async function mountWith(
+    setup: (store: AnnotationStore) => Promise<void>,
+    activities: PortfolioData['activities'],
+  ) {
     const store = new AnnotationStore(new MemoryStore());
     await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
     await setup(store);
@@ -31,7 +34,9 @@ describe('input checks and saved details', () => {
       log: () => undefined,
     } as unknown as DataAdapter;
     render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
         <App adapter={adapter} />
       </QueryClientProvider>,
     );
@@ -47,8 +52,17 @@ describe('input checks and saved details', () => {
   });
 
   it('the dividend editor refuses negative amounts', async () => {
-    const div = activity({ type: 'DIVIDEND', date: '2025-10-15', assetId: 'CO', symbol: 'CO', amount: 100 });
-    await mountWith(async (s) => s.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' }), [div]);
+    const div = activity({
+      type: 'DIVIDEND',
+      date: '2025-10-15',
+      assetId: 'CO',
+      symbol: 'CO',
+      amount: 100,
+    });
+    await mountWith(
+      async (s) => s.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' }),
+      [div],
+    );
     fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     fireEvent.change(await screen.findByLabelText('Franked amount'), { target: { value: '-100' } });
@@ -56,11 +70,23 @@ describe('input checks and saved details', () => {
   });
 
   it('re-saving dividend details keeps a TFN amount entered earlier', async () => {
-    const div = activity({ type: 'DIVIDEND', date: '2025-10-15', assetId: 'CO', symbol: 'CO', amount: 100 });
-    const store = await mountWith(async (s) => {
-      await s.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' });
-      await s.save({ ...divAnn(div.id), fingerprint: 'x', frankedAud: 100, tfnWithheldAud: 47 }, 2026);
-    }, [div]);
+    const div = activity({
+      type: 'DIVIDEND',
+      date: '2025-10-15',
+      assetId: 'CO',
+      symbol: 'CO',
+      amount: 100,
+    });
+    const store = await mountWith(
+      async (s) => {
+        await s.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' });
+        await s.save(
+          { ...divAnn(div.id), fingerprint: 'x', frankedAud: 100, tfnWithheldAud: 47 },
+          2026,
+        );
+      },
+      [div],
+    );
     fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
@@ -72,7 +98,13 @@ describe('input checks and saved details', () => {
   });
 
   it('a statement with both an excess and a shortfall says to correct the figures, not to approve a draft', async () => {
-    const pay = activity({ type: 'DIVIDEND', date: '2025-10-15', assetId: 'ETF', symbol: 'ETF', amount: 12 });
+    const pay = activity({
+      type: 'DIVIDEND',
+      date: '2025-10-15',
+      assetId: 'ETF',
+      symbol: 'ETF',
+      amount: 12,
+    });
     await mountWith(
       async (s) => {
         await s.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
@@ -103,16 +135,32 @@ describe('input checks and saved details', () => {
 
 describe('Opening parcels (design spec, "Onboarding existing holdings")', () => {
   it('a transfer in with no history is fixed from Needs data, and the parcel is saved against it', async () => {
-    const transfer = activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' });
+    const transfer = activity({
+      type: 'TRANSFER_IN',
+      date: '2025-08-01',
+      quantity: 100,
+      id: 'tin',
+    });
     const { store } = await renderWith([transfer]);
     fireEvent.click(await screen.findByRole('tab', { name: /Needs data/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Add parcels' }));
-    fireEvent.change(await screen.findByLabelText('Bought on'), { target: { value: '2020-05-04' } });
+    fireEvent.change(await screen.findByLabelText('Bought on'), {
+      target: { value: '2020-05-04' },
+    });
     fireEvent.change(screen.getByLabelText('Cost base (AUD)'), { target: { value: '1234.5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(async () => {
       const all = await store.loadAll();
-      expect(all).toContainEqual(expect.objectContaining({ kind: 'opening_parcel', activityId: 'tin', acquired: '2020-05-04', units: 100, costBaseAud: 1234.5, status: 'confirmed' }));
+      expect(all).toContainEqual(
+        expect.objectContaining({
+          kind: 'opening_parcel',
+          activityId: 'tin',
+          acquired: '2020-05-04',
+          units: 100,
+          costBaseAud: 1234.5,
+          status: 'confirmed',
+        }),
+      );
     });
   });
 
@@ -120,7 +168,9 @@ describe('Opening parcels (design spec, "Onboarding existing holdings")', () => 
     await renderWith([activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100 })]);
     fireEvent.click(await screen.findByRole('tab', { name: /Needs data/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Add parcels' }));
-    fireEvent.change(await screen.findByLabelText('Bought on'), { target: { value: '2025-09-01' } });
+    fireEvent.change(await screen.findByLabelText('Bought on'), {
+      target: { value: '2025-09-01' },
+    });
     fireEvent.change(screen.getByLabelText('Cost base (AUD)'), { target: { value: '100' } });
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
   });
@@ -131,21 +181,37 @@ describe('the related payments question is asked where the franking credits are 
     const d = activity({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' });
     await renderWith([d], async (store) => {
       await store.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' });
-      await store.save(divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 }), 2026);
+      await store.save(
+        divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 }),
+        2026,
+      );
     });
     fireEvent.click(await screen.findByRole('tab', { name: /Needs data/ }));
-    expect(await screen.findByText('Years with no answer on related payments (franking credits)')).toBeTruthy();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'No related payments were made in FY 2025/26' }));
-    await waitFor(() => expect(screen.queryByText('Years with no answer on related payments (franking credits)')).toBeNull());
+    expect(
+      await screen.findByText('Years with no answer on related payments (franking credits)'),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'No related payments were made in FY 2025/26' }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Years with no answer on related payments (franking credits)'),
+      ).toBeNull(),
+    );
   });
 
   it('the Summary asks it for a year with franking credits, and Settings no longer does', async () => {
     const d = activity({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' });
     await renderWith([d], async (store) => {
       await store.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' });
-      await store.save(divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 }), 2026);
+      await store.save(
+        divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 }),
+        2026,
+      );
     });
-    expect(await screen.findByRole('checkbox', { name: 'No related payments were made in FY 2025/26' })).toBeTruthy();
+    expect(
+      await screen.findByRole('checkbox', { name: 'No related payments were made in FY 2025/26' }),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     await screen.findByText('Taxpayers');
     expect(screen.queryByText('Related payments')).toBeNull();

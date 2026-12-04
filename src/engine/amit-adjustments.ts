@@ -52,7 +52,9 @@ export function amitDraftsNeeded(
       comment:
         'AMIT cost base net amount - ' +
         (side === 'excess' ? 'excess (reduce cost base)' : 'shortfall (increase cost base)') +
-        ', from the ' + fyText + ' annual tax statement. Created by Australian Investor Toolkit.',
+        ', from the ' +
+        fyText +
+        ' annual tax statement. Created by Australian Investor Toolkit.',
     });
   };
   add('excess', s.amit.excess);
@@ -79,7 +81,9 @@ export function amitPosted(
   let latestDate: string | undefined;
   const ids: string[] = [];
   const [y, m, d] = range.end.split('-').map(Number) as [number, number, number];
-  const lastDate = new Date(Date.UTC(y, m - 1 + AMIT_MATCH_MONTHS_AFTER, d)).toISOString().slice(0, 10);
+  const lastDate = new Date(Date.UTC(y, m - 1 + AMIT_MATCH_MONTHS_AFTER, d))
+    .toISOString()
+    .slice(0, 10);
   const found = (subtype: string, amount: number | undefined) => {
     if (!amount) return true;
     const hit = activities.find(

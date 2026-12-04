@@ -1,5 +1,18 @@
 // Settings: per-holding defaults.
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@wealthfolio/ui';
 import { useMemo, useState } from 'react';
 import type { AssetDefaults, AssetStructure } from '../../engine';
 import { StatusChip } from '../shared/bits';
@@ -36,8 +49,9 @@ export function HoldingsCard({ adapter, activities, assetDefaults, onSaved }: Pr
       <CardHeader>
         <CardTitle className="text-base">Holdings</CardTitle>
         <CardDescription>
-          Defaults for every payment from a holding. Details entered on a single dividend override them. Payments that use a
-          default franking % are <StatusChip status="estimated" /> until you enter the payment advice.
+          Defaults for every payment from a holding. Details entered on a single dividend override
+          them. Payments that use a default franking % are <StatusChip status="estimated" /> until
+          you enter the payment advice.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -69,7 +83,9 @@ export function HoldingsCard({ adapter, activities, assetDefaults, onSaved }: Pr
                       <NativeSelect
                         aria-label={`${info.symbol} type`}
                         value={d?.structure ?? ''}
-                        onChange={(v) => (v ? saveDefaults(assetId, { structure: v as AssetStructure }) : undefined)}
+                        onChange={(v) =>
+                          v ? saveDefaults(assetId, { structure: v as AssetStructure }) : undefined
+                        }
                         options={STRUCTURE_OPTIONS}
                         placeholder="Not set"
                       />
@@ -109,7 +125,9 @@ export function HoldingsCard({ adapter, activities, assetDefaults, onSaved }: Pr
                           onSave={(pct) => saveDefaults(assetId, { frankingPct: pct })}
                         />
                       ) : (
-                        <span className="text-muted-foreground text-xs">{trust ? 'From the annual statement' : '—'}</span>
+                        <span className="text-muted-foreground text-xs">
+                          {trust ? 'From the annual statement' : '—'}
+                        </span>
                       )}
                     </TableCell>
                   </TableRow>
@@ -124,12 +142,30 @@ export function HoldingsCard({ adapter, activities, assetDefaults, onSaved }: Pr
   );
 }
 
-export function FrankingInput({ label, value, onSave }: { label: string; value: number | undefined; onSave: (pct: number | undefined) => void }) {
+export function FrankingInput({
+  label,
+  value,
+  onSave,
+}: {
+  label: string;
+  value: number | undefined;
+  onSave: (pct: number | undefined) => void;
+}) {
   const [text, setText] = useState(value == null ? '' : String(Math.round(value * 10000) / 100));
   const commit = () => {
     const n = parseAmount(text);
     const pct = n == null ? undefined : Math.min(100, Math.max(0, n)) / 100;
     if (pct !== value) onSave(pct);
   };
-  return <Input aria-label={label} inputMode="decimal" autoComplete="off" placeholder="—" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} />;
+  return (
+    <Input
+      aria-label={label}
+      inputMode="decimal"
+      autoComplete="off"
+      placeholder="—"
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+    />
+  );
 }

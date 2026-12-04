@@ -68,7 +68,9 @@ describe('computeTax', () => {
       activities: [d],
       annotations: [divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 })],
       assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
-      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+      settings: settings({
+        relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }],
+      }),
     });
     expect(label(r, 2026, '11U')).toMatchObject({ amountAud: 300, status: 'confirmed' });
     expect(label(r, 2026, '11T').amountAud).toBe(700);
@@ -91,7 +93,9 @@ describe('computeTax', () => {
       activities: [d],
       annotations: [divAnn('d1', { frankedAud: 14000, unfrankedAud: 0, frankingCreditAud: 6000 })],
       assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
-      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+      settings: settings({
+        relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }],
+      }),
     });
     expect(label(r, 2026, '11U').status).toBe('needs_review');
   });
@@ -101,7 +105,9 @@ describe('computeTax', () => {
     const r = computeTax({
       activities: [d],
       annotations: [],
-      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share', frankingPct: 0, taxFieldMeans: 'tfn' }],
+      assetDefaults: [
+        { assetId: 'VAS', structure: 'ordinary_share', frankingPct: 0, taxFieldMeans: 'tfn' },
+      ],
       settings: settings(),
     });
     expect(label(r, 2026, '11V').amountAud).toBe(47);
@@ -122,7 +128,11 @@ describe('computeTax', () => {
   });
 
   it('works without settings, using one default individual taxpayer', () => {
-    const r = computeTax({ activities: [buy('2023-01-10', 1, 10), sell('2024-03-01', 1, 20)], annotations: [], assetDefaults: [] });
+    const r = computeTax({
+      activities: [buy('2023-01-10', 1, 10), sell('2024-03-01', 1, 20)],
+      annotations: [],
+      assetDefaults: [],
+    });
     expect(r.years[0]!.taxpayer.entity).toBe('individual');
     expect(label(r, 2024, '18A').amountAud).toBe(5);
   });
@@ -136,7 +146,9 @@ describe('trust franking credits (13Q) follow the franking eligibility rules', (
       activities: [pay],
       annotations: [big],
       assetDefaults: [etf],
-      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+      settings: settings({
+        relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }],
+      }),
     });
     expect(label(r, 2026, '13Q').status).toBe('needs_review');
   });
@@ -146,18 +158,37 @@ describe('trust franking credits (13Q) follow the franking eligibility rules', (
       activities: [pay],
       annotations: [small],
       assetDefaults: [etf],
-      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+      settings: settings({
+        relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }],
+      }),
     });
     expect(label(r, 2026, '13Q').status).toBe('confirmed');
   });
   it('under the threshold only on an estimated dividend franking credit, 13Q is Estimated like 11U (former ITAA 1936 s 160APHT; s 207-145)', () => {
     // $4,000 estimated + $900 13Q = $4,900: the estimate could take the total over $5,000.
-    const co = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 9333.33, id: 'co', assetId: 'CO', symbol: 'CO' });
+    const co = act({
+      type: 'DIVIDEND',
+      date: '2026-03-01',
+      amount: 9333.33,
+      id: 'co',
+      assetId: 'CO',
+      symbol: 'CO',
+    });
     const r = computeTax({
       activities: [pay, co],
-      annotations: [amma([pay], { labels: { '13C': 2100, '13Q': 900 } }), divAnn('co', { status: 'estimated', frankedAud: 9333.33, unfrankedAud: 0, frankingCreditAud: 4000 })],
+      annotations: [
+        amma([pay], { labels: { '13C': 2100, '13Q': 900 } }),
+        divAnn('co', {
+          status: 'estimated',
+          frankedAud: 9333.33,
+          unfrankedAud: 0,
+          frankingCreditAud: 4000,
+        }),
+      ],
       assetDefaults: [etf, { assetId: 'CO', structure: 'ordinary_share' }],
-      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+      settings: settings({
+        relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }],
+      }),
     });
     expect(label(r, 2026, '11U').status).toBe('estimated');
     expect(label(r, 2026, '13Q').status).toBe('estimated');
@@ -168,26 +199,56 @@ describe('NZ franking credits (20F) follow the franking eligibility rules (ITAA 
   const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 20 });
   // Synthetic: 20E 25 includes 20F 5; attribution total 25; AMIT 25 - 5 - cash 20 = 0.
   const nz = (labels: Partial<DistributionAnnotation['labels']>) =>
-    amma([pay], { labels: { '20E': 25, '20M': 25, '20F': 5, ...labels }, attributionTotal: 25, cash: { gross: 20, net: 20 }, amit: { shortfall: 0 } });
-  const declared = settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] });
+    amma([pay], {
+      labels: { '20E': 25, '20M': 25, '20F': 5, ...labels },
+      attributionTotal: 25,
+      cash: { gross: 20, net: 20 },
+      amit: { shortfall: 0 },
+    });
+  const declared = settings({
+    relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }],
+  });
 
   it('20F counts toward the $5,000 small shareholder threshold (former ITAA 1936 s 160APHT)', () => {
     // 13Q 21 alone is under the threshold; 20F 5,000 takes the total over it.
-    const over = amma([pay], { labels: { '13C': 70, '13Q': 21, '20E': 6000, '20M': 6000, '20F': 5000 }, attributionTotal: 6070 });
-    const r = computeTax({ activities: [pay], annotations: [over], assetDefaults: [etf], settings: declared });
+    const over = amma([pay], {
+      labels: { '13C': 70, '13Q': 21, '20E': 6000, '20M': 6000, '20F': 5000 },
+      attributionTotal: 6070,
+    });
+    const r = computeTax({
+      activities: [pay],
+      annotations: [over],
+      assetDefaults: [etf],
+      settings: declared,
+    });
     expect(label(r, 2026, '13Q').status).toBe('needs_review');
     expect(label(r, 2026, '20F').status).toBe('needs_review');
   });
 
   it('under the threshold, 20F is Confirmed only with related payments declared', () => {
-    const yes = computeTax({ activities: [pay], annotations: [nz({})], assetDefaults: [etf], settings: declared });
+    const yes = computeTax({
+      activities: [pay],
+      annotations: [nz({})],
+      assetDefaults: [etf],
+      settings: declared,
+    });
     expect(label(yes, 2026, '20F').status).toBe('confirmed');
-    const no = computeTax({ activities: [pay], annotations: [nz({})], assetDefaults: [etf], settings: settings() });
+    const no = computeTax({
+      activities: [pay],
+      annotations: [nz({})],
+      assetDefaults: [etf],
+      settings: settings(),
+    });
     expect(label(no, 2026, '20F').status).toBe('needs_review');
   });
 
   it('a $0 13Q is not made Needs review by 20F credits alone', () => {
-    const r = computeTax({ activities: [pay], annotations: [nz({})], assetDefaults: [etf], settings: settings() });
+    const r = computeTax({
+      activities: [pay],
+      annotations: [nz({})],
+      assetDefaults: [etf],
+      settings: settings(),
+    });
     expect(label(r, 2026, '13Q').status).toBe('confirmed');
   });
 });
@@ -222,7 +283,12 @@ describe('carried-forward losses and statements in review (s 102-15)', () => {
         sell('2026-10-10', 10, 30, { assetId: 'Y', symbol: 'Y' }), // FY2027 gain 200
       ],
       // 18H 200 with no gains entered: the gain check fails, so the statement is in review.
-      annotations: [amma([pay], { labels: { '13U': 5, '18H': 200 }, capitalGains: { discounted: 0, otherMethod: 0, discountedShownAs: 'grossed_up' } })],
+      annotations: [
+        amma([pay], {
+          labels: { '13U': 5, '18H': 200 },
+          capitalGains: { discounted: 0, otherMethod: 0, discountedShownAs: 'grossed_up' },
+        }),
+      ],
       assetDefaults: [etf],
       settings: settings(),
     });
@@ -240,7 +306,12 @@ describe('one payment, one statement', () => {
       assetDefaults: [etf],
     });
     expect(r.statements.every((st) => st.status === 'needs_review')).toBe(true);
-    expect(r.issues.some((i) => i.code === 'statement_payments_changed' && /also on another statement/.test(i.message))).toBe(true);
+    expect(
+      r.issues.some(
+        (i) =>
+          i.code === 'statement_payments_changed' && /also on another statement/.test(i.message),
+      ),
+    ).toBe(true);
   });
 });
 
@@ -259,12 +330,21 @@ describe('related payments answers per taxpayer and per payment (s 207-145)', ()
 
   it('each taxpayer with an unanswered year gets their own item', () => {
     const r = computeTax({
-      activities: [act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' }), act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd2', accountId: 'acc2' })],
-      annotations: [divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 }), divAnn('d2', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 })],
+      activities: [
+        act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' }),
+        act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd2', accountId: 'acc2' }),
+      ],
+      annotations: [
+        divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 }),
+        divAnn('d2', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 }),
+      ],
       assetDefaults: share,
       settings: twoTaxpayers,
     });
-    const items = r.issues.filter((i) => i.code === 'related_payments_undeclared').map((i) => i.taxpayerId).sort();
+    const items = r.issues
+      .filter((i) => i.code === 'related_payments_undeclared')
+      .map((i) => i.taxpayerId)
+      .sort();
     expect(items).toEqual(['me', 'spouse']);
   });
 
@@ -283,12 +363,23 @@ describe('related payments answers per taxpayer and per payment (s 207-145)', ()
   it('a payment marked "Not sure" stays Needs review with its own item, whatever the year’s answer', () => {
     const r = computeTax({
       activities: [act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' })],
-      annotations: [divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300, relatedPayment: 'unknown' })],
+      annotations: [
+        divAnn('d1', {
+          frankedAud: 700,
+          unfrankedAud: 0,
+          frankingCreditAud: 300,
+          relatedPayment: 'unknown',
+        }),
+      ],
       assetDefaults: share,
-      settings: settings({ relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }] }),
+      settings: settings({
+        relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }],
+      }),
     });
     expect(label(r, 2026, '11U').status).toBe('needs_review');
-    expect(r.issues.some((i) => i.code === 'related_payment_unsure' && i.activityId === 'd1')).toBe(true);
+    expect(r.issues.some((i) => i.code === 'related_payment_unsure' && i.activityId === 'd1')).toBe(
+      true,
+    );
     expect(r.issues.some((i) => i.code === 'related_payments_undeclared')).toBe(false);
     expect(r.years.find((y) => y.fy === 2026)!.income[0]!.creditNote).toMatch(/Not sure/);
   });

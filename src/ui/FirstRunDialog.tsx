@@ -15,7 +15,13 @@ import { DISCLAIMER_TITLE, DISCLAIMER_VERSION, DisclaimerParagraphs } from './sh
  * First-run acknowledgement (design spec, "Disclaimer placement"; CLAUDE.md, "Not
  * tax advice"). Figures stay hidden until it is accepted.
  */
-export function FirstRunDialog({ adapter, onAccepted }: { adapter: DataAdapter; onAccepted: () => void }) {
+export function FirstRunDialog({
+  adapter,
+  onAccepted,
+}: {
+  adapter: DataAdapter;
+  onAccepted: () => void;
+}) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,7 +29,10 @@ export function FirstRunDialog({ adapter, onAccepted }: { adapter: DataAdapter; 
     setSaving(true);
     setError(null);
     try {
-      await adapter.store.saveAck({ acceptedAt: new Date().toISOString(), textVersion: DISCLAIMER_VERSION });
+      await adapter.store.saveAck({
+        acceptedAt: new Date().toISOString(),
+        textVersion: DISCLAIMER_VERSION,
+      });
       onAccepted();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

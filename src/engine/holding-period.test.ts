@@ -4,7 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
 import { holdingPeriodTest, qualifyingDays } from './holding-period';
-import { act, buy, divAnn, holdingSettings as settings, holdingTest as test, sell } from './test-helpers';
+import {
+  act,
+  buy,
+  divAnn,
+  holdingSettings as settings,
+  holdingTest as test,
+  sell,
+} from './test-helpers';
 import type { DistributionAnnotation, OpeningParcel } from './types';
 
 describe('qualifying days exclude the days of acquisition and disposal (You and your shares 2026, "Holding period rule")', () => {
@@ -29,7 +36,12 @@ describe('qualifying days exclude the days of acquisition and disposal (You and 
 describe('holding period test for one dividend (ITAA 1997 s 207-145; You and your shares 2026)', () => {
   it('units held well before and after the ex-dividend date pass', () => {
     const r = test([buy('2025-01-10', 100, 10)], '2026-03-10');
-    expect(r).toMatchObject({ outcome: 'pass', unitsAtEx: 100, qualifyingUnits: 100, pending: false });
+    expect(r).toMatchObject({
+      outcome: 'pass',
+      unitsAtEx: 100,
+      qualifyingUnits: 100,
+      pending: false,
+    });
   });
 
   it('bought just before the ex-date and sold soon after fails', () => {
@@ -45,12 +57,18 @@ describe('holding period test for one dividend (ITAA 1997 s 207-145; You and you
   it('a later sale takes the most recently acquired units first, last in first out (You and your shares 2026, Example 7)', () => {
     // 100 old units and 100 bought days before the ex-date; 100 sold soon after.
     // LIFO: the sale takes the new units, so the old ones still qualify: half the units pass.
-    const r = test([buy('2025-01-10', 100, 10), buy('2026-03-05', 100, 10), sell('2026-03-20', 100, 10)], '2026-03-10');
+    const r = test(
+      [buy('2025-01-10', 100, 10), buy('2026-03-05', 100, 10), sell('2026-03-20', 100, 10)],
+      '2026-03-10',
+    );
     expect(r).toMatchObject({ outcome: 'partial', unitsAtEx: 200, qualifyingUnits: 100 });
   });
 
   it('units bought after the ex-date are sold before the units that carry the dividend (LIFO)', () => {
-    const r = test([buy('2026-03-05', 100, 10), buy('2026-03-12', 100, 10), sell('2026-03-20', 100, 10)], '2026-03-10');
+    const r = test(
+      [buy('2026-03-05', 100, 10), buy('2026-03-12', 100, 10), sell('2026-03-20', 100, 10)],
+      '2026-03-10',
+    );
     expect(r).toMatchObject({ outcome: 'pass', unitsAtEx: 100, qualifyingUnits: 100 });
   });
 
@@ -60,7 +78,14 @@ describe('holding period test for one dividend (ITAA 1997 s 207-145; You and you
   });
 
   it('a split scales the units but keeps the count of units at the ex-date', () => {
-    const r = test([buy('2026-03-05', 100, 10), act({ type: 'SPLIT', date: '2026-03-15', amount: 2 }), sell('2026-03-20', 100, 5)], '2026-03-10');
+    const r = test(
+      [
+        buy('2026-03-05', 100, 10),
+        act({ type: 'SPLIT', date: '2026-03-15', amount: 2 }),
+        sell('2026-03-20', 100, 5),
+      ],
+      '2026-03-10',
+    );
     // 200 units after the split; 100 sold (LIFO, all from the one parcel): half the original 100 fail.
     expect(r).toMatchObject({ outcome: 'partial', unitsAtEx: 100, qualifyingUnits: 50 });
   });
@@ -88,18 +113,32 @@ describe('ATO worked examples (You and your shares 2026, "Holding period rule")'
     const d = act({ type: 'DIVIDEND', date: '2026-04-08', amount: 13066, id: 'd1' });
     const r = computeTax({
       activities: [buy('2026-03-01', 1000, 10), d, sell('2026-04-10', 1000, 10)],
-      annotations: [divAnn('d1', { frankedAud: 13066, unfrankedAud: 0, frankingCreditAud: 5600, exDate: '2026-03-20' })],
+      annotations: [
+        divAnn('d1', {
+          frankedAud: 13066,
+          unfrankedAud: 0,
+          frankingCreditAud: 5600,
+          exDate: '2026-03-20',
+        }),
+      ],
       assetDefaults: share,
       settings: settings(),
       asOf: '2026-11-30',
     });
     expect(year(r).labels.find((l) => l.label === '11T')!.amountAud).toBe(13066);
-    expect(year(r).labels.find((l) => l.label === '11U')).toMatchObject({ amountAud: 0, status: 'confirmed' });
+    expect(year(r).labels.find((l) => l.label === '11U')).toMatchObject({
+      amountAud: 0,
+      status: 'confirmed',
+    });
   });
 
   it('Example 7, Jessica: 10,000 held 12 months, 4,000 bought 10 days before ex and sold 20 days after; no credit on the 4,000', () => {
     const r = holdingPeriodTest({
-      activities: [buy('2025-03-01', 10000, 1), buy('2026-02-28', 4000, 1), sell('2026-03-30', 4000, 1)],
+      activities: [
+        buy('2025-03-01', 10000, 1),
+        buy('2026-02-28', 4000, 1),
+        sell('2026-03-30', 4000, 1),
+      ],
       accountId: 'acc1',
       assetId: 'VAS',
       exDate: '2026-03-10',
@@ -114,7 +153,8 @@ describe('franking credit after the holding period rule (s 207-145; design spec,
     divAnn('d1', { frankedAud: 14000, unfrankedAud: 0, frankingCreditAud: 6000, ...extra });
   const dividend = act({ type: 'DIVIDEND', date: '2026-03-25', amount: 14000, id: 'd1' });
   const share = [{ assetId: 'VAS', structure: 'ordinary_share' as const }];
-  const label11U = (r: ReturnType<typeof computeTax>) => r.years.find((y) => y.fy === 2026)!.labels.find((l) => l.label === '11U')!;
+  const label11U = (r: ReturnType<typeof computeTax>) =>
+    r.years.find((y) => y.fy === 2026)!.labels.find((l) => l.label === '11U')!;
 
   it('above $5,000, a credit on units held 45 days is allowed and Confirmed', () => {
     const r = computeTax({
@@ -158,7 +198,15 @@ describe('franking credit after the holding period rule (s 207-145; design spec,
     const r = computeTax({
       // Bought 5 days before ex, sold a month after: 26 + 9 = 35 days in the secondary period.
       activities: [buy('2026-03-05', 100, 10), sell('2026-04-10', 100, 10), small],
-      annotations: [divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300, exDate: '2026-03-10', relatedPayment: 'made' })],
+      annotations: [
+        divAnn('d1', {
+          frankedAud: 700,
+          unfrankedAud: 0,
+          frankingCreditAud: 300,
+          exDate: '2026-03-10',
+          relatedPayment: 'made',
+        }),
+      ],
       assetDefaults: share,
       settings: settings(),
       asOf: '2026-11-30',
@@ -182,15 +230,31 @@ describe('45-day rule messages (s 207-145)', () => {
   const share = [{ assetId: 'VAS', structure: 'ordinary_share' as const }];
 
   it('a dividend with no holding in Wealthfolio says so, not that the ex-dividend date is missing', () => {
-    const d = act({ type: 'DIVIDEND', date: '2026-03-25', amount: 14000, id: 'd1', assetId: null, symbol: null });
+    const d = act({
+      type: 'DIVIDEND',
+      date: '2026-03-25',
+      amount: 14000,
+      id: 'd1',
+      assetId: null,
+      symbol: null,
+    });
     const r = computeTax({
       activities: [d],
-      annotations: [divAnn('d1', { frankedAud: 14000, unfrankedAud: 0, frankingCreditAud: 6000, exDate: '2026-03-10' })],
+      annotations: [
+        divAnn('d1', {
+          frankedAud: 14000,
+          unfrankedAud: 0,
+          frankingCreditAud: 6000,
+          exDate: '2026-03-10',
+        }),
+      ],
       assetDefaults: share,
       settings: settings(),
       asOf: '2026-11-30',
     });
-    expect(r.issues.some((i) => i.code === 'dividend_without_holding' && i.activityId === 'd1')).toBe(true);
+    expect(
+      r.issues.some((i) => i.code === 'dividend_without_holding' && i.activityId === 'd1'),
+    ).toBe(true);
     expect(r.issues.some((i) => i.code === 'ex_date_missing')).toBe(false);
   });
 
@@ -199,8 +263,20 @@ describe('45-day rule messages (s 207-145)', () => {
     // original 100 fail.
     const d = act({ type: 'DIVIDEND', date: '2026-03-25', amount: 14000, id: 'd1' });
     const r = computeTax({
-      activities: [buy('2026-03-05', 100, 10), act({ type: 'SPLIT', date: '2026-03-15', amount: 3 }), sell('2026-03-20', 100, 4), d],
-      annotations: [divAnn('d1', { frankedAud: 14000, unfrankedAud: 0, frankingCreditAud: 6000, exDate: '2026-03-10' })],
+      activities: [
+        buy('2026-03-05', 100, 10),
+        act({ type: 'SPLIT', date: '2026-03-15', amount: 3 }),
+        sell('2026-03-20', 100, 4),
+        d,
+      ],
+      annotations: [
+        divAnn('d1', {
+          frankedAud: 14000,
+          unfrankedAud: 0,
+          frankingCreditAud: 6000,
+          exDate: '2026-03-10',
+        }),
+      ],
       assetDefaults: share,
       settings: settings(),
       asOf: '2026-11-30',
@@ -219,16 +295,26 @@ describe('who gets the small shareholder exemption, and how sure (former ITAA 19
       activities: [buy('2025-01-10', 100, 10), d],
       annotations: [divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 })],
       assetDefaults: share,
-      settings: settings({ taxpayers: [{ id: 'me', name: 'Fund', entity: 'super_member_direct' }] }),
+      settings: settings({
+        taxpayers: [{ id: 'me', name: 'Fund', entity: 'super_member_direct' }],
+      }),
       asOf: '2026-11-30',
     });
-    expect(r.years.find((y) => y.fy === 2026)!.labels.find((l) => l.label === '11U')!.status).toBe('needs_review');
+    expect(r.years.find((y) => y.fy === 2026)!.labels.find((l) => l.label === '11U')!.status).toBe(
+      'needs_review',
+    );
     expect(r.issues.some((i) => i.code === 'ex_date_missing' && i.activityId === 'd1')).toBe(true);
   });
 
   it('a credit relying on the exemption is Estimated while a statement in the $5,000 total is in review', () => {
     const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 7000, id: 'd1' });
-    const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 50, assetId: 'ETF', symbol: 'ETF' });
+    const pay = act({
+      type: 'DIVIDEND',
+      date: '2026-01-16',
+      amount: 50,
+      assetId: 'ETF',
+      symbol: 'ETF',
+    });
     // Net cash doesn't match gross cash less withholding: the statement fails a check.
     const st: DistributionAnnotation = {
       kind: 'distribution',
@@ -245,7 +331,10 @@ describe('who gets the small shareholder exemption, and how sure (former ITAA 19
     };
     const r = computeTax({
       activities: [d, pay],
-      annotations: [divAnn('d1', { frankedAud: 7000, unfrankedAud: 0, frankingCreditAud: 3000 }), st],
+      annotations: [
+        divAnn('d1', { frankedAud: 7000, unfrankedAud: 0, frankingCreditAud: 3000 }),
+        st,
+      ],
       assetDefaults: [...share, { assetId: 'ETF', structure: 'etf_amit' }],
       settings: settings(),
       asOf: '2026-11-30',
@@ -270,11 +359,21 @@ describe('who gets the small shareholder exemption, and how sure (former ITAA 19
     };
     const r = computeTax({
       activities: [tin, d],
-      annotations: [op, divAnn('d1', { frankedAud: 14000, unfrankedAud: 0, frankingCreditAud: 6000, exDate: '2026-03-10' })],
+      annotations: [
+        op,
+        divAnn('d1', {
+          frankedAud: 14000,
+          unfrankedAud: 0,
+          frankingCreditAud: 6000,
+          exDate: '2026-03-10',
+        }),
+      ],
       assetDefaults: share,
       settings: settings(),
       asOf: '2026-11-30',
     });
-    expect(r.years.find((y) => y.fy === 2026)!.labels.find((l) => l.label === '11U')).toMatchObject({ amountAud: 6000, status: 'estimated' });
+    expect(r.years.find((y) => y.fy === 2026)!.labels.find((l) => l.label === '11U')).toMatchObject(
+      { amountAud: 6000, status: 'estimated' },
+    );
   });
 });

@@ -6,7 +6,11 @@ import { discountEligibleFrom } from './discount';
 import type { TaxYearResult } from './compute';
 import type { Parcel, Status } from './types';
 
-const STATUS_TEXT: Record<Status, string> = { confirmed: 'Confirmed', estimated: 'Estimated', needs_review: 'Needs review' };
+const STATUS_TEXT: Record<Status, string> = {
+  confirmed: 'Confirmed',
+  estimated: 'Estimated',
+  needs_review: 'Needs review',
+};
 
 export interface ReportContext {
   /** Account id → name, for readable rows. */
@@ -46,20 +50,35 @@ function csv(rows: Cell[][]): string {
 function header(title: string, year: TaxYearResult, unconfirmed: number): Cell[][] {
   const rows: Cell[][] = [[`${title} - ${year.taxpayer.name} - ${fyLabel(year.fy)}`]];
   if (unconfirmed > 0) {
-    rows.push([`DRAFT - ${unconfirmed} figure${unconfirmed === 1 ? '' : 's'} in this file not Confirmed. Do not lodge from this file as it is.`]);
+    rows.push([
+      `DRAFT - ${unconfirmed} figure${unconfirmed === 1 ? '' : 's'} in this file not Confirmed. Do not lodge from this file as it is.`,
+    ]);
   } else if (year.status !== 'confirmed') {
-    rows.push(['DRAFT - other figures for this year are not Confirmed (see Needs data). Do not lodge from this file as it is.']);
+    rows.push([
+      'DRAFT - other figures for this year are not Confirmed (see Needs data). Do not lodge from this file as it is.',
+    ]);
   }
   rows.push([]);
   return rows;
 }
 
 function footer(ctx: ReportContext, year: TaxYearResult): Cell[][] {
-  return [[], [`Generated ${ctx.generatedAt.slice(0, 10)}. Items in Needs data for this year: ${year.issues.length}.`], ...ctx.footer.map((l) => [l])];
+  return [
+    [],
+    [
+      `Generated ${ctx.generatedAt.slice(0, 10)}. Items in Needs data for this year: ${year.issues.length}.`,
+    ],
+    ...ctx.footer.map((l) => [l]),
+  ];
 }
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'taxpayer';
-const fileName = (year: TaxYearResult, what: string) => `au-tax-${slug(year.taxpayer.name)}-fy${year.fy}-${what}.csv`;
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'taxpayer';
+const fileName = (year: TaxYearResult, what: string) =>
+  `au-tax-${slug(year.taxpayer.name)}-fy${year.fy}-${what}.csv`;
 
 /** Tax return label summary (design spec, "Tax return label summary (individual)"). */
 export function labelSummaryReport(year: TaxYearResult, ctx: ReportContext): CsvReport {
@@ -88,7 +107,25 @@ export function cgtScheduleReport(year: TaxYearResult, ctx: ReportContext): CsvR
   const unconfirmed = year.disposals.filter((d) => d.status !== 'confirmed').length;
   const rows: Cell[][] = [
     ...header('CGT schedule', year, unconfirmed),
-    ['fy', 'account', 'symbol', 'parcel_id', 'acquired', 'disposed', 'units', 'cost_base_aud', 'reduced_cost_base_aud', 'proceeds_aud', 'gain_aud', 'held_days', 'discount_eligible', 'matching', 'event', 'status', 'notes'],
+    [
+      'fy',
+      'account',
+      'symbol',
+      'parcel_id',
+      'acquired',
+      'disposed',
+      'units',
+      'cost_base_aud',
+      'reduced_cost_base_aud',
+      'proceeds_aud',
+      'gain_aud',
+      'held_days',
+      'discount_eligible',
+      'matching',
+      'event',
+      'status',
+      'notes',
+    ],
     ...year.disposals.map((d) => [
       year.fy,
       ctx.accountName(d.accountId),
@@ -113,7 +150,12 @@ export function cgtScheduleReport(year: TaxYearResult, ctx: ReportContext): CsvR
   return { fileName: fileName(year, 'cgt-schedule'), csv: csv(rows) };
 }
 
-const HOLDING_TEXT = { pass: 'Passed', fail: 'Failed', partial: 'Part passed', no_units: 'No units on ex-date' } as const;
+const HOLDING_TEXT = {
+  pass: 'Passed',
+  fail: 'Failed',
+  partial: 'Part passed',
+  no_units: 'No units on ex-date',
+} as const;
 
 /** Income schedule: one row per payment (design spec, "Other reports"). */
 export function incomeScheduleReport(year: TaxYearResult, ctx: ReportContext): CsvReport {
@@ -121,17 +163,39 @@ export function incomeScheduleReport(year: TaxYearResult, ctx: ReportContext): C
     [i.amountsStatus, i.fyStatus, i.creditStatus].includes('needs_review')
       ? 'needs_review'
       : [i.amountsStatus, i.fyStatus, i.creditStatus].includes('estimated')
-      ? 'estimated'
-      : 'confirmed';
-  const unconfirmed = year.income.filter((i) => statusOf(i) !== 'confirmed').length + year.interest.filter((i) => i.status !== 'confirmed').length;
+        ? 'estimated'
+        : 'confirmed';
+  const unconfirmed =
+    year.income.filter((i) => statusOf(i) !== 'confirmed').length +
+    year.interest.filter((i) => i.status !== 'confirmed').length;
   const rows: Cell[][] = [
     ...header('Income schedule', year, unconfirmed),
-    ['date', 'account', 'symbol', 'kind', 'period_end', 'record_date', 'cash_aud', 'franked_aud', 'unfranked_aud', 'franking_credit_aud', 'credit_allowed_aud', 'tfn_withheld_aud', 'foreign_tax_aud', 'non_resident_withheld_aud', 'holding_period', 'status', 'note'],
+    [
+      'date',
+      'account',
+      'symbol',
+      'kind',
+      'period_end',
+      'record_date',
+      'cash_aud',
+      'franked_aud',
+      'unfranked_aud',
+      'franking_credit_aud',
+      'credit_allowed_aud',
+      'tfn_withheld_aud',
+      'foreign_tax_aud',
+      'non_resident_withheld_aud',
+      'holding_period',
+      'status',
+      'note',
+    ],
     ...year.income.map((i) => [
       i.paymentDate,
       ctx.accountName(i.accountId),
       i.symbol ?? i.assetId,
-      i.structure === 'etf_amit' || i.structure === 'managed_fund' ? 'Trust distribution (taxed from the annual statement)' : 'Dividend',
+      i.structure === 'etf_amit' || i.structure === 'managed_fund'
+        ? 'Trust distribution (taxed from the annual statement)'
+        : 'Dividend',
       i.periodEnd,
       i.recordDate,
       money(i.cashAud),
@@ -146,25 +210,64 @@ export function incomeScheduleReport(year: TaxYearResult, ctx: ReportContext): C
       STATUS_TEXT[statusOf(i)],
       i.creditNote ?? '',
     ]),
-    ...year.interest.map((i) => [i.date, ctx.accountName(i.accountId), '', 'Interest', '', '', money(i.amountAud), '', '', '', '', money(i.tfnWithheldAud), '', '', '', STATUS_TEXT[i.status], '']),
+    ...year.interest.map((i) => [
+      i.date,
+      ctx.accountName(i.accountId),
+      '',
+      'Interest',
+      '',
+      '',
+      money(i.amountAud),
+      '',
+      '',
+      '',
+      '',
+      money(i.tfnWithheldAud),
+      '',
+      '',
+      '',
+      STATUS_TEXT[i.status],
+      '',
+    ]),
     ...footer(ctx, year),
   ];
   return { fileName: fileName(year, 'income-schedule'), csv: csv(rows) };
 }
 
 /** Cost base register: open parcels with every adjustment applied (design spec, "Other reports"). */
-export function costBaseRegisterReport(year: TaxYearResult, parcels: Parcel[], ctx: ReportContext): CsvReport {
-  const open = parcels.filter((p) => p.units > 1e-9).sort((a, b) => (a.symbol ?? '').localeCompare(b.symbol ?? '') || a.acquired.localeCompare(b.acquired));
+export function costBaseRegisterReport(
+  year: TaxYearResult,
+  parcels: Parcel[],
+  ctx: ReportContext,
+): CsvReport {
+  const open = parcels
+    .filter((p) => p.units > 1e-9)
+    .sort(
+      (a, b) =>
+        (a.symbol ?? '').localeCompare(b.symbol ?? '') || a.acquired.localeCompare(b.acquired),
+    );
   const statusOf = (p: Parcel): Status =>
     [p.status, ...p.adjustments.map((a) => a.status)].includes('needs_review')
       ? 'needs_review'
       : [p.status, ...p.adjustments.map((a) => a.status)].includes('estimated')
-      ? 'estimated'
-      : 'confirmed';
+        ? 'estimated'
+        : 'confirmed';
   const unconfirmed = open.filter((p) => statusOf(p) !== 'confirmed').length;
   const rows: Cell[][] = [
     ...header('Cost base register (parcels held now)', year, unconfirmed),
-    ['account', 'symbol', 'parcel_id', 'acquired', 'discount_eligible_from', 'units', 'cost_base_aud', 'reduced_cost_base_aud', 'adjustments_aud', 'adjustment_count', 'status'],
+    [
+      'account',
+      'symbol',
+      'parcel_id',
+      'acquired',
+      'discount_eligible_from',
+      'units',
+      'cost_base_aud',
+      'reduced_cost_base_aud',
+      'adjustments_aud',
+      'adjustment_count',
+      'status',
+    ],
     ...open.map((p) => [
       ctx.accountName(p.accountId),
       p.symbol ?? p.assetId,

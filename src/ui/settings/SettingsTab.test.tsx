@@ -35,7 +35,9 @@ describe('backup export', () => {
       log: () => undefined,
     } as unknown as DataAdapter;
     render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
         <App adapter={adapter} />
       </QueryClientProvider>,
     );
@@ -75,7 +77,9 @@ describe('adding a taxpayer', () => {
       log: () => undefined,
     } as unknown as DataAdapter;
     render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
         <App adapter={adapter} />
       </QueryClientProvider>,
     );

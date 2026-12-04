@@ -90,7 +90,12 @@ export function netCapitalGain(input: NetCapitalGainInput): NetCapitalGainResult
   for (const d of input.disposals) {
     statuses.push(d.status);
     if (d.gainOrLoss > 0) {
-      gains.push({ amount: d.gainOrLoss, discountable: d.discountEligible, status: d.status, ref: d.activityId });
+      gains.push({
+        amount: d.gainOrLoss,
+        discountable: d.discountEligible,
+        status: d.status,
+        ref: d.activityId,
+      });
     } else if (d.gainOrLoss < 0) {
       currentYearLosses += -d.gainOrLoss;
     }
@@ -109,8 +114,12 @@ export function netCapitalGain(input: NetCapitalGainInput): NetCapitalGainResult
   if (input.priorYearLosses > 0) statuses.push(input.priorYearLossesStatus ?? 'confirmed');
 
   // Step 3: discount the remaining discountable gains (s 115-100).
-  const discountableAfterLosses = gains.filter((g) => g.discountable).reduce((t, g) => t + g.amount, 0);
-  const nonDiscountableAfterLosses = gains.filter((g) => !g.discountable).reduce((t, g) => t + g.amount, 0);
+  const discountableAfterLosses = gains
+    .filter((g) => g.discountable)
+    .reduce((t, g) => t + g.amount, 0);
+  const nonDiscountableAfterLosses = gains
+    .filter((g) => !g.discountable)
+    .reduce((t, g) => t + g.amount, 0);
   const pct = discountPercentage(input.entity);
   const discountAmount = discountableAfterLosses * pct;
 

@@ -32,14 +32,26 @@ describe('holdings that need a 30 June 2027 value (s 112-155: market value just 
       asOf: '2027-08-15',
     });
     expect(r.transition.map((h) => h.assetId)).toEqual(['A', 'B']);
-    expect(r.issues.filter((i) => i.code === 'transition_value_missing').map((i) => i.assetId)).toEqual(['A', 'B']);
+    expect(
+      r.issues.filter((i) => i.code === 'transition_value_missing').map((i) => i.assetId),
+    ).toEqual(['A', 'B']);
   });
 
   it('no Needs data item before 1 July 2027, or once a value is saved', () => {
     const activities = [buy('2025-01-10', 10, 10, { assetId: 'A', symbol: 'A' })];
-    const early = computeTax({ activities, annotations: [], assetDefaults: [], asOf: '2027-06-30' });
+    const early = computeTax({
+      activities,
+      annotations: [],
+      assetDefaults: [],
+      asOf: '2027-06-30',
+    });
     expect(early.issues.some((i) => i.code === 'transition_value_missing')).toBe(false);
-    const saved = computeTax({ activities, annotations: [snapshot('A')], assetDefaults: [], asOf: '2027-08-15' });
+    const saved = computeTax({
+      activities,
+      annotations: [snapshot('A')],
+      assetDefaults: [],
+      asOf: '2027-08-15',
+    });
     expect(saved.issues.some((i) => i.code === 'transition_value_missing')).toBe(false);
     expect(saved.transition[0]!.snapshot?.valuePerUnitAud).toBe(12.34);
   });
@@ -48,10 +60,15 @@ describe('holdings that need a 30 June 2027 value (s 112-155: market value just 
 describe('the 30 June 2027 close from Wealthfolio’s prices', () => {
   const q = (date: string, close: number, currency = 'AUD') => ({ date, close, currency });
   it('takes the close on 30 June 2027', () => {
-    expect(transitionClose([q('2027-06-29', 10), q('2027-06-30', 11), q('2027-07-01', 12)])).toEqual({ date: '2027-06-30', close: 11 });
+    expect(
+      transitionClose([q('2027-06-29', 10), q('2027-06-30', 11), q('2027-07-01', 12)]),
+    ).toEqual({ date: '2027-06-30', close: 11 });
   });
   it('falls back to the last trading day before it', () => {
-    expect(transitionClose([q('2027-06-25', 10), q('2027-07-01', 12)])).toEqual({ date: '2027-06-25', close: 10 });
+    expect(transitionClose([q('2027-06-25', 10), q('2027-07-01', 12)])).toEqual({
+      date: '2027-06-25',
+      close: 10,
+    });
   });
   it('a close more than a week old, or in another currency, is not used', () => {
     expect(transitionClose([q('2027-06-20', 10)])).toBeNull();
@@ -64,8 +81,22 @@ describe('the accounts that held a holding on 30 June 2027', () => {
     const r = computeTax({
       activities: [
         buy('2025-01-10', 10, 10, { assetId: 'A', symbol: 'A', accountId: 'acc1' }),
-        act({ type: 'TRANSFER_OUT', date: '2027-08-01', quantity: 10, assetId: 'A', symbol: 'A', accountId: 'acc1' }),
-        act({ type: 'TRANSFER_IN', date: '2027-08-01', quantity: 10, assetId: 'A', symbol: 'A', accountId: 'acc2' }),
+        act({
+          type: 'TRANSFER_OUT',
+          date: '2027-08-01',
+          quantity: 10,
+          assetId: 'A',
+          symbol: 'A',
+          accountId: 'acc1',
+        }),
+        act({
+          type: 'TRANSFER_IN',
+          date: '2027-08-01',
+          quantity: 10,
+          assetId: 'A',
+          symbol: 'A',
+          accountId: 'acc2',
+        }),
       ],
       annotations: [],
       assetDefaults: [],
@@ -92,13 +123,29 @@ describe('units between the taxpayer’s accounts on 30 June 2027', () => {
     const r = computeTax({
       activities: [
         buy('2025-01-10', 10, 10, { assetId: 'A', symbol: 'A', accountId: 'acc1' }),
-        act({ type: 'TRANSFER_OUT', date: '2027-06-29', quantity: 10, assetId: 'A', symbol: 'A', accountId: 'acc1' }),
-        act({ type: 'TRANSFER_IN', date: '2027-07-02', quantity: 10, assetId: 'A', symbol: 'A', accountId: 'acc2' }),
+        act({
+          type: 'TRANSFER_OUT',
+          date: '2027-06-29',
+          quantity: 10,
+          assetId: 'A',
+          symbol: 'A',
+          accountId: 'acc1',
+        }),
+        act({
+          type: 'TRANSFER_IN',
+          date: '2027-07-02',
+          quantity: 10,
+          assetId: 'A',
+          symbol: 'A',
+          accountId: 'acc2',
+        }),
       ],
       annotations: [],
       assetDefaults: [],
       asOf: '2027-09-01',
     });
-    expect(r.transition.map((h) => ({ assetId: h.assetId, accountIds: h.accountIds }))).toEqual([{ assetId: 'A', accountIds: ['acc2'] }]);
+    expect(r.transition.map((h) => ({ assetId: h.assetId, accountIds: h.accountIds }))).toEqual([
+      { assetId: 'A', accountIds: ['acc2'] },
+    ]);
   });
 });

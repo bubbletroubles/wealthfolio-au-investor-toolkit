@@ -5,7 +5,15 @@ import type { GainItem } from './cgt';
 import { attributeFy } from './income';
 import { roundCents } from './money';
 import { SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
-import type { Annotation, DistributionAnnotation, DividendAnnotation, Issue, StatementLabel, Status, TaxActivity } from './types';
+import type {
+  Annotation,
+  DistributionAnnotation,
+  DividendAnnotation,
+  Issue,
+  StatementLabel,
+  Status,
+  TaxActivity,
+} from './types';
 import { fyLabel, fyRange } from './dates';
 import { fingerprintMatches } from './fingerprint';
 import { statementKey } from './keys';
@@ -93,7 +101,8 @@ export function grossedUpDiscounted(s: DistributionAnnotation): number {
 export function nzCreditInE(s: DistributionAnnotation): 'included' | 'separate' | 'unknown' {
   const f = v(s.labels['20F']);
   if (f === 0) return 'separate';
-  const base = v(s.labels['13U']) + v(s.labels['13C']) + v(s.labels['18H']) + v(s.labels['20E']) + v(s.nane);
+  const base =
+    v(s.labels['13U']) + v(s.labels['13C']) + v(s.labels['18H']) + v(s.labels['20E']) + v(s.nane);
   const near = (a: number, b: number) => Math.abs(a - b) <= TOLERANCE;
   // 20E can only include the credit if it is at least as big.
   const canInclude = v(s.labels['20E']) >= f - TOLERANCE;
@@ -135,10 +144,20 @@ export function nzCreditShort20M(s: DistributionAnnotation): boolean {
  * Checks between the statement's own figures, and against the Wealthfolio payments
  * it covers. A check is skipped when the figures it needs are blank.
  */
-export function checkStatement(s: DistributionAnnotation, payments: TaxActivity[]): StatementCheck[] {
+export function checkStatement(
+  s: DistributionAnnotation,
+  payments: TaxActivity[],
+): StatementCheck[] {
   const checks: StatementCheck[] = [];
   const { cash, labels, capitalGains: cg } = s;
-  const add = (id: StatementCheckId, label: string, expected: number, actual: number, fields: StatementField[], vouches?: StatementField[]) =>
+  const add = (
+    id: StatementCheckId,
+    label: string,
+    expected: number,
+    actual: number,
+    fields: StatementField[],
+    vouches?: StatementField[],
+  ) =>
     checks.push({
       id,
       label,
@@ -148,22 +167,42 @@ export function checkStatement(s: DistributionAnnotation, payments: TaxActivity[
       fields,
       ...(vouches && { vouches }),
     });
-  const gainFields: StatementField[] = ['discounted', 'otherMethod', ...(cg.discountedShownAs === 'post_discount' ? (['amitGrossUp'] as const) : [])];
+  const gainFields: StatementField[] = [
+    'discounted',
+    'otherMethod',
+    ...(cg.discountedShownAs === 'post_discount' ? (['amitGrossUp'] as const) : []),
+  ];
   const attributedFields: StatementField[] = ['13U', '13C', '18H', '20E', 'nane'];
 
   if (cash.gross != null && cash.net != null) {
-    add('net_cash', 'Net cash = gross cash − TFN − non-resident withholding', cash.gross - v(cash.tfnWithheld) - v(cash.nonResidentWithheld), cash.net, [
-      'gross',
-      'tfnWithheld',
-      'nonResidentWithheld',
-      'net',
-    ]);
+    add(
+      'net_cash',
+      'Net cash = gross cash − TFN − non-resident withholding',
+      cash.gross - v(cash.tfnWithheld) - v(cash.nonResidentWithheld),
+      cash.net,
+      ['gross', 'tfnWithheld', 'nonResidentWithheld', 'net'],
+    );
   }
 
   if (cg.discounted != null || cg.otherMethod != null) {
-    const discountedAfter = cg.discountedShownAs === 'post_discount' ? v(cg.discounted) : v(cg.discounted) / 2;
-    if (labels['18A'] != null) add('net_capital_gain', '18A = discounted gains (after discount) + other method gains', discountedAfter + v(cg.otherMethod), labels['18A'], [...gainFields, '18A']);
-    if (labels['18H'] != null) add('total_capital_gains', '18H = discounted gains grossed up + other method gains', grossedUpDiscounted(s) + v(cg.otherMethod), labels['18H'], [...gainFields, '18H']);
+    const discountedAfter =
+      cg.discountedShownAs === 'post_discount' ? v(cg.discounted) : v(cg.discounted) / 2;
+    if (labels['18A'] != null)
+      add(
+        'net_capital_gain',
+        '18A = discounted gains (after discount) + other method gains',
+        discountedAfter + v(cg.otherMethod),
+        labels['18A'],
+        [...gainFields, '18A'],
+      );
+    if (labels['18H'] != null)
+      add(
+        'total_capital_gains',
+        '18H = discounted gains grossed up + other method gains',
+        grossedUpDiscounted(s) + v(cg.otherMethod),
+        labels['18H'],
+        [...gainFields, '18H'],
+      );
   }
 
   // AMIT cost base net amount (ITAA 1997 s 104-107B): the excess of what was paid
@@ -174,11 +213,18 @@ export function checkStatement(s: DistributionAnnotation, payments: TaxActivity[
   const nzLayout = nzCreditInE(s);
   const f = v(labels['20F']);
   const nzSeparate = nzLayout === 'separate' ? f : 0;
-  const attributed = v(labels['13U']) + v(labels['13C']) + v(labels['18H']) + v(labels['20E']) + v(s.nane) + nzSeparate;
+  const attributed =
+    v(labels['13U']) +
+    v(labels['13C']) +
+    v(labels['18H']) +
+    v(labels['20E']) +
+    v(s.nane) +
+    nzSeparate;
   // A blank 20F is a possible cause of a failed check only if a left-out NZ franking
   // credit could explain the gap: it would be short by the credit, which comes with an
   // NZ dividend in 20E and so is more than 0 and no more than 20E.
-  const blank20FCouldExplain = (gap: number) => f === 0 && gap > TOLERANCE && gap <= v(labels['20E']) + TOLERANCE;
+  const blank20FCouldExplain = (gap: number) =>
+    f === 0 && gap > TOLERANCE && gap <= v(labels['20E']) + TOLERANCE;
   if (s.attributionTotal != null) {
     // The layout is read from this same sum, so a pass confirms 20F only when 20F is
     // part of it (printed apart from 20E). With 20F inside 20E, any 20F passes.
@@ -187,7 +233,13 @@ export function checkStatement(s: DistributionAnnotation, payments: TaxActivity[
       'Attribution total = 13U + 13C + 18H + 20E (+ 20F if shown apart) + non-assessable non-exempt',
       attributed,
       s.attributionTotal,
-      [...attributedFields, ...(f !== 0 || blank20FCouldExplain(s.attributionTotal - attributed) ? (['20F'] as const) : []), 'attributionTotal'],
+      [
+        ...attributedFields,
+        ...(f !== 0 || blank20FCouldExplain(s.attributionTotal - attributed)
+          ? (['20F'] as const)
+          : []),
+        'attributionTotal',
+      ],
       nzSeparate !== 0 ? undefined : [...attributedFields, 'attributionTotal'],
     );
   }
@@ -204,10 +256,20 @@ export function checkStatement(s: DistributionAnnotation, payments: TaxActivity[
       expected,
       actual,
       // Left out, the credit isn't taken off, so the expected figure is too high by it.
-      [...attributedFields, '13Q', '20O', ...(f !== 0 || blank20FCouldExplain(expected - actual) ? (['20F'] as const) : []), 'gross', 'excess', 'shortfall'],
+      [
+        ...attributedFields,
+        '13Q',
+        '20O',
+        ...(f !== 0 || blank20FCouldExplain(expected - actual) ? (['20F'] as const) : []),
+        'gross',
+        'excess',
+        'shortfall',
+      ],
       // Printed apart from 20E, 20F is added and taken off again, so this balance
       // passes whatever it is; only with 20F inside 20E does a pass confirm it.
-      nzLayout === 'included' ? undefined : [...attributedFields, '13Q', '20O', 'gross', 'excess', 'shortfall'],
+      nzLayout === 'included'
+        ? undefined
+        : [...attributedFields, '13Q', '20O', 'gross', 'excess', 'shortfall'],
     );
   }
 
@@ -215,27 +277,44 @@ export function checkStatement(s: DistributionAnnotation, payments: TaxActivity[
   // and is a fraction of it, so 20F can't be more than 20E however 20E is printed
   // (ITAA 1997 s 220-25; ATO Q20 Part E). A pass confirms neither figure.
   if (f !== 0) {
-    add('nz_credit_within_20e', '20F is no more than 20E (the credit comes with an NZ dividend in 20E)', Math.min(f, v(labels['20E'])), f, ['20E', '20F'], []);
+    add(
+      'nz_credit_within_20e',
+      '20F is no more than 20E (the credit comes with an NZ dividend in 20E)',
+      Math.min(f, v(labels['20E'])),
+      f,
+      ['20E', '20F'],
+      [],
+    );
   }
 
   // The AMIT cost base net amount is one net figure (ITAA 1997 s 104-107B): an
   // excess or a shortfall, never both.
   if (v(s.amit.excess) > 0 && v(s.amit.shortfall) > 0) {
-    add('amit_one_side', 'AMIT cost base net amount is an excess or a shortfall, not both', 0, Math.min(v(s.amit.excess), v(s.amit.shortfall)), [
-      'excess',
-      'shortfall',
-    ]);
+    add(
+      'amit_one_side',
+      'AMIT cost base net amount is an excess or a shortfall, not both',
+      0,
+      Math.min(v(s.amit.excess), v(s.amit.shortfall)),
+      ['excess', 'shortfall'],
+    );
   }
 
   if (cash.net != null) {
     const received = payments.reduce((t, p) => t + Math.abs(p.amount ?? 0), 0);
-    add('payments', 'Net cash = payments recorded in Wealthfolio', cash.net, received, ['net', 'payments']);
+    add('payments', 'Net cash = payments recorded in Wealthfolio', cash.net, received, [
+      'net',
+      'payments',
+    ]);
   }
   return checks;
 }
 
 /** Saved status, downgraded to Needs review when any check fails. */
-export function statementStatus(s: DistributionAnnotation, checks: StatementCheck[], paymentsChanged: boolean): Status {
+export function statementStatus(
+  s: DistributionAnnotation,
+  checks: StatementCheck[],
+  paymentsChanged: boolean,
+): Status {
   if (paymentsChanged || checks.some((c) => !c.ok)) return 'needs_review';
   return s.status;
 }
@@ -257,7 +336,12 @@ export function trustGainItems(s: DistributionAnnotation, status: Status): GainI
     });
   }
   if (v(s.capitalGains.otherMethod) > 0) {
-    items.push({ amount: v(s.capitalGains.otherMethod), discountable: false, status: post2027 ? 'needs_review' : status, ref: `${ref} other method` });
+    items.push({
+      amount: v(s.capitalGains.otherMethod),
+      discountable: false,
+      status: post2027 ? 'needs_review' : status,
+      ref: `${ref} other method`,
+    });
   }
   return items;
 }
@@ -283,7 +367,8 @@ export function suggestPayments(input: {
       a.accountId === input.accountId &&
       a.assetId === input.assetId &&
       !input.linkedElsewhere.has(a.id) &&
-      attributeFy(a, 'etf_amit', input.dividendAnnotations.get(a.id), { fyStart: input.fyStart }).fy === input.fy,
+      attributeFy(a, 'etf_amit', input.dividendAnnotations.get(a.id), { fyStart: input.fyStart })
+        .fy === input.fy,
   );
 }
 
@@ -305,7 +390,9 @@ export function evaluateStatements(
     .sort((a, b) => a.fy - b.fy)
     .map((s): StatementResult => {
       const key = statementKey(s.accountId, s.assetId, s.fy);
-      const payments = s.payments.map((p) => activityById.get(p.activityId)).filter((a): a is TaxActivity => a != null);
+      const payments = s.payments
+        .map((p) => activityById.get(p.activityId))
+        .filter((a): a is TaxActivity => a != null);
       const paymentsChanged = s.payments.some((p) => {
         const a = activityById.get(p.activityId);
         return !a || (fingerprint != null && !fingerprintMatches(a, p.fingerprint, fingerprint));
@@ -319,9 +406,16 @@ export function evaluateStatements(
       const ref = { assetId: s.assetId, accountId: s.accountId, fy: s.fy, annotationKey: key };
       const title = fyLabel(s.fy) + ' annual tax statement: ';
       if (checks.some((c) => !c.ok)) {
-        issues.push({ code: 'statement_does_not_add_up', ...ref, message: title + 'some figures do not add up.' });
+        issues.push({
+          code: 'statement_does_not_add_up',
+          ...ref,
+          message: title + 'some figures do not add up.',
+        });
       }
-      if ((s.labels['20F'] ?? 0) !== 0 && (!nzCreditConfirmed(checks) || nzCreditInE(s) === 'unknown')) {
+      if (
+        (s.labels['20F'] ?? 0) !== 0 &&
+        (!nzCreditConfirmed(checks) || nzCreditInE(s) === 'unknown')
+      ) {
         issues.push({
           code: 'statement_20f_unconfirmed',
           ...ref,
@@ -334,7 +428,9 @@ export function evaluateStatements(
         issues.push({
           code: 'statement_payments_changed',
           ...ref,
-          message: title + 'a payment it covers changed or was deleted in Wealthfolio. Open it and save again.',
+          message:
+            title +
+            'a payment it covers changed or was deleted in Wealthfolio. Open it and save again.',
         });
       }
       if (!posted.excess || !posted.shortfall) {
@@ -346,8 +442,8 @@ export function evaluateStatements(
             (v(s.amit.excess) > 0 && v(s.amit.shortfall) > 0
               ? 'it shows both an AMIT excess and a shortfall. A statement has one or the other: correct the figures before the cost base change can be added.'
               : amitDrafts.length === 0
-              ? 'its AMIT cost base change is drafted in Wealthfolio. Approve the draft in Activities to post it.'
-              : 'its AMIT cost base change is not in Wealthfolio yet, so later sales use the wrong cost base.'),
+                ? 'its AMIT cost base change is drafted in Wealthfolio. Approve the draft in Activities to post it.'
+                : 'its AMIT cost base change is not in Wealthfolio yet, so later sales use the wrong cost base.'),
         });
       }
       return {

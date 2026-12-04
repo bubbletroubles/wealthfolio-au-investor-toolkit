@@ -22,9 +22,17 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
         buy('2025-07-01', 100, 10),
         buy('2026-05-01', 100, 10),
         ...pays,
-        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2026-06-30', amount: 50 }),
+        act({
+          type: 'ADJUSTMENT',
+          subtype: 'NOTIONAL_DISTRIBUTION',
+          date: '2026-06-30',
+          amount: 50,
+        }),
       ],
-      annotations: [amma(pays, { amit: { shortfall: 50 } }), ...pays.map((p, i) => divAnn(p.id, { recordDate: recordDates[i] }))],
+      annotations: [
+        amma(pays, { amit: { shortfall: 50 } }),
+        ...pays.map((p, i) => divAnn(p.id, { recordDate: recordDates[i] })),
+      ],
       assetDefaults: [etf],
     });
     const byAcquired = Object.fromEntries(r.parcels.map((p) => [p.acquired, p.costBase]));
@@ -36,14 +44,24 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
     // $10 parcel held all year; a $100 excess posted in August: a $90 E10 gain in FY 2025/26.
     const pays = [act({ type: 'DIVIDEND', date: '2026-01-16', amount: 5 })];
     const r = computeTax({
-      activities: [buy('2024-07-01', 10, 1), ...pays, act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2026-08-15', amount: 100 })],
+      activities: [
+        buy('2024-07-01', 10, 1),
+        ...pays,
+        act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2026-08-15', amount: 100 }),
+      ],
       annotations: [amma(pays, { amit: { excess: 100 } })],
       assetDefaults: [etf],
     });
-    const e10 = r.years.find((y) => y.fy === 2026)!.disposals.find((d) => d.kind === 'capital_return_excess')!;
+    const e10 = r.years
+      .find((y) => y.fy === 2026)!
+      .disposals.find((d) => d.kind === 'capital_return_excess')!;
     expect(e10).toMatchObject({ disposed: '2026-06-30' });
     expect(e10.gainOrLoss).toBeCloseTo(90, 6);
-    expect(r.years.find((y) => y.fy === 2027)?.disposals.some((d) => d.kind === 'capital_return_excess') ?? false).toBe(false);
+    expect(
+      r.years
+        .find((y) => y.fy === 2027)
+        ?.disposals.some((d) => d.kind === 'capital_return_excess') ?? false,
+    ).toBe(false);
   });
 
   it('an E10 gain made at a sale says the parcels were chosen the same way as the sale’s own lines (s 104-107E)', () => {
@@ -56,12 +74,17 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
         sell('2025-07-20', 10, 12),
         act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2025-10-01', amount: 100 }),
       ],
-      annotations: [amma(p25, { fy: 2025, amit: { excess: 100 } }), divAnn(p25[0]!.id, { recordDate: '2025-01-02' })],
+      annotations: [
+        amma(p25, { fy: 2025, amit: { excess: 100 } }),
+        divAnn(p25[0]!.id, { recordDate: '2025-01-02' }),
+      ],
       assetDefaults: [etf],
       settings: setMatchingDefault(defaultSettings(['acc1']), 'default', 'lifo', '2000-01-01'),
     });
     const lines = r.years.flatMap((y) => y.disposals);
-    const e10 = lines.find((d) => d.kind === 'capital_return_excess' && d.notes.some((n) => n.includes('units sold')))!;
+    const e10 = lines.find(
+      (d) => d.kind === 'capital_return_excess' && d.notes.some((n) => n.includes('units sold')),
+    )!;
     expect(e10.matching).toBe('LIFO');
     expect(lines.find((d) => d.kind === 'sale')!.matching).toBe('LIFO');
   });
@@ -76,11 +99,24 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
         ...p25,
         buy('2025-02-01', 1, 20, { id: 'B' }),
         sell('2025-07-20', 1, 50),
-        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2025-10-01', amount: 30 }),
+        act({
+          type: 'ADJUSTMENT',
+          subtype: 'NOTIONAL_DISTRIBUTION',
+          date: '2025-10-01',
+          amount: 30,
+        }),
       ],
-      annotations: [amma(p25, { fy: 2025, amit: { shortfall: 30 } }), divAnn(p25[0]!.id, { recordDate: '2025-01-02' })],
+      annotations: [
+        amma(p25, { fy: 2025, amit: { shortfall: 30 } }),
+        divAnn(p25[0]!.id, { recordDate: '2025-01-02' }),
+      ],
       assetDefaults: [etf],
-      settings: setMatchingDefault(defaultSettings(['acc1']), 'default', 'minimise_gain', '2000-01-01'),
+      settings: setMatchingDefault(
+        defaultSettings(['acc1']),
+        'default',
+        'minimise_gain',
+        '2000-01-01',
+      ),
     });
     const line = r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'sale')!;
     expect(line.parcelId).toBe('p_A');
@@ -105,11 +141,21 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
         sell('2025-08-20', 10, 12),
         act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2025-10-01', amount: 100 }),
       ],
-      annotations: [amma(p25, { fy: 2025, amit: { excess: 100 } }), divAnn(p25[0]!.id, { recordDate: '2025-01-02' })],
+      annotations: [
+        amma(p25, { fy: 2025, amit: { excess: 100 } }),
+        divAnn(p25[0]!.id, { recordDate: '2025-01-02' }),
+      ],
       assetDefaults: [etf],
-      settings: setMatchingDefault(defaultSettings(['acc1']), 'default', 'minimise_cgt', '2000-01-01'),
+      settings: setMatchingDefault(
+        defaultSettings(['acc1']),
+        'default',
+        'minimise_cgt',
+        '2000-01-01',
+      ),
     });
-    expect(r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'sale')!.parcelId).toBe('p_B');
+    expect(r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'sale')!.parcelId).toBe(
+      'p_B',
+    );
     // The picker's pool shows A's cost base at nil, not below it, and its E10 gain apart.
     const pool = Object.values(r.salePools)[0]!;
     expect(pool.parcels.find((p) => p.id === 'p_A')!.costBase).toBe(0);
@@ -132,21 +178,36 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
         sell('2027-08-01', 10, 30),
         act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2027-10-01', amount: 400 }),
       ],
-      annotations: [amma(pays, { fy: 2027, amit: { excess: 400 } }), divAnn(pays[0]!.id, { recordDate: '2027-01-02' })],
+      annotations: [
+        amma(pays, { fy: 2027, amit: { excess: 400 } }),
+        divAnn(pays[0]!.id, { recordDate: '2027-01-02' }),
+      ],
       assetDefaults: [etf],
-      settings: setMatchingDefault(defaultSettings(['acc1']), 'default', 'minimise_cgt', '2000-01-01'),
+      settings: setMatchingDefault(
+        defaultSettings(['acc1']),
+        'default',
+        'minimise_cgt',
+        '2000-01-01',
+      ),
     });
     const pool = Object.values(r.salePools)[0]!;
     expect(pool.excess['p_A']!.taxablePerUnit).toBeCloseTo(5, 6);
     expect(pool.excess['p_C']!.taxablePerUnit).toBeCloseTo(7, 6);
-    expect(r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'sale')!.parcelId).toBe('p_A');
+    expect(r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'sale')!.parcelId).toBe(
+      'p_A',
+    );
   });
 
   it('an E10 gain is discounted at the rate the taxpayer had on its date, even if the entity changed before the sale (s 115-100)', () => {
     // As above, but the individual becomes a company on 15 July 2027, between A's E10 at 30 June
     // and the sale on 1 August. A's E10 keeps the individual's 50%: $5 a unit, so A is still first.
     const pays = [act({ type: 'DIVIDEND', date: '2027-01-16', amount: 5 })];
-    const settings = updateTaxpayer(setMatchingDefault(defaultSettings(['acc1']), 'default', 'minimise_cgt', '2000-01-01'), 'default', { entity: 'company' }, '2027-07-15');
+    const settings = updateTaxpayer(
+      setMatchingDefault(defaultSettings(['acc1']), 'default', 'minimise_cgt', '2000-01-01'),
+      'default',
+      { entity: 'company' },
+      '2027-07-15',
+    );
     const r = computeTax({
       activities: [
         buy('2020-01-10', 10, 10, { id: 'A' }),
@@ -155,23 +216,34 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
         sell('2027-08-01', 10, 30),
         act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2027-10-01', amount: 400 }),
       ],
-      annotations: [amma(pays, { fy: 2027, amit: { excess: 400 } }), divAnn(pays[0]!.id, { recordDate: '2027-01-02' })],
+      annotations: [
+        amma(pays, { fy: 2027, amit: { excess: 400 } }),
+        divAnn(pays[0]!.id, { recordDate: '2027-01-02' }),
+      ],
       assetDefaults: [etf],
       settings,
     });
     expect(Object.values(r.salePools)[0]!.excess['p_A']!.taxablePerUnit).toBeCloseTo(5, 6);
-    expect(r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'sale')!.parcelId).toBe('p_A');
+    expect(r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'sale')!.parcelId).toBe(
+      'p_A',
+    );
   });
 
   it('an E10 gain at the end of the fund year names no matching method: no parcels were matched', () => {
     const pays = [act({ type: 'DIVIDEND', date: '2026-01-16', amount: 5 })];
     const r = computeTax({
-      activities: [buy('2024-07-01', 10, 1), ...pays, act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2026-08-15', amount: 100 })],
+      activities: [
+        buy('2024-07-01', 10, 1),
+        ...pays,
+        act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2026-08-15', amount: 100 }),
+      ],
       annotations: [amma(pays, { amit: { excess: 100 } })],
       assetDefaults: [etf],
       settings: setMatchingDefault(defaultSettings(['acc1']), 'default', 'lifo', '2000-01-01'),
     });
-    const e10 = r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'capital_return_excess')!;
+    const e10 = r.years
+      .flatMap((y) => y.disposals)
+      .find((d) => d.kind === 'capital_return_excess')!;
     expect(e10.matching).toBeNull();
   });
 
@@ -185,7 +257,10 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
         sell('2025-07-20', 10, 12, { id: 's1' }),
         act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2025-10-01', amount: 100 }),
       ],
-      annotations: [amma(p25, { fy: 2025, amit: { excess: 100 } }), divAnn(p25[0]!.id, { recordDate: '2025-01-02' })],
+      annotations: [
+        amma(p25, { fy: 2025, amit: { excess: 100 } }),
+        divAnn(p25[0]!.id, { recordDate: '2025-01-02' }),
+      ],
       assetDefaults: [etf],
     });
     const preview = previewSale(r.parcelInput, 's1', null);
@@ -205,7 +280,12 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
         ...p26,
         sell('2025-07-20', 10, 12),
         act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2025-10-01', amount: 100 }),
-        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2026-06-30', amount: 100 }),
+        act({
+          type: 'ADJUSTMENT',
+          subtype: 'NOTIONAL_DISTRIBUTION',
+          date: '2026-06-30',
+          amount: 100,
+        }),
       ],
       annotations: [
         amma(p25, { fy: 2025, amit: { excess: 100 } }),
@@ -215,7 +295,9 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
       ],
       assetDefaults: [etf],
     });
-    const e10 = r.years.find((y) => y.fy === 2025)!.disposals.find((d) => d.kind === 'capital_return_excess')!;
+    const e10 = r.years
+      .find((y) => y.fy === 2025)!
+      .disposals.find((d) => d.kind === 'capital_return_excess')!;
     expect(e10.gainOrLoss).toBeCloseTo(90, 6);
     expect(e10.disposed).toBe('2025-06-30');
     const sale = r.years.find((y) => y.fy === 2026)!.disposals.find((d) => d.kind === 'sale')!;
@@ -238,7 +320,17 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
       updatedAt: '',
     };
     const r = computeTax({
-      activities: [tin, buy('2024-09-01', 50, 10), ...pays, act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2026-06-30', amount: 150 })],
+      activities: [
+        tin,
+        buy('2024-09-01', 50, 10),
+        ...pays,
+        act({
+          type: 'ADJUSTMENT',
+          subtype: 'NOTIONAL_DISTRIBUTION',
+          date: '2026-06-30',
+          amount: 150,
+        }),
+      ],
       annotations: [op, amma(pays, { amit: { shortfall: 150 } })],
       assetDefaults: [etf],
     });
@@ -253,10 +345,27 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
     const r = computeTax({
       activities: [
         buy('2024-07-01', 100, 10),
-        act({ type: 'TRANSFER_OUT', date: '2026-07-20', quantity: 100, accountId: 'acc1', sourceGroupId: 'g' }),
-        act({ type: 'TRANSFER_IN', date: '2026-07-14', quantity: 100, accountId: 'acc2', sourceGroupId: 'g' }),
+        act({
+          type: 'TRANSFER_OUT',
+          date: '2026-07-20',
+          quantity: 100,
+          accountId: 'acc1',
+          sourceGroupId: 'g',
+        }),
+        act({
+          type: 'TRANSFER_IN',
+          date: '2026-07-14',
+          quantity: 100,
+          accountId: 'acc2',
+          sourceGroupId: 'g',
+        }),
         ...pays,
-        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2026-06-30', amount: 30 }),
+        act({
+          type: 'ADJUSTMENT',
+          subtype: 'NOTIONAL_DISTRIBUTION',
+          date: '2026-06-30',
+          amount: 30,
+        }),
       ],
       annotations: [amma(pays, { amit: { shortfall: 30 } })],
       assetDefaults: [etf],
@@ -269,16 +378,38 @@ describe('AMIT totals use the same units as the parcels (s 104-107A)', () => {
   it('opening parcels saved for a transfer later paired are ignored, as the parcels ignore them', () => {
     // Opening parcels for 90 units were saved while the 100-unit transfer in was unpaired;
     // once paired, the parcels hold the 100 units moved. The whole $30 is still shared out.
-    const tin = act({ type: 'TRANSFER_IN', date: '2024-08-01', quantity: 100, accountId: 'acc2', id: 'tin' });
+    const tin = act({
+      type: 'TRANSFER_IN',
+      date: '2024-08-01',
+      quantity: 100,
+      accountId: 'acc2',
+      id: 'tin',
+    });
     const pays = [act({ type: 'DIVIDEND', date: '2026-01-16', amount: 5, accountId: 'acc2' })];
-    const op: OpeningParcel = { kind: 'opening_parcel', activityId: 'tin', fingerprint: 'fp', parcelId: 'op_tin_1', acquired: '2020-01-01', units: 90, costBaseAud: 900, status: 'confirmed', updatedAt: '' };
+    const op: OpeningParcel = {
+      kind: 'opening_parcel',
+      activityId: 'tin',
+      fingerprint: 'fp',
+      parcelId: 'op_tin_1',
+      acquired: '2020-01-01',
+      units: 90,
+      costBaseAud: 900,
+      status: 'confirmed',
+      updatedAt: '',
+    };
     const r = computeTax({
       activities: [
         buy('2024-07-01', 100, 10, { accountId: 'acc1' }),
         act({ type: 'TRANSFER_OUT', date: '2024-08-01', quantity: 100, accountId: 'acc1' }),
         tin,
         ...pays,
-        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2026-06-30', amount: 30, accountId: 'acc2' }),
+        act({
+          type: 'ADJUSTMENT',
+          subtype: 'NOTIONAL_DISTRIBUTION',
+          date: '2026-06-30',
+          amount: 30,
+          accountId: 'acc2',
+        }),
       ],
       annotations: [op, amma(pays, { accountId: 'acc2', amit: { shortfall: 30 } })],
       assetDefaults: [etf],

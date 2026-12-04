@@ -1,21 +1,51 @@
 // CGT parcels: every event that adds units creates a parcel, every event that
 // removes units consumes parcels (design spec, "CGT parcels").
-import { feeOutsideValue, holdingKey, stepOf, STEP_ORDER, SUBTYPE_NOTIONAL_DISTRIBUTION, unitsValue } from './activity-steps';
+import {
+  feeOutsideValue,
+  holdingKey,
+  stepOf,
+  STEP_ORDER,
+  SUBTYPE_NOTIONAL_DISTRIBUTION,
+  unitsValue,
+} from './activity-steps';
 import { discountPercentage } from './cgt';
 import { addDays, POST_2027_START } from './dates';
 import { discountTest, requiresPost2027Rules } from './discount';
 import { EX_DATE_WINDOW_DAYS, exDateForRecordDate } from './ex-dates';
-import { defaultMethodFor, effectiveMethod, keptDiscountRate, METHOD_LABEL, orderParcels, samePicks } from './matching';
+import {
+  defaultMethodFor,
+  effectiveMethod,
+  keptDiscountRate,
+  METHOD_LABEL,
+  orderParcels,
+  samePicks,
+} from './matching';
 import { isZeroAmount, isZeroUnits } from './money';
 import { worstStatus } from './status';
 import { pairTransfers } from './transfers';
-import type { Disposal, Issue, OpeningParcel, Parcel, ParcelResult, ParcelSelection, Settings, IsoDate, MatchingLabel, MatchingMethod, SalePool, Status, TaxActivity } from './types';
+import type {
+  Disposal,
+  Issue,
+  OpeningParcel,
+  Parcel,
+  ParcelResult,
+  ParcelSelection,
+  Settings,
+  IsoDate,
+  MatchingLabel,
+  MatchingMethod,
+  SalePool,
+  Status,
+  TaxActivity,
+} from './types';
 
 export interface ParcelInput {
   activities: TaxActivity[];
   parcelSelections?: ParcelSelection[];
   openingParcels?: OpeningParcel[];
-  settings?: Partial<Pick<Settings, 'accounts' | 'taxpayers' | 'matchingDefaults' | 'accountMatching'>>;
+  settings?: Partial<
+    Pick<Settings, 'accounts' | 'taxpayers' | 'matchingDefaults' | 'accountMatching'>
+  >;
   /**
    * AMIT cost base adjustments (ADJUSTMENT activity id → fund year and record dates),
    * spread by the record dates each parcel was on the register for (design spec,
@@ -52,7 +82,9 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     list.push(op);
     openings.set(op.activityId, list);
   }
-  const taxpayerOf = new Map((input.settings?.accounts ?? []).map((a) => [a.accountId, a.taxpayerId]));
+  const taxpayerOf = new Map(
+    (input.settings?.accounts ?? []).map((a) => [a.accountId, a.taxpayerId]),
+  );
   // The CGT discount of the account's taxpayer (s 115-100), for "lowest gain first".
   const discountRateOf = (accountId: string) => {
     const tps = input.settings?.taxpayers ?? [];
@@ -86,7 +118,11 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     list.push(p);
     // Keep FIFO order: acquisition date, then creation order.
     list.sort((x, y) =>
-      x.acquired === y.acquired ? (createdSeq.get(x.id) ?? 0) - (createdSeq.get(y.id) ?? 0) : x.acquired < y.acquired ? -1 : 1,
+      x.acquired === y.acquired
+        ? (createdSeq.get(x.id) ?? 0) - (createdSeq.get(y.id) ?? 0)
+        : x.acquired < y.acquired
+          ? -1
+          : 1,
     );
   };
 
@@ -114,11 +150,14 @@ export function buildParcels(input: ParcelInput): ParcelResult {
   // A sale in the account units arrive in on the same day comes after the arrival;
   // other same-day sales keep their place before transfers.
   const arrivals = new Set(
-    activities.filter((a) => a.type === 'TRANSFER_IN' && pairs.has(a.id)).map((a) => `${pairs.get(a.id)!.inDate}|${a.accountId}|${a.assetId}`),
+    activities
+      .filter((a) => a.type === 'TRANSFER_IN' && pairs.has(a.id))
+      .map((a) => `${pairs.get(a.id)!.inDate}|${a.accountId}|${a.assetId}`),
   );
   const rankOf = (a: TaxActivity) => {
     const step = stepOf(a);
-    if (step === 'sell' && arrivals.has(`${sortKey(a)}|${a.accountId}|${a.assetId}`)) return STEP_ORDER.transfer_in + 0.5;
+    if (step === 'sell' && arrivals.has(`${sortKey(a)}|${a.accountId}|${a.assetId}`))
+      return STEP_ORDER.transfer_in + 0.5;
     return STEP_ORDER[step];
   };
   const sortKey = (a: TaxActivity) => {
@@ -167,7 +206,9 @@ export function buildParcels(input: ParcelInput): ParcelResult {
   for (const a of ordered) {
     const w = input.amitWeighting?.get(a.id);
     if (!w || stepOf(a) !== 'cost' || a.type !== 'ADJUSTMENT') continue;
-    const holdingActs = ordered.filter((x) => x.accountId === a.accountId && x.assetId === a.assetId);
+    const holdingActs = ordered.filter(
+      (x) => x.accountId === a.accountId && x.assetId === a.assetId,
+    );
     // An ex-date entered from the payment advice wins. One worked out (one business day
     // before the record date) can be wrong: a substitute holiday, or an exchange closure
     // no calendar rule knows. It only matters if units changed in the days just before the
@@ -181,7 +222,9 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         return step !== 'cost' && d >= addDays(recordDate, -EX_DATE_WINDOW_DAYS) && d <= recordDate;
       });
     const exDates = w.recordDates?.map((r) =>
-      r.exDate ? { date: r.exDate, certain: true } : { date: exDateForRecordDate(r.recordDate).date, certain: !changedNear(r.recordDate) },
+      r.exDate
+        ? { date: r.exDate, certain: true }
+        : { date: exDateForRecordDate(r.recordDate).date, certain: !changedNear(r.recordDate) },
     );
     // One snapshot per distribution, even when two share an ex-date: each counts.
     const snapshots = exDates ? exDates.map((e) => e.date).sort() : [addDays(w.fyEnd, 1)];
@@ -209,15 +252,15 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         a.currency && a.currency !== 'AUD'
           ? 'needs_review'
           : w.recordDates
-          ? datesCertain && !w.yearEstimated
-            ? 'confirmed'
-            : 'estimated'
-          : // No record dates: exact when units were steady all year; otherwise not known.
-          w.unitsSteady
-          ? w.yearEstimated
-            ? 'estimated'
-            : 'confirmed'
-          : 'needs_review',
+            ? datesCertain && !w.yearEstimated
+              ? 'confirmed'
+              : 'estimated'
+            : // No record dates: exact when units were steady all year; otherwise not known.
+              w.unitsSteady
+              ? w.yearEstimated
+                ? 'estimated'
+                : 'confirmed'
+              : 'needs_review',
         w.datesStatus,
       ),
       lost: 0,
@@ -246,7 +289,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
   const takeSnapshots = (before: IsoDate | null) => {
     for (const x of weighted) {
       while (x.taken < x.snapshots.length && (before == null || x.snapshots[x.taken]! <= before)) {
-        for (const p of holding(x.accountId, x.assetId)) x.weights.set(p.id, (x.weights.get(p.id) ?? 0) + p.units);
+        for (const p of holding(x.accountId, x.assetId))
+          x.weights.set(p.id, (x.weights.get(p.id) ?? 0) + p.units);
         x.taken++;
       }
       if (x.reached && !x.applied && x.taken === x.snapshots.length) applyWeighted(x);
@@ -255,13 +299,17 @@ export function buildParcels(input: ParcelInput): ParcelResult {
 
   // Holdings at the end of 30 June 2027, in the accounts that held them then (design spec,
   // "CGT changes from 1 July 2027"): taken before the first activity from 1 July 2027.
-  let heldAtTransition: { accountId: string; assetId: string; symbol: string | null }[] | null = null;
+  let heldAtTransition: { accountId: string; assetId: string; symbol: string | null }[] | null =
+    null;
   const captureHeldAtTransition = () => {
     if (heldAtTransition) return;
     heldAtTransition = [];
     const held = heldAtTransition;
     const note = (accountId: string, p: Parcel) => {
-      if (p.units > 1e-9 && !held.some((h) => h.accountId === accountId && h.assetId === p.assetId)) {
+      if (
+        p.units > 1e-9 &&
+        !held.some((h) => h.accountId === accountId && h.assetId === p.assetId)
+      ) {
         held.push({ accountId, assetId: p.assetId, symbol: p.symbol });
       }
     };
@@ -294,7 +342,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           code: 'cost_base_unknown',
           activityId: a.id,
           assetId,
-          message: 'This acquisition has no price or amount in Wealthfolio, so its cost base is unknown: add it to the activity.',
+          message:
+            'This acquisition has no price or amount in Wealthfolio, so its cost base is unknown: add it to the activity.',
         });
       }
       const value = known ?? 0;
@@ -322,7 +371,12 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       // acquisition date are kept (ATO, "Share splits and consolidations": no CGT event, s 112-25).
       const ratio = a.amount ?? a.quantity;
       if (ratio == null || !(ratio > 0)) {
-        issues.push({ code: 'split_without_ratio', activityId: a.id, assetId, message: 'Split has no usable ratio.' });
+        issues.push({
+          code: 'split_without_ratio',
+          activityId: a.id,
+          assetId,
+          message: 'Split has no usable ratio.',
+        });
         continue;
       }
       for (const p of holding(a.accountId, assetId)) {
@@ -409,7 +463,15 @@ export function buildParcels(input: ParcelInput): ParcelResult {
               continue;
             }
             const arrived = open.get(holdingKey(a.accountId, assetId))?.find((q) => q.id === id);
-            if (arrived && m.x.totalWeight > 0) applyShare(arrived, (m.x.amount * m.weight) / m.x.totalWeight, m.x.increase, m.x.activity, m.x.status, m.x.w.fyEnd);
+            if (arrived && m.x.totalWeight > 0)
+              applyShare(
+                arrived,
+                (m.x.amount * m.weight) / m.x.totalWeight,
+                m.x.increase,
+                m.x.activity,
+                m.x.status,
+                m.x.w.fyEnd,
+              );
           }
         }
         inTransit.delete(pair.outId);
@@ -424,7 +486,13 @@ export function buildParcels(input: ParcelInput): ParcelResult {
   takeSnapshots(null);
   captureHeldAtTransition();
   for (const list of weightsInTransit.values()) for (const m of list) m.x.lost += m.weight;
-  for (const x of weighted) if (x.applied && x.lost > 0 && !issues.some((i) => i.code === 'amit_share_unapplied' && i.activityId === x.activity.id)) reportLost(x);
+  for (const x of weighted)
+    if (
+      x.applied &&
+      x.lost > 0 &&
+      !issues.some((i) => i.code === 'amit_share_unapplied' && i.activityId === x.activity.id)
+    )
+      reportLost(x);
 
   for (const [outId] of inTransit) {
     const pair = pairs.get(outId);
@@ -442,7 +510,12 @@ export function buildParcels(input: ParcelInput): ParcelResult {
   // -------------------------------------------------------------------------
 
   /** `transferId`: a paired transfer out, whose units carry their AMIT weight to the new account. */
-  function takeFifo(accountId: string, assetId: string, units: number, transferId?: string): { taken: Parcel[]; shortfall: number } {
+  function takeFifo(
+    accountId: string,
+    assetId: string,
+    units: number,
+    transferId?: string,
+  ): { taken: Parcel[]; shortfall: number } {
     const taken: Parcel[] = [];
     let remaining = units;
     for (const p of holding(accountId, assetId)) {
@@ -472,7 +545,10 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       }
       p.costBase -= p.costBase * fraction;
       p.reducedCostBase -= p.reducedCostBase * fraction;
-      p.adjustments = p.adjustments.map((adj) => ({ ...adj, amountAud: adj.amountAud * (1 - fraction) }));
+      p.adjustments = p.adjustments.map((adj) => ({
+        ...adj,
+        amountAud: adj.amountAud * (1 - fraction),
+      }));
       p.units -= take;
       remaining -= take;
     }
@@ -548,7 +624,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         code: 'cost_adjustment_without_parcels',
         activityId: x.activity.id,
         assetId: x.assetId,
-        message: 'AMIT cost base change on a holding with no units in this account on the year’s record dates.',
+        message:
+          'AMIT cost base change on a holding with no units in this account on the year’s record dates.',
       });
       return;
     }
@@ -560,7 +637,14 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         const wgt = x.weights.get(p.id) ?? 0;
         if (!(wgt > 0)) continue;
         x.weights.set(p.id, 0);
-        applyShare(p, (x.amount * wgt) / x.totalWeight, x.increase, x.activity, x.status, x.w.fyEnd);
+        applyShare(
+          p,
+          (x.amount * wgt) / x.totalWeight,
+          x.increase,
+          x.activity,
+          x.status,
+          x.w.fyEnd,
+        );
       }
     }
   }
@@ -616,11 +700,21 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         const share = (x.amount * sold) / x.totalWeight;
         shares.push({ amount: x.increase ? share : -share, x });
         status = worstStatus(status, x.status);
-        notes.push('Includes its share of the AMIT cost base change for the year, applied before the sale');
-      } else if (x.accountId === sale.accountId && !x.w.recordDates && !x.w.unitsSteady && sale.date >= x.w.fyStart && sale.date <= x.w.fyEnd) {
+        notes.push(
+          'Includes its share of the AMIT cost base change for the year, applied before the sale',
+        );
+      } else if (
+        x.accountId === sale.accountId &&
+        !x.w.recordDates &&
+        !x.w.unitsSteady &&
+        sale.date >= x.w.fyStart &&
+        sale.date <= x.w.fyEnd
+      ) {
         // Units at 30 June can't give a share to units sold during the year.
         status = 'needs_review';
-        notes.push('Sold during a year with an AMIT cost base change: enter the record dates of that year’s distributions to work out its share');
+        notes.push(
+          'Sold during a year with an AMIT cost base change: enter the record dates of that year’s distributions to work out its share',
+        );
         issues.push({
           code: 'amit_record_dates_missing',
           activityId: sale.id,
@@ -640,7 +734,14 @@ export function buildParcels(input: ParcelInput): ParcelResult {
    * just before the end of the fund year (s 104-107B(4)), whatever date the adjustment
    * carries in Wealthfolio.
    */
-  function applyShare(p: Parcel, share: number, increase: boolean, a: TaxActivity, status: Status, eventDate: IsoDate = a.date) {
+  function applyShare(
+    p: Parcel,
+    share: number,
+    increase: boolean,
+    a: TaxActivity,
+    status: Status,
+    eventDate: IsoDate = a.date,
+  ) {
     if (increase) {
       // AMIT cost base net amount shortfall raises cost base and reduced cost base
       // (ITAA 1997 s 104-107B(3)-(4)).
@@ -679,7 +780,12 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         discountEligible: dt.eligible && !post2027,
         // Not part of a sale: no parcels were matched.
         matching: null,
-        status: worstStatus(status, p.status, ...p.adjustments.map((x) => x.status), post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined),
+        status: worstStatus(
+          status,
+          p.status,
+          ...p.adjustments.map((x) => x.status),
+          post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined,
+        ),
         notes: ['Return of capital exceeded the cost base'],
       });
     }
@@ -715,7 +821,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       code: 'cost_adjustment_by_units',
       activityId: a.id,
       assetId,
-      message: 'Cost base adjustment spread across parcels by units held on the activity date. If this holding is an ETF or managed fund, set its type in Settings → Holdings.',
+      message:
+        'Cost base adjustment spread across parcels by units held on the activity date. If this holding is an ETF or managed fund, set its type in Settings → Holdings.',
     });
     for (const p of list) applyShare(p, (amount * p.units) / totalUnits, increase, a, status);
   }
@@ -730,7 +837,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         code: 'proceeds_unknown',
         activityId: a.id,
         assetId,
-        message: 'This sale has no price or amount in Wealthfolio, so its proceeds are unknown: add them to the activity.',
+        message:
+          'This sale has no price or amount in Wealthfolio, so its proceeds are unknown: add them to the activity.',
       });
     }
     const baseStatus: Status = proceedsKnown ? activityStatus : 'needs_review';
@@ -743,7 +851,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         code: 'post_2027_rules_required',
         activityId: a.id,
         assetId,
-        message: 'Sale on or after 1 July 2027 requires the post-2027 CGT rules, which are not applied yet.',
+        message:
+          'Sale on or after 1 July 2027 requires the post-2027 CGT rules, which are not applied yet.',
       });
     }
 
@@ -756,7 +865,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     // exactly as the sale applies them below.
     // The taxpayer's discount (s 115-100): the one kept if the account's methods were kept on a
     // move or an entity change, so the sale ranks its parcels as it did when reported.
-    const taxpayerRate = keptDiscountRate(input.settings, a.accountId, a.date) ?? discountRateOf(a.accountId);
+    const taxpayerRate =
+      keptDiscountRate(input.settings, a.accountId, a.date) ?? discountRateOf(a.accountId);
     const excess: Record<string, { perUnit: number; taxablePerUnit: number }> = {};
     const atSale = list.map((p) => {
       let cost = p.units > 0 ? p.costBase / p.units : 0;
@@ -771,15 +881,28 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         gain += -cost;
         // Discounted at its own date, even when the sale is from 1 July 2027: the taxpayer's
         // discount then, kept if the entity or taxpayer changed between it and the sale.
-        const whenRate = keptDiscountRate(input.settings, a.accountId, when) ?? discountRateOf(a.accountId);
-        taxable += discountTest(p.acquired, when).eligible && !requiresPost2027Rules(when) ? -cost * (1 - whenRate) : -cost;
+        const whenRate =
+          keptDiscountRate(input.settings, a.accountId, when) ?? discountRateOf(a.accountId);
+        taxable +=
+          discountTest(p.acquired, when).eligible && !requiresPost2027Rules(when)
+            ? -cost * (1 - whenRate)
+            : -cost;
         cost = 0;
       }
       if (gain > 0) excess[p.id] = { perUnit: gain, taxablePerUnit: taxable };
-      return { ...p, costBase: cost * p.units, reducedCostBase: reduced * p.units, adjustments: p.adjustments.map((x) => ({ ...x })) };
+      return {
+        ...p,
+        costBase: cost * p.units,
+        reducedCostBase: reduced * p.units,
+        adjustments: p.adjustments.map((x) => ({ ...x })),
+      };
     });
     const byId = new Map(list.map((p) => [p.id, p]));
-    const pick = (m: MatchingMethod) => takeInOrder(orderParcels(m, atSale, saleContext), units).map((x) => ({ parcel: byId.get(x.parcel.id)!, units: x.units }));
+    const pick = (m: MatchingMethod) =>
+      takeInOrder(orderParcels(m, atSale, saleContext), units).map((x) => ({
+        parcel: byId.get(x.parcel.id)!,
+        units: x.units,
+      }));
     let picks: { parcel: Parcel; units: number }[] | null = null;
     // No selection: the taxpayer's default method from the date it was chosen, else FIFO
     // (design spec, "Parcel management").
@@ -790,7 +913,10 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       excess,
     };
     // A gain-based method needs the proceeds; without them, oldest first (effectiveMethod).
-    const method = effectiveMethod(defaultMethodFor(input.settings, a.accountId, a.date), saleContext);
+    const method = effectiveMethod(
+      defaultMethodFor(input.settings, a.accountId, a.date),
+      saleContext,
+    );
     let matching: MatchingLabel = METHOD_LABEL[method];
     let selectionStatus: Status | undefined;
     const pool: SalePool = {
@@ -817,8 +943,12 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       // The parcels recorded when the choice was saved. Picks are combined per parcel, so
       // two picks can't take more than a parcel holds.
       const perParcel = new Map<string, number>();
-      for (const pk of sel.picks) perParcel.set(pk.parcelId, (perParcel.get(pk.parcelId) ?? 0) + pk.units);
-      const resolved = [...perParcel].map(([parcelId, u]) => ({ parcel: list.find((p) => p.id === parcelId), units: u }));
+      for (const pk of sel.picks)
+        perParcel.set(pk.parcelId, (perParcel.get(pk.parcelId) ?? 0) + pk.units);
+      const resolved = [...perParcel].map(([parcelId, u]) => ({
+        parcel: list.find((p) => p.id === parcelId),
+        units: u,
+      }));
       const valid =
         resolved.every((r) => r.parcel && r.units > 0 && r.units <= r.parcel.units + 1e-9) &&
         isZeroUnits(resolved.reduce((t, r) => t + r.units, 0) - units);
@@ -828,7 +958,13 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         selectionStatus = sel.status;
         pool.chosenForSale = true;
         // The method would now take other parcels: an earlier activity or choice changed.
-        if (methodPicks && !samePicks(sel.picks, methodPicks.map((x) => ({ parcelId: x.parcel.id, units: x.units })))) {
+        if (
+          methodPicks &&
+          !samePicks(
+            sel.picks,
+            methodPicks.map((x) => ({ parcelId: x.parcel.id, units: x.units })),
+          )
+        ) {
           selectionStatus = 'needs_review';
           // The saved parcels are no longer the method's: say they were chosen, not the method.
           matching = 'SPECIFIC';
@@ -908,14 +1044,19 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           // Part of this sale, so its parcels were chosen the same way.
           matching,
           atSale: a.id,
-          status: worstStatus(sh.x.status, p.status, post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined),
+          status: worstStatus(
+            sh.x.status,
+            p.status,
+            post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined,
+          ),
           notes: ['AMIT excess exceeded the cost base of the units sold'],
         });
       }
       const proceeds = (proceedsTotal * take) / units;
       const dt = discountTest(p.acquired, a.date);
       const notes: string[] = [...amit.notes];
-      if (dt.leapDayAmbiguous) notes.push('Acquired 29 February; sold the day after the 28 February anniversary');
+      if (dt.leapDayAmbiguous)
+        notes.push('Acquired 29 February; sold the day after the 28 February anniversary');
       disposals.push({
         activityId: a.id,
         kind: 'sale',
@@ -945,7 +1086,10 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       });
       p.costBase -= p.costBase * fraction;
       p.reducedCostBase -= p.reducedCostBase * fraction;
-      p.adjustments = p.adjustments.map((adj) => ({ ...adj, amountAud: adj.amountAud * (1 - fraction) }));
+      p.adjustments = p.adjustments.map((adj) => ({
+        ...adj,
+        amountAud: adj.amountAud * (1 - fraction),
+      }));
       p.units -= take;
       matched += take;
     }
@@ -1060,21 +1204,38 @@ export function gainOrLoss(proceeds: number, costBase: number, reducedCostBase: 
 export function previewSale(
   input: ParcelInput,
   saleId: string,
-  choice: { method: MatchingMethod; picks?: { parcelId: string; units: number }[] } | { picks: { parcelId: string; units: number }[] } | null,
+  choice:
+    | { method: MatchingMethod; picks?: { parcelId: string; units: number }[] }
+    | { picks: { parcelId: string; units: number }[] }
+    | null,
 ): { disposals: Disposal[]; applied: boolean } {
   const sale = input.activities.find((a) => a.id === saleId);
   if (!sale?.assetId) return { disposals: [], applied: false };
   const selection: ParcelSelection | null = choice
-    ? { kind: 'parcel_selection', activityId: saleId, fingerprint: '', status: 'confirmed', updatedAt: '', ...('method' in choice ? { method: choice.method, picks: choice.picks ?? [] } : { picks: choice.picks }) }
+    ? {
+        kind: 'parcel_selection',
+        activityId: saleId,
+        fingerprint: '',
+        status: 'confirmed',
+        updatedAt: '',
+        ...('method' in choice
+          ? { method: choice.method, picks: choice.picks ?? [] }
+          : { picks: choice.picks }),
+      }
     : null;
   const r = buildParcels({
     ...input,
     activities: input.activities.filter((a) => a.assetId === sale.assetId),
-    parcelSelections: [...(input.parcelSelections ?? []).filter((s) => s.activityId !== saleId), ...(selection ? [selection] : [])],
+    parcelSelections: [
+      ...(input.parcelSelections ?? []).filter((s) => s.activityId !== saleId),
+      ...(selection ? [selection] : []),
+    ],
   });
   return {
     // The sale's lines, and any E10 gain its parcels make just before it.
-    disposals: r.disposals.filter((d) => (d.activityId === saleId && d.kind === 'sale') || d.atSale === saleId),
+    disposals: r.disposals.filter(
+      (d) => (d.activityId === saleId && d.kind === 'sale') || d.atSale === saleId,
+    ),
     applied: !r.issues.some((i) => i.code === 'bad_parcel_selection' && i.activityId === saleId),
   };
 }

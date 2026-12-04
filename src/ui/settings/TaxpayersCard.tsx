@@ -1,7 +1,29 @@
 // Settings: taxpayers, and which Wealthfolio accounts belong to each.
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@wealthfolio/ui';
 import { useEffect, useState } from 'react';
-import { addTaxpayer, assignAccount, type EntityType, EXCLUDED_TAXPAYER_ID, removeTaxpayer, type Taxpayer, updateTaxpayer } from '../../engine';
+import {
+  addTaxpayer,
+  assignAccount,
+  type EntityType,
+  EXCLUDED_TAXPAYER_ID,
+  removeTaxpayer,
+  type Taxpayer,
+  updateTaxpayer,
+} from '../../engine';
 import { NativeSelect } from '../shared/forms';
 import type { Props } from './shared';
 import { useSaveSettings } from '../shared/useSaveSettings';
@@ -27,8 +49,9 @@ export function TaxpayersCard({ adapter, settings, onSelectTaxpayer, today, onSa
       <CardHeader>
         <CardTitle className="text-base">Taxpayers</CardTitle>
         <CardDescription>
-          Each taxpayer gets their own tax return. Add one for each person whose accounts are in this Wealthfolio profile, for
-          example a child, then assign their accounts below. Choose whose return you’re viewing at the top of the page.
+          Each taxpayer gets their own tax return. Add one for each person whose accounts are in
+          this Wealthfolio profile, for example a child, then assign their accounts below. Choose
+          whose return you’re viewing at the top of the page.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -69,8 +92,8 @@ export function TaxpayersCard({ adapter, settings, onSelectTaxpayer, today, onSa
           Add taxpayer
         </Button>
         <p className="text-muted-foreground text-xs">
-          Only individual returns are calculated so far. A child under 18 is taxed at special rates on most investment income;
-          the add-on shows their labels but doesn’t apply those rates.
+          Only individual returns are calculated so far. A child under 18 is taxed at special rates
+          on most investment income; the add-on shows their labels but doesn’t apply those rates.
         </p>
         {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
       </CardContent>
@@ -113,7 +136,12 @@ export function TaxpayerRow({
         />
       </TableCell>
       <TableCell>
-        <NativeSelect aria-label="Entity type" value={taxpayer.entity} onChange={(v) => v && onChange({ entity: v })} options={ENTITY_OPTIONS} />
+        <NativeSelect
+          aria-label="Entity type"
+          value={taxpayer.entity}
+          onChange={(v) => v && onChange({ entity: v })}
+          options={ENTITY_OPTIONS}
+        />
       </TableCell>
       <TableCell>
         <NativeSelect
@@ -147,8 +175,9 @@ export function AccountsCard({ adapter, settings, accounts, today, onSaved }: Pr
       <CardHeader>
         <CardTitle className="text-base">Accounts</CardTitle>
         <CardDescription>
-          Whose tax return each account belongs to. An account that isn’t included is left out of every figure. Joint accounts
-          aren’t split yet: assign a joint account to one person for now.
+          Whose tax return each account belongs to. An account that isn’t included is left out of
+          every figure. Joint accounts aren’t split yet: assign a joint account to one person for
+          now.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -160,7 +189,11 @@ export function AccountsCard({ adapter, settings, accounts, today, onSaved }: Pr
                 <TableCell className="w-72">
                   <NativeSelect
                     aria-label={`Taxpayer for ${a.name}`}
-                    value={settings.accounts.find((x) => x.accountId === a.id)?.taxpayerId ?? settings.taxpayers[0]?.id ?? ''}
+                    value={
+                      settings.accounts.find((x) => x.accountId === a.id)?.taxpayerId ??
+                      settings.taxpayers[0]?.id ??
+                      ''
+                    }
                     onChange={(v) => v && save((s) => assignAccount(s, a.id, v, today))}
                     options={options}
                   />

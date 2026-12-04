@@ -1,7 +1,14 @@
 // Year exports as CSV (design spec, "Reports and exports"). Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
-import { cgtScheduleReport, costBaseRegisterReport, csvCell, incomeScheduleReport, labelSummaryReport, type ReportContext } from './reports';
+import {
+  cgtScheduleReport,
+  costBaseRegisterReport,
+  csvCell,
+  incomeScheduleReport,
+  labelSummaryReport,
+  type ReportContext,
+} from './reports';
 import { act, buy, divAnn, sell } from './test-helpers';
 
 const ctx: ReportContext = {
@@ -12,7 +19,11 @@ const ctx: ReportContext = {
 
 const result = () =>
   computeTax({
-    activities: [buy('2024-01-10', 100, 10), sell('2025-03-01', 40, 20), act({ type: 'DIVIDEND', date: '2025-04-01', amount: 70, id: 'd1' })],
+    activities: [
+      buy('2024-01-10', 100, 10),
+      sell('2025-03-01', 40, 20),
+      act({ type: 'DIVIDEND', date: '2025-04-01', amount: 70, id: 'd1' }),
+    ],
     annotations: [divAnn('d1', { frankedAud: 70, unfrankedAud: 0, frankingCreditAud: 30 })],
     assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
   });
@@ -40,7 +51,15 @@ describe('year exports (design spec, "Reports and exports")', () => {
     expect(lines).toContain(
       'fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,reduced_cost_base_aud,proceeds_aud,gain_aud,held_days,discount_eligible,matching,event,status,notes',
     );
-    expect(lines.some((l) => l.startsWith('2025,"Broker, main",VAS,') && l.includes(',400,') && l.includes(',800,') && l.includes(',true,FIFO,'))).toBe(true);
+    expect(
+      lines.some(
+        (l) =>
+          l.startsWith('2025,"Broker, main",VAS,') &&
+          l.includes(',400,') &&
+          l.includes(',800,') &&
+          l.includes(',true,FIFO,'),
+      ),
+    ).toBe(true);
     expect(lines).toContain('Not tax or financial advice.');
   });
 
@@ -60,8 +79,17 @@ describe('year exports (design spec, "Reports and exports")', () => {
   });
 
   it('interest rows name their account', () => {
-    const r = computeTax({ activities: [act({ type: 'INTEREST', date: '2025-04-01', amount: 12, assetId: null, symbol: null })], annotations: [], assetDefaults: [] });
-    const lines = incomeScheduleReport(r.years.find((y) => y.fy === 2025)!, ctx).csv.split('\r\n');
+    const r = computeTax({
+      activities: [
+        act({ type: 'INTEREST', date: '2025-04-01', amount: 12, assetId: null, symbol: null }),
+      ],
+      annotations: [],
+      assetDefaults: [],
+    });
+    const lines = incomeScheduleReport(
+      r.years.find((y) => y.fy === 2025)!,
+      ctx,
+    ).csv.split('\r\n');
     expect(lines.some((l) => l.startsWith('2025-04-01,"Broker, main",,Interest,'))).toBe(true);
   });
 
@@ -75,14 +103,20 @@ describe('year exports (design spec, "Reports and exports")', () => {
   it('income schedule shows the credit allowed after the holding period rule', () => {
     const year = result().years.find((y) => y.fy === 2025)!;
     const lines = incomeScheduleReport(year, ctx).csv.split('\r\n');
-    expect(lines.some((l) => l.startsWith('2025-04-01,"Broker, main",VAS,Dividend,,,70,70,0,30,30,'))).toBe(true);
+    expect(
+      lines.some((l) => l.startsWith('2025-04-01,"Broker, main",VAS,Dividend,,,70,70,0,30,30,')),
+    ).toBe(true);
   });
 
   it('cost base register lists the parcels held now', () => {
     const r = result();
     const year = r.years.find((y) => y.fy === 2025)!;
     const lines = costBaseRegisterReport(year, r.parcels, ctx).csv.split('\r\n');
-    expect(lines.some((l) => l.startsWith('"Broker, main",VAS,') && l.includes(',60,600,600,0,0,Confirmed'))).toBe(true);
+    expect(
+      lines.some(
+        (l) => l.startsWith('"Broker, main",VAS,') && l.includes(',60,600,600,0,0,Confirmed'),
+      ),
+    ).toBe(true);
   });
 });
 
@@ -90,8 +124,16 @@ describe('parcel holdings (design spec, "Other reports": cost base register)', (
   it('each parcel shows the first day a sale gets the CGT discount: the day after its first anniversary (s 115-25(1))', () => {
     // The fixture's parcel was bought 10 January 2024; 60 units are still held.
     const r = result();
-    const lines = costBaseRegisterReport(r.years.find((y) => y.fy === 2025)!, r.parcels, ctx).csv.split('\r\n');
-    expect(lines.some((l) => l.startsWith('account,symbol,parcel_id,acquired,discount_eligible_from,units,'))).toBe(true);
+    const lines = costBaseRegisterReport(
+      r.years.find((y) => y.fy === 2025)!,
+      r.parcels,
+      ctx,
+    ).csv.split('\r\n');
+    expect(
+      lines.some((l) =>
+        l.startsWith('account,symbol,parcel_id,acquired,discount_eligible_from,units,'),
+      ),
+    ).toBe(true);
     expect(lines.some((l) => l.includes(',2024-01-10,2025-01-11,60,600,'))).toBe(true);
   });
 });
@@ -101,14 +143,22 @@ describe('cost base register after units move (design spec, "Other reports")', (
     const r = computeTax({
       activities: [
         buy('2024-07-01', 100, 10),
-        act({ type: 'ADJUSTMENT', subtype: 'NOTIONAL_DISTRIBUTION', date: '2025-06-30', amount: 100 }),
+        act({
+          type: 'ADJUSTMENT',
+          subtype: 'NOTIONAL_DISTRIBUTION',
+          date: '2025-06-30',
+          amount: 100,
+        }),
         act({ type: 'TRANSFER_OUT', date: '2025-08-01', quantity: 50, accountId: 'acc1' }),
         act({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 50, accountId: 'acc2' }),
       ],
       annotations: [],
       assetDefaults: [],
     });
-    const total = r.parcels.filter((p) => p.units > 0).flatMap((p) => p.adjustments).reduce((t, a) => t + a.amountAud, 0);
+    const total = r.parcels
+      .filter((p) => p.units > 0)
+      .flatMap((p) => p.adjustments)
+      .reduce((t, a) => t + a.amountAud, 0);
     expect(total).toBeCloseTo(100, 6);
   });
 
@@ -116,11 +166,25 @@ describe('cost base register after units move (design spec, "Other reports")', (
     const d = act({ type: 'DIVIDEND', date: '2025-04-01', amount: 85, tax: 15, id: 'd1' });
     const r = computeTax({
       activities: [d],
-      annotations: [divAnn('d1', { frankedAud: 0, unfrankedAud: 100, frankingCreditAud: 0, taxFieldMeans: 'non_resident' })],
+      annotations: [
+        divAnn('d1', {
+          frankedAud: 0,
+          unfrankedAud: 100,
+          frankingCreditAud: 0,
+          taxFieldMeans: 'non_resident',
+        }),
+      ],
       assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
     });
-    const lines = incomeScheduleReport(r.years.find((y) => y.fy === 2025)!, ctx).csv.split('\r\n');
+    const lines = incomeScheduleReport(
+      r.years.find((y) => y.fy === 2025)!,
+      ctx,
+    ).csv.split('\r\n');
     expect(lines.some((l) => l.includes('non_resident_withheld_aud'))).toBe(true);
-    expect(lines.some((l) => l.startsWith('2025-04-01,"Broker, main",VAS,Dividend,,,85,0,100,0,0,0,0,15,'))).toBe(true);
+    expect(
+      lines.some((l) =>
+        l.startsWith('2025-04-01,"Broker, main",VAS,Dividend,,,85,0,100,0,0,0,0,15,'),
+      ),
+    ).toBe(true);
   });
 });

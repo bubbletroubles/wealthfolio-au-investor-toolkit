@@ -9,7 +9,13 @@ import { isZeroUnits } from './money';
 import type { IsoDate, MatchingLabel, MatchingMethod, Parcel, Settings } from './types';
 
 /** Every method, in the order the UI lists them. */
-export const MATCHING_METHODS = ['fifo', 'lifo', 'maximise_gain', 'minimise_gain', 'minimise_cgt'] as const satisfies readonly MatchingMethod[];
+export const MATCHING_METHODS = [
+  'fifo',
+  'lifo',
+  'maximise_gain',
+  'minimise_gain',
+  'minimise_cgt',
+] as const satisfies readonly MatchingMethod[];
 
 export const METHOD_LABEL: Record<MatchingMethod, MatchingLabel> = {
   fifo: 'FIFO',
@@ -34,7 +40,8 @@ export const METHOD_HELP: Record<MatchingMethod, string> = {
   fifo: 'Sells the parcels you bought first, as your broker and Wealthfolio usually do.',
   lifo: 'Sells the parcels you bought most recently.',
   maximise_gain: 'The parcels with the largest gain first, such as to use up capital losses.',
-  minimise_gain: 'The parcels with the smallest gain (or largest loss) first, before the CGT discount.',
+  minimise_gain:
+    'The parcels with the smallest gain (or largest loss) first, before the CGT discount.',
   minimise_cgt: 'The parcels that add least to the net capital gain after the CGT discount first.',
 };
 
@@ -71,13 +78,23 @@ export interface ParcelOutcome {
  * is in these figures when the parcel comes from a sale's pool (SalePool.parcels), whose
  * cost bases include it.
  */
-export function parcelOutcome(p: Parcel, sale: SaleContext & { proceedsPerUnit: number }): ParcelOutcome {
+export function parcelOutcome(
+  p: Parcel,
+  sale: SaleContext & { proceedsPerUnit: number },
+): ParcelOutcome {
   const perUnit = (x: number) => (p.units > 0 ? x / p.units : 0);
   const cost = perUnit(p.costBase);
   const reduced = perUnit(p.reducedCostBase);
-  const gainPerUnit = sale.proceedsPerUnit > cost ? sale.proceedsPerUnit - cost : sale.proceedsPerUnit < reduced ? sale.proceedsPerUnit - reduced : 0;
-  const discountEligible = discountTest(p.acquired, sale.date).eligible && !requiresPost2027Rules(sale.date);
-  const saleTaxable = gainPerUnit > 0 && discountEligible ? gainPerUnit * (1 - sale.discountRate) : gainPerUnit;
+  const gainPerUnit =
+    sale.proceedsPerUnit > cost
+      ? sale.proceedsPerUnit - cost
+      : sale.proceedsPerUnit < reduced
+        ? sale.proceedsPerUnit - reduced
+        : 0;
+  const discountEligible =
+    discountTest(p.acquired, sale.date).eligible && !requiresPost2027Rules(sale.date);
+  const saleTaxable =
+    gainPerUnit > 0 && discountEligible ? gainPerUnit * (1 - sale.discountRate) : gainPerUnit;
   // Selling the parcel also makes its E10 gain, discounted on its own test.
   const e10 = sale.excess?.[p.id];
   if (!e10) return { gainPerUnit, discountEligible, taxablePerUnit: saleTaxable };
@@ -104,9 +121,14 @@ export function parcelOutcome(p: Parcel, sale: SaleContext & { proceedsPerUnit: 
  *   on its own: how the year's other gains and losses offset each other (s 102-5(1) steps 1
  *   and 2) can change which choice is best overall.
  */
-export function orderParcels(method: MatchingMethod, parcels: Parcel[], sale: SaleContext): Parcel[] {
+export function orderParcels(
+  method: MatchingMethod,
+  parcels: Parcel[],
+  sale: SaleContext,
+): Parcel[] {
   const known = sale.proceedsPerUnit;
-  if (known == null) return orderParcels(effectiveMethod(method, sale), parcels, { ...sale, proceedsPerUnit: 0 });
+  if (known == null)
+    return orderParcels(effectiveMethod(method, sale), parcels, { ...sale, proceedsPerUnit: 0 });
   const priced = { ...sale, proceedsPerUnit: known };
   const costPerUnit = (p: Parcel) => (p.units > 0 ? p.costBase / p.units : 0);
   const highestCost = (x: Parcel, y: Parcel) => costPerUnit(y) - costPerUnit(x);
@@ -121,7 +143,10 @@ export function orderParcels(method: MatchingMethod, parcels: Parcel[], sale: Sa
     case 'lifo':
       return list.reverse();
     case 'maximise_gain':
-      return by((p) => -parcelOutcome(p, priced).gainPerUnit, (x, y) => -highestCost(x, y));
+      return by(
+        (p) => -parcelOutcome(p, priced).gainPerUnit,
+        (x, y) => -highestCost(x, y),
+      );
     case 'minimise_gain':
       return by((p) => parcelOutcome(p, priced).gainPerUnit, highestCost);
     case 'minimise_cgt':
@@ -130,31 +155,49 @@ export function orderParcels(method: MatchingMethod, parcels: Parcel[], sale: Sa
 }
 
 /** Methods that rank parcels by their gain, so need the sale's proceeds. */
-const GAIN_METHODS: ReadonlySet<MatchingMethod> = new Set(['maximise_gain', 'minimise_gain', 'minimise_cgt']);
+const GAIN_METHODS: ReadonlySet<MatchingMethod> = new Set([
+  'maximise_gain',
+  'minimise_gain',
+  'minimise_cgt',
+]);
 
 /**
  * The method that actually picks the parcels: a gain-based method can't rank parcels when
  * the sale's proceeds are unknown (no price or amount), so oldest first is used until they
  * are entered. The sale is Needs review meanwhile (`proceeds_unknown`).
  */
-export function effectiveMethod(method: MatchingMethod, sale: Pick<SaleContext, 'proceedsPerUnit'>): MatchingMethod {
+export function effectiveMethod(
+  method: MatchingMethod,
+  sale: Pick<SaleContext, 'proceedsPerUnit'>,
+): MatchingMethod {
   return sale.proceedsPerUnit == null && GAIN_METHODS.has(method) ? 'fifo' : method;
 }
 
 /** Whether two sets of picks take the same units from the same parcels. */
-export function samePicks(a: { parcelId: string; units: number }[], b: { parcelId: string; units: number }[]): boolean {
+export function samePicks(
+  a: { parcelId: string; units: number }[],
+  b: { parcelId: string; units: number }[],
+): boolean {
   const sum = (xs: { parcelId: string; units: number }[]) => {
     const m = new Map<string, number>();
-    for (const x of xs) if (!isZeroUnits(x.units)) m.set(x.parcelId, (m.get(x.parcelId) ?? 0) + x.units);
+    for (const x of xs)
+      if (!isZeroUnits(x.units)) m.set(x.parcelId, (m.get(x.parcelId) ?? 0) + x.units);
     return m;
   };
   const ma = sum(a);
   const mb = sum(b);
-  return ma.size === mb.size && [...ma].every(([id, u]) => mb.has(id) && isZeroUnits(u - mb.get(id)!));
+  return (
+    ma.size === mb.size && [...ma].every(([id, u]) => mb.has(id) && isZeroUnits(u - mb.get(id)!))
+  );
 }
 
 /** Units to take from each parcel, in the method's order, until `units` are covered. */
-export function suggestPicks(method: MatchingMethod, parcels: Parcel[], units: number, sale: SaleContext): { parcelId: string; units: number }[] {
+export function suggestPicks(
+  method: MatchingMethod,
+  parcels: Parcel[],
+  units: number,
+  sale: SaleContext,
+): { parcelId: string; units: number }[] {
   const picks: { parcelId: string; units: number }[] = [];
   let remaining = units;
   for (const p of orderParcels(method, parcels, sale)) {
@@ -175,14 +218,20 @@ export function suggestPicks(method: MatchingMethod, parcels: Parcel[], units: n
  * then (`accountMatching`).
  */
 export function defaultMethodFor(
-  settings: Partial<Pick<Settings, 'accounts' | 'taxpayers' | 'matchingDefaults' | 'accountMatching'>> | undefined,
+  settings:
+    | Partial<Pick<Settings, 'accounts' | 'taxpayers' | 'matchingDefaults' | 'accountMatching'>>
+    | undefined,
   accountId: string,
   saleDate: IsoDate,
 ): MatchingMethod {
   // Kept from before the account moved to this taxpayer.
-  const kept = settings?.accountMatching?.find((m) => m.accountId === accountId && m.from <= saleDate && saleDate < m.until);
+  const kept = settings?.accountMatching?.find(
+    (m) => m.accountId === accountId && m.from <= saleDate && saleDate < m.until,
+  );
   if (kept) return kept.method;
-  const taxpayerId = settings?.accounts?.find((a) => a.accountId === accountId)?.taxpayerId ?? settings?.taxpayers?.[0]?.id;
+  const taxpayerId =
+    settings?.accounts?.find((a) => a.accountId === accountId)?.taxpayerId ??
+    settings?.taxpayers?.[0]?.id;
   let best: { method: MatchingMethod; from: IsoDate } | undefined;
   for (const m of settings?.matchingDefaults ?? []) {
     if (m.taxpayerId !== taxpayerId || m.from > saleDate) continue;
@@ -201,11 +250,17 @@ export function keptDiscountRate(
   accountId: string,
   saleDate: IsoDate,
 ): number | undefined {
-  return settings?.accountMatching?.find((m) => m.accountId === accountId && m.from <= saleDate && saleDate < m.until)?.discountRate;
+  return settings?.accountMatching?.find(
+    (m) => m.accountId === accountId && m.from <= saleDate && saleDate < m.until,
+  )?.discountRate;
 }
 
 /** The taxpayer's default today, and from when (null: FIFO, never changed). */
-export function currentMatchingDefault(settings: Pick<Settings, 'matchingDefaults'>, taxpayerId: string, today: IsoDate): { method: MatchingMethod; from: IsoDate } | null {
+export function currentMatchingDefault(
+  settings: Pick<Settings, 'matchingDefaults'>,
+  taxpayerId: string,
+  today: IsoDate,
+): { method: MatchingMethod; from: IsoDate } | null {
   let best: { method: MatchingMethod; from: IsoDate } | null = null;
   for (const m of settings.matchingDefaults ?? []) {
     if (m.taxpayerId === taxpayerId && m.from <= today && (!best || m.from >= best.from)) best = m;

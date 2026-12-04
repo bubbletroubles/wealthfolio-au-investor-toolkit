@@ -13,9 +13,31 @@ describe('choosing a sale’s parcels from Capital gains (design spec, "Parcel m
     const gate = new Promise<void>((r) => (release = r));
     await renderWith(
       [
-        activity({ type: 'BUY', date: '2024-03-20', quantity: 100, unitPrice: 10, amount: 1000, fee: 0 }),
-        activity({ type: 'BUY', date: '2025-01-20', quantity: 100, unitPrice: 12, amount: 1200, fee: 0 }),
-        activity({ type: 'SELL', date: '2026-03-01', quantity: 100, unitPrice: 15, amount: 1500, fee: 0, id: 's1' }),
+        activity({
+          type: 'BUY',
+          date: '2024-03-20',
+          quantity: 100,
+          unitPrice: 10,
+          amount: 1000,
+          fee: 0,
+        }),
+        activity({
+          type: 'BUY',
+          date: '2025-01-20',
+          quantity: 100,
+          unitPrice: 12,
+          amount: 1200,
+          fee: 0,
+        }),
+        activity({
+          type: 'SELL',
+          date: '2026-03-01',
+          quantity: 100,
+          unitPrice: 15,
+          amount: 1500,
+          fee: 0,
+          id: 's1',
+        }),
       ],
       async (store) => {
         const save = store.save.bind(store);
@@ -27,7 +49,9 @@ describe('choosing a sale’s parcels from Capital gains (design spec, "Parcel m
     );
     fireEvent.click(await screen.findByRole('tab', { name: 'Capital gains' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Parcels sold' }));
-    fireEvent.change(await screen.findByLabelText('Parcels for this sale'), { target: { value: 'lifo' } });
+    fireEvent.change(await screen.findByLabelText('Parcels for this sale'), {
+      target: { value: 'lifo' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByLabelText('Parcels for this sale')).toBeNull());

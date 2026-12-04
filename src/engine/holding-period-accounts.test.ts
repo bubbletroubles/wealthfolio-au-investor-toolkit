@@ -31,8 +31,20 @@ describe('holding period test with transfers between the taxpayer’s own accoun
     const r = holdingPeriodTest({
       activities: [
         buy('2026-03-01', 100, 10),
-        act({ type: 'TRANSFER_OUT', date: '2026-03-08', quantity: 100, accountId: 'acc1', sourceGroupId: 'g' }),
-        act({ type: 'TRANSFER_IN', date: '2026-03-25', quantity: 100, accountId: 'acc2', sourceGroupId: 'g' }),
+        act({
+          type: 'TRANSFER_OUT',
+          date: '2026-03-08',
+          quantity: 100,
+          accountId: 'acc1',
+          sourceGroupId: 'g',
+        }),
+        act({
+          type: 'TRANSFER_IN',
+          date: '2026-03-25',
+          quantity: 100,
+          accountId: 'acc2',
+          sourceGroupId: 'g',
+        }),
         sell('2026-03-25', 100, 10, { accountId: 'acc2' }),
       ],
       accountId: 'acc2',
@@ -69,7 +81,14 @@ describe('holding period test across taxpayers (You and your shares 2026, "Holdi
         act({ type: 'TRANSFER_IN', date: '2026-03-15', quantity: 1000, accountId: 'acc2' }),
         d,
       ],
-      annotations: [divAnn('d1', { frankedAud: 14000, unfrankedAud: 0, frankingCreditAud: 6000, exDate: '2026-03-10' })],
+      annotations: [
+        divAnn('d1', {
+          frankedAud: 14000,
+          unfrankedAud: 0,
+          frankingCreditAud: 6000,
+          exDate: '2026-03-10',
+        }),
+      ],
       assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
       settings: settings({
         taxpayers: [
@@ -94,7 +113,11 @@ describe('last in, first out across the taxpayer’s accounts (ATO, "Last in fir
     // Account A: 100 bought in January. Account B: 100 bought 1 June. Ex-date 2 June; A sells
     // 100 on 5 June. The newest units (B's) are taken as sold: they fail; A's pass.
     const r = holdingPeriodTest({
-      activities: [buy('2026-01-02', 100, 10, { accountId: 'accA' }), buy('2026-06-01', 100, 10, { accountId: 'accB' }), sell('2026-06-05', 100, 10, { accountId: 'accA' })],
+      activities: [
+        buy('2026-01-02', 100, 10, { accountId: 'accA' }),
+        buy('2026-06-01', 100, 10, { accountId: 'accB' }),
+        sell('2026-06-05', 100, 10, { accountId: 'accA' }),
+      ],
       accountId: 'accA',
       assetId: 'VAS',
       exDate: '2026-06-02',
@@ -109,8 +132,20 @@ describe('last in, first out across the taxpayer’s accounts (ATO, "Last in fir
     const r = holdingPeriodTest({
       activities: [
         buy('2025-01-02', 100, 10, { accountId: 'acc1' }),
-        act({ type: 'TRANSFER_OUT', date: '2026-03-01', quantity: 100, accountId: 'acc1', sourceGroupId: 'g' }),
-        act({ type: 'TRANSFER_IN', date: '2026-03-05', quantity: 200, accountId: 'acc2', sourceGroupId: 'g' }),
+        act({
+          type: 'TRANSFER_OUT',
+          date: '2026-03-01',
+          quantity: 100,
+          accountId: 'acc1',
+          sourceGroupId: 'g',
+        }),
+        act({
+          type: 'TRANSFER_IN',
+          date: '2026-03-05',
+          quantity: 200,
+          accountId: 'acc2',
+          sourceGroupId: 'g',
+        }),
         buy('2026-03-06', 100, 5, { accountId: 'acc2' }),
         sell('2026-03-20', 100, 5, { accountId: 'acc2' }),
       ],
@@ -132,8 +167,20 @@ describe('pooled 45-day test keeps each account’s count right (ATO, "Last in f
         buy('2026-01-05', 100, 10, { accountId: 'accA' }),
         buy('2026-03-02', 100, 10, { accountId: 'accB' }),
         sell('2026-04-01', 50, 10, { accountId: 'accA' }),
-        act({ type: 'TRANSFER_OUT', date: '2026-04-10', quantity: 100, accountId: 'accB', sourceGroupId: 'g' }),
-        act({ type: 'TRANSFER_IN', date: '2026-04-10', quantity: 100, accountId: 'accC', sourceGroupId: 'g' }),
+        act({
+          type: 'TRANSFER_OUT',
+          date: '2026-04-10',
+          quantity: 100,
+          accountId: 'accB',
+          sourceGroupId: 'g',
+        }),
+        act({
+          type: 'TRANSFER_IN',
+          date: '2026-04-10',
+          quantity: 100,
+          accountId: 'accC',
+          sourceGroupId: 'g',
+        }),
       ],
       accountId: 'accA',
       assetId: 'VAS',
@@ -145,8 +192,25 @@ describe('pooled 45-day test keeps each account’s count right (ATO, "Last in f
 
   it('opening parcels that don’t add up to the transfer make the result Needs review', () => {
     const tin = act({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' });
-    const op: OpeningParcel = { kind: 'opening_parcel', activityId: 'tin', fingerprint: 'fp', parcelId: 'op_tin_1', acquired: '2020-01-01', units: 80, costBaseAud: 800, status: 'confirmed', updatedAt: '' };
-    const r = holdingPeriodTest({ activities: [tin], openingParcels: [op], accountId: 'acc1', assetId: 'VAS', exDate: '2026-03-10', asOf: '2026-11-30' });
+    const op: OpeningParcel = {
+      kind: 'opening_parcel',
+      activityId: 'tin',
+      fingerprint: 'fp',
+      parcelId: 'op_tin_1',
+      acquired: '2020-01-01',
+      units: 80,
+      costBaseAud: 800,
+      status: 'confirmed',
+      updatedAt: '',
+    };
+    const r = holdingPeriodTest({
+      activities: [tin],
+      openingParcels: [op],
+      accountId: 'acc1',
+      assetId: 'VAS',
+      exDate: '2026-03-10',
+      asOf: '2026-11-30',
+    });
     expect(r.acquisitionStatus).toBe('needs_review');
   });
 
@@ -154,17 +218,32 @@ describe('pooled 45-day test keeps each account’s count right (ATO, "Last in f
     const d = act({ type: 'DIVIDEND', date: '2026-03-25', amount: 14000, id: 'd1' });
     const r = computeTax({
       activities: [buy('2026-04-01', 100, 10), d],
-      annotations: [divAnn('d1', { frankedAud: 14000, unfrankedAud: 0, frankingCreditAud: 6000, exDate: '2026-03-10' })],
+      annotations: [
+        divAnn('d1', {
+          frankedAud: 14000,
+          unfrankedAud: 0,
+          frankingCreditAud: 6000,
+          exDate: '2026-03-10',
+        }),
+      ],
       assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
       settings: settings(),
       asOf: '2026-11-30',
     });
-    expect(r.issues.find((i) => i.code === 'holding_period_no_units')!.message).toMatch(/any of your accounts/);
+    expect(r.issues.find((i) => i.code === 'holding_period_no_units')!.message).toMatch(
+      /any of your accounts/,
+    );
   });
 
   it('a statement in review with no franking credits doesn’t make exempt credits Estimated', () => {
     const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' });
-    const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 50, assetId: 'ETF', symbol: 'ETF' });
+    const pay = act({
+      type: 'DIVIDEND',
+      date: '2026-01-16',
+      amount: 50,
+      assetId: 'ETF',
+      symbol: 'ETF',
+    });
     const st: DistributionAnnotation = {
       kind: 'distribution',
       accountId: 'acc1',
@@ -181,11 +260,16 @@ describe('pooled 45-day test keeps each account’s count right (ATO, "Last in f
     const r = computeTax({
       activities: [d, pay],
       annotations: [divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 }), st],
-      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }, { assetId: 'ETF', structure: 'etf_amit' }],
+      assetDefaults: [
+        { assetId: 'VAS', structure: 'ordinary_share' },
+        { assetId: 'ETF', structure: 'etf_amit' },
+      ],
       settings: settings(),
       asOf: '2026-11-30',
     });
-    expect(r.years.find((y) => y.fy === 2026)!.income.find((i) => i.activityId === 'd1')!.creditStatus).toBe('confirmed');
+    expect(
+      r.years.find((y) => y.fy === 2026)!.income.find((i) => i.activityId === 'd1')!.creditStatus,
+    ).toBe('confirmed');
   });
 });
 
@@ -196,13 +280,36 @@ describe('a transfer in with no purchase history (design spec, "Holdings without
   ];
 
   it('the transfer date stands in for the purchase date, so a result built on it is Needs review', () => {
-    const r = holdingPeriodTest({ activities: transferThenSale, accountId: 'acc1', assetId: 'VAS', exDate: '2026-03-10', asOf: '2026-11-30' });
+    const r = holdingPeriodTest({
+      activities: transferThenSale,
+      accountId: 'acc1',
+      assetId: 'VAS',
+      exDate: '2026-03-10',
+      asOf: '2026-11-30',
+    });
     expect(r).toMatchObject({ outcome: 'fail', acquisitionStatus: 'needs_review' });
   });
 
   it('once opening parcels are entered the result uses their dates and is Confirmed', () => {
-    const op: OpeningParcel = { kind: 'opening_parcel', activityId: 'tin', fingerprint: 'fp', parcelId: 'op_tin_1', acquired: '2020-01-01', units: 100, costBaseAud: 1000, status: 'confirmed', updatedAt: '' };
-    const r = holdingPeriodTest({ activities: transferThenSale, openingParcels: [op], accountId: 'acc1', assetId: 'VAS', exDate: '2026-03-10', asOf: '2026-11-30' });
+    const op: OpeningParcel = {
+      kind: 'opening_parcel',
+      activityId: 'tin',
+      fingerprint: 'fp',
+      parcelId: 'op_tin_1',
+      acquired: '2020-01-01',
+      units: 100,
+      costBaseAud: 1000,
+      status: 'confirmed',
+      updatedAt: '',
+    };
+    const r = holdingPeriodTest({
+      activities: transferThenSale,
+      openingParcels: [op],
+      accountId: 'acc1',
+      assetId: 'VAS',
+      exDate: '2026-03-10',
+      asOf: '2026-11-30',
+    });
     expect(r).toMatchObject({ outcome: 'pass', acquisitionStatus: 'confirmed' });
   });
 
@@ -210,12 +317,21 @@ describe('a transfer in with no purchase history (design spec, "Holdings without
     const d = act({ type: 'DIVIDEND', date: '2026-03-25', amount: 14000, id: 'd1' });
     const r = computeTax({
       activities: [...transferThenSale, d],
-      annotations: [divAnn('d1', { frankedAud: 14000, unfrankedAud: 0, frankingCreditAud: 6000, exDate: '2026-03-10' })],
+      annotations: [
+        divAnn('d1', {
+          frankedAud: 14000,
+          unfrankedAud: 0,
+          frankingCreditAud: 6000,
+          exDate: '2026-03-10',
+        }),
+      ],
       assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
       settings: settings(),
       asOf: '2026-11-30',
     });
-    expect(r.years.find((y) => y.fy === 2026)!.income.find((i) => i.activityId === 'd1')!.creditStatus).toBe('needs_review');
+    expect(
+      r.years.find((y) => y.fy === 2026)!.income.find((i) => i.activityId === 'd1')!.creditStatus,
+    ).toBe('needs_review');
   });
 });
 
@@ -224,7 +340,11 @@ describe('units a sale took still steer last in, first out (You and your shares 
     // The 15 March stand-in is taken first; with an earlier real purchase date the sale
     // would have taken the 1 March units, which would then fail.
     const r = holdingPeriodTest({
-      activities: [buy('2026-03-01', 100, 10), act({ type: 'TRANSFER_IN', date: '2026-03-15', quantity: 100, id: 'tin' }), sell('2026-03-20', 100, 10)],
+      activities: [
+        buy('2026-03-01', 100, 10),
+        act({ type: 'TRANSFER_IN', date: '2026-03-15', quantity: 100, id: 'tin' }),
+        sell('2026-03-20', 100, 10),
+      ],
       accountId: 'acc1',
       assetId: 'VAS',
       exDate: '2026-03-10',
@@ -235,7 +355,11 @@ describe('units a sale took still steer last in, first out (You and your shares 
 
   it('a sale that takes units bought after the ex-date keeps the result Confirmed', () => {
     const r = holdingPeriodTest({
-      activities: [buy('2026-03-01', 100, 10), buy('2026-03-15', 100, 10), sell('2026-03-20', 100, 10)],
+      activities: [
+        buy('2026-03-01', 100, 10),
+        buy('2026-03-15', 100, 10),
+        sell('2026-03-20', 100, 10),
+      ],
       accountId: 'acc1',
       assetId: 'VAS',
       exDate: '2026-03-10',

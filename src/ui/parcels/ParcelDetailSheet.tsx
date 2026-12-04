@@ -1,6 +1,26 @@
-import { Button, Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@wealthfolio/ui';
+import {
+  Button,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@wealthfolio/ui';
 import type { ReactNode } from 'react';
-import { discountEligibleFrom, fyLabel, requiresPost2027Rules, SUBTYPE_DRIP, SUBTYPE_NOTIONAL_DISTRIBUTION, SUBTYPE_RETURN_OF_CAPITAL, worstStatus, type Issue, type Parcel, type Status, type TaxActivity } from '../../engine';
+import {
+  discountEligibleFrom,
+  fyLabel,
+  requiresPost2027Rules,
+  SUBTYPE_DRIP,
+  SUBTYPE_NOTIONAL_DISTRIBUTION,
+  SUBTYPE_RETURN_OF_CAPITAL,
+  worstStatus,
+  type Issue,
+  type Parcel,
+  type Status,
+  type TaxActivity,
+} from '../../engine';
 import { formatUnits, Money, StatusChip } from '../shared/bits';
 import type { StatementTarget } from '../shared/navigation';
 
@@ -10,7 +30,10 @@ import type { StatementTarget } from '../shared/navigation';
  * and the 30 June 2027 value), which aren't applied yet (design spec, Phasing). A parcel that
  * reaches 12 months only from that day never gets it under the current rules.
  */
-export function discountToday(acquired: string, today: string): { short: string; sentence: string } {
+export function discountToday(
+  acquired: string,
+  today: string,
+): { short: string; sentence: string } {
   const from = discountEligibleFrom(acquired);
   if (requiresPost2027Rules(today) || requiresPost2027Rules(from)) {
     return {
@@ -60,18 +83,30 @@ export function ParcelDetailSheet({
   onOpenStatement: (target: StatementTarget) => void;
   onClose: () => void;
 }) {
-  const accountName = (id: string | undefined) => accounts.find((a) => a.id === id)?.name ?? 'Account';
+  const accountName = (id: string | undefined) =>
+    accounts.find((a) => a.id === id)?.name ?? 'Account';
   const reasonsFor = (ids: string[]) => [
-    ...new Set(issues.filter((i) => i.activityId != null && ids.includes(i.activityId) && (i.assetId == null || i.assetId === parcel.assetId)).map((i) => i.message)),
+    ...new Set(
+      issues
+        .filter(
+          (i) =>
+            i.activityId != null &&
+            ids.includes(i.activityId) &&
+            (i.assetId == null || i.assetId === parcel.assetId),
+        )
+        .map((i) => i.message),
+    ),
   ];
   const source = activities.get(parcel.sourceActivityId);
   // An opening parcel keeps the id saved with it; one made from an activity is p_<activity id>.
-  const opening = source?.type === 'TRANSFER_IN' && parcel.id.split('@')[0] !== `p_${parcel.sourceActivityId}`;
+  const opening =
+    source?.type === 'TRANSFER_IN' && parcel.id.split('@')[0] !== `p_${parcel.sourceActivityId}`;
   const noHistory = source?.type === 'TRANSFER_IN' && !opening;
   const adjusted = parcel.adjustments.reduce((t, a) => t + a.amountAud, 0);
   const purchaseReasons = reasonsFor([parcel.sourceActivityId, ...parcel.via]);
   const transfers: { out?: TaxActivity; in?: TaxActivity }[] = [];
-  for (let i = 0; i < parcel.via.length; i += 2) transfers.push({ out: activities.get(parcel.via[i]!), in: activities.get(parcel.via[i + 1]!) });
+  for (let i = 0; i < parcel.via.length; i += 2)
+    transfers.push({ out: activities.get(parcel.via[i]!), in: activities.get(parcel.via[i + 1]!) });
 
   const origin = opening
     ? `Opening parcel you entered for the transfer in on ${source?.date}: bought ${parcel.acquired}`
@@ -89,40 +124,52 @@ export function ParcelDetailSheet({
             {parcel.symbol ?? 'Holding'} · parcel bought {parcel.acquired}
           </SheetTitle>
           <SheetDescription>
-            {formatUnits(parcel.units)} units held in {accountName(parcel.accountId)}, cost base <Money value={parcel.costBase} />.{' '}
-            {discountToday(parcel.acquired, today).sentence}
+            {formatUnits(parcel.units)} units held in {accountName(parcel.accountId)}, cost base{' '}
+            <Money value={parcel.costBase} />. {discountToday(parcel.acquired, today).sentence}
           </SheetDescription>
         </SheetHeader>
 
         <div className="space-y-6 px-4">
           <p className="text-sm">
-            This parcel is <StatusChip status={parcelStatus(parcel)} />: the least certain of its purchase and each change to its cost base, below.
+            This parcel is <StatusChip status={parcelStatus(parcel)} />: the least certain of its
+            purchase and each change to its cost base, below.
           </p>
 
           <Step title="Purchase" status={parcel.status}>
             <p className="text-sm">
-              {origin} in {accountName(source?.accountId)}. Cost of the units still held: <Money value={parcel.costBase - adjusted} />.
+              {origin} in {accountName(source?.accountId)}. Cost of the units still held:{' '}
+              <Money value={parcel.costBase - adjusted} />.
             </p>
             {transfers.map((t, i) => (
               <p key={i} className="text-sm">
-                Moved from {accountName(t.out?.accountId)} to {accountName(t.in?.accountId)} on {t.in?.date ?? t.out?.date}, keeping its purchase date
-                and cost.
+                Moved from {accountName(t.out?.accountId)} to {accountName(t.in?.accountId)} on{' '}
+                {t.in?.date ?? t.out?.date}, keeping its purchase date and cost.
               </p>
             ))}
             <Reasons
               reasons={purchaseReasons}
               status={parcel.status}
               confirmed="From Wealthfolio, in Australian dollars, with nothing missing."
-              fallback={opening ? 'The opening parcel you entered carries this status: open it to check the date and cost.' : 'See Needs data for this holding.'}
+              fallback={
+                opening
+                  ? 'The opening parcel you entered carries this status: open it to check the date and cost.'
+                  : 'See Needs data for this holding.'
+              }
             />
             <div className="flex flex-wrap gap-2">
               {source && (
                 <Button variant="outline" size="sm" onClick={() => onOpenActivity(source.id)}>
-                  {source.type === 'TRANSFER_IN' ? 'Open the transfer in Wealthfolio' : 'Open the purchase in Wealthfolio'}
+                  {source.type === 'TRANSFER_IN'
+                    ? 'Open the transfer in Wealthfolio'
+                    : 'Open the purchase in Wealthfolio'}
                 </Button>
               )}
               {(opening || noHistory) && (
-                <Button variant="outline" size="sm" onClick={() => onEditOpening(parcel.sourceActivityId)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onEditOpening(parcel.sourceActivityId)}
+                >
                   {opening ? 'Edit opening parcels' : 'Add opening parcels'}
                 </Button>
               )}
@@ -134,28 +181,38 @@ export function ParcelDetailSheet({
               <h3 className="text-base font-semibold">Cost base changes</h3>
               <p className="text-muted-foreground text-sm">{COST_BASE_CHANGES_HELP}</p>
             </div>
-            {parcel.adjustments.length === 0 && <p className="text-muted-foreground text-sm">None since it was bought.</p>}
+            {parcel.adjustments.length === 0 && (
+              <p className="text-muted-foreground text-sm">None since it was bought.</p>
+            )}
             {parcel.adjustments.map((adj, i) => {
               const a = activities.get(adj.activityId);
               const statement = statementFor(adj.activityId);
               // From the activity where known: a decrease that found the cost base already at
               // nil is recorded as -0, which is not an increase.
               const increase = a ? a.subtype === SUBTYPE_NOTIONAL_DISTRIBUTION : adj.amountAud > 0;
-              const kind =
-                increase
-                  ? 'AMIT cost base increase'
-                  : statement
-                    ? 'AMIT cost base decrease'
-                    : a?.subtype === SUBTYPE_RETURN_OF_CAPITAL
-                      ? 'Return of capital'
-                      : 'Return of capital or AMIT cost base decrease';
+              const kind = increase
+                ? 'AMIT cost base increase'
+                : statement
+                  ? 'AMIT cost base decrease'
+                  : a?.subtype === SUBTYPE_RETURN_OF_CAPITAL
+                    ? 'Return of capital'
+                    : 'Return of capital or AMIT cost base decrease';
               return (
-                <Step key={`${adj.activityId}-${i}`} title={`${adj.date}: ${increase ? 'raised by' : 'lowered by'}`} amount={Math.abs(adj.amountAud)} status={adj.status}>
+                <Step
+                  key={`${adj.activityId}-${i}`}
+                  title={`${adj.date}: ${increase ? 'raised by' : 'lowered by'}`}
+                  amount={Math.abs(adj.amountAud)}
+                  status={adj.status}
+                >
                   <p className="text-sm">
                     {kind}
-                    {a ? `, from the adjustment of ${a.date} for the whole holding in ${accountName(a.accountId)}, shared across its parcels.` : '.'}
+                    {a
+                      ? `, from the adjustment of ${a.date} for the whole holding in ${accountName(a.accountId)}, shared across its parcels.`
+                      : '.'}
                     {statement && ` It matches the ${fyLabel(statement.fy)} annual tax statement.`}
-                    {!increase && adj.amountAud === 0 && ' The cost base was already nil, so all of it was a capital gain (CGT event E10, s 104-107E).'}
+                    {!increase &&
+                      adj.amountAud === 0 &&
+                      ' The cost base was already nil, so all of it was a capital gain (CGT event E10, s 104-107E).'}
                   </p>
                   <Reasons
                     reasons={reasonsFor([adj.activityId])}
@@ -170,7 +227,11 @@ export function ParcelDetailSheet({
                       </Button>
                     )}
                     {statement && (
-                      <Button variant="outline" size="sm" onClick={() => onOpenStatement(statement)}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onOpenStatement(statement)}
+                      >
                         Open the annual tax statement
                       </Button>
                     )}
@@ -192,9 +253,20 @@ export function ParcelDetailSheet({
 }
 
 /** The parcel's own status with its cost base changes, as the Parcels page shows it. */
-export const parcelStatus = (p: Parcel): Status => worstStatus(p.status, ...p.adjustments.map((a) => a.status));
+export const parcelStatus = (p: Parcel): Status =>
+  worstStatus(p.status, ...p.adjustments.map((a) => a.status));
 
-function Step({ title, amount, status, children }: { title: string; amount?: number; status: Status; children: ReactNode }) {
+function Step({
+  title,
+  amount,
+  status,
+  children,
+}: {
+  title: string;
+  amount?: number;
+  status: Status;
+  children: ReactNode;
+}) {
   return (
     <div className="space-y-2 rounded-md border p-3">
       <div className="flex items-center justify-between gap-2">
@@ -215,8 +287,23 @@ function Step({ title, amount, status, children }: { title: string; amount?: num
 }
 
 /** Why a step has its status: the Needs data items on its activity, or a plain note. */
-function Reasons({ reasons, status, confirmed, fallback }: { reasons: string[]; status: Status; confirmed: string; fallback: string }) {
-  if (reasons.length === 0) return <p className="text-muted-foreground text-sm">{status === 'confirmed' ? confirmed : fallback}</p>;
+function Reasons({
+  reasons,
+  status,
+  confirmed,
+  fallback,
+}: {
+  reasons: string[];
+  status: Status;
+  confirmed: string;
+  fallback: string;
+}) {
+  if (reasons.length === 0)
+    return (
+      <p className="text-muted-foreground text-sm">
+        {status === 'confirmed' ? confirmed : fallback}
+      </p>
+    );
   return (
     <ul className="text-muted-foreground list-disc space-y-1 ps-5 text-sm">
       {reasons.map((r) => (

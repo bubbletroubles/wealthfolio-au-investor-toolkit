@@ -19,7 +19,8 @@ import { Money } from './bits';
  */
 const recentlyCreated = new Map<string, number>();
 const RECENT_MS = 60_000;
-const createdKey = (statementKey: string, d: { side: string; amount: number }) => `${statementKey}|${d.side}|${d.amount}`;
+const createdKey = (statementKey: string, d: { side: string; amount: number }) =>
+  `${statementKey}|${d.side}|${d.amount}`;
 const wasJustCreated = (k: string) => {
   const at = recentlyCreated.get(k);
   return at != null && Date.now() - at < RECENT_MS;
@@ -90,10 +91,15 @@ export function AmitDraftButton({
         <AlertDialog open onOpenChange={(o) => !o && !busy && setOpen(false)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>{posted ? 'Add an activity to Wealthfolio?' : 'Add a draft activity to Wealthfolio?'}</AlertDialogTitle>
+              <AlertDialogTitle>
+                {posted
+                  ? 'Add an activity to Wealthfolio?'
+                  : 'Add a draft activity to Wealthfolio?'}
+              </AlertDialogTitle>
               <AlertDialogDescription render={<div className="space-y-3 text-left" />}>
                 <p>
-                  Your annual tax statement changes the cost base of {symbol} in {accountName}. This adds it to Wealthfolio
+                  Your annual tax statement changes the cost base of {symbol} in {accountName}. This
+                  adds it to Wealthfolio
                   {posted ? ':' : ' as a draft:'}
                 </p>
                 <ul className="space-y-1">
@@ -107,11 +113,14 @@ export function AmitDraftButton({
                   {posted
                     ? 'It counts straight away in Wealthfolio and here. You can edit or delete it on Wealthfolio’s Activities page.'
                     : 'A draft doesn’t count anywhere until you approve it on Wealthfolio’s Activities page.'}{' '}
-                  Nothing else in Wealthfolio is changed. You can choose drafts or straight in under Settings → Adding to Wealthfolio.
+                  Nothing else in Wealthfolio is changed. You can choose drafts or straight in under
+                  Settings → Adding to Wealthfolio.
                 </p>
               </AlertDialogDescription>
             </AlertDialogHeader>
-            {error && <p className="text-destructive text-sm">Could not create the draft: {error}</p>}
+            {error && (
+              <p className="text-destructive text-sm">Could not create the draft: {error}</p>
+            )}
             <AlertDialogFooter>
               <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>
                 Cancel

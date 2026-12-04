@@ -1,6 +1,26 @@
-import { Alert, AlertDescription, AlertTitle, Badge, Button, Page, PageContent, PageHeader, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from '@wealthfolio/ui';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Page,
+  PageContent,
+  PageHeader,
+  Skeleton,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@wealthfolio/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { fyOf, includedActivities, type DividendAnnotation, type OpeningParcel, type ParcelSelection } from '../engine';
+import {
+  fyOf,
+  includedActivities,
+  type DividendAnnotation,
+  type OpeningParcel,
+  type ParcelSelection,
+} from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { DISCLAIMER_VERSION, DisclaimerBanner, Empty } from './shared/bits';
 import { DividendSheet } from './income/DividendSheet';
@@ -8,7 +28,15 @@ import { FirstRunDialog } from './FirstRunDialog';
 import { OpeningParcelSheet } from './parcels/OpeningParcelSheet';
 import { ParcelDetailSheet } from './parcels/ParcelDetailSheet';
 import { ParcelPickerSheet } from './capital-gains/ParcelPickerSheet';
-import { isFiltered, matchesFilter, NO_FILTER, ScopeBar, type RegisterFilter, type YearMode, type YearScope } from './shared/filters';
+import {
+  isFiltered,
+  matchesFilter,
+  NO_FILTER,
+  ScopeBar,
+  type RegisterFilter,
+  type YearMode,
+  type YearScope,
+} from './shared/filters';
 import { ReportsTab } from './reports/ReportsTab';
 import { SettingsTab } from './settings/SettingsTab';
 import { StatementEditor } from './statements/StatementEditor';
@@ -48,48 +76,78 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   // One tax return per taxpayer (design spec, "Taxpayers and filters").
   const taxpayers = data?.settings.taxpayers ?? [];
   const taxpayerId =
-    (selectedTaxpayer && taxpayers.some((t) => t.id === selectedTaxpayer) ? selectedTaxpayer : null) ??
+    (selectedTaxpayer && taxpayers.some((t) => t.id === selectedTaxpayer)
+      ? selectedTaxpayer
+      : null) ??
     taxpayers.find((t) => data?.result.years.some((y) => y.taxpayer.id === t.id))?.id ??
     taxpayers[0]?.id ??
     'default';
   const taxpayerAccountIds = useMemo(
-    () => new Set((data?.settings.accounts ?? []).filter((a) => a.taxpayerId === taxpayerId).map((a) => a.accountId)),
+    () =>
+      new Set(
+        (data?.settings.accounts ?? [])
+          .filter((a) => a.taxpayerId === taxpayerId)
+          .map((a) => a.accountId),
+      ),
     [data, taxpayerId],
   );
-  const taxpayerAccounts = (data?.portfolio.accounts ?? []).filter((a) => taxpayerAccountIds.has(a.id));
+  const taxpayerAccounts = (data?.portfolio.accounts ?? []).filter((a) =>
+    taxpayerAccountIds.has(a.id),
+  );
   const holdings = useMemo(() => {
     const m = new Map<string, string>();
-    for (const a of data?.portfolio.activities ?? []) if (a.assetId && taxpayerAccountIds.has(a.accountId)) m.set(a.assetId, a.symbol ?? a.assetId);
-    return [...m].map(([assetId, symbol]) => ({ assetId, symbol })).sort((a, b) => a.symbol.localeCompare(b.symbol));
+    for (const a of data?.portfolio.activities ?? [])
+      if (a.assetId && taxpayerAccountIds.has(a.accountId)) m.set(a.assetId, a.symbol ?? a.assetId);
+    return [...m]
+      .map(([assetId, symbol]) => ({ assetId, symbol }))
+      .sort((a, b) => a.symbol.localeCompare(b.symbol));
   }, [data, taxpayerAccountIds]);
   useEffect(() => setFilter(NO_FILTER), [taxpayerId]);
   const shown = (accountId: string, assetId: string | null | undefined) =>
     taxpayerAccountIds.has(accountId) && matchesFilter(filter, accountId, assetId);
 
   const years = useMemo(
-    () => [...new Set(data?.result.years.filter((y) => y.taxpayer.id === taxpayerId).map((y) => y.fy) ?? [])].sort((a, b) => b - a),
+    () =>
+      [
+        ...new Set(
+          data?.result.years.filter((y) => y.taxpayer.id === taxpayerId).map((y) => y.fy) ?? [],
+        ),
+      ].sort((a, b) => b - a),
     [data, taxpayerId],
   );
   const fyStart = data?.portfolio.fyStart ?? '07-01';
   // Default to the latest completed year that has data (design spec, "UI and screens").
   const currentFy = fyOf(new Date().toISOString().slice(0, 10), fyStart);
-  const fy = (selectedFy != null && years.includes(selectedFy) ? selectedFy : null) ?? years.find((y) => y < currentFy) ?? years[0] ?? null;
-  const yearResults = data?.result.years.filter((y) => y.fy === fy && y.taxpayer.id === taxpayerId) ?? [];
-  const byActivity = useMemo(() => new Map((data?.portfolio.activities ?? []).map((a) => [a.id, a])), [data]);
+  const fy =
+    (selectedFy != null && years.includes(selectedFy) ? selectedFy : null) ??
+    years.find((y) => y < currentFy) ??
+    years[0] ??
+    null;
+  const yearResults =
+    data?.result.years.filter((y) => y.fy === fy && y.taxpayer.id === taxpayerId) ?? [];
+  const byActivity = useMemo(
+    () => new Map((data?.portfolio.activities ?? []).map((a) => [a.id, a])),
+    [data],
+  );
   // Issues for this taxpayer; ones not tied to an account (e.g. a holding without a type) always show.
   const issues = (data?.result.issues ?? []).filter((i) => {
     if (i.taxpayerId) return i.taxpayerId === taxpayerId;
-    const accountId = i.accountId ?? (i.activityId ? byActivity.get(i.activityId)?.accountId : undefined);
+    const accountId =
+      i.accountId ?? (i.activityId ? byActivity.get(i.activityId)?.accountId : undefined);
     return accountId == null || taxpayerAccountIds.has(accountId);
   });
   // The toolbar above the tabs: what each tab offers (design spec, "Taxpayers and filters").
   const yearMode: YearMode = TAB_YEAR_MODE[tab] ?? 'none';
   const showListFilters = LIST_TABS.has(tab);
-  const yearScope: YearScope = tab === 'statements' ? statementYears : tab === 'inbox' ? inboxYears : 'one';
-  const setYearScope = (v: YearScope) => (tab === 'statements' ? setStatementYears(v) : tab === 'inbox' ? setInboxYears(v) : undefined);
+  const yearScope: YearScope =
+    tab === 'statements' ? statementYears : tab === 'inbox' ? inboxYears : 'one';
+  const setYearScope = (v: YearScope) =>
+    tab === 'statements' ? setStatementYears(v) : tab === 'inbox' ? setInboxYears(v) : undefined;
   const canReset =
     showListFilters &&
-    (isFiltered(filter) || (tab === 'statements' && statementYears !== 'one') || (tab === 'inbox' && inboxYears !== 'all'));
+    (isFiltered(filter) ||
+      (tab === 'statements' && statementYears !== 'one') ||
+      (tab === 'inbox' && inboxYears !== 'all'));
   const resetFilters = () => {
     setFilter(NO_FILTER);
     setStatementYears('one');
@@ -109,11 +167,19 @@ export function App({ adapter }: { adapter: DataAdapter }) {
     return true;
   });
   const needsAck = data != null && (data.ack == null || data.ack.textVersion < DISCLAIMER_VERSION);
-  const editingActivity = editing ? data?.portfolio.activities.find((a) => a.id === editing) : undefined;
-  const openingActivity = openingFor ? data?.portfolio.activities.find((a) => a.id === openingFor) : undefined;
-  const pickingSale = pickingFor ? data?.portfolio.activities.find((a) => a.id === pickingFor) : undefined;
+  const editingActivity = editing
+    ? data?.portfolio.activities.find((a) => a.id === editing)
+    : undefined;
+  const openingActivity = openingFor
+    ? data?.portfolio.activities.find((a) => a.id === openingFor)
+    : undefined;
+  const pickingSale = pickingFor
+    ? data?.portfolio.activities.find((a) => a.id === pickingFor)
+    : undefined;
   const pickingPool = pickingFor ? data?.result.salePools[pickingFor] : undefined;
-  const viewedParcel = viewingParcel ? data?.result.parcels.find((p) => p.id === viewingParcel) : undefined;
+  const viewedParcel = viewingParcel
+    ? data?.result.parcels.find((p) => p.id === viewingParcel)
+    : undefined;
 
   return (
     <Page>
@@ -150,10 +216,14 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               key={statementTarget.accountId + statementTarget.assetId + statementTarget.fy}
               adapter={adapter}
               accountId={statementTarget.accountId}
-              accountName={data.portfolio.accounts.find((a) => a.id === statementTarget.accountId)?.name ?? 'Account'}
+              accountName={
+                data.portfolio.accounts.find((a) => a.id === statementTarget.accountId)?.name ??
+                'Account'
+              }
               assetId={statementTarget.assetId}
               symbol={
-                data.portfolio.activities.find((a) => a.assetId === statementTarget.assetId)?.symbol ?? statementTarget.assetId
+                data.portfolio.activities.find((a) => a.assetId === statementTarget.assetId)
+                  ?.symbol ?? statementTarget.assetId
               }
               fy={statementTarget.fy}
               existing={data.result.statements.find(
@@ -164,7 +234,9 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               )}
               allStatements={data.result.statements}
               activities={data.portfolio.activities}
-              dividendAnnotations={data.annotations.filter((a): a is DividendAnnotation => a.kind === 'dividend')}
+              dividendAnnotations={data.annotations.filter(
+                (a): a is DividendAnnotation => a.kind === 'dividend',
+              )}
               defaults={data.assetDefaults.find((d) => d.assetId === statementTarget.assetId)}
               fyStart={fyStart}
               onClose={() => setStatementTarget(null)}
@@ -188,37 +260,43 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               </TabsList>
               {!NO_TOOLBAR_TABS.has(tab) && (
                 <div className="pt-3 pb-1">
-                <ScopeBar
-                  taxpayers={taxpayers}
-                  taxpayerId={taxpayerId}
-                  onTaxpayer={setSelectedTaxpayer}
-                  years={years}
-                  fy={fy}
-                  onFy={setSelectedFy}
-                  yearMode={yearMode}
-                  yearScope={yearScope}
-                  onYearScope={setYearScope}
-                  showListFilters={showListFilters}
-                  filter={filter}
-                  onFilter={setFilter}
-                  accounts={taxpayerAccounts}
-                  holdings={holdings}
-                  canReset={canReset}
-                  onReset={resetFilters}
-                />
+                  <ScopeBar
+                    taxpayers={taxpayers}
+                    taxpayerId={taxpayerId}
+                    onTaxpayer={setSelectedTaxpayer}
+                    years={years}
+                    fy={fy}
+                    onFy={setSelectedFy}
+                    yearMode={yearMode}
+                    yearScope={yearScope}
+                    onYearScope={setYearScope}
+                    showListFilters={showListFilters}
+                    filter={filter}
+                    onFilter={setFilter}
+                    accounts={taxpayerAccounts}
+                    holdings={holdings}
+                    canReset={canReset}
+                    onReset={resetFilters}
+                  />
                 </div>
               )}
               <TabsContent value="summary" className="space-y-3">
-                {backupReminderDue(data.lastBackupAt, data.annotations.length > 0 || data.hasSettings) && (
+                {backupReminderDue(
+                  data.lastBackupAt,
+                  data.annotations.length > 0 || data.hasSettings,
+                ) && (
                   <Alert>
                     <AlertTitle>
-                      {data.lastBackupAt ? 'Time to back up your tax details' : 'Back up your tax details'}
+                      {data.lastBackupAt
+                        ? 'Time to back up your tax details'
+                        : 'Back up your tax details'}
                     </AlertTitle>
                     <AlertDescription>
                       {data.lastBackupAt
                         ? `Last exported ${data.lastBackupAt.slice(0, 10)}. `
                         : 'You haven’t exported a backup yet. '}
-                      Wealthfolio’s own backups include them, but uninstalling the add-on deletes them.{' '}
+                      Wealthfolio’s own backups include them, but uninstalling the add-on deletes
+                      them.{' '}
                       <Button variant="outline" size="sm" onClick={() => setTab('settings')}>
                         Export in Settings
                       </Button>
@@ -228,7 +306,15 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 {yearResults.length === 0 ? (
                   <Empty />
                 ) : (
-                  yearResults.map((y) => <Summary key={y.taxpayer.id} year={y} adapter={adapter} settings={data.settings} onSaved={refresh} />)
+                  yearResults.map((y) => (
+                    <Summary
+                      key={y.taxpayer.id}
+                      year={y}
+                      adapter={adapter}
+                      settings={data.settings}
+                      onSaved={refresh}
+                    />
+                  ))
                 )}
               </TabsContent>
               <TabsContent value="cgt" className="space-y-3">
@@ -242,7 +328,13 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                       disposals={y.disposals.filter((d) => shown(d.accountId, d.assetId))}
                       filtered={isFiltered(filter)}
                       choosable={new Set(Object.keys(data.result.salePools))}
-                      chosenForSale={new Set(Object.values(data.result.salePools).filter((p) => p.chosenForSale).map((p) => p.activityId))}
+                      chosenForSale={
+                        new Set(
+                          Object.values(data.result.salePools)
+                            .filter((p) => p.chosenForSale)
+                            .map((p) => p.activityId),
+                        )
+                      }
                       onChooseParcels={openPicker}
                     />
                   ))
@@ -253,7 +345,11 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   <Empty />
                 ) : (
                   yearResults.map((y) => (
-                    <Income key={y.taxpayer.id} income={y.income.filter((i) => shown(i.accountId, i.assetId))} onEdit={setEditing} />
+                    <Income
+                      key={y.taxpayer.id}
+                      income={y.income.filter((i) => shown(i.accountId, i.assetId))}
+                      onEdit={setEditing}
+                    />
                   ))
                 )}
               </TabsContent>
@@ -272,8 +368,14 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               </TabsContent>
               <TabsContent value="parcels" className="space-y-3">
                 <Parcels
-                  parcels={data.result.parcels.filter((p) => p.units > 1e-9 && shown(p.accountId, p.assetId))}
-                  openingSets={openingSets(data.annotations, data.portfolio.activities, includedActivities(data.portfolio.activities, data.settings)).filter((o) => shown(o.activity.accountId, o.activity.assetId))}
+                  parcels={data.result.parcels.filter(
+                    (p) => p.units > 1e-9 && shown(p.accountId, p.assetId),
+                  )}
+                  openingSets={openingSets(
+                    data.annotations,
+                    data.portfolio.activities,
+                    includedActivities(data.portfolio.activities, data.settings),
+                  ).filter((o) => shown(o.activity.accountId, o.activity.assetId))}
                   accounts={data.portfolio.accounts}
                   onEditOpening={setOpeningFor}
                   onOpenParcel={setViewingParcel}
@@ -282,7 +384,9 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 <TransitionCard
                   key={data.result.transition.map((h) => h.assetId).join('|')}
                   adapter={adapter}
-                  holdings={data.result.transition.filter((h) => h.accountIds.some((id) => shown(id, h.assetId)))}
+                  holdings={data.result.transition.filter((h) =>
+                    h.accountIds.some((id) => shown(id, h.assetId)),
+                  )}
                   asOf={localToday(data.portfolio.timeZone)}
                   onSaved={refresh}
                 />
@@ -332,7 +436,11 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 />
               </TabsContent>
               <TabsContent value="diagnostics">
-                <Diagnostics shapes={data.portfolio.shapes} timeZone={data.portfolio.timeZone} fyStart={fyStart} />
+                <Diagnostics
+                  shapes={data.portfolio.shapes}
+                  timeZone={data.portfolio.timeZone}
+                  fyStart={fyStart}
+                />
               </TabsContent>
             </Tabs>
           )}
@@ -342,7 +450,10 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               key={openingActivity.id}
               adapter={adapter}
               activity={openingActivity}
-              existing={data.annotations.filter((a): a is OpeningParcel => a.kind === 'opening_parcel' && a.activityId === openingActivity.id)}
+              existing={data.annotations.filter(
+                (a): a is OpeningParcel =>
+                  a.kind === 'opening_parcel' && a.activityId === openingActivity.id,
+              )}
               fyStart={fyStart}
               onClose={() => setOpeningFor(null)}
               onSaved={refresh}
@@ -358,7 +469,13 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               today={localToday(data.portfolio.timeZone)}
               statementFor={(id) => {
                 const st = data.result.statements.find((s) => s.amitPosted.ids?.includes(id));
-                return st ? { accountId: st.statement.accountId, assetId: st.statement.assetId, fy: st.statement.fy } : undefined;
+                return st
+                  ? {
+                      accountId: st.statement.accountId,
+                      assetId: st.statement.assetId,
+                      fy: st.statement.fy,
+                    }
+                  : undefined;
               }}
               onEditOpening={(id) => {
                 setViewingParcel(null);
@@ -378,11 +495,20 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               adapter={adapter}
               sale={pickingSale}
               pool={pickingPool}
-              existing={data.annotations.find((a): a is ParcelSelection => a.kind === 'parcel_selection' && a.activityId === pickingSale.id)}
+              existing={data.annotations.find(
+                (a): a is ParcelSelection =>
+                  a.kind === 'parcel_selection' && a.activityId === pickingSale.id,
+              )}
               parcelInput={data.result.parcelInput}
-              accountName={data.portfolio.accounts.find((a) => a.id === pickingSale.accountId)?.name ?? 'Account'}
+              accountName={
+                data.portfolio.accounts.find((a) => a.id === pickingSale.accountId)?.name ??
+                'Account'
+              }
               fyStart={fyStart}
-              onClose={((token) => () => setPicking((cur) => (cur?.token === token ? null : cur)))(picking!.token)}
+              onClose={(
+                (token) => () =>
+                  setPicking((cur) => (cur?.token === token ? null : cur))
+              )(picking!.token)}
               onSaved={refresh}
             />
           )}
@@ -392,14 +518,22 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               adapter={adapter}
               activity={editingActivity}
               annotation={data.annotations.find(
-                (a): a is DividendAnnotation => a.kind === 'dividend' && a.activityId === editingActivity.id,
+                (a): a is DividendAnnotation =>
+                  a.kind === 'dividend' && a.activityId === editingActivity.id,
               )}
               defaults={data.assetDefaults.find((d) => d.assetId === editingActivity.assetId)}
-              statement={data.result.statements.find((st) => st.statement.payments.some((p) => p.activityId === editingActivity.id))}
+              statement={data.result.statements.find((st) =>
+                st.statement.payments.some((p) => p.activityId === editingActivity.id),
+              )}
               resident={
-                (data.settings.taxpayers.find(
-                  (t) => t.id === data.settings.accounts.find((a) => a.accountId === editingActivity.accountId)?.taxpayerId,
-                ) ?? data.settings.taxpayers[0])?.residency !== 'foreign_resident'
+                (
+                  data.settings.taxpayers.find(
+                    (t) =>
+                      t.id ===
+                      data.settings.accounts.find((a) => a.accountId === editingActivity.accountId)
+                        ?.taxpayerId,
+                  ) ?? data.settings.taxpayers[0]
+                )?.residency !== 'foreign_resident'
               }
               fyStart={fyStart}
               onOpenStatements={() => {

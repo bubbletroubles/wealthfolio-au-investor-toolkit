@@ -25,7 +25,8 @@ export function showField(id: string) {
   for (let p = el.parentElement; p; p = p.parentElement) {
     const y = getComputedStyle(p).overflowY;
     if ((y === 'auto' || y === 'scroll') && p.scrollHeight > p.clientHeight) {
-      p.scrollTop += el.getBoundingClientRect().top - p.getBoundingClientRect().top - p.clientHeight / 3;
+      p.scrollTop +=
+        el.getBoundingClientRect().top - p.getBoundingClientRect().top - p.clientHeight / 3;
       scrolled = true;
       break;
     }
@@ -71,7 +72,16 @@ export function Line({
 }) {
   return (
     <div className="flex items-center justify-between gap-4 border-b py-2 last:border-b-0">
-      <label htmlFor={id} className={invalid ? 'text-destructive flex-1 text-sm' : missing ? 'text-warning flex-1 text-sm' : 'flex-1 text-sm'}>
+      <label
+        htmlFor={id}
+        className={
+          invalid
+            ? 'text-destructive flex-1 text-sm'
+            : missing
+              ? 'text-warning flex-1 text-sm'
+              : 'flex-1 text-sm'
+        }
+      >
         {code && <span className="mr-2 inline-block w-9 font-mono font-medium">{code}</span>}
         {text}
         {help && <span className="text-muted-foreground block text-xs">{help}</span>}

@@ -43,6 +43,16 @@ To try a packaged build instead, run `pnpm bundle` and install `dist/au-investor
 
 Project rules (tax rule citations, statuses, privacy, UI conventions, how tests are organised) are in [CLAUDE.md](../CLAUDE.md).
 
+## Formatting
+
+`pnpm format` formats the code with [oxfmt](https://oxc.rs/docs/guide/usage/formatter), the formatter Wealthfolio uses, so code moves between the two repos without reflowing. `pnpm format:check` reports unformatted files without changing them. Settings are in `.oxfmtrc.json`: print width 100 and single quotes, with Tailwind classes sorted. Markdown is left alone, so the docs keep their own line breaks and tables. Line endings are LF everywhere (`.gitattributes`).
+
+For format on save in VS Code, install the Oxc extension (`oxc.oxc-vscode`) and set it as the default formatter.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`: `pnpm format:check`, `pnpm type-check`, `pnpm test` and `pnpm bundle`, in that order. Run the same four locally before opening a pull request. The release workflow runs them again before it publishes.
+
 ## Tests
 
 Tests are organised by feature: a test goes in the file for the area it covers (`parcels.test.ts`, `income.test.ts`, `amit-weighting.test.ts`, `annotations.test.ts`, `parcels/ParcelsTab.test.tsx` …), named for the behaviour. Screen tests render the whole add-on with the helpers in `src/ui/shared/test-utils.tsx`; import it in every screen test file, as it also cleans up after each test. Test data is synthetic or from published ATO examples; never real financial data.

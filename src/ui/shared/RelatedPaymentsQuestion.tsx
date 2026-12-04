@@ -19,17 +19,27 @@ interface Props {
  */
 export function RelatedPaymentsQuestion({ adapter, settings, taxpayerId, fy, onSaved }: Props) {
   const { save, error } = useSaveSettings(adapter, settings, onSaved);
-  const declared = settings.relatedPaymentsDeclaration?.some((d) => d.taxpayerId === taxpayerId && d.fy === fy && d.noneMade) ?? false;
+  const declared =
+    settings.relatedPaymentsDeclaration?.some(
+      (d) => d.taxpayerId === taxpayerId && d.fy === fy && d.noneMade,
+    ) ?? false;
   const id = `au-rp-${taxpayerId}-${fy}`;
   return (
     <div className="space-y-1">
       <div className="flex items-center gap-2">
-        <Checkbox id={id} checked={declared} onCheckedChange={(v) => save((s) => setRelatedPayments(s, taxpayerId, fy, v === true ? true : null))} />
+        <Checkbox
+          id={id}
+          checked={declared}
+          onCheckedChange={(v) =>
+            save((s) => setRelatedPayments(s, taxpayerId, fy, v === true ? true : null))
+          }
+        />
         <Label htmlFor={id}>No related payments were made in {fyLabel(fy)}</Label>
       </div>
       <p className="text-muted-foreground text-xs">
-        A related payment passes a dividend’s benefit to someone else, for example under a derivative or an arrangement to pay it
-        on. Most people make none. If you made one for a particular dividend, say so on that payment in Income.
+        A related payment passes a dividend’s benefit to someone else, for example under a
+        derivative or an arrangement to pay it on. Most people make none. If you made one for a
+        particular dividend, say so on that payment in Income.
       </p>
       {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
     </div>

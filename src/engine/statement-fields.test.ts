@@ -2,7 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { checkStatement, nzCreditInE } from './statements';
 import { looksTransposed, suspectFields, uncheckedStatement } from './statement-fields';
-import { ammaStatement as statement, statementPaymentA as paymentA, statementPaymentB as paymentB } from './test-helpers';
+import {
+  ammaStatement as statement,
+  statementPaymentA as paymentA,
+  statementPaymentB as paymentB,
+} from './test-helpers';
 import type { DistributionAnnotation } from './types';
 
 describe('suspectFields: which figures to highlight when a check fails', () => {
@@ -15,8 +19,22 @@ describe('suspectFields: which figures to highlight when a check fails', () => {
     fy: 2026,
     status: 'confirmed',
     updatedAt: '',
-    labels: { '13U': 50, '13C': 70, '13Q': 21, '18A': 40, '18H': 70, '20E': 40, '20M': 40, '20O': 4 },
-    capitalGains: { discounted: 30, otherMethod: 10, amitGrossUp: 30, discountedShownAs: 'post_discount' },
+    labels: {
+      '13U': 50,
+      '13C': 70,
+      '13Q': 21,
+      '18A': 40,
+      '18H': 70,
+      '20E': 40,
+      '20M': 40,
+      '20O': 4,
+    },
+    capitalGains: {
+      discounted: 30,
+      otherMethod: 10,
+      amitGrossUp: 30,
+      discountedShownAs: 'post_discount',
+    },
     cash: { gross: 200, net: 200 },
     nane: 5,
     amit: { shortfall: 10 },
@@ -24,7 +42,9 @@ describe('suspectFields: which figures to highlight when a check fails', () => {
   } satisfies DistributionAnnotation;
 
   it('nothing to highlight when every check passes', () => {
-    expect(suspectFields(checkStatement(base, []).filter((c) => c.id !== 'payments'))).toEqual(new Set());
+    expect(suspectFields(checkStatement(base, []).filter((c) => c.id !== 'payments'))).toEqual(
+      new Set(),
+    );
   });
 
   it('a mistyped 13Q (s 104-107B balance off) is narrowed to the figures no passing check vouches for', () => {
@@ -45,7 +65,12 @@ describe('suspectFields: which figures to highlight when a check fails', () => {
   });
 
   it('a mistyped attribution total on a statement with no foreign income does not mark the blank 20F', () => {
-    const s = { ...base, attributionTotal: 196, labels: { ...base.labels, '20E': 0, '20M': 0, '20O': 0 }, amit: { excess: 26 } };
+    const s = {
+      ...base,
+      attributionTotal: 196,
+      labels: { ...base.labels, '20E': 0, '20M': 0, '20O': 0 },
+      amit: { excess: 26 },
+    };
     const checks = checkStatement(s, []).filter((c) => c.id !== 'payments');
     expect(checks.find((c) => c.id === 'attribution_total')?.ok).toBe(false);
     expect(suspectFields(checks).has('20F')).toBe(false);
@@ -60,7 +85,12 @@ describe('suspectFields: which figures to highlight when a check fails', () => {
   });
 
   it('a blank 20F is not suspected when there is no foreign income (no 20E)', () => {
-    const s = { ...base, attributionTotal: 195, labels: { ...base.labels, '13Q': 12, '20E': 0, '20M': 0, '20O': 0 }, amit: { excess: 26 } };
+    const s = {
+      ...base,
+      attributionTotal: 195,
+      labels: { ...base.labels, '13Q': 12, '20E': 0, '20M': 0, '20O': 0 },
+      amit: { excess: 26 },
+    };
     const checks = checkStatement(s, []).filter((c) => c.id !== 'payments');
     expect(checks.find((c) => c.id === 'amit_balance')?.ok).toBe(false);
     expect(suspectFields(checks).has('20F')).toBe(false);
@@ -74,7 +104,8 @@ describe('suspectFields: which figures to highlight when a check fails', () => {
 });
 
 describe('uncheckedStatement: checks that could not run are listed, not passed (design spec, "AMMA statements")', () => {
-  const ids = (s: DistributionAnnotation) => uncheckedStatement(s, checkStatement(s, [paymentA, paymentB])).map((u) => u.id);
+  const ids = (s: DistributionAnnotation) =>
+    uncheckedStatement(s, checkStatement(s, [paymentA, paymentB])).map((u) => u.id);
   // Synthetic NZ franking statement (as in the 20F tests): 20E 25 includes 20F 5.
   const nzLabels = { '13U': 100, '13C': 300, '13Q': 90, '18A': 20, '18H': 40, '20O': 3, '20F': 5 };
   const nz = (extra: Partial<DistributionAnnotation>) =>
@@ -114,11 +145,19 @@ describe('uncheckedStatement: checks that could not run are listed, not passed (
   });
 
   it('18A typed without the capital gains behind it is listed', () => {
-    expect(ids(statement({ attributionTotal: 235, capitalGains: { discountedShownAs: 'post_discount' } }))).toEqual(['net_capital_gain']);
+    expect(
+      ids(
+        statement({ attributionTotal: 235, capitalGains: { discountedShownAs: 'post_discount' } }),
+      ),
+    ).toEqual(['net_capital_gain']);
   });
 
   it('blank cash lists the net cash, AMIT balance and payments checks', () => {
-    expect(ids(statement({ attributionTotal: 235, cash: {} }))).toEqual(['net_cash', 'amit_balance', 'payments']);
+    expect(ids(statement({ attributionTotal: 235, cash: {} }))).toEqual([
+      'net_cash',
+      'amit_balance',
+      'payments',
+    ]);
   });
 
   it('20F inside 20E with no AMIT figures is listed as not checked: only the AMIT balance confirms it', () => {
@@ -133,19 +172,29 @@ describe('uncheckedStatement: checks that could not run are listed, not passed (
   it('20F inside 20E with the AMIT figures entered but gross cash blank asks for the gross cash', () => {
     const s = nz({ cash: { net: 330 } });
     const u = uncheckedStatement(s, checkStatement(s, []));
-    expect(u.find((x) => x.id === 'nz_credit')).toMatchObject({ need: 'enter the gross cash', fields: ['gross'] });
+    expect(u.find((x) => x.id === 'nz_credit')).toMatchObject({
+      need: 'enter the gross cash',
+      fields: ['gross'],
+    });
   });
 
   it('20F apart from 20E with no attribution total is listed as not checked: only the attribution total confirms it', () => {
     const s = nz({ labels: { ...nzLabels, '20E': 20, '20M': 20 }, attributionTotal: undefined });
     expect(nzCreditInE(s)).toBe('separate');
     const u = uncheckedStatement(s, checkStatement(s, []));
-    expect(u.find((x) => x.id === 'nz_credit')).toMatchObject({ need: 'enter the attribution total', fields: ['attributionTotal'] });
+    expect(u.find((x) => x.id === 'nz_credit')).toMatchObject({
+      need: 'enter the attribution total',
+      fields: ['attributionTotal'],
+    });
   });
 
   it('a failing check does not count as confirming 20F, so the hint stays', () => {
     // 20F 30 is more than 20E 25: the "no more than 20E" check fails; no AMIT figures.
-    const s = nz({ amit: {}, attributionTotal: 465, labels: { ...nzLabels, '20E': 25, '20M': 25, '20F': 24 } });
+    const s = nz({
+      amit: {},
+      attributionTotal: 465,
+      labels: { ...nzLabels, '20E': 25, '20M': 25, '20F': 24 },
+    });
     const bad = { ...s, labels: { ...s.labels, '20F': 30 } };
     const checks = checkStatement(bad, []);
     expect(checks.find((c) => c.id === 'nz_credit_within_20e')?.ok).toBe(false);

@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { divAnn } from '../engine/test-helpers';
 import type { OpeningParcel } from '../engine/types';
-import { AnnotationStore, KEYS, MemoryStore, SHARD_LIMIT_BYTES, annotationKey, latestOpeningSets, parseBackup } from './annotations';
+import {
+  AnnotationStore,
+  KEYS,
+  MemoryStore,
+  SHARD_LIMIT_BYTES,
+  annotationKey,
+  latestOpeningSets,
+  parseBackup,
+} from './annotations';
 
 describe('annotation storage (design spec, "Storage keys")', () => {
   it('saves into an FY shard and records it in the index', async () => {
@@ -14,7 +22,15 @@ describe('annotation storage (design spec, "Storage keys")', () => {
   });
 
   it('keys opening parcels by parcel id so one transfer can carry several', () => {
-    const base = { fingerprint: 'fp', status: 'confirmed' as const, updatedAt: '', activityId: 't1', acquired: '2020-01-01', units: 1, costBaseAud: 1 };
+    const base = {
+      fingerprint: 'fp',
+      status: 'confirmed' as const,
+      updatedAt: '',
+      activityId: 't1',
+      acquired: '2020-01-01',
+      units: 1,
+      costBaseAud: 1,
+    };
     const a: OpeningParcel = { ...base, kind: 'opening_parcel', parcelId: 'op1' };
     const b: OpeningParcel = { ...base, kind: 'opening_parcel', parcelId: 'op2' };
     expect(annotationKey(a)).not.toBe(annotationKey(b));
@@ -55,7 +71,9 @@ describe('removeByKey', () => {
     await store.save(divAnn('d1'), 2024);
     await store.save(divAnn('d2'), 2026);
     await store.removeByKey('dividend:d1');
-    expect((await store.loadAll()).map((a) => ('activityId' in a ? a.activityId : ''))).toEqual(['d2']);
+    expect((await store.loadAll()).map((a) => ('activityId' in a ? a.activityId : ''))).toEqual([
+      'd2',
+    ]);
     expect(kv.data.has(KEYS.shard(2024))).toBe(false);
   });
 });
@@ -63,8 +81,14 @@ describe('removeByKey', () => {
 describe('one copy per key across year shards (design spec, "Storage keys")', () => {
   it('re-saving details after the activity moved to another year leaves no old copy', async () => {
     const store = new AnnotationStore(new MemoryStore());
-    await store.save({ ...divAnn('a1'), updatedAt: '2026-01-01T00:00:00Z', frankingCreditAud: 1 }, 2026);
-    await store.save({ ...divAnn('a1'), updatedAt: '2026-02-01T00:00:00Z', frankingCreditAud: 2 }, 2025);
+    await store.save(
+      { ...divAnn('a1'), updatedAt: '2026-01-01T00:00:00Z', frankingCreditAud: 1 },
+      2026,
+    );
+    await store.save(
+      { ...divAnn('a1'), updatedAt: '2026-02-01T00:00:00Z', frankingCreditAud: 2 },
+      2025,
+    );
     const all = await store.loadAll();
     expect(all).toHaveLength(1);
     expect(all[0]).toMatchObject({ frankingCreditAud: 2 });
@@ -81,7 +105,10 @@ describe('one copy per key across year shards (design spec, "Storage keys")', ()
   it('copies left by an older version: the newest wins', async () => {
     const kv = new MemoryStore();
     const store = new AnnotationStore(kv);
-    await store.save({ ...divAnn('x'), updatedAt: '2026-03-01T00:00:00Z', frankingCreditAud: 3 }, 2026);
+    await store.save(
+      { ...divAnn('x'), updatedAt: '2026-03-01T00:00:00Z', frankingCreditAud: 3 },
+      2026,
+    );
     // Simulate an old duplicate written directly into another shard.
     await store.save({ ...divAnn('y'), updatedAt: '2026-01-01T00:00:00Z' }, 2025);
     const key2025 = KEYS.shard(2025);
@@ -123,7 +150,8 @@ describe('storage survives a stale or broken index and failed writes', () => {
   });
 
   it('a backup with a damaged index or defaults is refused before anything is overwritten', () => {
-    const file = (values: Record<string, unknown>) => JSON.stringify({ format: 'au-investor-toolkit-backup', version: 1, values });
+    const file = (values: Record<string, unknown>) =>
+      JSON.stringify({ format: 'au-investor-toolkit-backup', version: 1, values });
     expect(() => parseBackup(file({ [KEYS.index]: null }))).toThrow(/damaged/);
     expect(() => parseBackup(file({ [KEYS.assetDefaults]: 'x' }))).toThrow(/damaged/);
     expect(() => parseBackup(file({ [KEYS.index]: { version: 1 } }))).toThrow(/damaged/);
@@ -148,8 +176,14 @@ describe('storage survives a stale or broken index and failed writes', () => {
   it('two quick changes to one holding are both kept', async () => {
     const store = new AnnotationStore(new MemoryStore());
     await store.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' });
-    await Promise.all([store.updateAssetDefaults('CO', { registry: 'computershare' }), store.updateAssetDefaults('CO', { frankingPct: 1 })]);
-    expect((await store.loadAssetDefaults())[0]).toMatchObject({ registry: 'computershare', frankingPct: 1 });
+    await Promise.all([
+      store.updateAssetDefaults('CO', { registry: 'computershare' }),
+      store.updateAssetDefaults('CO', { frankingPct: 1 }),
+    ]);
+    expect((await store.loadAssetDefaults())[0]).toMatchObject({
+      registry: 'computershare',
+      frankingPct: 1,
+    });
   });
 });
 
@@ -158,7 +192,10 @@ describe('shard keys', () => {
     const file = JSON.stringify({
       format: 'au-investor-toolkit-backup',
       version: 1,
-      values: { [KEYS.settings]: { taxpayers: [], accounts: [], carriedLosses: [] }, [KEYS.index]: { version: 1, shards: [{ key: KEYS.settings, fy: 2026, bytes: 1 }] } },
+      values: {
+        [KEYS.settings]: { taxpayers: [], accounts: [], carriedLosses: [] },
+        [KEYS.index]: { version: 1, shards: [{ key: KEYS.settings, fy: 2026, bytes: 1 }] },
+      },
     });
     expect(() => parseBackup(file)).toThrow(/not saved details/);
   });
@@ -167,7 +204,10 @@ describe('shard keys', () => {
     const kv = new MemoryStore();
     const store = new AnnotationStore(kv);
     await kv.set(KEYS.settings, JSON.stringify({ taxpayers: [], accounts: [] }));
-    await kv.set(KEYS.index, JSON.stringify({ version: 1, shards: [{ key: KEYS.settings, fy: 2026, bytes: 1 }] }));
+    await kv.set(
+      KEYS.index,
+      JSON.stringify({ version: 1, shards: [{ key: KEYS.settings, fy: 2026, bytes: 1 }] }),
+    );
     expect(await store.loadAll()).toEqual([]);
   });
 });
@@ -191,7 +231,10 @@ describe('replacing a transfer’s opening parcels (design spec, "Onboarding exi
     for (const id of ['op_tin_1', 'op_tin_2', 'op_tin_3']) await store.save(op(id), 2026);
     await store.save(op('op_other_1', 'other'), 2026);
     await store.replaceOpeningParcels('tin', [op('op_tin_1')], 2026);
-    const ids = (await store.loadAll()).filter((a) => a.kind === 'opening_parcel').map((a) => (a as { parcelId: string }).parcelId).sort();
+    const ids = (await store.loadAll())
+      .filter((a) => a.kind === 'opening_parcel')
+      .map((a) => (a as { parcelId: string }).parcelId)
+      .sort();
     expect(ids).toEqual(['op_other_1', 'op_tin_1']);
   });
 
@@ -199,7 +242,9 @@ describe('replacing a transfer’s opening parcels (design spec, "Onboarding exi
     const store = new AnnotationStore(new MemoryStore());
     await store.save(op('op_tin_1'), 2025);
     await store.replaceOpeningParcels('tin', [op('op_tin_2')], 2026);
-    const ids = (await store.loadAll()).filter((a) => a.kind === 'opening_parcel').map((a) => (a as { parcelId: string }).parcelId);
+    const ids = (await store.loadAll())
+      .filter((a) => a.kind === 'opening_parcel')
+      .map((a) => (a as { parcelId: string }).parcelId);
     expect(ids).toEqual(['op_tin_2']);
   });
 });
@@ -230,8 +275,12 @@ describe('replacing opening parcels when a write fails', () => {
     await store.save(op('op_tin_1'), 2025);
     await store.save(op('op_tin_2'), 2025);
     kv.failKey = KEYS.shard(2026);
-    await expect(store.replaceOpeningParcels('tin', [op('op_tin_1')], 2026)).rejects.toThrow('disk full');
-    const left = (await store.loadAll()).filter((a) => a.kind === 'opening_parcel').map((a) => (a as { parcelId: string }).parcelId);
+    await expect(store.replaceOpeningParcels('tin', [op('op_tin_1')], 2026)).rejects.toThrow(
+      'disk full',
+    );
+    const left = (await store.loadAll())
+      .filter((a) => a.kind === 'opening_parcel')
+      .map((a) => (a as { parcelId: string }).parcelId);
     expect(left.sort()).toEqual(['op_tin_1', 'op_tin_2']);
   });
 
@@ -261,12 +310,27 @@ describe('replacing opening parcels when a write fails', () => {
       status: 'confirmed' as const,
       updatedAt,
     });
-    await store.replaceOpeningParcels('tin', [op('op_tin_1', '2026-01-01T00:00:00Z'), op('op_tin_2', '2026-01-01T00:00:00Z')], 2025);
+    await store.replaceOpeningParcels(
+      'tin',
+      [op('op_tin_1', '2026-01-01T00:00:00Z'), op('op_tin_2', '2026-01-01T00:00:00Z')],
+      2025,
+    );
     // The new set (one parcel, a new date) goes to FY2026; removing the FY2025 copies fails.
     kv.failKey = KEYS.shard(2025);
-    await expect(store.replaceOpeningParcels('tin', [op('op_tin_1', '2026-02-01T00:00:00Z', '2019-06-01')], 2026)).rejects.toThrow('disk full');
-    const left = (await store.loadAll()).filter((a) => a.kind === 'opening_parcel') as { parcelId: string; acquired: string }[];
-    expect(left).toEqual([expect.objectContaining({ parcelId: 'op_tin_1', acquired: '2019-06-01' })]);
+    await expect(
+      store.replaceOpeningParcels(
+        'tin',
+        [op('op_tin_1', '2026-02-01T00:00:00Z', '2019-06-01')],
+        2026,
+      ),
+    ).rejects.toThrow('disk full');
+    const left = (await store.loadAll()).filter((a) => a.kind === 'opening_parcel') as {
+      parcelId: string;
+      acquired: string;
+    }[];
+    expect(left).toEqual([
+      expect.objectContaining({ parcelId: 'op_tin_1', acquired: '2019-06-01' }),
+    ]);
   });
 
   it('a failed delete never brings back an older set hidden behind the latest one', async () => {
@@ -295,12 +359,24 @@ describe('replacing opening parcels when a write fails', () => {
       updatedAt,
     });
     // Set A in FY2025; the transfer moved to FY2026 and set B was saved, but A's clean-up failed.
-    await store.replaceOpeningParcels('tin', [op('op_tin_1', '2026-01-01T00:00:00Z', '2018-01-01')], 2025);
+    await store.replaceOpeningParcels(
+      'tin',
+      [op('op_tin_1', '2026-01-01T00:00:00Z', '2018-01-01')],
+      2025,
+    );
     kv.failKey = KEYS.shard(2025);
-    await expect(store.replaceOpeningParcels('tin', [op('op_tin_2', '2026-02-01T00:00:00Z', '2019-06-01')], 2026)).rejects.toThrow('disk full');
+    await expect(
+      store.replaceOpeningParcels(
+        'tin',
+        [op('op_tin_2', '2026-02-01T00:00:00Z', '2019-06-01')],
+        2026,
+      ),
+    ).rejects.toThrow('disk full');
     // Now Delete parcels, and FY2025 fails again.
     await expect(store.replaceOpeningParcels('tin', [], 2026)).rejects.toThrow('disk full');
-    const left = (await store.loadAll()).filter((a) => a.kind === 'opening_parcel') as { parcelId: string }[];
+    const left = (await store.loadAll()).filter((a) => a.kind === 'opening_parcel') as {
+      parcelId: string;
+    }[];
     expect(left.map((p) => p.parcelId)).toEqual(['op_tin_2']);
     // Once the write works, the delete clears every copy.
     kv.failKey = null;
@@ -336,17 +412,35 @@ describe('replacing opening parcels when a write fails', () => {
     // Set A in FY2026; the transfer moved to FY2025 and set B was saved there, but A's clean-up failed.
     await store.replaceOpeningParcels('tin', [op('op_tin_a', '2026-01-01T00:00:00Z')], 2026);
     kv.failKey = KEYS.shard(2026);
-    await expect(store.replaceOpeningParcels('tin', [op('op_tin_b', '2026-02-01T00:00:00Z')], 2025)).rejects.toThrow('disk full');
+    await expect(
+      store.replaceOpeningParcels('tin', [op('op_tin_b', '2026-02-01T00:00:00Z')], 2025),
+    ).rejects.toThrow('disk full');
     // The transfer moved back to FY2026 and the user deletes; FY2026 fails again.
     await expect(store.replaceOpeningParcels('tin', [], 2026)).rejects.toThrow('disk full');
-    const left = (await store.loadAll()).filter((a) => a.kind === 'opening_parcel') as { parcelId: string }[];
+    const left = (await store.loadAll()).filter((a) => a.kind === 'opening_parcel') as {
+      parcelId: string;
+    }[];
     expect(left.map((p) => p.parcelId)).toEqual(['op_tin_b']);
   });
 
   it('every transfer keeps its own latest set (latestOpeningSets)', () => {
     const op = (activityId: string, parcelId: string, updatedAt: string) =>
-      ({ kind: 'opening_parcel', activityId, fingerprint: 'fp', parcelId, acquired: '2020-01-01', units: 1, costBaseAud: 1, status: 'confirmed', updatedAt }) as const;
-    const kept = latestOpeningSets([op('a', 'a1', '2026-01-01'), op('a', 'a2', '2026-02-01'), op('b', 'b1', '2025-01-01')]);
+      ({
+        kind: 'opening_parcel',
+        activityId,
+        fingerprint: 'fp',
+        parcelId,
+        acquired: '2020-01-01',
+        units: 1,
+        costBaseAud: 1,
+        status: 'confirmed',
+        updatedAt,
+      }) as const;
+    const kept = latestOpeningSets([
+      op('a', 'a1', '2026-01-01'),
+      op('a', 'a2', '2026-02-01'),
+      op('b', 'b1', '2025-01-01'),
+    ]);
     expect(kept.map((x) => (x as { parcelId: string }).parcelId).sort()).toEqual(['a2', 'b1']);
   });
 });

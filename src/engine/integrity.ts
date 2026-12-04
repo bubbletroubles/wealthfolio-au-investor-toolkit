@@ -31,7 +31,8 @@ export function checkAnnotations(
         code: 'annotation_orphaned',
         activityId: ann.activityId,
         annotationKey: annotationKeyOf(ann),
-        message: 'Saved details for an activity that no longer exists or is no longer posted: delete them or keep them.',
+        message:
+          'Saved details for an activity that no longer exists or is no longer posted: delete them or keep them.',
       });
     } else if (!fingerprintMatches(activity, ann.fingerprint, fingerprint)) {
       stale.add(annotationKeyOf(ann));
@@ -40,7 +41,8 @@ export function checkAnnotations(
         activityId: ann.activityId,
         assetId: activity.assetId,
         annotationKey: annotationKeyOf(ann),
-        message: 'Activity changed in Wealthfolio since its details were saved: check them and save again.',
+        message:
+          'Activity changed in Wealthfolio since its details were saved: check them and save again.',
       });
     }
   }

@@ -1,6 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect } from 'react';
-import { activityFingerprint, computeTax, defaultSettings, withAccounts, type Annotation, type AssetDefaults, type ComputeResult, type Settings } from '../../engine';
+import {
+  activityFingerprint,
+  computeTax,
+  defaultSettings,
+  withAccounts,
+  type Annotation,
+  type AssetDefaults,
+  type ComputeResult,
+  type Settings,
+} from '../../engine';
 import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import type { Acknowledgement } from '../../store/annotations';
 
@@ -58,7 +67,16 @@ export function useTaxData(adapter: DataAdapter) {
         draftActivities: portfolio.drafts,
         asOf: localToday(portfolio.timeZone),
       });
-      return { portfolio, result, annotations, assetDefaults, settings, hasSettings: saved != null, ack, lastBackupAt };
+      return {
+        portfolio,
+        result,
+        annotations,
+        assetDefaults,
+        settings,
+        hasSettings: saved != null,
+        ack,
+        lastBackupAt,
+      };
     },
     // Never show stale numbers after a failure (design spec, "States").
     retry: 1,
@@ -68,7 +86,12 @@ export function useTaxData(adapter: DataAdapter) {
 /** Today as YYYY-MM-DD in the Wealthfolio timezone. */
 export function localToday(timeZone: string, now = new Date()): string {
   try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
   } catch {
     return now.toISOString().slice(0, 10);
   }

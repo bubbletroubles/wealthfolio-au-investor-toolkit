@@ -2,11 +2,20 @@
 import type { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
 import { holdingPeriodTest } from './holding-period';
-import type { AssetDefaults, DistributionAnnotation, DividendAnnotation, OpeningParcel, Settings, TaxActivity } from './types';
+import type {
+  AssetDefaults,
+  DistributionAnnotation,
+  DividendAnnotation,
+  OpeningParcel,
+  Settings,
+  TaxActivity,
+} from './types';
 
 let seq = 0;
 
-export function act(partial: Partial<TaxActivity> & Pick<TaxActivity, 'type' | 'date'>): TaxActivity {
+export function act(
+  partial: Partial<TaxActivity> & Pick<TaxActivity, 'type' | 'date'>,
+): TaxActivity {
   seq += 1;
   return {
     id: partial.id ?? `a${seq}`,
@@ -28,13 +37,26 @@ export function act(partial: Partial<TaxActivity> & Pick<TaxActivity, 'type' | '
   };
 }
 
-export const buy = (date: string, quantity: number, unitPrice: number, extra: Partial<TaxActivity> = {}) =>
+export const buy = (
+  date: string,
+  quantity: number,
+  unitPrice: number,
+  extra: Partial<TaxActivity> = {},
+) =>
   act({ type: 'BUY', date, quantity, unitPrice, amount: quantity * unitPrice, fee: 0, ...extra });
 
-export const sell = (date: string, quantity: number, unitPrice: number, extra: Partial<TaxActivity> = {}) =>
+export const sell = (
+  date: string,
+  quantity: number,
+  unitPrice: number,
+  extra: Partial<TaxActivity> = {},
+) =>
   act({ type: 'SELL', date, quantity, unitPrice, amount: quantity * unitPrice, fee: 0, ...extra });
 
-export function divAnn(activityId: string, extra: Partial<DividendAnnotation> = {}): DividendAnnotation {
+export function divAnn(
+  activityId: string,
+  extra: Partial<DividendAnnotation> = {},
+): DividendAnnotation {
   return {
     kind: 'dividend',
     activityId,
@@ -51,7 +73,10 @@ export function divAnn(activityId: string, extra: Partial<DividendAnnotation> = 
 export const etf: AssetDefaults = { assetId: 'VAS', structure: 'etf_amit' };
 
 // A minimal synthetic annual tax statement.
-export const amma = (payments: TaxActivity[], extra: Partial<DistributionAnnotation> = {}): DistributionAnnotation => ({
+export const amma = (
+  payments: TaxActivity[],
+  extra: Partial<DistributionAnnotation> = {},
+): DistributionAnnotation => ({
   kind: 'distribution',
   accountId: 'acc1',
   assetId: 'VAS',
@@ -73,7 +98,11 @@ export const settings = (extra: Partial<Settings> = {}): Settings => ({
   accounts: [{ accountId: 'acc1', taxpayerId: 'me', ownershipPct: 100 }],
   matching: 'fifo_account',
   amitApportionment: 'record_date_weighted',
-  cgtRules: { version: '2026.1', smsfDiscount: 1 / 3, withinCategoryLossOrder: 'largest_gain_first' },
+  cgtRules: {
+    version: '2026.1',
+    smsfDiscount: 1 / 3,
+    withinCategoryLossOrder: 'largest_gain_first',
+  },
   cpi: { source: 'abs' },
   carriedLosses: [],
   ...extra,
@@ -86,10 +115,23 @@ export const label = (r: ReturnType<typeof computeTax>, fy: number, code: string
 /** A full annual tax statement for the year ended 30 June 2026, with its two payments. */
 // Year ended 30 June 2026. Attributed = 13U 50 + 13C 70 + 18H 70 + 20E 40 + NANE 5 = 235.
 // Paid = cash 200 + 13Q 21 + 20O 4 = 225. Shortfall = 10 (cost base up).
-export const statementPaymentA = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 120, id: 'pA' });
-export const statementPaymentB = act({ type: 'DIVIDEND', date: '2026-07-16', amount: 80, id: 'pB' });
+export const statementPaymentA = act({
+  type: 'DIVIDEND',
+  date: '2026-01-16',
+  amount: 120,
+  id: 'pA',
+});
+export const statementPaymentB = act({
+  type: 'DIVIDEND',
+  date: '2026-07-16',
+  amount: 80,
+  id: 'pB',
+});
 
-export function ammaStatement(extra: Partial<DistributionAnnotation> = {}, payments: TaxActivity[] = [statementPaymentA, statementPaymentB]): DistributionAnnotation {
+export function ammaStatement(
+  extra: Partial<DistributionAnnotation> = {},
+  payments: TaxActivity[] = [statementPaymentA, statementPaymentB],
+): DistributionAnnotation {
   return {
     kind: 'distribution',
     accountId: 'acc1',
@@ -98,8 +140,24 @@ export function ammaStatement(extra: Partial<DistributionAnnotation> = {}, payme
     status: 'confirmed',
     sourceDoc: 'annual_statement',
     updatedAt: '2026-08-01T00:00:00Z',
-    labels: { '13U': 50, '13C': 70, '13Q': 21, '13R': 0, '13A': 0, '18A': 40, '18H': 70, '20E': 40, '20M': 40, '20O': 4 },
-    capitalGains: { discounted: 30, discountedShownAs: 'post_discount', otherMethod: 10, amitGrossUp: 30 },
+    labels: {
+      '13U': 50,
+      '13C': 70,
+      '13Q': 21,
+      '13R': 0,
+      '13A': 0,
+      '18A': 40,
+      '18H': 70,
+      '20E': 40,
+      '20M': 40,
+      '20O': 4,
+    },
+    capitalGains: {
+      discounted: 30,
+      discountedShownAs: 'post_discount',
+      otherMethod: 10,
+      amitGrossUp: 30,
+    },
     cash: { gross: 200, tfnWithheld: 0, nonResidentWithheld: 0, net: 200 },
     nane: 5,
     amit: { excess: 0, shortfall: 10 },
@@ -118,7 +176,11 @@ export const holdingSettings = (extra: Partial<Settings> = {}): Settings => ({
   ],
   matching: 'fifo_account',
   amitApportionment: 'record_date_weighted',
-  cgtRules: { version: '2026.1', smsfDiscount: 1 / 3, withinCategoryLossOrder: 'largest_gain_first' },
+  cgtRules: {
+    version: '2026.1',
+    smsfDiscount: 1 / 3,
+    withinCategoryLossOrder: 'largest_gain_first',
+  },
   cpi: { source: 'abs' },
   carriedLosses: [],
   relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }],
@@ -126,5 +188,16 @@ export const holdingSettings = (extra: Partial<Settings> = {}): Settings => ({
 });
 
 /** The 45-day test for VAS in acc1, as at 30 June 2027 unless given. */
-export const holdingTest = (activities: ReturnType<typeof act>[], exDate: string, extra: { secondary?: boolean; asOf?: string; openingParcels?: OpeningParcel[] } = {}) =>
-  holdingPeriodTest({ activities, accountId: 'acc1', assetId: 'VAS', exDate, asOf: extra.asOf ?? '2027-06-30', ...extra });
+export const holdingTest = (
+  activities: ReturnType<typeof act>[],
+  exDate: string,
+  extra: { secondary?: boolean; asOf?: string; openingParcels?: OpeningParcel[] } = {},
+) =>
+  holdingPeriodTest({
+    activities,
+    accountId: 'acc1',
+    assetId: 'VAS',
+    exDate,
+    asOf: extra.asOf ?? '2027-06-30',
+    ...extra,
+  });

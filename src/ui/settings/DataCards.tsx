@@ -1,5 +1,14 @@
 // Settings: adding to Wealthfolio, backup, and the disclaimer.
-import { Alert, AlertDescription, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@wealthfolio/ui';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@wealthfolio/ui';
 import { useRef, useState } from 'react';
 import type { Acknowledgement } from '../../store/annotations';
 import { DisclaimerParagraphs } from '../shared/bits';
@@ -20,8 +29,8 @@ export function CoreWritesCard({ adapter, settings, onSaved }: Props) {
       <CardHeader>
         <CardTitle className="text-base">Adding to Wealthfolio</CardTitle>
         <CardDescription>
-          The add-on only adds activities you confirm, such as the cost base change from an annual tax statement. It never edits
-          or deletes your own.
+          The add-on only adds activities you confirm, such as the cost base change from an annual
+          tax statement. It never edits or deletes your own.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
@@ -51,12 +60,18 @@ export function BackupCard({ adapter, onSaved }: Props) {
     setMessage(null);
     try {
       const backup = await adapter.store.exportBackup();
-      const saved = await adapter.saveFile(JSON.stringify(backup, null, 2), `au-investor-toolkit-backup-${backup.exportedAt.slice(0, 10)}.json`);
+      const saved = await adapter.saveFile(
+        JSON.stringify(backup, null, 2),
+        `au-investor-toolkit-backup-${backup.exportedAt.slice(0, 10)}.json`,
+      );
       if (!saved) return; // cancelled: no backup was made, so keep the reminder
       await adapter.store.saveLastBackup(backup.exportedAt);
       onSaved();
     } catch (e) {
-      setMessage({ kind: 'error', text: `Export failed: ${e instanceof Error ? e.message : String(e)}` });
+      setMessage({
+        kind: 'error',
+        text: `Export failed: ${e instanceof Error ? e.message : String(e)}`,
+      });
     }
   };
 
@@ -78,9 +93,9 @@ export function BackupCard({ adapter, onSaved }: Props) {
       <CardHeader>
         <CardTitle className="text-base">Backup and restore</CardTitle>
         <CardDescription>
-          Everything you enter here is saved in Wealthfolio's database, so it is included in Wealthfolio's backups and moves with
-          device sync. Uninstalling the add-on deletes it, so export a copy first. The file contains your tax details: keep it
-          somewhere private.
+          Everything you enter here is saved in Wealthfolio's database, so it is included in
+          Wealthfolio's backups and moves with device sync. Uninstalling the add-on deletes it, so
+          export a copy first. The file contains your tax details: keep it somewhere private.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -106,7 +121,10 @@ export function BackupCard({ adapter, onSaved }: Props) {
         {pending && (
           <Alert variant="warning">
             <AlertDescription className="space-y-2">
-              <p>Replace all saved settings and dividend details with the backup in {pending.name}? This cannot be undone.</p>
+              <p>
+                Replace all saved settings and dividend details with the backup in {pending.name}?
+                This cannot be undone.
+              </p>
               <div className="flex gap-2">
                 <Button size="sm" onClick={restore}>
                   Replace with backup
@@ -118,7 +136,11 @@ export function BackupCard({ adapter, onSaved }: Props) {
             </AlertDescription>
           </Alert>
         )}
-        {message && <p className={message.kind === 'ok' ? 'text-sm' : 'text-destructive text-sm'}>{message.text}</p>}
+        {message && (
+          <p className={message.kind === 'ok' ? 'text-sm' : 'text-destructive text-sm'}>
+            {message.text}
+          </p>
+        )}
       </CardContent>
     </Card>
   );
@@ -129,7 +151,11 @@ export function DisclaimerCard({ ack }: { ack: Acknowledgement | undefined }) {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Not tax advice</CardTitle>
-        {ack && <CardDescription>Accepted {new Date(ack.acceptedAt).toLocaleString('en-AU')}.</CardDescription>}
+        {ack && (
+          <CardDescription>
+            Accepted {new Date(ack.acceptedAt).toLocaleString('en-AU')}.
+          </CardDescription>
+        )}
       </CardHeader>
       <CardContent className="text-muted-foreground space-y-2 text-sm">
         <DisclaimerParagraphs />

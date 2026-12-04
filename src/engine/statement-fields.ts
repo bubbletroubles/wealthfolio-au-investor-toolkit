@@ -1,7 +1,12 @@
 // AMMA statement fields: which figures a failed check points at, and which checks could not
 // run for want of a figure (design spec, "AMMA statements").
 import type { DistributionAnnotation } from './types';
-import { nzCreditInE, type StatementCheck, type StatementCheckId, type StatementField } from './statements';
+import {
+  nzCreditInE,
+  type StatementCheck,
+  type StatementCheckId,
+  type StatementField,
+} from './statements';
 
 const v = (n: number | undefined) => n ?? 0;
 
@@ -44,12 +49,16 @@ export function nzCreditConfirmed(checks: StatementCheck[]): boolean {
  * failures. 20F is listed when no check confirms it: depending on how the statement
  * prints it, only the attribution total or only the AMIT balance can.
  */
-export function uncheckedStatement(s: DistributionAnnotation, checks: StatementCheck[]): UncheckedStatementCheck[] {
+export function uncheckedStatement(
+  s: DistributionAnnotation,
+  checks: StatementCheck[],
+): UncheckedStatementCheck[] {
   const { labels, cash, capitalGains: cg } = s;
   const out: UncheckedStatementCheck[] = [];
   const has = (id: StatementCheckId) => checks.some((c) => c.id === id);
   const enter = (parts: (string | false)[]) => `enter ${parts.filter(Boolean).join(' and ')}`;
-  const blank = (...pairs: [StatementField, number | undefined][]) => pairs.filter(([, x]) => x == null).map(([f]) => f);
+  const blank = (...pairs: [StatementField, number | undefined][]) =>
+    pairs.filter(([, x]) => x == null).map(([f]) => f);
 
   if (!has('net_cash')) {
     out.push({
@@ -59,7 +68,11 @@ export function uncheckedStatement(s: DistributionAnnotation, checks: StatementC
       fields: blank(['gross', cash.gross], ['net', cash.net]),
     });
   }
-  if (cg.discounted == null && cg.otherMethod == null && (labels['18A'] != null || labels['18H'] != null)) {
+  if (
+    cg.discounted == null &&
+    cg.otherMethod == null &&
+    (labels['18A'] != null || labels['18H'] != null)
+  ) {
     out.push({
       id: 'net_capital_gain',
       label: '18A and 18H against the capital gains',
@@ -69,7 +82,12 @@ export function uncheckedStatement(s: DistributionAnnotation, checks: StatementC
   }
   const attribution: UncheckedStatementCheck | undefined = has('attribution_total')
     ? undefined
-    : { id: 'attribution_total', label: 'Attribution total', need: 'enter the attribution total if the statement shows one', fields: ['attributionTotal'] };
+    : {
+        id: 'attribution_total',
+        label: 'Attribution total',
+        need: 'enter the attribution total if the statement shows one',
+        fields: ['attributionTotal'],
+      };
   if (attribution) out.push(attribution);
   const amitEntered = s.amit.excess != null || s.amit.shortfall != null;
   const amit: UncheckedStatementCheck | undefined = has('amit_balance')
@@ -77,12 +95,23 @@ export function uncheckedStatement(s: DistributionAnnotation, checks: StatementC
     : {
         id: 'amit_balance',
         label: 'AMIT shortfall − excess against the other figures',
-        need: enter([cash.gross == null && 'the gross cash', !amitEntered && 'the AMIT excess or shortfall (0 if neither)']),
-        fields: [...blank(['gross', cash.gross]), ...(amitEntered ? [] : (['excess', 'shortfall'] as const))],
+        need: enter([
+          cash.gross == null && 'the gross cash',
+          !amitEntered && 'the AMIT excess or shortfall (0 if neither)',
+        ]),
+        fields: [
+          ...blank(['gross', cash.gross]),
+          ...(amitEntered ? [] : (['excess', 'shortfall'] as const)),
+        ],
       };
   if (amit) out.push(amit);
   if (!has('payments')) {
-    out.push({ id: 'payments', label: 'Net cash = payments recorded in Wealthfolio', need: 'enter the net cash', fields: ['net'] });
+    out.push({
+      id: 'payments',
+      label: 'Net cash = payments recorded in Wealthfolio',
+      need: 'enter the net cash',
+      fields: ['net'],
+    });
   }
 
   // 20F: with 20F inside 20E only the AMIT balance confirms it, printed apart only
@@ -90,7 +119,9 @@ export function uncheckedStatement(s: DistributionAnnotation, checks: StatementC
   if (v(labels['20F']) !== 0) {
     if (!nzCreditConfirmed(checks)) {
       const layout = nzCreditInE(s);
-      const ways = [layout !== 'included' && attribution, layout !== 'separate' && amit].filter((w): w is UncheckedStatementCheck => !!w);
+      const ways = [layout !== 'included' && attribution, layout !== 'separate' && amit].filter(
+        (w): w is UncheckedStatementCheck => !!w,
+      );
       out.push({
         id: 'nz_credit',
         label: '20F against the other figures',

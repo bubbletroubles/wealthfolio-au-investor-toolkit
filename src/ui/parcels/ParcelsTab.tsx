@@ -1,6 +1,28 @@
 // Parcels: what is held now, and saved opening parcels (design spec, "Parcel management").
-import { Button, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tooltip, TooltipContent, TooltipTrigger } from '@wealthfolio/ui';
-import { type Annotation, type OpeningParcel, openingSetStatus, type Parcel, type Status, type TaxActivity } from '../../engine';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@wealthfolio/ui';
+import {
+  type Annotation,
+  type OpeningParcel,
+  openingSetStatus,
+  type Parcel,
+  type Status,
+  type TaxActivity,
+} from '../../engine';
 import { formatUnits, Money, PINNED_HEADER, PINNED_TABLE, StatusChip } from '../shared/bits';
 import { COST_BASE_CHANGES_HELP, discountToday, parcelStatus } from './ParcelDetailSheet';
 
@@ -14,15 +36,24 @@ export interface OpeningSet {
 
 /** Every transfer in with saved opening parcels, newest first. */
 /** `included`: the activities the engine uses (excluded accounts left out), so pairing matches. */
-export function openingSets(annotations: Annotation[], activities: TaxActivity[], included: TaxActivity[]): OpeningSet[] {
+export function openingSets(
+  annotations: Annotation[],
+  activities: TaxActivity[],
+  included: TaxActivity[],
+): OpeningSet[] {
   const byActivity = new Map<string, OpeningParcel[]>();
-  for (const a of annotations) if (a.kind === 'opening_parcel') byActivity.set(a.activityId, [...(byActivity.get(a.activityId) ?? []), a]);
+  for (const a of annotations)
+    if (a.kind === 'opening_parcel')
+      byActivity.set(a.activityId, [...(byActivity.get(a.activityId) ?? []), a]);
   const sets: OpeningSet[] = [];
   for (const [id, parcels] of byActivity) {
     const activity = activities.find((x) => x.id === id);
-    if (activity) sets.push({ activity, parcels, status: openingSetStatus(activity, parcels, included) });
+    if (activity)
+      sets.push({ activity, parcels, status: openingSetStatus(activity, parcels, included) });
   }
-  return sets.sort((x, y) => (x.activity.date < y.activity.date ? 1 : x.activity.date > y.activity.date ? -1 : 0));
+  return sets.sort((x, y) =>
+    x.activity.date < y.activity.date ? 1 : x.activity.date > y.activity.date ? -1 : 0,
+  );
 }
 
 /**
@@ -47,12 +78,18 @@ export function Parcels({
 }) {
   return (
     <>
-      {parcels.length === 0 ? <p className="text-muted-foreground p-6 text-sm">No open parcels.</p> : <OpenParcels parcels={parcels} accounts={accounts} today={today} onOpen={onOpenParcel} />}
+      {parcels.length === 0 ? (
+        <p className="text-muted-foreground p-6 text-sm">No open parcels.</p>
+      ) : (
+        <OpenParcels parcels={parcels} accounts={accounts} today={today} onOpen={onOpenParcel} />
+      )}
       {openingSets.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Opening parcels</CardTitle>
-            <p className="text-muted-foreground text-sm">Purchase history you entered for transfers in, including units since sold.</p>
+            <p className="text-muted-foreground text-sm">
+              Purchase history you entered for transfers in, including units since sold.
+            </p>
           </CardHeader>
           <CardContent>
             <Table>
@@ -71,15 +108,23 @@ export function Parcels({
                 {openingSets.map((o) => (
                   <TableRow key={o.activity.id}>
                     <TableCell>{o.activity.symbol ?? o.activity.assetId}</TableCell>
-                    <TableCell>{accounts.find((x) => x.id === o.activity.accountId)?.name ?? 'Account'}</TableCell>
+                    <TableCell>
+                      {accounts.find((x) => x.id === o.activity.accountId)?.name ?? 'Account'}
+                    </TableCell>
                     <TableCell>{o.activity.date}</TableCell>
                     <TableCell className="text-right">{o.parcels.length}</TableCell>
-                    <TableCell className="text-right">{formatUnits(o.parcels.reduce((t, p) => t + p.units, 0))}</TableCell>
+                    <TableCell className="text-right">
+                      {formatUnits(o.parcels.reduce((t, p) => t + p.units, 0))}
+                    </TableCell>
                     <TableCell>
                       <StatusChip status={o.status} />
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button variant="ghost" size="sm" onClick={() => onEditOpening(o.activity.id)}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onEditOpening(o.activity.id)}
+                      >
                         Edit
                       </Button>
                     </TableCell>
@@ -109,11 +154,18 @@ export function OpenParcels({
   today: string;
   onOpen: (parcelId: string) => void;
 }) {
-  const sorted = [...parcels].sort((a, b) => (a.symbol ?? '').localeCompare(b.symbol ?? '') || a.accountId.localeCompare(b.accountId) || a.acquired.localeCompare(b.acquired));
+  const sorted = [...parcels].sort(
+    (a, b) =>
+      (a.symbol ?? '').localeCompare(b.symbol ?? '') ||
+      a.accountId.localeCompare(b.accountId) ||
+      a.acquired.localeCompare(b.acquired),
+  );
   return (
     <Card>
       <CardContent className="space-y-2 pt-6">
-        <p className="text-muted-foreground text-sm">Select a parcel to see where its cost base and status come from.</p>
+        <p className="text-muted-foreground text-sm">
+          Select a parcel to see where its cost base and status come from.
+        </p>
         <Table containerClassName={PINNED_TABLE}>
           <TableHeader className={PINNED_HEADER}>
             <TableRow>
@@ -128,7 +180,10 @@ export function OpenParcels({
                 <HeaderHelp label="Cost base changes" help={COST_BASE_CHANGES_HELP} />
               </TableHead>
               <TableHead>
-                <HeaderHelp label="Status" help="The least certain of the parcel's purchase and its cost base changes. Select a parcel to see why." />
+                <HeaderHelp
+                  label="Status"
+                  help="The least certain of the parcel's purchase and its cost base changes. Select a parcel to see why."
+                />
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -148,7 +203,9 @@ export function OpenParcels({
                 }}
               >
                 <TableCell>{p.symbol}</TableCell>
-                <TableCell>{accounts.find((x) => x.id === p.accountId)?.name ?? 'Account'}</TableCell>
+                <TableCell>
+                  {accounts.find((x) => x.id === p.accountId)?.name ?? 'Account'}
+                </TableCell>
                 <TableCell>{p.acquired}</TableCell>
                 <TableCell className="text-sm">{discountToday(p.acquired, today).short}</TableCell>
                 <TableCell className="text-right">{formatUnits(p.units)}</TableCell>
@@ -158,7 +215,13 @@ export function OpenParcels({
                 <TableCell className="text-right">
                   <Money value={p.units > 0 ? p.costBase / p.units : 0} />
                 </TableCell>
-                <TableCell className="text-right">{p.adjustments.length === 0 ? '-' : <Money value={p.adjustments.reduce((t, a) => t + a.amountAud, 0)} />}</TableCell>
+                <TableCell className="text-right">
+                  {p.adjustments.length === 0 ? (
+                    '-'
+                  ) : (
+                    <Money value={p.adjustments.reduce((t, a) => t + a.amountAud, 0)} />
+                  )}
+                </TableCell>
                 <TableCell>
                   <StatusChip status={parcelStatus(p)} />
                 </TableCell>
@@ -175,7 +238,16 @@ export function OpenParcels({
 export function HeaderHelp({ label, help }: { label: string; help: string }) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<span tabIndex={0} className="cursor-help underline decoration-dotted underline-offset-4" />}>{label}</TooltipTrigger>
+      <TooltipTrigger
+        render={
+          <span
+            tabIndex={0}
+            className="cursor-help underline decoration-dotted underline-offset-4"
+          />
+        }
+      >
+        {label}
+      </TooltipTrigger>
       <TooltipContent className="max-w-xs text-xs">{help}</TooltipContent>
     </Tooltip>
   );

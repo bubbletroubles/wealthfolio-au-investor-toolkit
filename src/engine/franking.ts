@@ -3,7 +3,15 @@ import type { StatementResult } from './statements';
 import { type HoldingPeriodResult, holdingPeriodTest } from './holding-period';
 import type { IncomeItem } from './income';
 import { worstStatus } from './status';
-import type { DividendAnnotation, EntityType, Issue, OpeningParcel, Settings, Status, TaxActivity } from './types';
+import type {
+  DividendAnnotation,
+  EntityType,
+  Issue,
+  OpeningParcel,
+  Settings,
+  Status,
+  TaxActivity,
+} from './types';
 
 /**
  * Franking credit on a fully franked amount at company tax rate t:
@@ -38,53 +46,70 @@ export function applyFrankingRules(
   settings: Settings | undefined,
   taxpayerId: string,
   fy: number,
-  holding: { activities: TaxActivity[]; openingParcels: OpeningParcel[]; asOf: string; entity: EntityType },
+  holding: {
+    activities: TaxActivity[];
+    openingParcels: OpeningParcel[];
+    asOf: string;
+    entity: EntityType;
+  },
 ): { lines: IncomeLine[]; issues: Issue[] } {
   const issues: Issue[] = [];
-  const lines = frankingLines(items, statements, annotations, settings, taxpayerId, fy, holding.entity, (i, secondary) => {
-    const exDate = annotations.get(i.activityId)?.exDate;
-    if (!i.assetId) {
-      issues.push({
-        code: 'dividend_without_holding',
-        activityId: i.activityId,
+  const lines = frankingLines(
+    items,
+    statements,
+    annotations,
+    settings,
+    taxpayerId,
+    fy,
+    holding.entity,
+    (i, secondary) => {
+      const exDate = annotations.get(i.activityId)?.exDate;
+      if (!i.assetId) {
+        issues.push({
+          code: 'dividend_without_holding',
+          activityId: i.activityId,
+          accountId: i.accountId,
+          fy,
+          message:
+            'This payment has no holding in Wealthfolio, so the 45-day holding period rule can’t be checked: add the holding to the activity in Wealthfolio.',
+        });
+        return null;
+      }
+      if (!exDate) {
+        issues.push({
+          code: 'ex_date_missing',
+          activityId: i.activityId,
+          assetId: i.assetId,
+          accountId: i.accountId,
+          fy,
+          message:
+            'Enter the ex-dividend date from the payment advice: the 45-day holding period rule applies to this franking credit.',
+        });
+        return null;
+      }
+      const result = holdingPeriodTest({
+        activities: holding.activities,
+        openingParcels: holding.openingParcels,
         accountId: i.accountId,
-        fy,
-        message: 'This payment has no holding in Wealthfolio, so the 45-day holding period rule can’t be checked: add the holding to the activity in Wealthfolio.',
-      });
-      return null;
-    }
-    if (!exDate) {
-      issues.push({
-        code: 'ex_date_missing',
-        activityId: i.activityId,
         assetId: i.assetId,
-        accountId: i.accountId,
-        fy,
-        message: 'Enter the ex-dividend date from the payment advice: the 45-day holding period rule applies to this franking credit.',
+        exDate,
+        secondary,
+        asOf: holding.asOf,
       });
-      return null;
-    }
-    const result = holdingPeriodTest({
-      activities: holding.activities,
-      openingParcels: holding.openingParcels,
-      accountId: i.accountId,
-      assetId: i.assetId,
-      exDate,
-      secondary,
-      asOf: holding.asOf,
-    });
-    if (result.outcome === 'no_units') {
-      issues.push({
-        code: 'holding_period_no_units',
-        activityId: i.activityId,
-        assetId: i.assetId,
-        accountId: i.accountId,
-        fy,
-        message: 'No units of this holding were held in any of your accounts on the ex-dividend date: check the date and the trades in Wealthfolio.',
-      });
-    }
-    return result;
-  });
+      if (result.outcome === 'no_units') {
+        issues.push({
+          code: 'holding_period_no_units',
+          activityId: i.activityId,
+          assetId: i.assetId,
+          accountId: i.accountId,
+          fy,
+          message:
+            'No units of this holding were held in any of your accounts on the ex-dividend date: check the date and the trades in Wealthfolio.',
+        });
+      }
+      return result;
+    },
+  );
   return { lines, issues };
 }
 
@@ -94,21 +119,34 @@ export function applyFrankingRules(
  * Trust franking credits count too: 13Q, and 20F, since Part 3-6 applies to an NZ
  * franking company as if it were Australian (ITAA 1997 s 220-25).
  */
-function smallShareholderTotal(items: IncomeItem[], statements: StatementResult[]): { totalCredits: number; exemptionStatus: Status | undefined } {
+function smallShareholderTotal(
+  items: IncomeItem[],
+  statements: StatementResult[],
+): { totalCredits: number; exemptionStatus: Status | undefined } {
   const companyItems = items.filter((i) => !isTrustStructure(i.structure));
   const totalCredits =
     companyItems.reduce((t, i) => t + i.frankingCreditAud, 0) +
-    statements.reduce((t, st) => t + (st.statement.labels['13Q'] ?? 0) + (st.statement.labels['20F'] ?? 0), 0);
+    statements.reduce(
+      (t, st) => t + (st.statement.labels['13Q'] ?? 0) + (st.statement.labels['20F'] ?? 0),
+      0,
+    );
   // The total decides whether the 45-day rule applies, so a credit relying on the
   // exemption is only as certain as the figures in that total: a statement in review or
   // an estimated dividend could move it over $5,000.
   // Only the figures that are credit amounts: statements with 13Q or 20F, and dividends
   // with a credit (a statement in review for another reason doesn't move the total).
   const thresholdStatus = worstStatus(
-    ...statements.filter((st) => (st.statement.labels['13Q'] ?? 0) !== 0 || (st.statement.labels['20F'] ?? 0) !== 0).map((st) => st.status),
+    ...statements
+      .filter(
+        (st) => (st.statement.labels['13Q'] ?? 0) !== 0 || (st.statement.labels['20F'] ?? 0) !== 0,
+      )
+      .map((st) => st.status),
     ...companyItems.filter((c) => c.frankingCreditAud > 0).map((c) => c.amountsStatus),
   );
-  return { totalCredits, exemptionStatus: thresholdStatus === 'confirmed' ? undefined : 'estimated' };
+  return {
+    totalCredits,
+    exemptionStatus: thresholdStatus === 'confirmed' ? undefined : 'estimated',
+  };
 }
 
 export function frankingLines(
@@ -122,17 +160,25 @@ export function frankingLines(
   test: (i: IncomeItem, secondary: boolean) => HoldingPeriodResult | null,
 ): IncomeLine[] {
   const { totalCredits, exemptionStatus } = smallShareholderTotal(items, statements);
-  const linked = new Set(statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)));
+  const linked = new Set(
+    statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)),
+  );
   // A trust payment without its statement may hide credits that break the threshold.
-  const trustsMissing = items.some((i) => isTrustStructure(i.structure) && !linked.has(i.activityId));
-  const declaration = settings?.relatedPaymentsDeclaration?.find((d) => d.taxpayerId === taxpayerId && d.fy === fy);
+  const trustsMissing = items.some(
+    (i) => isTrustStructure(i.structure) && !linked.has(i.activityId),
+  );
+  const declaration = settings?.relatedPaymentsDeclaration?.find(
+    (d) => d.taxpayerId === taxpayerId && d.fy === fy,
+  );
   // The exemption is for individuals only, with credits that "do not exceed $5000"
   // (former ITAA 1936 s 160APHT(1)(a), (b)).
-  const exemptionApplies = entity === 'individual' && totalCredits <= SMALL_SHAREHOLDER_THRESHOLD_AUD;
+  const exemptionApplies =
+    entity === 'individual' && totalCredits <= SMALL_SHAREHOLDER_THRESHOLD_AUD;
 
   return items.map((i): IncomeLine => {
     const base = { ...i, eligibleCreditAud: i.frankingCreditAud, holdingPeriod: null };
-    if (i.frankingCreditAud === 0) return { ...base, creditStatus: i.amountsStatus, creditNote: null };
+    if (i.frankingCreditAud === 0)
+      return { ...base, creditStatus: i.amountsStatus, creditNote: null };
     const own = annotations.get(i.activityId)?.relatedPayment;
     const related = own ?? (declaration?.noneMade ? 'none' : 'unknown');
     if (related === 'unknown') {
@@ -148,7 +194,11 @@ export function frankingLines(
     if (related === 'none' && exemptionApplies) {
       return {
         ...base,
-        creditStatus: worstStatus(i.amountsStatus, trustsMissing ? 'estimated' : undefined, exemptionStatus),
+        creditStatus: worstStatus(
+          i.amountsStatus,
+          trustsMissing ? 'estimated' : undefined,
+          exemptionStatus,
+        ),
         creditNote: trustsMissing
           ? 'Small shareholder exemption assumed; trust franking credits from statements not yet entered are not counted toward the $5,000 limit.'
           : 'Small shareholder exemption applies, so the 45-day holding period rule is not applied.',
@@ -159,31 +209,46 @@ export function frankingLines(
     // "Related payments rule").
     const secondary = related === 'made';
     const result = test(i, secondary);
-    const period = secondary ? '45 days either side of the ex-dividend date (related payment made)' : '45 days';
+    const period = secondary
+      ? '45 days either side of the ex-dividend date (related payment made)'
+      : '45 days';
     if (!result) {
       return {
         ...base,
         creditStatus: 'needs_review',
-        creditNote: i.assetId ? 'Ex-dividend date needed for the 45-day holding period rule.' : 'No holding on this payment in Wealthfolio, so the 45-day rule can’t be checked.',
+        creditNote: i.assetId
+          ? 'Ex-dividend date needed for the 45-day holding period rule.'
+          : 'No holding on this payment in Wealthfolio, so the 45-day rule can’t be checked.',
       };
     }
     if (result.outcome === 'no_units') {
-      return { ...base, holdingPeriod: result, creditStatus: 'needs_review', creditNote: 'No units held on the ex-dividend date: check the date.' };
+      return {
+        ...base,
+        holdingPeriod: result,
+        creditStatus: 'needs_review',
+        creditNote: 'No units held on the ex-dividend date: check the date.',
+      };
     }
     const eligible = roundCents((i.frankingCreditAud * result.qualifyingUnits) / result.unitsAtEx);
-    const pendingNote = result.pending ? ' Units are still inside the 45 days: selling them now would change this.' : '';
+    const pendingNote = result.pending
+      ? ' Units are still inside the 45 days: selling them now would change this.'
+      : '';
     const note =
       result.outcome === 'pass'
         ? `Held for ${period}: credit allowed.${pendingNote}`
         : result.outcome === 'fail'
-        ? `Not held for ${period}: the credit is left out of 11U.`
-        : `Only ${unitsText(result.qualifyingUnits)} of ${unitsText(result.unitsAtEx)} units were held for ${period}: the credit on the rest is left out of 11U.${pendingNote}`;
+          ? `Not held for ${period}: the credit is left out of 11U.`
+          : `Only ${unitsText(result.qualifyingUnits)} of ${unitsText(result.unitsAtEx)} units were held for ${period}: the credit on the rest is left out of 11U.${pendingNote}`;
     return {
       ...base,
       eligibleCreditAud: eligible,
       holdingPeriod: result,
       // An estimated purchase date (an opening parcel) makes the result an estimate too.
-      creditStatus: worstStatus(i.amountsStatus, result.pending ? 'estimated' : undefined, result.acquisitionStatus),
+      creditStatus: worstStatus(
+        i.amountsStatus,
+        result.pending ? 'estimated' : undefined,
+        result.acquisitionStatus,
+      ),
       creditNote: note,
     };
   });
@@ -210,12 +275,18 @@ export function trustFrankingStatus(
   // Australian resident (ITAA 1997 s 220-25), so a beneficiary gets the gross-up and
   // tax offset (s 207-35, 207-45) only as a qualified person (s 207-145, 207-150). So
   // they count toward the threshold and follow the same rules as 13Q.
-  const trustCredits = statements.reduce((t, st) => t + (st.statement.labels['13Q'] ?? 0) + (st.statement.labels['20F'] ?? 0), 0);
+  const trustCredits = statements.reduce(
+    (t, st) => t + (st.statement.labels['13Q'] ?? 0) + (st.statement.labels['20F'] ?? 0),
+    0,
+  );
   if (trustCredits === 0) return undefined;
   const { totalCredits, exemptionStatus } = smallShareholderTotal(items, statements);
   // Only individuals get the small shareholder exemption (former ITAA 1936 s 160APHT(1)(a)).
-  if (entity !== 'individual' || totalCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD) return 'needs_review';
-  const declaration = settings?.relatedPaymentsDeclaration?.find((d) => d.taxpayerId === taxpayerId && d.fy === fy);
+  if (entity !== 'individual' || totalCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD)
+    return 'needs_review';
+  const declaration = settings?.relatedPaymentsDeclaration?.find(
+    (d) => d.taxpayerId === taxpayerId && d.fy === fy,
+  );
   // Under the threshold only on an estimate: Estimated, as for company credits in 11U.
   return declaration?.noneMade ? exemptionStatus : 'needs_review';
 }

@@ -17,12 +17,15 @@ describe('Statement editor navigation', () => {
     await renderApp();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByRole('button', { name: 'Enter statement' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Tax statements' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Tax statements' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
   });
 
   it('a mistyped figure is marked in red (s 104-107B balance check fails)', async () => {
     await renderApp();
-    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const type = (label: RegExp, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
     // Synthetic statement that adds up with 13Q = 21; typed as 12.
     type(/^13U/, '50');
     type(/^13C/, '70');
@@ -46,7 +49,8 @@ describe('Statement editor navigation', () => {
 
   it('a 20F left out is marked in red when the AMIT balance is off by it (ITAA 1997 s 220-25, s 104-107B)', async () => {
     await renderApp();
-    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const type = (label: RegExp, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
     // Synthetic statement whose 20E (25) includes a 20F of 5; 20F left blank.
     type(/^13U/, '100');
     type(/^13C/, '300');
@@ -68,7 +72,8 @@ describe('Statement editor navigation', () => {
 
   it('checks that could not run are listed, and the heading says only those checked add up', async () => {
     await renderApp();
-    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const type = (label: RegExp, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
     // Synthetic statement matching the one 12.00 payment: 13U 10 + 20E 5 - 13Q 3 - cash 12 = 0.
     type(/^13U/, '10');
     type(/^13Q/, '3');
@@ -78,7 +83,9 @@ describe('Statement editor navigation', () => {
     type(/^Net Cash Distribution/, '12');
     expect(screen.getByText('✓ The figures that could be checked add up')).toBeTruthy();
     expect(screen.getByText('Not checked')).toBeTruthy();
-    expect(screen.getByText(/Attribution total: enter the attribution total if the statement shows one/)).toBeTruthy();
+    expect(
+      screen.getByText(/Attribution total: enter the attribution total if the statement shows one/),
+    ).toBeTruthy();
     type(/Attribution column/, '15');
     expect(screen.getByText('✓ The figures add up')).toBeTruthy();
     expect(screen.queryByText('Not checked')).toBeNull();
@@ -86,8 +93,10 @@ describe('Statement editor navigation', () => {
 
   it('a blank field a skipped check needs turns amber only once a field below it is filled', async () => {
     await renderApp();
-    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-    const amber = (label: RegExp) => screen.getByLabelText(label).className.includes('border-warning');
+    const type = (label: RegExp, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const amber = (label: RegExp) =>
+      screen.getByLabelText(label).className.includes('border-warning');
     type(/^13U/, '10');
     type(/^13Q/, '3');
     type(/^20E/, '5');
@@ -110,13 +119,16 @@ describe('Statement editor navigation', () => {
   it('clicking a Not checked line goes to the field it needs', async () => {
     await renderApp();
     fireEvent.change(screen.getByLabelText(/^13U/), { target: { value: '10' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Attribution total: enter the attribution total/ }));
+    fireEvent.click(
+      screen.getByRole('button', { name: /^Attribution total: enter the attribution total/ }),
+    );
     expect(document.activeElement?.id).toBe('au-st-attributionTotal');
   });
 
   it('before any check can run, the Not checked list already explains every amber field', async () => {
     await renderApp();
-    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const type = (label: RegExp, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
     // 13U, then a figure near the bottom: no check can run yet.
     type(/^13U/, '10');
     type(/^Less TFN amounts withheld/, '0');
@@ -135,15 +147,20 @@ describe('Statement editor navigation', () => {
 
   it('a Part B figure entered first starts the checks: the Not checked list shows', async () => {
     await renderApp();
-    fireEvent.change(screen.getByLabelText(/Cash Distribution column/), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText(/Cash Distribution column/), {
+      target: { value: '12' },
+    });
     expect(screen.queryByText(/Fill in the figures and the cash section/)).toBeNull();
     expect(screen.getByText('Not checked')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /^Net cash = gross cash .*: enter the net cash/ })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: /^Net cash = gross cash .*: enter the net cash/ }),
+    ).toBeTruthy();
   });
 
   it('a statement with only Part B figures can be saved (a distribution that is all return of capital)', async () => {
     await renderApp();
-    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const type = (label: RegExp, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
     type(/^Non-assessable non-exempt amount/, '12');
     type(/Cash Distribution column/, '12');
     type(/excess/, '12');
@@ -169,7 +186,9 @@ describe('Statement editor navigation', () => {
     fireEvent.change(screen.getByLabelText(/13U/), { target: { value: '5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('button', { name: 'Open' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Tax statements' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Tax statements' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
   });
 });
 
@@ -178,7 +197,13 @@ describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
     const store = new AnnotationStore(new MemoryStore());
     await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
     await store.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
-    const pay = activity({ type: 'DIVIDEND', date: '2025-10-15', assetId: 'ETF', symbol: 'ETF', amount: 12 });
+    const pay = activity({
+      type: 'DIVIDEND',
+      date: '2025-10-15',
+      assetId: 'ETF',
+      symbol: 'ETF',
+      amount: 12,
+    });
     await store.save(
       {
         kind: 'distribution',
@@ -195,13 +220,31 @@ describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
       },
       2026,
     );
-    if (mode === 'posted') await store.saveSettings({ ...defaultSettings(['acc1']), coreActivityStatus: 'posted' });
+    if (mode === 'posted')
+      await store.saveSettings({ ...defaultSettings(['acc1']), coreActivityStatus: 'posted' });
     const created: unknown[][] = [];
     const portfolio: PortfolioData = {
       accounts: [{ id: 'acc1', name: 'Broker' } as PortfolioData['accounts'][number]],
-      activities: [activity({ type: 'BUY', date: '2025-01-10', assetId: 'ETF', symbol: 'ETF', quantity: 10, unitPrice: 50, amount: 500, fee: 0 }), pay],
+      activities: [
+        activity({
+          type: 'BUY',
+          date: '2025-01-10',
+          assetId: 'ETF',
+          symbol: 'ETF',
+          quantity: 10,
+          unitPrice: 50,
+          amount: 500,
+          fee: 0,
+        }),
+        pay,
+      ],
       drafts: [],
-      shapes: { activityTypes: [], subtypes: [], currencies: [], samples: [] } as unknown as PortfolioData['shapes'],
+      shapes: {
+        activityTypes: [],
+        subtypes: [],
+        currencies: [],
+        samples: [],
+      } as unknown as PortfolioData['shapes'],
       timeZone: 'Australia/Sydney',
       fyStart: '07-01',
     };
@@ -214,14 +257,22 @@ describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
       log: () => undefined,
     } as unknown as DataAdapter;
     render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
         <App adapter={adapter} />
       </QueryClientProvider>,
     );
     fireEvent.click(await screen.findByRole('tab', { name: 'Tax statements' }));
-    fireEvent.click(await screen.findByRole('button', { name: mode === 'posted' ? 'Add cost base change' : 'Draft cost base change' }));
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: mode === 'posted' ? 'Add cost base change' : 'Draft cost base change',
+      }),
+    );
     expect(created).toHaveLength(0); // nothing until confirmed
-    fireEvent.click(await screen.findByRole('button', { name: mode === 'posted' ? 'Add' : 'Add draft' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: mode === 'posted' ? 'Add' : 'Add draft' }),
+    );
     await screen.findByRole('tab', { name: 'Tax statements' });
     await new Promise((r) => setTimeout(r, 0));
     return created;
@@ -229,7 +280,16 @@ describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
 
   it('confirms, then creates one DRAFT adjustment for the shortfall', async () => {
     expect(await addCostBaseChange('draft')).toEqual([
-      [expect.objectContaining({ subtype: 'NOTIONAL_DISTRIBUTION', amount: 5, date: '2026-06-30', accountId: 'acc1', assetId: 'ETF' }), 'draft'],
+      [
+        expect.objectContaining({
+          subtype: 'NOTIONAL_DISTRIBUTION',
+          amount: 5,
+          date: '2026-06-30',
+          accountId: 'acc1',
+          assetId: 'ETF',
+        }),
+        'draft',
+      ],
     ]);
   });
 
@@ -242,6 +302,8 @@ describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
   });
 
   it('with Settings → Adding to Wealthfolio set to straight in, creates it posted', async () => {
-    expect(await addCostBaseChange('posted')).toEqual([[expect.objectContaining({ subtype: 'NOTIONAL_DISTRIBUTION', amount: 5 }), 'posted']]);
+    expect(await addCostBaseChange('posted')).toEqual([
+      [expect.objectContaining({ subtype: 'NOTIONAL_DISTRIBUTION', amount: 5 }), 'posted'],
+    ]);
   });
 });

@@ -1,8 +1,25 @@
 // Diagnostics: what the add-on reads from Wealthfolio.
-import { Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableRow } from '@wealthfolio/ui';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Table,
+  TableBody,
+  TableCell,
+  TableRow,
+} from '@wealthfolio/ui';
 import type { ShapeReport } from '../../sdk/shapes';
 
-export function Diagnostics({ shapes, timeZone, fyStart }: { shapes: ShapeReport; timeZone: string; fyStart: string }) {
+export function Diagnostics({
+  shapes,
+  timeZone,
+  fyStart,
+}: {
+  shapes: ShapeReport;
+  timeZone: string;
+  fyStart: string;
+}) {
   const section = (title: string, map: Record<string, number>) => (
     <Card key={title}>
       <CardHeader>
@@ -27,8 +44,8 @@ export function Diagnostics({ shapes, timeZone, fyStart }: { shapes: ShapeReport
   return (
     <div className="space-y-3">
       <p className="text-muted-foreground text-sm">
-        Phase 0 check of the data Wealthfolio returns: counts only, no amounts. {shapes.total} activities · timezone{' '}
-        {timeZone} · tax year starts {fyStart}.
+        Phase 0 check of the data Wealthfolio returns: counts only, no amounts. {shapes.total}{' '}
+        activities · timezone {timeZone} · tax year starts {fyStart}.
       </p>
       <div className="grid gap-3 md:grid-cols-2">
         {section('Status', shapes.byStatus)}

@@ -28,14 +28,31 @@ describe('opening parcel ids never move (a sale’s parcel selection refers to t
     const store = new AnnotationStore(new MemoryStore());
     for (const p of existing) await store.save(p, 2026);
     const adapter = { store } as unknown as DataAdapter;
-    render(<OpeningParcelSheet adapter={adapter} activity={transfer} existing={existing} fyStart="07-01" onClose={() => undefined} onSaved={() => undefined} />);
+    render(
+      <OpeningParcelSheet
+        adapter={adapter}
+        activity={transfer}
+        existing={existing}
+        fyStart="07-01"
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Add another parcel' }));
-    fireEvent.change(screen.getByLabelText('Bought on', { selector: '#au-op-date-2' }), { target: { value: '2018-01-02' } });
-    fireEvent.change(screen.getByLabelText('Units', { selector: '#au-op-units-2' }), { target: { value: '10' } });
-    fireEvent.change(screen.getByLabelText('Cost base (AUD)', { selector: '#au-op-cost-2' }), { target: { value: '90' } });
+    fireEvent.change(screen.getByLabelText('Bought on', { selector: '#au-op-date-2' }), {
+      target: { value: '2018-01-02' },
+    });
+    fireEvent.change(screen.getByLabelText('Units', { selector: '#au-op-units-2' }), {
+      target: { value: '10' },
+    });
+    fireEvent.change(screen.getByLabelText('Cost base (AUD)', { selector: '#au-op-cost-2' }), {
+      target: { value: '90' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(async () => {
-      const saved = (await store.loadAll()).filter((a): a is OpeningParcel => a.kind === 'opening_parcel');
+      const saved = (await store.loadAll()).filter(
+        (a): a is OpeningParcel => a.kind === 'opening_parcel',
+      );
       const byId = Object.fromEntries(saved.map((p) => [p.parcelId, p.acquired]));
       expect(saved).toHaveLength(3);
       expect(byId).toMatchObject({ op_X_1: '2020-05-04', op_X_2: '2019-03-01' });
@@ -63,14 +80,31 @@ describe('opening parcel ids never move (a sale’s parcel selection refers to t
     const store = new AnnotationStore(new MemoryStore());
     await store.save(existing[0]!, 2026);
     const adapter = { store } as unknown as DataAdapter;
-    render(<OpeningParcelSheet adapter={adapter} activity={transfer} existing={existing} fyStart="07-01" onClose={() => undefined} onSaved={() => undefined} />);
+    render(
+      <OpeningParcelSheet
+        adapter={adapter}
+        activity={transfer}
+        existing={existing}
+        fyStart="07-01"
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Add another parcel' }));
-    fireEvent.change(screen.getByLabelText('Bought on', { selector: '#au-op-date-1' }), { target: { value: '2018-01-02' } });
-    fireEvent.change(screen.getByLabelText('Units', { selector: '#au-op-units-1' }), { target: { value: '10' } });
-    fireEvent.change(screen.getByLabelText('Cost base (AUD)', { selector: '#au-op-cost-1' }), { target: { value: '90' } });
+    fireEvent.change(screen.getByLabelText('Bought on', { selector: '#au-op-date-1' }), {
+      target: { value: '2018-01-02' },
+    });
+    fireEvent.change(screen.getByLabelText('Units', { selector: '#au-op-units-1' }), {
+      target: { value: '10' },
+    });
+    fireEvent.change(screen.getByLabelText('Cost base (AUD)', { selector: '#au-op-cost-1' }), {
+      target: { value: '90' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(async () => {
-      const saved = (await store.loadAll()).filter((a): a is OpeningParcel => a.kind === 'opening_parcel');
+      const saved = (await store.loadAll()).filter(
+        (a): a is OpeningParcel => a.kind === 'opening_parcel',
+      );
       expect(saved).toHaveLength(2);
       expect(saved.map((p) => p.parcelId)).not.toContain('op_X_2');
     });
@@ -81,7 +115,16 @@ describe('opening parcel dates', () => {
   it('the day of the transfer itself cannot be the purchase date', () => {
     const transfer = act({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100 });
     const adapter = { store: new AnnotationStore(new MemoryStore()) } as unknown as DataAdapter;
-    render(<OpeningParcelSheet adapter={adapter} activity={transfer} existing={[]} fyStart="07-01" onClose={() => undefined} onSaved={() => undefined} />);
+    render(
+      <OpeningParcelSheet
+        adapter={adapter}
+        activity={transfer}
+        existing={[]}
+        fyStart="07-01"
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
     fireEvent.change(screen.getByLabelText('Bought on'), { target: { value: '2025-08-01' } });
     fireEvent.change(screen.getByLabelText('Cost base (AUD)'), { target: { value: '100' } });
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);

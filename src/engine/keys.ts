@@ -11,4 +11,5 @@ export function annotationKeyOf(a: Annotation): string {
 }
 
 /** One AMMA per account (HIN), holding and income year. */
-export const statementKey = (accountId: string, assetId: string, fy: number) => `distribution:${accountId}:${assetId}:${fy}`;
+export const statementKey = (accountId: string, assetId: string, fy: number) =>
+  `distribution:${accountId}:${assetId}:${fy}`;
