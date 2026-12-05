@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 // Synthetic fixtures only (CLAUDE.md, "Data privacy").
 // Capital gains: choosing a sale’s parcels.
-import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { Disposal, TaxYearResult } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import { AnnotationStore } from '../../store/annotations';
+import { CapitalGains } from './CapitalGainsTab';
 import { atPhoneWidth, PHONE_ACTIVITIES, renderWith } from '../shared/test-utils';
 
 describe('choosing a sale’s parcels from Capital gains (design spec, "Parcel management")', () => {
@@ -79,5 +81,48 @@ describe('on a phone (design spec, "Narrow screens")', () => {
     expect(row.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('Cost base')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Parcels sold' })).toBeTruthy();
+  });
+});
+
+describe('one row per CGT event (design spec, "Parcel management")', () => {
+  // One AMIT adjustment made at two sales of the same parcel: two E10 lines with the same
+  // activity and parcel, told apart by the sale (s 104-107A, s 104-107B(4)(b)).
+  const e10 = (atSale: string, disposed: string): Disposal => ({
+    activityId: 'adj1',
+    kind: 'capital_return_excess',
+    accountId: 'acc1',
+    assetId: 'VAS',
+    symbol: 'VAS',
+    parcelId: 'p1',
+    acquired: '2024-01-01',
+    disposed,
+    units: 0,
+    proceeds: 5,
+    costBase: 0,
+    reducedCostBase: 0,
+    gainOrLoss: 5,
+    heldDays: 400,
+    discountEligible: true,
+    matching: null,
+    atSale,
+    status: 'confirmed',
+    notes: [],
+  });
+
+  it('keys E10 lines made at two sales apart, so React keeps each row its own (s 104-107B(4)(b))', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    render(
+      <CapitalGains
+        year={{ cgt: { netCapitalGain: 10 } } as TaxYearResult}
+        disposals={[e10('s1', '2026-02-01'), e10('s2', '2026-03-01')]}
+        filtered={false}
+        choosable={new Set()}
+        chosenForSale={new Set()}
+        onChooseParcels={() => undefined}
+      />,
+    );
+    expect(screen.getAllByText('VAS')).toHaveLength(2);
+    expect(errors.mock.calls.flat().join(' ')).not.toMatch(/same key/);
+    errors.mockRestore();
   });
 });

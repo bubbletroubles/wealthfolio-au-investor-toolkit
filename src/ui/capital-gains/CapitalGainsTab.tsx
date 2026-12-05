@@ -17,6 +17,12 @@ import { Empty, formatUnits, Money, PINNED_HEADER, PINNED_TABLE, StatusChip } fr
 import { Details, ListRow, ListRows } from '../shared/ListRows';
 import { useNarrow } from '../shared/narrow';
 
+/**
+ * A row's key: an E10 line made at a sale carries the adjustment's activityId, so one
+ * adjustment and parcel can give a line per sale, told apart by the sale (`atSale`).
+ */
+const eventKey = (d: Disposal) => `${d.activityId}-${d.parcelId}-${d.atSale ?? ''}`;
+
 export function CapitalGains({
   year,
   disposals,
@@ -86,7 +92,7 @@ export function CapitalGains({
         <ListRows>
           {disposals.map((d) => (
             <ListRow
-              key={`${d.activityId}-${d.parcelId}`}
+              key={eventKey(d)}
               title={d.symbol ?? d.assetId}
               amount={<Money value={d.gainOrLoss} />}
               meta={`${formatUnits(d.units)} units · ${d.kind === 'sale' ? 'sold' : 'event on'} ${d.disposed}${d.discountEligible ? ' · Discount' : ''}`}
@@ -137,7 +143,7 @@ export function CapitalGains({
           </TableHeader>
           <TableBody>
             {disposals.map((d) => (
-              <TableRow key={`${d.activityId}-${d.parcelId}`}>
+              <TableRow key={eventKey(d)}>
                 <TableCell>{d.symbol}</TableCell>
                 <TableCell>{d.acquired}</TableCell>
                 <TableCell>{d.disposed}</TableCell>

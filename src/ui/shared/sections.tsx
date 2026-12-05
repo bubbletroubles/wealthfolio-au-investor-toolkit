@@ -1,7 +1,7 @@
 // How the screens are reached (design spec, "UI and screens"): four main tabs, a toggle
 // inside a tab with more than one view, and Needs data and Settings in the page header.
-import { Badge, Button, Icons, Tabs, TabsList, TabsTrigger } from '@wealthfolio/ui';
-import { useState } from 'react';
+import { Badge, Button, Icons, Tabs, TabsContent, TabsList, TabsTrigger } from '@wealthfolio/ui';
+import { type ReactNode, useState } from 'react';
 
 /** Every screen. TAB_YEAR_MODE, LIST_TABS and NO_TOOLBAR_TABS are keyed by these. */
 export type View =
@@ -89,6 +89,42 @@ export function MainTabs({ viewIn }: { viewIn: (s: Section) => View }) {
   );
 }
 
+/**
+ * The id of what a view's panel shows. A section's toggle is its own Tabs root while the
+ * panels sit under the main one, so the toggle points at it itself (aria-controls). The id
+ * goes on a wrapper inside the panel: the panel keeps the id the main tab points at.
+ */
+const panelId = (view: View) => `au-panel-${view}`;
+
+/**
+ * A view opened from the page header has no main tab to name its panel, so it is named
+ * here: Needs data, Settings and Diagnostics.
+ */
+const PANEL_LABEL: Partial<Record<View, string>> = {
+  inbox: 'Needs data',
+  settings: 'Settings',
+  diagnostics: 'Diagnostics',
+};
+
+/** A view's panel under the main tabs, wired to its toggle and named when no tab names it. */
+export function ViewPanel({
+  view,
+  className,
+  children,
+}: {
+  view: View;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <TabsContent value={view} aria-label={PANEL_LABEL[view]}>
+      <div id={panelId(view)} className={className}>
+        {children}
+      </div>
+    </TabsContent>
+  );
+}
+
 /** The toggle between the views of one section, underlined so it reads as below the main tabs. */
 export function SubTabs({ view, go }: { view: View; go: (v: View) => void }) {
   const views = SUB_VIEWS[SECTION_OF[view]];
@@ -97,7 +133,7 @@ export function SubTabs({ view, go }: { view: View; go: (v: View) => void }) {
     <Tabs value={view} onValueChange={(v) => go(v as View)}>
       <TabsList variant="line">
         {views.map((v) => (
-          <TabsTrigger key={v.view} value={v.view}>
+          <TabsTrigger key={v.view} value={v.view} aria-controls={panelId(v.view)}>
             {v.label}
           </TabsTrigger>
         ))}

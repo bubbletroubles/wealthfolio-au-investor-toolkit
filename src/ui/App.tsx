@@ -8,7 +8,6 @@ import {
   PageHeader,
   Skeleton,
   Tabs,
-  TabsContent,
 } from '@wealthfolio/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -37,7 +36,14 @@ import {
 import { type ReportId, ReportsTab } from './reports/ReportsTab';
 import { LIST_TABS, NO_TOOLBAR_TABS, REPORT_YEAR_MODE, TAB_YEAR_MODE } from './shared/tab-scope';
 import { useNarrow } from './shared/narrow';
-import { HeaderActions, MainTabs, SubTabs, useNavigation, type View } from './shared/sections';
+import {
+  HeaderActions,
+  MainTabs,
+  SubTabs,
+  useNavigation,
+  type View,
+  ViewPanel,
+} from './shared/sections';
 import { SettingsTab } from './settings/SettingsTab';
 import { StatementEditor } from './statements/StatementEditor';
 import { StatementsTab } from './statements/StatementsTab';
@@ -319,7 +325,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   />
                 </div>
               )}
-              <TabsContent value="summary" className="space-y-3">
+              <ViewPanel view="summary" className="space-y-3">
                 {backupReminderDue(
                   data.lastBackupAt,
                   data.annotations.length > 0 || data.hasSettings,
@@ -342,8 +348,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                     />
                   ))
                 )}
-              </TabsContent>
-              <TabsContent value="cgt" className="space-y-3">
+              </ViewPanel>
+              <ViewPanel view="cgt" className="space-y-3">
                 {yearResults.length === 0 ? (
                   <Empty />
                 ) : (
@@ -365,8 +371,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                     />
                   ))
                 )}
-              </TabsContent>
-              <TabsContent value="income" className="space-y-3">
+              </ViewPanel>
+              <ViewPanel view="income" className="space-y-3">
                 {yearResults.length === 0 ? (
                   <Empty />
                 ) : (
@@ -378,8 +384,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                     />
                   ))
                 )}
-              </TabsContent>
-              <TabsContent value="statements" className="space-y-3">
+              </ViewPanel>
+              <ViewPanel view="statements" className="space-y-3">
                 <StatementsTab
                   adapter={adapter}
                   onRefresh={refresh}
@@ -391,8 +397,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   allYears={statementYears === 'all'}
                   onOpen={setStatementTarget}
                 />
-              </TabsContent>
-              <TabsContent value="parcels" className="space-y-3">
+              </ViewPanel>
+              <ViewPanel view="parcels" className="space-y-3">
                 <Parcels
                   parcels={data.result.parcels.filter(
                     (p) => p.units > 1e-9 && shown(p.accountId, p.assetId),
@@ -416,8 +422,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   asOf={localToday(data.portfolio.timeZone)}
                   onSaved={refresh}
                 />
-              </TabsContent>
-              <TabsContent value="inbox" className="space-y-3">
+              </ViewPanel>
+              <ViewPanel view="inbox" className="space-y-3">
                 <Inbox
                   issues={inboxIssues}
                   activities={data.portfolio.activities}
@@ -437,8 +443,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                     refresh();
                   }}
                 />
-              </TabsContent>
-              <TabsContent value="reports" className="space-y-3">
+              </ViewPanel>
+              <ViewPanel view="reports" className="space-y-3">
                 <ReportsTab
                   adapter={adapter}
                   years={yearResults}
@@ -460,8 +466,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   sinceFirstPurchase={performanceYears === 'all'}
                   today={localToday(data.portfolio.timeZone)}
                 />
-              </TabsContent>
-              <TabsContent value="settings">
+              </ViewPanel>
+              <ViewPanel view="settings">
                 <SettingsTab
                   adapter={adapter}
                   settings={data.settings}
@@ -475,14 +481,14 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   today={localToday(data.portfolio.timeZone)}
                   onSaved={refresh}
                 />
-              </TabsContent>
-              <TabsContent value="diagnostics">
+              </ViewPanel>
+              <ViewPanel view="diagnostics">
                 <Diagnostics
                   shapes={data.portfolio.shapes}
                   timeZone={data.portfolio.timeZone}
                   fyStart={fyStart}
                 />
-              </TabsContent>
+              </ViewPanel>
             </Tabs>
           )}
           {/* Hidden while a reload has failed, so stale figures can't be edited or saved. */}

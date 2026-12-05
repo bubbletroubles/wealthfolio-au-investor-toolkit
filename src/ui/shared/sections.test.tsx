@@ -86,4 +86,19 @@ describe('navigation (design spec, "UI and screens")', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByRole('button', { name: /^Needs data/ })).toBeTruthy();
   });
+
+  it('points each toggle at what it shows, keeps the main tab pointing at its panel, and names the panels opened from the header', async () => {
+    await renderWith(etf);
+    const target = (tab: HTMLElement) =>
+      document.getElementById(tab.getAttribute('aria-controls')!);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Capital gains' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Parcels' }));
+    const panel = target(screen.getByRole('tab', { name: 'Capital gains' }))!;
+    expect(panel.getAttribute('role')).toBe('tabpanel');
+    expect(panel.contains(target(screen.getByRole('tab', { name: 'Parcels' })))).toBe(true);
+    await openView('Settings');
+    expect(screen.getByRole('tabpanel', { name: 'Settings' })).toBeTruthy();
+    await openView('Needs data');
+    expect(screen.getByRole('tabpanel', { name: 'Needs data' })).toBeTruthy();
+  });
 });
