@@ -13,6 +13,7 @@ import {
 import { useState } from 'react';
 import type { Status } from '../../engine';
 import type { Acknowledgement } from '../../store/annotations';
+import { useNarrow } from './narrow';
 
 const STATUS_LABEL: Record<Status, string> = {
   confirmed: 'Confirmed',
@@ -54,12 +55,17 @@ export const PINNED_HEADER =
  */
 export function DisclaimerBanner({ ack }: { ack: Acknowledgement | undefined }) {
   const [open, setOpen] = useState(false);
+  // One line on a phone, so it stays in view without taking a quarter of the screen; the
+  // full notice is a tap away (design spec, "Narrow screens").
+  const narrow = useNarrow();
   return (
     <>
-      <Alert variant="warning">
+      <Alert variant="warning" className={narrow ? 'py-2' : undefined}>
         <AlertDescription>
-          Not tax or financial advice. Check every figure against your statements and a registered
-          tax agent before you lodge. ·{' '}
+          {narrow
+            ? 'Not tax or financial advice'
+            : 'Not tax or financial advice. Check every figure against your statements and a registered tax agent before you lodge.'}{' '}
+          ·{' '}
           <Button variant="link" size="xs" className="h-auto p-0" onClick={() => setOpen(true)}>
             Full notice
           </Button>

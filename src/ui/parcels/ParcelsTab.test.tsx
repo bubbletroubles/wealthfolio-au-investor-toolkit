@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { activityFingerprint, assignAccount, defaultSettings } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import type { DataAdapter } from '../../sdk/adapter';
-import { renderWith } from '../shared/test-utils';
+import { atPhoneWidth, openView, PHONE_ACTIVITIES, renderWith } from '../shared/test-utils';
 
 describe('Parcels page explains each parcel (design spec, "Parcel management")', () => {
   it('a parcel is Estimated because of its cost base change, and selecting it says why', async () => {
@@ -28,7 +28,7 @@ describe('Parcels page explains each parcel (design spec, "Parcel management")',
         id: 'roc',
       }),
     ]);
-    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    await openView('Parcels');
     expect(screen.getByText('Cost base changes')).toBeTruthy();
     const row = await screen.findByRole('row', { name: 'VAS bought 2024-03-20: details' });
     expect(row.textContent).toContain('-$50.00');
@@ -100,7 +100,7 @@ describe('Parcels page explains each parcel (design spec, "Parcel management")',
       },
       { openActivity: async (id: string) => void opened.push(id) } as Partial<DataAdapter>,
     );
-    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    await openView('Parcels');
     fireEvent.click(await screen.findByRole('row', { name: 'ETF bought 2025-01-10: details' }));
     expect(
       await screen.findByText(/AMIT cost base decrease, from the adjustment of 2026-06-30/),
@@ -140,7 +140,7 @@ describe('Parcels page explains each parcel (design spec, "Parcel management")',
         id: 'roc2',
       }),
     ]);
-    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    await openView('Parcels');
     fireEvent.click(await screen.findByRole('row', { name: 'VAS bought 2024-03-20: details' }));
     expect(await screen.findByText('2025-09-15: lowered by')).toBeTruthy();
     expect(screen.queryByText(/raised by/)).toBeNull();
@@ -154,7 +154,7 @@ describe('Parcels page explains each parcel (design spec, "Parcel management")',
     await renderWith([
       activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' }),
     ]);
-    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    await openView('Parcels');
     const row = await screen.findByRole('row', { name: 'VAS bought 2025-08-01: details' });
     expect(row.textContent).toContain('Needs review');
     fireEvent.keyDown(row, { key: 'Enter' });
@@ -192,7 +192,7 @@ describe('saved opening parcels can be reopened from Parcels', () => {
         2026,
       );
     });
-    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    await openView('Parcels');
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     expect(((await screen.findByLabelText('Bought on')) as HTMLInputElement).value).toBe(
       '2020-05-04',
@@ -223,7 +223,7 @@ describe('saved opening parcels can be reopened from Parcels', () => {
         2026,
       );
     });
-    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    await openView('Parcels');
     const row = (await screen.findByRole('button', { name: 'Edit' })).closest('tr')!;
     expect(row.textContent).toContain('Needs review');
     expect(row.textContent).not.toContain('Confirmed');
@@ -261,7 +261,7 @@ describe('saved opening parcels can be reopened from Parcels', () => {
         2026,
       );
     });
-    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    await openView('Parcels');
     const row = (await screen.findByRole('button', { name: 'Edit' })).closest('tr')!;
     expect(row.textContent).toContain('Confirmed');
   });
@@ -297,11 +297,26 @@ describe('saved opening parcels can be reopened from Parcels', () => {
         2026,
       );
     });
-    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    await openView('Parcels');
     expect(await screen.findByText('No open parcels.')).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     expect(((await screen.findByLabelText('Bought on')) as HTMLInputElement).value).toBe(
       '2020-05-04',
     );
+  });
+});
+
+describe('on a phone (design spec, "Narrow screens")', () => {
+  atPhoneWidth();
+
+  it('lists parcels as rows that open the parcel sheet', async () => {
+    await renderWith(PHONE_ACTIVITIES);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Capital gains' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Parcels' }));
+    expect(screen.queryByRole('table')).toBeNull();
+    fireEvent.click(
+      await screen.findByRole('button', { name: /VAS.*100 units.*bought 2025-01-20/ }),
+    );
+    expect(await screen.findByRole('dialog')).toBeTruthy();
   });
 });

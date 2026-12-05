@@ -14,7 +14,7 @@ You need Wealthfolio 3.13 or later (desktop app or self-hosted).
    - **Accounts** and **Activities (read)**: to work out your tax figures from your transactions
    - **Activities (create)**: to add the cost base change from an annual tax statement, only when you confirm it
    - **Settings**: to read your timezone, so dates fall on the right day
-   - **Files**: to save a backup of your tax details, and CSV reports for your tax agent
+   - **Files**: to save a backup of what you've entered, and CSV reports
    - **Quotes**: to read each holding's 30 June 2027 closing price, which the CGT rules from 1 July 2027 use
    - **Events**: to recalculate when your portfolio changes
 4. **AU Investor** appears in the sidebar. Open it, read and accept the disclaimer, and you'll see your figures.

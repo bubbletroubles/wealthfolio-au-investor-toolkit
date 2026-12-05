@@ -5,7 +5,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { act as activity } from '../../engine/test-helpers';
 import { AnnotationStore } from '../../store/annotations';
-import { renderWith } from '../shared/test-utils';
+import { atPhoneWidth, PHONE_ACTIVITIES, renderWith } from '../shared/test-utils';
 
 describe('choosing a sale’s parcels from Capital gains (design spec, "Parcel management")', () => {
   it('a save that finishes after its sheet was cancelled doesn’t close the sheet opened again for the same sale', async () => {
@@ -61,5 +61,23 @@ describe('choosing a sale’s parcels from Capital gains (design spec, "Parcel m
     // The old save is stored and reloaded (its close was dispatched before this shows).
     expect(await screen.findByText('This sale')).toBeTruthy();
     expect(screen.getByLabelText('Parcels for this sale')).toBeTruthy();
+  });
+});
+
+describe('on a phone (design spec, "Narrow screens")', () => {
+  atPhoneWidth();
+
+  it('lists capital gains as rows, the total as a line, and opens a row in place for the rest and Parcels sold', async () => {
+    await renderWith(PHONE_ACTIVITIES);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Capital gains' }));
+    expect(await screen.findByText(/net capital gain/)).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+    const row = screen.getByRole('button', { name: /VAS.*100 units · sold 2026-03-01/ });
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('Cost base')).toBeNull();
+    fireEvent.click(row);
+    expect(row.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Cost base')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Parcels sold' })).toBeTruthy();
   });
 });

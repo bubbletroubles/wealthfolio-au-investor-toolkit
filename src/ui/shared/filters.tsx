@@ -1,5 +1,6 @@
 import type { Account } from '@wealthfolio/addon-sdk';
-import { Button } from '@wealthfolio/ui';
+import { Badge, Button, Icons } from '@wealthfolio/ui';
+import { type ReactNode, useState } from 'react';
 import { fyLabel, type Taxpayer } from '../../engine';
 
 export interface RegisterFilter {
@@ -32,6 +33,11 @@ const selectClass =
  * Year, Account, Holding. Controls keep fixed slots; one that doesn't apply on
  * a tab is dropped from the right end, so nothing to its left moves. Account
  * and Holding narrow lists only; label totals always cover the whole taxpayer.
+ *
+ * `compact` (a phone; design spec, "Narrow screens"): the year stays in view and Account,
+ * Holding and Reset move behind a Filters button that counts what is set. The taxpayer
+ * shows only when there is more than one to choose. `leading` (a tab's own toggle) goes
+ * first on the same row.
  */
 export function ScopeBar({
   taxpayers,
@@ -50,6 +56,8 @@ export function ScopeBar({
   holdings,
   canReset,
   onReset,
+  compact = false,
+  leading,
 }: {
   taxpayers: Taxpayer[];
   taxpayerId: string;
@@ -68,29 +76,36 @@ export function ScopeBar({
   holdings: { assetId: string; symbol: string }[];
   canReset: boolean;
   onReset: () => void;
+  compact?: boolean;
+  leading?: ReactNode;
 }) {
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const setCount = (filter.accountId ? 1 : 0) + (filter.assetId ? 1 : 0);
   const yearValue =
     yearMode === 'optional' && yearScope === 'all' ? 'all' : fy != null ? String(fy) : '';
   return (
     <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="What to show">
-      <select
-        aria-label="Taxpayer"
-        className={`${selectClass} w-44`}
-        value={taxpayerId}
-        onChange={(e) => onTaxpayer(e.target.value)}
-      >
-        {taxpayers.map((t) => (
-          <option key={t.id} value={t.id}>
-            {t.name}
-          </option>
-        ))}
-      </select>
+      {leading}
+      {(!compact || taxpayers.length > 1) && (
+        <select
+          aria-label="Taxpayer"
+          className={`${selectClass} ${compact ? 'w-32' : 'w-44'}`}
+          value={taxpayerId}
+          onChange={(e) => onTaxpayer(e.target.value)}
+        >
+          {taxpayers.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+      )}
 
       {yearMode !== 'none' &&
         (yearMode === 'now' ? (
           <select
             aria-label="Financial year"
-            className={`${selectClass} w-40`}
+            className={`${selectClass} ${compact ? 'w-32' : 'w-40'}`}
             disabled
             value="now"
           >
@@ -99,7 +114,7 @@ export function ScopeBar({
         ) : (
           <select
             aria-label="Financial year"
-            className={`${selectClass} w-40`}
+            className={`${selectClass} ${compact ? 'w-32' : 'w-40'}`}
             value={yearValue}
             disabled={years.length === 0}
             onChange={(e) => {
@@ -120,11 +135,24 @@ export function ScopeBar({
           </select>
         ))}
 
-      {showListFilters && (
+      {compact && showListFilters && (
+        <Button
+          variant={filtersOpen ? 'secondary' : 'outline'}
+          size="sm"
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen((o) => !o)}
+        >
+          <Icons.ListFilter className="size-4" />
+          Filters
+          {setCount > 0 && <Badge variant="secondary">{setCount}</Badge>}
+        </Button>
+      )}
+
+      {showListFilters && (!compact || filtersOpen) && (
         <>
           <select
             aria-label="Account"
-            className={`${selectClass} w-52`}
+            className={`${selectClass} ${compact ? 'w-40' : 'w-52'}`}
             value={filter.accountId}
             onChange={(e) => onFilter({ ...filter, accountId: e.target.value })}
           >

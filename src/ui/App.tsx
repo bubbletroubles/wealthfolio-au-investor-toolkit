@@ -2,7 +2,6 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
-  Badge,
   Button,
   Page,
   PageContent,
@@ -10,8 +9,6 @@ import {
   Skeleton,
   Tabs,
   TabsContent,
-  TabsList,
-  TabsTrigger,
 } from '@wealthfolio/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -39,6 +36,8 @@ import {
 } from './shared/filters';
 import { type ReportId, ReportsTab } from './reports/ReportsTab';
 import { LIST_TABS, NO_TOOLBAR_TABS, REPORT_YEAR_MODE, TAB_YEAR_MODE } from './shared/tab-scope';
+import { useNarrow } from './shared/narrow';
+import { HeaderActions, MainTabs, SubTabs, useNavigation, type View } from './shared/sections';
 import { SettingsTab } from './settings/SettingsTab';
 import { StatementEditor } from './statements/StatementEditor';
 import { StatementsTab } from './statements/StatementsTab';
@@ -57,8 +56,9 @@ import { Summary } from './summary/SummaryTab';
 export function App({ adapter }: { adapter: DataAdapter }) {
   const { data, error, isLoading, refetch } = useTaxData(adapter);
   const refresh = useRefresh();
+  const narrow = useNarrow();
   const [selectedFy, setSelectedFy] = useState<number | null>(null);
-  const [tab, setTab] = useState('summary');
+  const { view: tab, go: setTab, viewIn } = useNavigation('summary');
   const [editing, setEditing] = useState<string | null>(null);
   const [openingFor, setOpeningFor] = useState<string | null>(null);
   // Which sale's parcel picker is open; `token` tells one opening from the next, even of the same sale.
@@ -217,7 +217,21 @@ export function App({ adapter }: { adapter: DataAdapter }) {
     <Page>
       <PageHeader
         heading="AU Investor"
-        text="A toolkit for Australian investors, built on your Wealthfolio transactions"
+        // Left out on a phone, where it would be cut off (design spec, "Narrow screens").
+        text={
+          narrow
+            ? undefined
+            : 'A toolkit for Australian investors, built on your Wealthfolio transactions'
+        }
+        actions={
+          // Hidden while the statement editor or a load error replaces the tabs, where they could not show anything.
+          data &&
+          !error &&
+          !needsAck &&
+          !statementTarget && (
+            <HeaderActions view={tab} go={setTab} viewIn={viewIn} issueCount={issues.length} />
+          )
+        }
       />
       <PageContent>
         <div className="space-y-4">
@@ -275,22 +289,13 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               onSaved={refresh}
             />
           ) : (
-            <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
-              <TabsList>
-                <TabsTrigger value="summary">Summary</TabsTrigger>
-                <TabsTrigger value="cgt">Capital gains</TabsTrigger>
-                <TabsTrigger value="income">Income</TabsTrigger>
-                <TabsTrigger value="statements">Tax statements</TabsTrigger>
-                <TabsTrigger value="parcels">Parcels</TabsTrigger>
-                <TabsTrigger value="inbox">
-                  Needs data{' '}
-                  {issues.length > 0 && <Badge variant="warning-subtle">{issues.length}</Badge>}
-                </TabsTrigger>
-                <TabsTrigger value="reports">Reports</TabsTrigger>
-                <TabsTrigger value="settings">Settings</TabsTrigger>
-                <TabsTrigger value="diagnostics">Diagnostics</TabsTrigger>
-              </TabsList>
-              {!NO_TOOLBAR_TABS.has(tab) && (
+            <Tabs value={tab} onValueChange={(v) => setTab(v as View)}>
+              <MainTabs viewIn={viewIn} />
+              {NO_TOOLBAR_TABS.has(tab) ? (
+                <div className="pt-2">
+                  <SubTabs view={tab} go={setTab} />
+                </div>
+              ) : (
                 <div className="pt-3 pb-1">
                   <ScopeBar
                     taxpayers={taxpayers}
@@ -309,6 +314,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                     holdings={holdings}
                     canReset={canReset}
                     onReset={resetFilters}
+                    compact={narrow}
+                    leading={<SubTabs view={tab} go={setTab} />}
                   />
                 </div>
               )}

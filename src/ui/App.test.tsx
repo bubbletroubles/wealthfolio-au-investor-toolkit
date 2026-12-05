@@ -9,7 +9,7 @@ import type { DataAdapter, PortfolioData } from '../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../store/annotations';
 import { DISCLAIMER_TITLE, DISCLAIMER_VERSION, DisclaimerParagraphs } from './shared/bits';
 import { App } from './App';
-import { renderApp, renderWith } from './shared/test-utils';
+import { renderApp, renderWith, openView } from './shared/test-utils';
 
 describe('disclaimer banner (design spec, "Disclaimer placement"; CLAUDE.md, "Not tax advice")', () => {
   it('reads "Not tax or financial advice" and links to the full notice', async () => {
@@ -164,7 +164,7 @@ describe('Settings saves, statement payments and switching taxpayer', () => {
       },
       { accounts, activities: [] },
     );
-    fireEvent.click(await screen.findByRole('tab', { name: 'Settings' }));
+    await openView('Settings');
     fireEvent.change(await screen.findByLabelText('Taxpayer for Account acc1'), {
       target: { value: kid },
     });
@@ -218,7 +218,7 @@ describe('Settings saves, statement payments and switching taxpayer', () => {
       },
       { accounts: [accounts[0]!], activities: [far, roc] },
     );
-    fireEvent.click(await screen.findByRole('tab', { name: 'Tax statements' }));
+    await openView('Tax statements');
     fireEvent.click((await screen.findAllByRole('button', { name: 'Open' }))[0]!);
     const box = await screen.findByRole('checkbox', { name: /Paid 2023-01-15/ });
     expect(box.getAttribute('aria-checked')).toBe('true');
@@ -300,7 +300,7 @@ describe('toolbar: taxpayer, year, account, holding', () => {
         <App adapter={adapter} />
       </QueryClientProvider>,
     );
-    fireEvent.click(await screen.findByRole('tab', { name: 'Tax statements' }));
+    await openView('Tax statements');
     // One toolbar: taxpayer, year, account and holding together, even with one of each.
     for (const name of ['Taxpayer', 'Financial year', 'Account', 'Holding'])
       expect(screen.getByLabelText(name)).toBeTruthy();
@@ -315,13 +315,13 @@ describe('toolbar: taxpayer, year, account, holding', () => {
     expect(screen.queryByLabelText('Account')).toBeNull();
     expect(screen.queryByRole('option', { name: 'All years' })).toBeNull();
     // Parcels: what is held now.
-    fireEvent.click(screen.getByRole('tab', { name: 'Parcels' }));
+    await openView('Parcels');
     expect((screen.getByLabelText('Financial year') as HTMLSelectElement).disabled).toBe(true);
     // Needs data lists every year by default.
-    fireEvent.click(screen.getByRole('tab', { name: /Needs data/ }));
+    await openView('Needs data');
     expect((screen.getByLabelText('Financial year') as HTMLSelectElement).value).toBe('all');
     // Settings covers the whole profile: no toolbar.
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await openView('Settings');
     expect(screen.queryByRole('toolbar')).toBeNull();
   });
 });

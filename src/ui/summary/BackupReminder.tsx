@@ -11,7 +11,7 @@ export function BackupReminder({
   return (
     <Alert>
       <AlertTitle>
-        {lastBackupAt ? 'Time to back up your tax details' : 'Back up your tax details'}
+        {lastBackupAt ? 'Time to back up your saved details' : 'Back up your saved details'}
       </AlertTitle>
       <AlertDescription>
         {lastBackupAt
