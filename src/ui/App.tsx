@@ -13,7 +13,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@wealthfolio/ui';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   fyOf,
   includedActivities,
@@ -37,7 +37,8 @@ import {
   type YearMode,
   type YearScope,
 } from './shared/filters';
-import { ReportsTab } from './reports/ReportsTab';
+import { type ReportId, ReportsTab } from './reports/ReportsTab';
+import { LIST_TABS, NO_TOOLBAR_TABS, REPORT_YEAR_MODE, TAB_YEAR_MODE } from './shared/tab-scope';
 import { SettingsTab } from './settings/SettingsTab';
 import { StatementEditor } from './statements/StatementEditor';
 import { StatementsTab } from './statements/StatementsTab';
@@ -72,6 +73,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   // Years filter: Tax statements default to the header year, Needs data to all years.
   const [statementYears, setStatementYears] = useState<YearScope>('one');
   const [inboxYears, setInboxYears] = useState<YearScope>('all');
+  const [report, setReport] = useState<ReportId>('files');
+  const [performanceYears, setPerformanceYears] = useState<YearScope>('one');
 
   // One tax return per taxpayer (design spec, "Taxpayers and filters").
   const taxpayers = data?.settings.taxpayers ?? [];
@@ -103,8 +106,19 @@ export function App({ adapter }: { adapter: DataAdapter }) {
       .sort((a, b) => a.symbol.localeCompare(b.symbol));
   }, [data, taxpayerAccountIds]);
   useEffect(() => setFilter(NO_FILTER), [taxpayerId]);
-  const shown = (accountId: string, assetId: string | null | undefined) =>
-    taxpayerAccountIds.has(accountId) && matchesFilter(filter, accountId, assetId);
+  const shown = useCallback(
+    (accountId: string, assetId: string | null | undefined) =>
+      taxpayerAccountIds.has(accountId) && matchesFilter(filter, accountId, assetId),
+    [taxpayerAccountIds, filter],
+  );
+  // Who and what the reports cover, for their headings and file names.
+  const reportFilter =
+    [
+      taxpayerAccounts.find((a) => a.id === filter.accountId)?.name,
+      holdings.find((h) => h.assetId === filter.assetId)?.symbol,
+    ]
+      .filter(Boolean)
+      .join(', ') || null;
 
   const years = useMemo(
     () =>
@@ -137,21 +151,38 @@ export function App({ adapter }: { adapter: DataAdapter }) {
     return accountId == null || taxpayerAccountIds.has(accountId);
   });
   // The toolbar above the tabs: what each tab offers (design spec, "Taxpayers and filters").
-  const yearMode: YearMode = TAB_YEAR_MODE[tab] ?? 'none';
-  const showListFilters = LIST_TABS.has(tab);
+  const yearMode: YearMode =
+    (tab === 'reports' ? REPORT_YEAR_MODE[report] : TAB_YEAR_MODE[tab]) ?? 'none';
+  const performanceTab = tab === 'reports' && report === 'performance';
+  // The tax agent files always cover the whole taxpayer, so they offer no list filters.
+  const showListFilters = LIST_TABS.has(tab) && !(tab === 'reports' && report === 'files');
   const yearScope: YearScope =
-    tab === 'statements' ? statementYears : tab === 'inbox' ? inboxYears : 'one';
+    tab === 'statements'
+      ? statementYears
+      : tab === 'inbox'
+        ? inboxYears
+        : performanceTab
+          ? performanceYears
+          : 'one';
   const setYearScope = (v: YearScope) =>
-    tab === 'statements' ? setStatementYears(v) : tab === 'inbox' ? setInboxYears(v) : undefined;
+    tab === 'statements'
+      ? setStatementYears(v)
+      : tab === 'inbox'
+        ? setInboxYears(v)
+        : performanceTab
+          ? setPerformanceYears(v)
+          : undefined;
   const canReset =
     showListFilters &&
     (isFiltered(filter) ||
       (tab === 'statements' && statementYears !== 'one') ||
-      (tab === 'inbox' && inboxYears !== 'all'));
+      (tab === 'inbox' && inboxYears !== 'all') ||
+      (performanceTab && performanceYears !== 'one'));
   const resetFilters = () => {
     setFilter(NO_FILTER);
     setStatementYears('one');
     setInboxYears('all');
+    setPerformanceYears('one');
   };
   // Needs data, narrowed by the filter bar. An item with no account, holding or year shows whatever is chosen.
   const inboxIssues = issues.filter((i) => {
@@ -416,8 +447,23 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 <ReportsTab
                   adapter={adapter}
                   years={yearResults}
+                  allYears={data.result.years.filter((y) => y.taxpayer.id === taxpayerId)}
                   parcels={data.result.parcels.filter((p) => taxpayerAccountIds.has(p.accountId))}
+                  activities={data.portfolio.activities.filter((a) =>
+                    taxpayerAccountIds.has(a.accountId),
+                  )}
+                  statements={data.result.statements}
                   accounts={data.portfolio.accounts}
+                  shown={shown}
+                  fy={fy}
+                  fyStart={fyStart}
+                  taxpayer={taxpayers.find((t) => t.id === taxpayerId)}
+                  transition={data.result.transition}
+                  filter={reportFilter}
+                  report={report}
+                  onReport={setReport}
+                  sinceFirstPurchase={performanceYears === 'all'}
+                  today={localToday(data.portfolio.timeZone)}
                 />
               </TabsContent>
               <TabsContent value="settings">
@@ -549,23 +595,3 @@ export function App({ adapter }: { adapter: DataAdapter }) {
     </Page>
   );
 }
-
-/**
- * The Year slot per tab: one year required (figures belong to a year), optional
- * ("All years" offered), "Held now" for what is held today, or none.
- */
-const TAB_YEAR_MODE: Record<string, YearMode> = {
-  summary: 'required',
-  cgt: 'required',
-  income: 'required',
-  reports: 'required',
-  statements: 'optional',
-  parcels: 'now',
-  inbox: 'optional',
-};
-
-/** Tabs with no toolbar: Settings covers the whole profile, Diagnostics the raw data. */
-const NO_TOOLBAR_TABS = new Set(['settings', 'diagnostics']);
-
-/** Tabs with lists, which get the Account and Holding filters. */
-const LIST_TABS = new Set(['cgt', 'income', 'statements', 'parcels', 'inbox']);

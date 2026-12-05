@@ -1,108 +1,183 @@
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@wealthfolio/ui';
-import { useState } from 'react';
-import {
-  cgtScheduleReport,
-  costBaseRegisterReport,
-  fyLabel,
-  incomeScheduleReport,
-  labelSummaryReport,
-  type CsvReport,
-  type Parcel,
-  type ReportContext,
-  type TaxYearResult,
+// Reports (design spec, "Reports and exports"): the files for a tax agent, and the
+// portfolio reports (performance, taxable income, sold securities, unrealised CGT).
+import { Button } from '@wealthfolio/ui';
+import { useMemo } from 'react';
+import type {
+  IncomeLine,
+  Parcel,
+  StatementResult,
+  TaxActivity,
+  Taxpayer,
+  TaxYearResult,
+  TransitionHolding,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
-import { RULES_REVIEWED, StatusChip } from '../shared/bits';
+import { PerformanceReport } from './PerformanceReport';
+import { SoldSecuritiesReport } from './SoldSecuritiesReport';
+import { TaxableIncomeReport } from './TaxableIncomeReport';
+import { TaxAgentFiles } from './TaxAgentFiles';
+import { UnrealisedReport } from './UnrealisedReport';
 
-/** Footer on every export (CLAUDE.md, "Not tax advice"; design spec, "Disclaimer placement"). */
-export const EXPORT_FOOTER = [
-  'Not tax or financial advice. Australian Investor Toolkit is a free calculation aid that gives general information only. It is provided as is, with no guarantee that it is complete or correct, and it may contain errors. Check every figure against your statements and get advice from a registered tax agent before you lodge.',
-  `Tax rules last reviewed ${RULES_REVIEWED.date} for the ${RULES_REVIEWED.fy} financial year. The CGT rules that start on 1 July 2027 are not applied yet.`,
-  'Confirmed means the add-on has the data it needs, not that the figure is right for your circumstances. Estimated and Needs review figures must not be lodged as they are.',
-];
+export { EXPORT_FOOTER } from './ReportFrame';
+
+type Shown = (accountId: string, assetId: string | null | undefined) => boolean;
 
 interface Props {
   adapter: DataAdapter;
+  /** This taxpayer's results for the chosen year. */
   years: TaxYearResult[];
+  /** This taxpayer's results for every year (performance spans years). */
+  allYears: TaxYearResult[];
   /** Parcels in this taxpayer's accounts. */
   parcels: Parcel[];
+  /** Activities in this taxpayer's accounts. */
+  activities: TaxActivity[];
+  statements: StatementResult[];
   accounts: { id: string; name: string }[];
+  /** The Account and Holding filters. Tax agent files always cover the whole taxpayer. */
+  shown: Shown;
+  fy: number | null;
+  fyStart: string;
+  /** The taxpayer, for the CGT discount and the 1 July 2027 rules; undefined is an individual. */
+  taxpayer: Taxpayer | undefined;
+  /** Holdings with their 30 June 2027 values, from the Parcels tab. */
+  transition: TransitionHolding[];
+  /** The Account and Holding filters in words (null when off), for headings and file names. */
+  filter: string | null;
+  /** Today in the portfolio's time zone. */
+  today: string;
+  /** The report shown; App keeps it, since the toolbar's Year slot follows it. */
+  report: ReportId;
+  onReport: (r: ReportId) => void;
+  /** Performance: "All years" in the toolbar, so since first purchase rather than fy. */
+  sinceFirstPurchase: boolean;
 }
 
-const EXPORTS: {
-  id: string;
-  label: string;
-  build: (y: TaxYearResult, parcels: Parcel[], ctx: ReportContext) => CsvReport;
-}[] = [
-  {
-    id: 'labels',
-    label: 'Tax return label summary',
-    build: (y, _p, c) => labelSummaryReport(y, c),
-  },
-  { id: 'cgt', label: 'CGT schedule', build: (y, _p, c) => cgtScheduleReport(y, c) },
-  { id: 'income', label: 'Income schedule', build: (y, _p, c) => incomeScheduleReport(y, c) },
-  {
-    id: 'register',
-    label: 'Cost base register (held now)',
-    build: (y, p, c) => costBaseRegisterReport(y, p, c),
-  },
-];
+const REPORTS = [
+  { id: 'files', label: 'Files for your tax agent' },
+  { id: 'performance', label: 'Performance' },
+  { id: 'taxable', label: 'Taxable income' },
+  { id: 'sold', label: 'Sold securities' },
+  { id: 'unrealised', label: 'Unrealised CGT' },
+] as const;
+export type ReportId = (typeof REPORTS)[number]['id'];
 
-/** Year exports for the accountant (design spec, "Reports and exports"). */
-export function ReportsTab({ adapter, years, parcels, accounts }: Props) {
-  const [message, setMessage] = useState<string | null>(null);
-  if (years.length === 0)
-    return (
-      <p className="text-muted-foreground p-6 text-sm">No tax events in this financial year.</p>
-    );
-  const ctx = (): ReportContext => ({
-    accountName: (id) => accounts.find((a) => a.id === id)?.name ?? id,
-    footer: EXPORT_FOOTER,
-    generatedAt: new Date().toISOString(),
-  });
-  const save = async (report: CsvReport) => {
-    setMessage(null);
-    try {
-      const saved = await adapter.saveFile(report.csv, report.fileName);
-      setMessage(saved ? `Saved ${report.fileName}.` : null);
-    } catch (e) {
-      setMessage(`Could not save: ${e instanceof Error ? e.message : String(e)}`);
-    }
+const INDIVIDUAL = { entity: 'individual' } as const;
+
+/** A year's result narrowed to the filtered accounts and holdings. */
+function narrow(y: TaxYearResult, shown: Shown): TaxYearResult {
+  return {
+    ...y,
+    disposals: y.disposals.filter((d) => shown(d.accountId, d.assetId)),
+    income: y.income.filter((i) => shown(i.accountId, i.assetId)),
+    statements: y.statements.filter((s) => shown(s.statement.accountId, s.statement.assetId)),
   };
+}
+
+export function ReportsTab(p: Props) {
+  const { shown, today, report } = p;
+  // Who and what the reports cover, for headings and file names.
+  const scope = [p.taxpayer?.name ?? 'Portfolio', p.filter].filter(Boolean).join(', ');
+  const year = useMemo(
+    () => (p.years[0] ? narrow(p.years[0], shown) : undefined),
+    [p.years, shown],
+  );
+  const activities = useMemo(
+    () => p.activities.filter((a) => shown(a.accountId, a.assetId)),
+    [p.activities, shown],
+  );
+  const income = useMemo<IncomeLine[]>(
+    () => p.allYears.flatMap((y) => y.income).filter((i) => shown(i.accountId, i.assetId)),
+    [p.allYears, shown],
+  );
+  const statements = useMemo(
+    () => p.statements.filter((s) => shown(s.statement.accountId, s.statement.assetId)),
+    [p.statements, shown],
+  );
+  const transitionValues = useMemo(
+    () =>
+      Object.fromEntries(
+        p.transition.flatMap((h) =>
+          h.snapshot
+            ? [
+                [
+                  h.assetId,
+                  { valuePerUnitAud: h.snapshot.valuePerUnitAud, status: h.snapshot.status },
+                ],
+              ]
+            : [],
+        ),
+      ),
+    [p.transition],
+  );
+  const parcels = useMemo(
+    () => p.parcels.filter((x) => shown(x.accountId, x.assetId)),
+    [p.parcels, shown],
+  );
+
   return (
     <div className="space-y-3">
-      {years.map((y) => (
-        <Card key={y.taxpayer.id}>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              {y.taxpayer.name} · {fyLabel(y.fy)}
-              <Badge variant={y.status === 'confirmed' ? 'success-subtle' : 'warning'}>
-                {y.status === 'confirmed' ? 'Ready' : 'Draft'}
-              </Badge>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-muted-foreground text-sm">
-              CSV files for your tax agent. While any figure is <StatusChip status="estimated" /> or{' '}
-              <StatusChip status="needs_review" />, each file is marked DRAFT at the top. Every file
-              ends with the disclaimer and the date the tax rules were last reviewed.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {EXPORTS.map((e) => (
-                <Button
-                  key={e.id}
-                  variant="outline"
-                  size="sm"
-                  onClick={() => save(e.build(y, parcels, ctx()))}
-                >
-                  {e.label}
-                </Button>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      ))}
-      {message && <p className="text-sm">{message}</p>}
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Report">
+        {REPORTS.map((r) => (
+          <Button
+            key={r.id}
+            size="sm"
+            variant={report === r.id ? 'default' : 'outline'}
+            aria-pressed={report === r.id}
+            onClick={() => p.onReport(r.id)}
+          >
+            {r.label}
+          </Button>
+        ))}
+      </div>
+      {report === 'files' && (
+        <TaxAgentFiles
+          adapter={p.adapter}
+          years={p.years}
+          parcels={p.parcels}
+          accounts={p.accounts}
+        />
+      )}
+      {report === 'performance' && (
+        <PerformanceReport
+          adapter={p.adapter}
+          activities={activities}
+          income={income}
+          statements={statements}
+          fy={p.sinceFirstPurchase ? null : p.fy}
+          fyStart={p.fyStart}
+          today={today}
+          scope={scope}
+          accounts={p.accounts}
+        />
+      )}
+      {report === 'taxable' && (
+        <TaxableIncomeReport
+          adapter={p.adapter}
+          year={year}
+          accounts={p.accounts}
+          filter={p.filter}
+        />
+      )}
+      {report === 'sold' && (
+        <SoldSecuritiesReport
+          adapter={p.adapter}
+          year={year}
+          accounts={p.accounts}
+          filter={p.filter}
+        />
+      )}
+      {report === 'unrealised' && (
+        <UnrealisedReport
+          adapter={p.adapter}
+          parcels={parcels}
+          taxpayer={p.taxpayer ?? INDIVIDUAL}
+          transitionValues={transitionValues}
+          today={today}
+          scope={scope}
+          accounts={p.accounts}
+        />
+      )}
     </div>
   );
 }

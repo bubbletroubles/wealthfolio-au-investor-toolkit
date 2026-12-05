@@ -4,6 +4,7 @@
 // taxpayer's selection, such as first in, first out (ATO Guide to capital gains tax,
 // "Identifying shares or units sold"). Every method here is only a way of picking
 // identifiable parcels: the parcels used are recorded per sale.
+import { isPreCgt } from './cgt-1985';
 import { discountTest, requiresPost2027Rules } from './discount';
 import { isZeroUnits } from './money';
 import type { IsoDate, MatchingLabel, MatchingMethod, Parcel, Settings } from './types';
@@ -74,7 +75,7 @@ export interface ParcelOutcome {
  * cost base are a gain, below the reduced cost base a loss, otherwise neither
  * (s 104-10(4)). The 12-month test is s 115-25(1). No discount from 1 July 2027: those
  * sales need the post-2027 rules, which aren't applied yet. A share of an AMIT cost base
- * change not yet applied to the parcel (it is applied just before the sale, s 104-107A(4))
+ * change not yet applied to the parcel (it is applied just before the sale, s 104-107B(4)(b))
  * is in these figures when the parcel comes from a sale's pool (SalePool.parcels), whose
  * cost bases include it.
  */
@@ -82,6 +83,10 @@ export function parcelOutcome(
   p: Parcel,
   sale: SaleContext & { proceedsPerUnit: number },
 ): ParcelOutcome {
+  // A pre-CGT parcel sold before 1 July 2027 makes no gain or loss, and no E10 gain either
+  // (s 104-10(5)(a), s 104-107A(4)), so it ranks as $0, as applyPreCgt reports it.
+  if (isPreCgt(p.acquired) && !requiresPost2027Rules(sale.date))
+    return { gainPerUnit: 0, discountEligible: false, taxablePerUnit: 0 };
   const perUnit = (x: number) => (p.units > 0 ? x / p.units : 0);
   const cost = perUnit(p.costBase);
   const reduced = perUnit(p.reducedCostBase);

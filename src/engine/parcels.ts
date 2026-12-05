@@ -22,8 +22,11 @@ import {
 } from './matching';
 import { isZeroAmount, isZeroUnits } from './money';
 import { worstStatus } from './status';
+import { effectiveDate, orderActivities } from './activity-order';
+import { applyPreCgt } from './cgt-1985';
 import { pairTransfers } from './transfers';
 import type {
+  CostAdjustment,
   Disposal,
   Issue,
   OpeningParcel,
@@ -147,41 +150,13 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     return false;
   };
 
-  // A sale in the account units arrive in on the same day comes after the arrival;
-  // other same-day sales keep their place before transfers.
-  const arrivals = new Set(
-    activities
-      .filter((a) => a.type === 'TRANSFER_IN' && pairs.has(a.id))
-      .map((a) => `${pairs.get(a.id)!.inDate}|${a.accountId}|${a.assetId}`),
-  );
-  const rankOf = (a: TaxActivity) => {
-    const step = stepOf(a);
-    if (step === 'sell' && arrivals.has(`${sortKey(a)}|${a.accountId}|${a.assetId}`))
-      return STEP_ORDER.transfer_in + 0.5;
-    return STEP_ORDER[step];
-  };
-  const sortKey = (a: TaxActivity) => {
-    const pair = pairs.get(a.id);
-    if (!pair) return a.date;
-    return a.id === pair.outId ? pair.outDate : pair.inDate;
-  };
-  const ordered = activities
-    .filter((a) => stepOf(a) !== 'ignore' && a.assetId)
-    .sort((x, y) => {
-      const dx = sortKey(x);
-      const dy = sortKey(y);
-      if (dx !== dy) return dx < dy ? -1 : 1;
-      const sx = rankOf(x);
-      const sy = rankOf(y);
-      if (sx !== sy) return sx - sy;
-      if (x.createdAt !== y.createdAt) return x.createdAt < y.createdAt ? -1 : 1;
-      return x.id < y.id ? -1 : 1;
-    });
+  const sortKey = (a: TaxActivity) => effectiveDate(a, pairs);
+  const ordered = orderActivities(activities, pairs);
 
   // AMIT adjustments spread by record dates (design spec, "AMIT apportionment across
   // parcels"): each parcel's weight is the units it held at each record date of the fund
   // year, so a parcel sold during the year still takes its share, applied just before the
-  // sale (s 104-107A: the adjustment is made at the end of the income year or, if earlier,
+  // sale (s 104-107B(4): the adjustment is made at the end of the income year or, if earlier,
   // just before a CGT event happens to the unit).
   interface Weighted {
     activity: TaxActivity;
@@ -382,6 +357,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       for (const p of holding(a.accountId, assetId)) {
         p.units *= ratio;
         p.originalUnits *= ratio;
+        // A new array: copies of a parcel (transfers, sales) must not share one.
+        p.splits = [...(p.splits ?? []), { date: a.date, ratio }];
       }
       continue;
     }
@@ -505,7 +482,14 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     }
   }
 
-  return { parcels, disposals, issues, heldAtTransition: heldAtTransition ?? [], salePools };
+  return {
+    parcels,
+    // Pre-CGT parcels: the gain to 30 June 2027 is disregarded (cgt-1985.ts).
+    disposals: disposals.map(applyPreCgt),
+    issues,
+    heldAtTransition: heldAtTransition ?? [],
+    salePools,
+  };
 
   // -------------------------------------------------------------------------
 
@@ -528,7 +512,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         originalUnits: take,
         costBase: p.costBase * fraction,
         reducedCostBase: p.reducedCostBase * fraction,
-        adjustments: p.adjustments.map((adj) => ({ ...adj, amountAud: adj.amountAud * fraction })),
+        adjustments: p.adjustments.map((adj) => scaleAdjustment(adj, fraction)),
       });
       // The units' share of AMIT weight goes with them (to the account they arrive in).
       for (const x of weighted) {
@@ -545,10 +529,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       }
       p.costBase -= p.costBase * fraction;
       p.reducedCostBase -= p.reducedCostBase * fraction;
-      p.adjustments = p.adjustments.map((adj) => ({
-        ...adj,
-        amountAud: adj.amountAud * (1 - fraction),
-      }));
+      p.adjustments = p.adjustments.map((adj) => scaleAdjustment(adj, 1 - fraction));
       p.units -= take;
       remaining -= take;
     }
@@ -681,7 +662,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
 
   /**
    * The AMIT shares of units about to be sold, applied just before the sale
-   * (s 104-107A(4)): positive raises the sold units' cost base.
+   * (s 104-107B(4)(b)): positive raises the sold units' cost base.
    */
   function amitShareBeforeSale(
     p: Parcel,
@@ -747,7 +728,12 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       // (ITAA 1997 s 104-107B(3)-(4)).
       p.costBase += share;
       p.reducedCostBase += share;
-      p.adjustments.push({ activityId: a.id, date: a.date, amountAud: share, status });
+      p.adjustments.push({
+        ...adjustmentDates(a.date, eventDate),
+        activityId: a.id,
+        amountAud: share,
+        status,
+      });
       return;
     }
     // Return of capital / tax-deferred / AMIT excess lowers both bases. Any excess over
@@ -758,7 +744,13 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     const excess = share - applied;
     p.costBase -= applied;
     p.reducedCostBase = Math.max(0, p.reducedCostBase - share);
-    p.adjustments.push({ activityId: a.id, date: a.date, amountAud: -applied, status });
+    p.adjustments.push({
+      ...adjustmentDates(a.date, eventDate),
+      activityId: a.id,
+      amountAud: -applied,
+      ...(isZeroAmount(excess) ? {} : { requestedAud: -share }),
+      status,
+    });
     if (!isZeroAmount(excess)) {
       const dt = discountTest(p.acquired, eventDate);
       const post2027 = requiresPost2027Rules(eventDate);
@@ -858,7 +850,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
 
     const list = holding(a.accountId, assetId);
     // The parcels as the sale sees them: each with its share of any AMIT cost base change
-    // still to apply, which is applied just before the sale (s 104-107A(4)), so a method
+    // still to apply, which is applied just before the sale (s 104-107B(4)(b)), so a method
     // ranks parcels on the gain the sale will realise. Copies: the parcels are not changed.
     // As at the sale: each year's share in turn, an excess over the cost base being an E10
     // gain at the sale or the fund year end if earlier, and the base staying at 0 (s 104-107E),
@@ -1010,7 +1002,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     for (const { parcel: p, units: take } of picks) {
       const fraction = take / p.units;
       const amit = amitShareBeforeSale(p, take, a);
-      // Each year's share in turn (s 104-107A(4)): an excess larger than the cost base at
+      // Each year's share in turn (s 104-107B(4)(b)): an excess larger than the cost base at
       // that point is a capital gain, CGT event E10 (s 104-107E), and the base stays at 0.
       // It happens just before the sale, or at the end of the fund year if that was earlier.
       let costBase = p.costBase * fraction;
@@ -1086,10 +1078,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       });
       p.costBase -= p.costBase * fraction;
       p.reducedCostBase -= p.reducedCostBase * fraction;
-      p.adjustments = p.adjustments.map((adj) => ({
-        ...adj,
-        amountAud: adj.amountAud * (1 - fraction),
-      }));
+      p.adjustments = p.adjustments.map((adj) => scaleAdjustment(adj, 1 - fraction));
       p.units -= take;
       matched += take;
     }
@@ -1237,5 +1226,22 @@ export function previewSale(
       (d) => (d.activityId === saleId && d.kind === 'sale') || d.atSale === saleId,
     ),
     applied: !r.issues.some((i) => i.code === 'bad_parcel_selection' && i.activityId === saleId),
+  };
+}
+
+/** An adjustment's dates: `effective` only when it takes effect on another day. */
+function adjustmentDates(
+  date: IsoDate,
+  effective: IsoDate,
+): { date: IsoDate; effective?: IsoDate } {
+  return effective === date ? { date } : { date, effective };
+}
+
+/** A part of a parcel's adjustment, for the units that go with that part (a sale or transfer). */
+function scaleAdjustment(adj: CostAdjustment, fraction: number): CostAdjustment {
+  return {
+    ...adj,
+    amountAud: adj.amountAud * fraction,
+    ...(adj.requestedAud == null ? {} : { requestedAud: adj.requestedAud * fraction }),
   };
 }

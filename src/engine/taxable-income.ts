@@ -1,0 +1,168 @@
+// Taxable income report (design spec, "Portfolio reports"): one financial year's income per
+// holding. Company dividends come from the payments, with the franking credit allowed after
+// the 45-day rule as in 11U (ITAA 1997 s 207-145(1)(a): no gross-up or offset unless a
+// qualified person under former ITAA 1936 Div 1A of Part IIIAA, s 160APHO; see
+// holding-period.ts); trusts and ETFs come from their annual tax statement labels.
+import type { TaxYearResult } from './compute';
+import { isTrustStructure } from './franking';
+import { roundCents } from './money';
+import { worstStatus } from './status';
+import type { Status } from './types';
+
+export interface TaxableIncomeFigures {
+  /** Cash paid for the year (dividends and distributions attributed to it). */
+  cash: number;
+  franked: number;
+  unfranked: number;
+  /** Company franking credits allowed (11U) plus trust franking credits (13Q). */
+  frankingCredits: number;
+  tfnWithheld: number;
+  /** Trusts: 13U, non-primary production income excluding capital gains. */
+  trustIncome: number;
+  /** Trusts: 13C, franked distributions. */
+  trustFranked: number;
+  /** Trusts: 18H, total current year capital gains. */
+  capitalGains: number;
+  /** 20E: foreign source income. */
+  foreignIncome: number;
+  /** 20O: foreign income tax offset. */
+  foreignTaxOffset: number;
+  amitExcess: number;
+  amitShortfall: number;
+}
+
+export interface TaxableIncomeRow extends TaxableIncomeFigures {
+  assetId: string;
+  symbol: string | null;
+  kind: 'company' | 'trust';
+  status: Status;
+  notes: string[];
+}
+
+export interface TaxableIncomeReport {
+  fy: number;
+  rows: TaxableIncomeRow[];
+  totals: TaxableIncomeFigures & { status: Status };
+}
+
+const KEYS: (keyof TaxableIncomeFigures)[] = [
+  'cash',
+  'franked',
+  'unfranked',
+  'frankingCredits',
+  'tfnWithheld',
+  'trustIncome',
+  'trustFranked',
+  'capitalGains',
+  'foreignIncome',
+  'foreignTaxOffset',
+  'amitExcess',
+  'amitShortfall',
+];
+const zero = (): TaxableIncomeFigures =>
+  Object.fromEntries(KEYS.map((k) => [k, 0])) as unknown as TaxableIncomeFigures;
+
+/** One year's income per holding (design spec, "Taxable income report"). */
+export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
+  const rows = new Map<string, TaxableIncomeRow>();
+  const row = (assetId: string, symbol: string | null, kind: 'company' | 'trust') => {
+    let r = rows.get(assetId);
+    if (!r) {
+      r = { ...zero(), assetId, symbol, kind, status: 'confirmed', notes: [] };
+      rows.set(assetId, r);
+    }
+    if (!r.symbol && symbol) r.symbol = symbol;
+    return r;
+  };
+
+  // Statements are per account and holding, so a trust held in two accounts needs one for each.
+  const key = (accountId: string, assetId: string) => `${accountId}|${assetId}`;
+  const covered = new Set(
+    year.statements.map((st) => key(st.statement.accountId, st.statement.assetId)),
+  );
+  const missing = new Set<string>();
+
+  for (const i of year.income) {
+    if (!i.assetId) continue;
+    const trust = isTrustStructure(i.structure);
+    const r = row(i.assetId, i.symbol, trust ? 'trust' : 'company');
+    r.cash += i.cashAud;
+    r.status = worstStatus(
+      r.status,
+      i.amountsStatus,
+      i.fyStatus,
+      trust ? undefined : i.creditStatus,
+    );
+    if (trust) {
+      // With no statement for this account, the TFN withheld from the payments is the only
+      // figure there is (13R comes from the statement once it is entered; design spec, 13R).
+      if (!covered.has(key(i.accountId, i.assetId))) {
+        missing.add(i.assetId);
+        // Trust payments leave the tax field's meaning open; with no statement it is most
+        // likely TFN withholding (TAA 1953 Sch 1 s 12-140), as for a company dividend.
+        const withheld = i.taxFieldMeans == null ? i.taxWithheldAud : i.tfnWithheldAud;
+        if (withheld > 0) {
+          r.tfnWithheld += withheld;
+          r.notes.push(
+            `Tax of ${withheld.toFixed(2)} taken from a payment on ${i.paymentDate} is shown as TFN withheld until the annual tax statement gives 13R.`,
+          );
+        }
+      }
+      continue;
+    }
+    r.franked += i.frankedAud;
+    r.tfnWithheld += i.tfnWithheldAud;
+    // A directly held foreign share: the dividend, with the foreign tax taken out of it, is
+    // foreign source income (20E), not an unfranked amount, and the tax is the offset (20O)
+    // (ITAA 1997 s 770-10; design spec, label mapping 20E and 20O).
+    if (i.taxFieldMeans === 'foreign') {
+      r.foreignIncome += i.unfrankedAud;
+      r.foreignTaxOffset += i.foreignTaxAud;
+    } else r.unfranked += i.unfrankedAud;
+    r.frankingCredits += i.eligibleCreditAud;
+  }
+
+  for (const st of year.statements) {
+    const s = st.statement;
+    const r = row(s.assetId, st.payments[0]?.symbol ?? null, 'trust');
+    r.trustIncome += s.labels['13U'] ?? 0;
+    r.trustFranked += s.labels['13C'] ?? 0;
+    r.frankingCredits += s.labels['13Q'] ?? 0;
+    r.tfnWithheld += s.labels['13R'] ?? 0;
+    r.capitalGains += s.labels['18H'] ?? 0;
+    r.foreignIncome += s.labels['20E'] ?? 0;
+    r.foreignTaxOffset += s.labels['20O'] ?? 0;
+    r.amitExcess += s.amit.excess ?? 0;
+    r.amitShortfall += s.amit.shortfall ?? 0;
+    r.status = worstStatus(r.status, st.status);
+    // 13Q is allowed only to a qualified person (s 207-145(1)(a)), so the row is no more
+    // certain than label 13Q.
+    if ((s.labels['13Q'] ?? 0) !== 0) r.status = worstStatus(r.status, year.trustCreditStatus);
+  }
+  for (const r of rows.values())
+    if (r.kind === 'trust' && missing.has(r.assetId)) {
+      r.status = 'needs_review';
+      r.notes.push(
+        year.statements.some((st) => st.statement.assetId === r.assetId)
+          ? 'An account paid distributions with no annual tax statement entered for this year, so its taxable components are missing.'
+          : 'No annual tax statement entered for this year, so its taxable components are missing.',
+      );
+    }
+
+  const list = [...rows.values()]
+    .map((r) => {
+      for (const k of KEYS) r[k] = roundCents(r[k]);
+      return r;
+    })
+    .sort((a, b) => (a.symbol ?? a.assetId).localeCompare(b.symbol ?? b.assetId));
+  const totals = zero();
+  for (const k of KEYS) totals[k] = roundCents(list.reduce((s, r) => s + r[k], 0));
+  return {
+    fy: year.fy,
+    rows: list,
+    totals: {
+      ...totals,
+      status: list.length ? worstStatus(...list.map((r) => r.status)) : 'confirmed',
+    },
+  };
+}
