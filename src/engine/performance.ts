@@ -5,14 +5,13 @@
 import {
   feeOutsideValue,
   SUBTYPE_DRIP,
-  STEP_ORDER,
-  stepOf,
   SUBTYPE_RETURN_OF_CAPITAL,
   unitsValue,
 } from './activity-steps';
+import { effectiveDate, orderActivities } from './activity-order';
 import { addDays } from './dates';
 import type { IncomeLine } from './franking';
-import { isZeroUnits, roundCents } from './money';
+import { isZeroUnits, roundCents, UNIT_EPSILON } from './money';
 import type { StatementResult } from './statements';
 import { worstStatus } from './status';
 import { pairTransfers } from './transfers';
@@ -233,35 +232,37 @@ export function performanceReport(input: PerformanceInput): PerformanceReport {
   };
   const inPeriod = (d: IsoDate) => d <= end && (start == null || d >= start);
 
-  // Same-day order as the parcels (activity-steps.ts), so units agree with the Parcels tab.
-  const sorted = input.activities
-    .filter((a) => a.assetId && a.date <= end)
-    .sort((x, y) =>
-      x.date !== y.date
-        ? x.date < y.date
-          ? -1
-          : 1
-        : STEP_ORDER[stepOf(x)] - STEP_ORDER[stepOf(y)] || x.createdAt.localeCompare(y.createdAt),
-    );
+  // The parcels' order and dates (activity-order.ts), so units agree with the Parcels tab:
+  // a paired transfer takes effect on its pair's departure and arrival dates.
+  const dateOf = (a: TaxActivity) => effectiveDate(a, pairs);
+  const sorted = orderActivities(input.activities, pairs).filter((a) => dateOf(a) <= end);
 
   // Units are counted per account and holding, since a SPLIT applies to the units in its
   // own account only; the row adds them up per holding.
   const held = new Map<string, number>();
   for (const a of sorted) {
     const h = acc(a.assetId!, a.symbol);
+    const date = dateOf(a);
     const key = `${a.accountId}|${a.assetId}`;
     const before = held.get(key) ?? 0;
     const delta = unitDelta(a, before);
     if (delta == null) review(h, `A split on ${a.date} has no usable ratio.`);
     else {
+      // More units leaving than the account holds: the history is incomplete, as the
+      // parcels also find (unmatched sale units are Needs review there).
+      if (delta < 0 && before + delta < -UNIT_EPSILON)
+        review(
+          h,
+          `${a.type === 'SELL' ? 'A sale' : 'A transfer out'} on ${a.date} takes more units than the account holds: the history before it is incomplete.`,
+        );
       held.set(key, before + delta);
       h.endUnits += delta;
     }
-    if (start != null && a.date < start) {
+    if (start != null && date < start) {
       h.startUnits = h.endUnits;
       continue;
     }
-    if (!inPeriod(a.date)) continue;
+    if (!inPeriod(date)) continue;
     if (a.currency && a.currency !== 'AUD')
       review(h, `An activity on ${a.date} is not in AUD; foreign currency is not converted yet.`);
     const value = unitsValue(a);

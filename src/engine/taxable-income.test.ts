@@ -145,6 +145,41 @@ describe('taxableIncomeReport: per account, foreign dividends and withholding', 
     expect(f.unfranked).toBe(0);
   });
 
+  it('reports a foreign company dividend with no foreign tax taken at 20E, by what the tax field means (s 770-10)', () => {
+    const div = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 100, tax: 0, ...nz });
+    const r = taxableIncomeReport(
+      computeTax({
+        activities: [buy('2025-01-01', 10, 10, nz), div],
+        annotations: [divAnn(div.id, { taxFieldMeans: 'foreign' })],
+        assetDefaults: defaults,
+        settings: twoAccounts,
+      }).years.find((y) => y.fy === 2026)!,
+    );
+    const f = r.rows.find((x) => x.symbol === 'FPH')!;
+    expect(f.foreignIncome).toBe(100);
+    expect(f.foreignTaxOffset).toBe(0);
+    expect(f.unfranked).toBe(0);
+  });
+
+  it('makes a trust row with 13Q no more certain than label 13Q: Needs review until the related payments declaration is made (s 207-145(1)(a))', () => {
+    const run = (extra: Parameters<typeof settings>[0]) =>
+      computeTax({
+        activities: [buy('2025-01-01', 100, 10), statementPaymentA, statementPaymentB],
+        annotations: [ammaStatement()],
+        assetDefaults: [etf],
+        settings: settings(extra),
+      }).years.find((y) => y.fy === 2026)!;
+    const label13Q = (y: ReturnType<typeof run>) => y.labels.find((l) => l.label === '13Q')!.status;
+    const undeclared = run({});
+    expect(label13Q(undeclared)).toBe('needs_review');
+    expect(taxableIncomeReport(undeclared).rows[0]!.status).toBe('needs_review');
+    const declared = run({
+      relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }],
+    });
+    expect(label13Q(declared)).not.toBe('needs_review');
+    expect(taxableIncomeReport(declared).rows[0]!.status).toBe(label13Q(declared));
+  });
+
   it('shows the TFN withheld from trust payments when no statement is entered (TAA 1953 Sch 1 s 12-140)', () => {
     const div = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 53, tax: 47, ...ioz });
     const r = year([buy('2025-01-01', 10, 10, ioz), div]);

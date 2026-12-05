@@ -69,6 +69,30 @@ export interface Post2027Split {
 }
 
 /**
+ * The parcel's units at the end of 30 June 2027: its units now, undoing splits since then
+ * (a split changes units, not cost base: s 112-25, ATO "Share splits and consolidations"),
+ * so they match the 30 June 2027 price per unit.
+ */
+export function unitsAtTransition(parcel: Parcel): number {
+  const later = (parcel.splits ?? [])
+    .filter((s) => s.date > TRANSITION_DATE)
+    .reduce((r, s) => r * s.ratio, 1);
+  return parcel.units / later;
+}
+
+/**
+ * Cost base adjustments that take effect after 30 June 2027, so belong to the reset cost
+ * base. An AMIT adjustment takes effect at the end of the fund's income year (s 104-107B(4)),
+ * whenever it is posted: a shortfall for the year ending 30 June 2027 posted in August is
+ * part of the cost base at 30 June 2027.
+ */
+export function adjustmentsAfterTransition(parcel: Parcel): number {
+  return parcel.adjustments
+    .filter((a) => (a.effective ?? a.date) > TRANSITION_DATE)
+    .reduce((s, a) => s + a.amountAud, 0);
+}
+
+/**
  * Splits the gain on a parcel held at 30 June 2027 and sold (or valued) from 1 July 2027,
  * for an individual or trust that held it 12 months or more at the sale (Subdiv 112-E).
  * valuePerUnit is the 30 June 2027 value; saleValue the proceeds for the parcel's units.
@@ -80,10 +104,8 @@ export function splitPost2027Gain(
   saleValue: number,
   discountRate: number,
 ): Post2027Split {
-  const laterAdjustments = parcel.adjustments
-    .filter((a) => a.date > TRANSITION_DATE)
-    .reduce((s, a) => s + a.amountAud, 0);
-  const transitionValue = parcel.units * valuePerUnit;
+  const laterAdjustments = adjustmentsAfterTransition(parcel);
+  const transitionValue = unitsAtTransition(parcel) * valuePerUnit;
   const deferredGain = transitionValue - (parcel.costBase - laterAdjustments);
   const post2027Gain = saleValue - (transitionValue + laterAdjustments);
 

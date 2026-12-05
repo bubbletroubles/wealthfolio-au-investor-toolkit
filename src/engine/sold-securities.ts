@@ -11,7 +11,7 @@ export interface SoldSecuritiesFigures {
   costBase: number;
   /** Gains on parcels held long enough for the discount (s 115-25), before the discount. */
   discountableGain: number;
-  /** Gains on parcels held 12 months or less. */
+  /** Gains that get no discount: held under 12 months, or sold from 1 July 2027. */
   otherGain: number;
   /** Capital losses (as a positive number). */
   loss: number;

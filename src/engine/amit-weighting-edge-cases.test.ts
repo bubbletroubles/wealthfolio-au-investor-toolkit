@@ -89,7 +89,7 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
     expect(lines.find((d) => d.kind === 'sale')!.matching).toBe('LIFO');
   });
 
-  it('a gain-based method ranks parcels with the AMIT share applied just before the sale (s 104-107A(4))', () => {
+  it('a gain-based method ranks parcels with the AMIT share applied just before the sale (s 104-107B(4)(b))', () => {
     // A ($10) held on the record date takes all of a $30 shortfall still pending at the sale;
     // B ($20) was bought after it. Sold at $50 on minimise gain: A's gain is $10 at the sale, B's $30.
     const p25 = [act({ type: 'DIVIDEND', date: '2025-01-16', amount: 5 })];
@@ -374,7 +374,7 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
   });
 });
 
-describe('AMIT totals use the same units as the parcels (s 104-107A)', () => {
+describe('AMIT totals use the same units as the parcels (s 104-107B)', () => {
   it('opening parcels saved for a transfer later paired are ignored, as the parcels ignore them', () => {
     // Opening parcels for 90 units were saved while the 100-unit transfer in was unpaired;
     // once paired, the parcels hold the 100 units moved. The whole $30 is still shared out.

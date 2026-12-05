@@ -5,12 +5,16 @@
 // Treasury Laws Amendment (Tax Reform No. 1) Act 2026 (design spec, "CGT changes from
 // 1 July 2027"), except CPI indexation, which needs the ABS series the add-on doesn't read yet.
 import {
+  adjustmentsAfterTransition,
   cgtRulesFor,
   type CgtRules,
   FOREIGN_RESIDENT_DISCOUNT_END,
   isForeignResidentIndividual,
   splitPost2027Gain,
+  unitsAtTransition,
 } from './cgt-2027';
+import { isPreCgt, NOTE_PRE_CGT_K6 } from './cgt-1985';
+import { POST_2027_START } from './dates';
 import { discountEligibleFrom, discountTest, requiresPost2027Rules } from './discount';
 import { roundCents, UNIT_EPSILON } from './money';
 import { closeOn, PRICE_MAX_AGE_DAYS, type PriceQuote } from './performance';
@@ -27,7 +31,12 @@ export type UnrealisedRule =
   /** Bought before 1 July 2027, held under 12 months: no deemed sale, no discount, no indexation. */
   | 'no_deemed_sale'
   /** Bought on or after 1 July 2027: no discount; indexed after 12 months (s 110-36(1A)). */
-  | 'post_2027_purchase';
+  | 'post_2027_purchase'
+  /**
+   * Bought before 20 September 1985: the gain to 30 June 2027 is disregarded (s 104-10(5)),
+   * and from 1 July 2027 the cost base is the market value then (s 112-175).
+   */
+  | 'pre_cgt';
 
 export interface UnrealisedRow {
   parcelId: string;
@@ -48,7 +57,7 @@ export interface UnrealisedRow {
   rule: UnrealisedRule;
   /** Deemed sale only: 30 June 2027 value less the cost base at that date (s 112-160). */
   deferredGain: number | null;
-  /** Deemed sale only: the rest of the gain, after 30 June 2027 (not indexed here). */
+  /** Deemed sale, or a pre-CGT parcel from 1 July 2027: the gain after 30 June 2027 (not indexed here). */
   post2027Gain: number | null;
   /**
    * The gain that would count if sold on the date: the discount applied where the rules
@@ -82,6 +91,8 @@ const NOTE_NO_PRICE = (asOf: IsoDate) =>
   `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${asOf}.`;
 const NOTE_NO_TRANSITION =
   'No 30 June 2027 value, so the deemed sale (Subdiv 112-E) cannot be worked out; no discount is applied.';
+const NOTE_NO_TRANSITION_PRE_CGT =
+  'No 30 June 2027 value, so the reset cost base (s 112-175) cannot be worked out; the gain shown is from the purchase cost.';
 const NOTE_FOREIGN_RESIDENT =
   'Bought by 8 May 2012: a foreign resident keeps part of the discount for the gain up to then (s 115-115), which needs the 8 May 2012 value; no discount is applied here.';
 const NOTE_INDEXATION =
@@ -132,13 +143,14 @@ function row(
   // s 115-25(1) and, for the deemed sale, s 112-155(1)(b) / s 112-160(3)(c): 12 months to the sale.
   const heldTwelveMonths = discountTest(p.acquired, asOf).eligible;
   const notes: string[] = [];
-  let status: Status = worstStatus(p.status, 'estimated');
+  let status: Status = worstStatus(p.status, ...p.adjustments.map((a) => a.status), 'estimated');
   if (price == null) {
     status = 'needs_review';
     notes.push(NOTE_NO_PRICE(asOf));
   }
   if (
     isForeignResidentIndividual(options.taxpayer) &&
+    !isPreCgt(p.acquired) &&
     p.acquired <= FOREIGN_RESIDENT_DISCOUNT_END &&
     heldTwelveMonths &&
     gain > 0
@@ -160,6 +172,67 @@ function row(
     discountEligibleFrom: from,
   };
   const discounted = (g: number) => (g > 0 ? g * (1 - rules.discountRate) : g);
+
+  // Bought before 20 September 1985, for every kind of taxpayer (s 112-175 and s 104-10(5)
+  // don't depend on the entity).
+  if (isPreCgt(p.acquired)) {
+    notes.push(NOTE_PRE_CGT_K6);
+    // Before 1 July 2027 a sale's gain or loss is disregarded (s 104-10(5)(a)).
+    if (!requiresPost2027Rules(asOf)) {
+      return {
+        ...base,
+        discountEligibleNow: false,
+        rule: 'pre_cgt',
+        deferredGain: null,
+        post2027Gain: null,
+        estimatedTaxableGain: 0,
+        status,
+        notes,
+      };
+    }
+    // Deemed sale just before 1 July 2027 at market value, its gain disregarded, and
+    // reacquisition on 1 July 2027 for that amount (s 112-175(2), (3)(a) and notes 3-4). The
+    // discount and indexation then count from 1 July 2027, as for a purchase that day.
+    const saved = options.transitionValues?.[p.assetId];
+    const valuePerUnit = saved?.valuePerUnitAud ?? closeOn(prices[p.assetId], TRANSITION_DATE);
+    if (valuePerUnit == null) {
+      notes.push(NOTE_NO_TRANSITION_PRE_CGT);
+      return {
+        ...base,
+        discountEligibleNow: false,
+        rule: 'pre_cgt',
+        deferredGain: null,
+        post2027Gain: null,
+        estimatedTaxableGain: roundCents(gain),
+        status: 'needs_review',
+        notes,
+      };
+    }
+    if (saved) status = worstStatus(status, saved.status);
+    const resetCostBase = unitsAtTransition(p) * valuePerUnit + adjustmentsAfterTransition(p);
+    const post2027Gain = marketValue - resetCostBase;
+    const twelveMonths = discountTest(POST_2027_START, asOf).eligible;
+    // Individuals and trusts: no discount for an asset acquired from 1 July 2027, indexed
+    // after 12 months (s 115-100 as amended, s 110-36(1A)). Super funds keep the discount
+    // (s 115-100(b)); companies get neither.
+    const discountNow = !rules.post2027Regime && rules.discountRate > 0 && twelveMonths;
+    if (rules.indexation && twelveMonths && post2027Gain > 0) {
+      status = 'needs_review';
+      notes.push(NOTE_INDEXATION);
+    }
+    return {
+      ...base,
+      // Reacquired on 1 July 2027 (s 112-175(2)(b), note 4).
+      discountEligibleFrom: discountEligibleFrom(POST_2027_START),
+      discountEligibleNow: discountNow,
+      rule: 'pre_cgt',
+      deferredGain: null,
+      post2027Gain: roundCents(post2027Gain),
+      estimatedTaxableGain: roundCents(discountNow ? discounted(post2027Gain) : post2027Gain),
+      status,
+      notes,
+    };
+  }
 
   // Before 1 July 2027, and always for super funds and companies: s 115-100 as it stands.
   if (!requiresPost2027Rules(asOf) || !rules.post2027Regime) {

@@ -115,7 +115,7 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
     // A directly held foreign share: the dividend, with the foreign tax taken out of it, is
     // foreign source income (20E), not an unfranked amount, and the tax is the offset (20O)
     // (ITAA 1997 s 770-10; design spec, label mapping 20E and 20O).
-    if (i.foreignTaxAud > 0) {
+    if (i.taxFieldMeans === 'foreign') {
       r.foreignIncome += i.unfrankedAud;
       r.foreignTaxOffset += i.foreignTaxAud;
     } else r.unfranked += i.unfrankedAud;
@@ -135,6 +135,9 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
     r.amitExcess += s.amit.excess ?? 0;
     r.amitShortfall += s.amit.shortfall ?? 0;
     r.status = worstStatus(r.status, st.status);
+    // 13Q is allowed only to a qualified person (s 207-145(1)(a)), so the row is no more
+    // certain than label 13Q.
+    if ((s.labels['13Q'] ?? 0) !== 0) r.status = worstStatus(r.status, year.trustCreditStatus);
   }
   for (const r of rows.values())
     if (r.kind === 'trust' && missing.has(r.assetId)) {

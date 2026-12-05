@@ -179,6 +179,46 @@ describe('performanceReport: capital gain from what was paid and received', () =
     expect(r.rows[0]!.endUnits).toBe(held);
   });
 
+  it('replays a paired transfer on the pair dates, as the parcels do: a split between the two dates applies to neither', () => {
+    // Arrival dated 1 June, departure 3 June: the pair moves the units on 1 June (the earlier
+    // date) and arrives 3 June, so A's split on 2 June finds no units in A.
+    const activities = [
+      buy('2025-01-01', 100, 10),
+      act({
+        type: 'TRANSFER_IN',
+        date: '2025-06-01',
+        quantity: 100,
+        unitPrice: 10,
+        accountId: 'acc2',
+        sourceGroupId: 'g1',
+      }),
+      act({ type: 'SPLIT', date: '2025-06-02', amount: 2 }),
+      act({
+        type: 'TRANSFER_OUT',
+        date: '2025-06-03',
+        quantity: 100,
+        unitPrice: 10,
+        sourceGroupId: 'g1',
+      }),
+    ];
+    const row = report(activities, { prices: { VAS: [q('2026-12-01', 10)] } }).rows[0]!;
+    const parcels = computeTax({ activities, annotations: [], assetDefaults: [] }).parcels;
+    expect(row.endUnits).toBe(parcels.reduce((t, p) => t + p.units, 0));
+    expect(row.endUnits).toBe(100);
+  });
+
+  it('marks a sale of more units than the account holds Needs review, but not a sale of all of them', () => {
+    const short = report([buy('2025-01-01', 10, 10), sell('2025-06-01', 20, 10)], {
+      prices: { VAS: [q('2026-12-01', 10)] },
+    }).rows[0]!;
+    expect(short.status).toBe('needs_review');
+    expect(short.notes.join(' ')).toMatch(/more units than the account holds/);
+    const all = report([buy('2025-01-01', 10, 10), sell('2025-06-01', 10, 12)], {
+      prices: { VAS: [q('2026-12-01', 10)] },
+    }).rows[0]!;
+    expect(all.status).toBe('confirmed');
+  });
+
   it('marks a holding Needs review when there is no price to value it', () => {
     const row = report([buy('2025-01-01', 10, 10)], { prices: {} }).rows[0]!;
     expect(row.endValue).toBe(0);

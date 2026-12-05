@@ -1,6 +1,8 @@
 // The CGT changes from 1 July 2027 (design spec, "CGT changes from 1 July 2027"). Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
-import { cgtRulesFor, quarterOf, splitPost2027Gain } from './cgt-2027';
+import { cgtRulesFor, quarterOf, splitPost2027Gain, unitsAtTransition } from './cgt-2027';
+import { computeTax } from './compute';
+import { act, amma, buy, etf } from './test-helpers';
 import type { Parcel } from './types';
 
 const parcel = (extra: Partial<Parcel> = {}): Parcel => ({
@@ -95,5 +97,78 @@ describe('splitPost2027Gain (Subdiv 112-E; design spec, "Calculating the two gai
     const s = splitPost2027Gain(parcel(), 15, 1600, 0.5);
     expect(s.indexationNeeded('2027-09-30')).toBe(false);
     expect(s.indexationNeeded('2027-10-01')).toBe(true);
+  });
+
+  it('counts an AMIT adjustment for the year ending 30 June 2027 in the deferred gain, though posted in August (s 104-107B(4))', () => {
+    const p = parcel({
+      costBase: 1110,
+      adjustments: [
+        {
+          activityId: 'x',
+          date: '2027-08-20',
+          effective: '2027-06-30',
+          amountAud: 100,
+          status: 'confirmed',
+        },
+      ],
+    });
+    const s = splitPost2027Gain(p, 15, 1600, 0.5);
+    expect(s.deferredGain).toBe(390); // 1500 - 1110
+    expect(s.post2027Gain).toBe(100); // 1600 - 1500
+    expect(s.taxable).toBe(295);
+  });
+
+  it('values the units held at 30 June 2027, undoing a later split, since a split changes units not cost base (s 112-25)', () => {
+    // 100 units at 30 June 2027 ($15 each), split 2 for 1 in 2028: 200 units now.
+    const p = parcel({ units: 200, splits: [{ date: '2028-03-01', ratio: 2 }] });
+    expect(unitsAtTransition(p)).toBe(100);
+    const s = splitPost2027Gain(p, 15, 1600, 0.5);
+    expect(s.deferredGain).toBe(490); // 100 x 15 - 1010
+    expect(s.post2027Gain).toBe(100);
+  });
+
+  it('keeps a split up to 30 June 2027 in the units the 30 June price applies to', () => {
+    const p = parcel({ units: 200, splits: [{ date: '2027-06-30', ratio: 2 }] });
+    expect(unitsAtTransition(p)).toBe(200);
+  });
+});
+
+describe('the 30 June 2027 cost base from the parcels (s 104-107B(4), s 112-25)', () => {
+  // FY 2026/27 payments; the last, for the June quarter, is paid in July 2027.
+  const pays = ['2026-10-15', '2027-01-15', '2027-04-15', '2027-07-15'].map((date) =>
+    act({ type: 'DIVIDEND', date, amount: 5 }),
+  );
+
+  it('dates an AMIT shortfall posted in August 2027 at the end of the fund year it belongs to', () => {
+    const r = computeTax({
+      activities: [
+        buy('2025-01-10', 100, 10),
+        ...pays,
+        act({
+          type: 'ADJUSTMENT',
+          subtype: 'NOTIONAL_DISTRIBUTION',
+          date: '2027-08-20',
+          amount: 100,
+        }),
+      ],
+      annotations: [amma(pays, { fy: 2027, amit: { shortfall: 100 } })],
+      assetDefaults: [etf],
+    });
+    const p = r.parcels[0]!;
+    expect(p.adjustments[0]).toMatchObject({ date: '2027-08-20', effective: '2027-06-30' });
+    expect(splitPost2027Gain(p, 15, 1600, 0.5).deferredGain).toBe(400); // 1500 - 1100
+  });
+
+  it('records a split on the parcel, so the 30 June 2027 units can be found again', () => {
+    const r = computeTax({
+      activities: [
+        buy('2025-01-10', 100, 10),
+        act({ type: 'SPLIT', date: '2028-03-01', amount: 2 }),
+      ],
+      annotations: [],
+      assetDefaults: [],
+    });
+    expect(r.parcels[0]!.units).toBe(200);
+    expect(unitsAtTransition(r.parcels[0]!)).toBe(100);
   });
 });

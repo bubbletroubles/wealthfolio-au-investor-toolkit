@@ -77,6 +77,11 @@ export interface TaxYearResult {
   }[];
   labels: LabelLine[];
   statements: StatementResult[];
+  /**
+   * Status of the trust franking credits (13Q, 20F) after the holding period and related
+   * payments rules (trustFrankingStatus); undefined when there are none.
+   */
+  trustCreditStatus?: Status;
   issues: Issue[];
   status: Status;
 }
@@ -330,7 +335,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
         posted && u.amitPosted.latestDate != null && d.disposed < u.amitPosted.latestDate;
       if (posted && !before) continue;
       // Spread by record dates (or units at 30 June), the sold units already took their
-      // share just before the sale (s 104-107A(4)), whatever date the adjustment carries.
+      // share just before the sale (s 104-107B(4)(b)), whatever date the adjustment carries.
       const ids = u.amitPosted.ids ?? [];
       if (posted && ids.length > 0 && ids.every((id) => amitWeighting.has(id))) continue;
       const note = posted
@@ -503,6 +508,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
         interest: interestLines,
         labels,
         statements: b.statements,
+        trustCreditStatus,
         issues,
         status: worstStatus(...labels.map((l) => l.status)),
       });

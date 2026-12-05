@@ -26,6 +26,7 @@ export * from './reports';
 export * from './transition';
 export * from './performance';
 export * from './cgt-2027';
+export * from './cgt-1985';
 export * from './unrealised';
 export * from './taxable-income';
 export * from './sold-securities';

@@ -30,15 +30,16 @@ interface Props {
 
 export function PerformanceReport(p: Props) {
   const { save, message } = useSaveCsv(p.adapter);
-  const assetIds = useMemo(
-    () => p.activities.flatMap((a) => (a.assetId ? [a.assetId] : [])),
-    [p.activities],
-  );
-  const prices = usePrices(p.adapter, assetIds);
   // The period is the toolbar's Year: one financial year, or "All years" for since first purchase.
   const range = p.fy != null ? fyRange(p.fy, p.fyStart) : null;
   const start = range?.start ?? null;
   const end = range && range.end < p.today ? range.end : p.today;
+  // Prices only for holdings traded by the end of the period: later ones can't change it.
+  const assetIds = useMemo(
+    () => p.activities.flatMap((a) => (a.assetId && a.date <= end ? [a.assetId] : [])),
+    [p.activities, end],
+  );
+  const prices = usePrices(p.adapter, assetIds);
   const report = useMemo(
     () =>
       prices.data

@@ -143,8 +143,15 @@ export function UnrealisedReport(p: Props) {
 }
 
 /** When the parcel gets the discount, under the rules that apply on the date. */
-function discountText(r: UnrealisedRow): string {
+export function discountText(r: UnrealisedRow): string {
   if (r.rule === 'current') return r.discountEligibleNow ? 'Now' : r.discountEligibleFrom;
-  if (r.rule === 'deemed_sale') return `${RULE_TEXT[r.rule]}: gain to then only`;
-  return `None (${RULE_TEXT[r.rule].toLowerCase()})`;
+  // The deferred gain keeps the discount only for a taxpayer who gets one (s 112-160(3)).
+  if (r.rule === 'deemed_sale' && r.discountEligibleNow)
+    return `${RULE_TEXT[r.rule]}: gain to then only`;
+  if (r.rule === 'pre_cgt') {
+    if (r.post2027Gain == null) return 'Not needed: gain disregarded';
+    if (r.discountEligibleNow) return 'Now (from the 1 July 2027 reset)';
+  }
+  const rule = RULE_TEXT[r.rule];
+  return `None (${rule.charAt(0).toLowerCase()}${rule.slice(1)})`;
 }

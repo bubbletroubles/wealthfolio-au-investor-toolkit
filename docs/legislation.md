@@ -38,8 +38,14 @@ Status as at 28 November 2026. Links only; downloaded copies belong in `private/
 | Section | Rule |
 | --- | --- |
 | s 102-5, 102-6 | Seven-step net capital gain method; loss order across gain categories |
+| s 104-10(5)(a) | A capital gain or loss from CGT event A1 (a sale) is disregarded if you acquired the asset before 20 September 1985; note 1 points to K6 for shares and trust interests (checked against compilation 268, Vol 3) |
+| s 104-71(7), s 104-107A(4), s 104-135(5) | A gain from CGT event E4 (trust non-assessable payment), E10 (AMIT cost base reduction exceeding the cost base) or G1 (company return of capital exceeding the cost base) is disregarded if the unit, interest or share was acquired before 20 September 1985 (checked against compilation 268, Vol 3) |
+| s 104-107B(4) | AMIT cost base reduction or increase happens just before the end of the income year, or just before an earlier CGT event to the unit (para (b)): used to date an AMIT adjustment in the fund year it belongs to, whenever it is posted, and to apply a share just before a sale. (s 104-107A(4) is E10's pre-CGT exception, not the timing rule.) (Checked against compilation 268, Vol 3) |
+| s 104-230(1), (2), (6), (9) | CGT event K6: a pre-CGT share or trust interest makes a gain on a sale when at least 75% of the company's or trust's net value is post-CGT property; not if the company's shares, or the trust's units, were listed (for a trust, or publicly available) at the event and for the 5 years before (checked against compilation 268, Vol 3) |
 | s 110-36(1A) | Indexation for individuals and trusts, CGT events from 1 Jul 2027 |
 | s 112-155 to 112-185 | Deemed sale and reacquisition at 30 June 2027; apportioning method power |
+| s 112-175, s 112-180 | Pre-CGT asset held at 30 June 2027 and until a realisation event from 1 July 2027: deemed sold just before 1 July 2027 at market value (the gain disregarded, s 104-10(5)) and reacquired on 1 July 2027 for that amount, so it stops being pre-CGT and its cost base resets; any entity. A K6 gain from the deemed sale is deferred to the real sale (s 112-180) (checked against compilation 268, Vol 3) |
+| s 149-10 | A pre-CGT asset is one last acquired before 20 September 1985; note 2: it stops being one on 1 July 2027 (s 112-175) (checked against compilation 268, Vol 4) |
 | s 114-5, 114-10 | When indexation applies; 12-month ownership |
 | s 115-100 | Discount percentages (50% before 1 Jul 2027 for individuals/trusts; 33⅓% complying super) |
 | s 115-215, 115-225, 115-235 | Trust gains to beneficiaries; reversing indexation; beneficiary statements |

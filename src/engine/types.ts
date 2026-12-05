@@ -357,7 +357,14 @@ export interface Issue {
 
 export interface CostAdjustment {
   activityId: string;
+  /** The activity's date in Wealthfolio. */
   date: IsoDate;
+  /**
+   * When the adjustment takes effect, if not on `date`: an AMIT cost base adjustment is
+   * made at the end of the fund's income year, or just before an earlier CGT event
+   * (s 104-107B(4)), whenever it is posted.
+   */
+  effective?: IsoDate;
   /** Positive raises the cost base (AMIT shortfall), negative lowers it (return of capital). */
   amountAud: number;
   status: Status;
@@ -382,6 +389,8 @@ export interface Parcel {
   sourceActivityId: string;
   /** Transfers the parcel came through to this account, in order: each transfer out, then its transfer in. */
   via: string[];
+  /** Splits since the parcel was acquired, in order; units are already multiplied by them. */
+  splits?: { date: IsoDate; ratio: number }[];
   status: Status;
 }
 

@@ -83,7 +83,7 @@ describe('a Wealthfolio adjustment counts for one statement only (s 104-107B; de
   });
 });
 
-describe('sale before its AMIT cost base change is dated (s 104-107A(4), s 104-107B)', () => {
+describe('sale before its AMIT cost base change is dated (s 104-107B(4)(b))', () => {
   const pay = act({ type: 'DIVIDEND', date: '2026-01-16', amount: 10 });
   const activities = [
     buy('2024-01-10', 100, 10),

@@ -74,7 +74,7 @@ export interface ParcelOutcome {
  * cost base are a gain, below the reduced cost base a loss, otherwise neither
  * (s 104-10(4)). The 12-month test is s 115-25(1). No discount from 1 July 2027: those
  * sales need the post-2027 rules, which aren't applied yet. A share of an AMIT cost base
- * change not yet applied to the parcel (it is applied just before the sale, s 104-107A(4))
+ * change not yet applied to the parcel (it is applied just before the sale, s 104-107B(4)(b))
  * is in these figures when the parcel comes from a sale's pool (SalePool.parcels), whose
  * cost bases include it.
  */

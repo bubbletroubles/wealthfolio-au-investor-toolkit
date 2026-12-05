@@ -24,6 +24,7 @@ export const RULE_TEXT: Record<UnrealisedRule, string> = {
   deemed_sale: 'Deemed sale at 30 June 2027',
   no_deemed_sale: 'No deemed sale (under 12 months)',
   post_2027_purchase: 'Bought from 1 July 2027',
+  pre_cgt: 'Pre-CGT (bought before 20 September 1985)',
 };
 
 export const PORTFOLIO_NOT_FOR_LODGING =
@@ -174,7 +175,7 @@ export function unrealisedCsv(
     ],
     [],
     [
-      'Estimated taxable gain is for each parcel sold on this date, before capital losses from other parcels. From 1 July 2027 an individual or trust gets the deemed sale at 30 June 2027 (Subdiv 112-E): the deferred gain keeps the discount, the post-2027 gain gets none and is not indexed here.',
+      'Estimated taxable gain is for each parcel sold on this date, before capital losses from other parcels. From 1 July 2027 an individual or trust gets the deemed sale at 30 June 2027 (Subdiv 112-E): the deferred gain keeps the discount where the taxpayer is entitled to one (not a foreign resident), the post-2027 gain gets none and is not indexed here. A parcel bought before 20 September 1985 (pre-CGT) has its gain to 30 June 2027 disregarded (s 104-10(5), s 112-175).',
     ],
     ...portfolioFooter(ctx),
   ];

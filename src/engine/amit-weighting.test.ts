@@ -1,11 +1,11 @@
 // AMIT cost base change spread across parcels by the units held at each record date
-// (ITAA 1997 s 104-107A). Synthetic fixtures only.
+// (ITAA 1997 s 104-107B). Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
 import { act, amma, buy, divAnn, etf, sell } from './test-helpers';
 
-describe('AMIT cost base change spread by record dates (s 104-107A, s 104-107B; design spec, "AMIT apportionment across parcels")', () => {
+describe('AMIT cost base change spread by record dates (s 104-107B; design spec, "AMIT apportionment across parcels")', () => {
   // Two parcels of 100 units. The first is sold in February, after two of the year's four
   // record dates. Record-date ex-dates (one business day before): 30 Sep, 1 Jan, 31 Mar, 30 Jun.
   // Units on the register: 100, 200, 100, 100 → 500 in all. The first parcel held 100 + 100 = 200
@@ -152,7 +152,7 @@ describe('AMIT cost base change spread by record dates (s 104-107A, s 104-107B; 
   });
 });
 
-describe('AMIT weighting follows the units (s 104-107A; design spec, "AMIT apportionment across parcels")', () => {
+describe('AMIT weighting follows the units (s 104-107B; design spec, "AMIT apportionment across parcels")', () => {
   const recordDates = ['2025-10-01', '2026-01-02', '2026-04-01', '2026-07-01'];
   const payDates = ['2025-10-15', '2026-01-16', '2026-04-16', '2026-07-16'];
   const mkPays = () =>
@@ -232,7 +232,7 @@ describe('AMIT weighting follows the units (s 104-107A; design spec, "AMIT appor
   });
 });
 
-describe('AMIT shares on units that leave or arrive (s 104-107A; design spec, "AMIT apportionment across parcels")', () => {
+describe('AMIT shares on units that leave or arrive (s 104-107B; design spec, "AMIT apportionment across parcels")', () => {
   const recordDates = ['2025-10-01', '2026-01-02', '2026-04-01', '2026-07-01'];
   const payDates = ['2025-10-15', '2026-01-16', '2026-04-16', '2026-07-16'];
   const mkPays = () =>

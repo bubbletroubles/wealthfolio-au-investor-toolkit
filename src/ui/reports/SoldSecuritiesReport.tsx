@@ -22,7 +22,7 @@ export function SoldSecuritiesReport({ adapter, year, accounts, filter }: Props)
   return (
     <ReportCard
       title={`Sold securities - ${fyLabel(year.fy)}`}
-      description="Each sale in the year with its proceeds, cost base and gain or loss, before capital losses and the CGT discount. Gains on parcels held more than 12 months are shown apart, since they get the discount."
+      description="Each sale in the year with its proceeds, cost base and gain or loss, before capital losses and the CGT discount. Gains that get the discount are shown apart: held 12 months or more, sold before 1 July 2027 (from then a deemed sale at 30 June 2027 decides it, and those sales are Needs review)."
       onCsv={() => save(soldSecuritiesCsv(report, year, ctx, filter))}
       message={message}
     >
@@ -38,8 +38,8 @@ export function SoldSecuritiesReport({ adapter, year, accounts, filter }: Props)
               <TableHead className="text-right">Units</TableHead>
               <TableHead className="text-right">Proceeds</TableHead>
               <TableHead className="text-right">Cost base</TableHead>
-              <TableHead className="text-right">Gain, over 12 months</TableHead>
-              <TableHead className="text-right">Gain, 12 months or less</TableHead>
+              <TableHead className="text-right">Gain, discount applies</TableHead>
+              <TableHead className="text-right">Gain, no discount</TableHead>
               <TableHead className="text-right">Loss</TableHead>
               <TableHead>Status</TableHead>
             </TableRow>

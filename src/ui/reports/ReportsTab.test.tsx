@@ -1,12 +1,20 @@
 // @vitest-environment jsdom
 // Reports tab screens (design spec, "Portfolio reports"). Synthetic data only.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act as activity } from '../../engine/test-helpers';
 import { renderWith } from '../shared/test-utils';
-import { localToday } from '../shared/useTaxData';
 
-const today = localToday('Australia/Sydney');
+// A fixed day before 1 July 2027, so the reports use the current CGT rules whenever the tests
+// run. Only Date is faked, so testing-library's timers keep working.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-03-15T02:00:00Z'));
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
+const today = '2026-03-15';
 
 async function openReports() {
   const result = await renderWith(

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import type { PriceQuote } from './performance';
-import { buy } from './test-helpers';
+import { act, buy } from './test-helpers';
 import type { EntityType, TaxActivity, Taxpayer } from './types';
 import { unrealisedReport, type UnrealisedOptions } from './unrealised';
 
@@ -208,5 +208,95 @@ describe('unrealisedReport: from 1 July 2027 (Treasury Laws Amendment (Tax Refor
       .rows[0]!;
     expect(row.rule).toBe('deemed_sale');
     expect(row.estimatedTaxableGain).toBe(345);
+  });
+});
+
+describe('unrealisedReport: pre-CGT parcels, bought before 20 September 1985 (s 149-10)', () => {
+  // 100 units bought in 1980 for 1000; 30 June 2027 close 15 (value 1500).
+  const old = parcelsOf([buy('1980-03-01', 100, 10)]);
+  const prices = (close: number, on: string) => ({ VAS: [q('2027-06-30', 15), q(on, close)] });
+
+  it('disregards the gain before 1 July 2027 (s 104-10(5)), noting CGT event K6 (s 104-230(9))', () => {
+    const row = unrealisedReport(old, { VAS: [q('2026-12-01', 16)] }, '2026-12-01', individual)
+      .rows[0]!;
+    expect(row.rule).toBe('pre_cgt');
+    expect(row.gain).toBe(600);
+    expect(row.estimatedTaxableGain).toBe(0);
+    expect(row.discountEligibleNow).toBe(false);
+    expect(row.status).toBe('estimated');
+    expect(row.notes.join(' ')).toMatch(/K6/);
+  });
+
+  it('from 1 July 2027 counts only the gain after the reset to the 30 June 2027 value (s 112-175(2), (3)(a))', () => {
+    const row = unrealisedReport(old, prices(16, '2027-08-15'), '2027-08-15', individual).rows[0]!;
+    expect(row.rule).toBe('pre_cgt');
+    expect(row.deferredGain).toBeNull();
+    expect(row.post2027Gain).toBe(100); // 1600 - 1500, not 1600 - 1000
+    expect(row.estimatedTaxableGain).toBe(100);
+    expect(row.discountEligibleNow).toBe(false);
+    expect(row.status).toBe('estimated');
+  });
+
+  it('counts 12 months from the 1 July 2027 reacquisition: a super fund gets 33 1/3% after then (s 112-175 note 4, s 115-100(b))', () => {
+    const early = unrealisedReport(old, prices(16, '2028-03-01'), '2028-03-01', as('smsf'))
+      .rows[0]!;
+    expect(early.estimatedTaxableGain).toBe(100);
+    expect(early.discountEligibleFrom).toBe('2028-07-02');
+    const later = unrealisedReport(old, prices(16, '2028-08-01'), '2028-08-01', as('smsf'))
+      .rows[0]!;
+    expect(later.discountEligibleNow).toBe(true);
+    expect(later.estimatedTaxableGain).toBe(66.67);
+  });
+
+  it('gives an individual no discount from 1 July 2027 and notes the missing indexation after 12 months (s 115-100 as amended, s 110-36(1A))', () => {
+    const row = unrealisedReport(old, prices(16, '2028-08-01'), '2028-08-01', individual).rows[0]!;
+    expect(row.estimatedTaxableGain).toBe(100);
+    expect(row.status).toBe('needs_review');
+    expect(row.notes.join(' ')).toMatch(/not indexed/);
+  });
+
+  it('is Needs review without a 30 June 2027 value, since the reset cost base is unknown (s 112-175(3))', () => {
+    const row = unrealisedReport(old, { VAS: [q('2027-08-15', 16)] }, '2027-08-15', individual)
+      .rows[0]!;
+    expect(row.post2027Gain).toBeNull();
+    expect(row.status).toBe('needs_review');
+    expect(row.notes.join(' ')).toMatch(/s 112-175/);
+  });
+
+  it('values the units held at 30 June 2027 when a split came later (s 112-25)', () => {
+    const split = parcelsOf([
+      buy('1980-03-01', 100, 10),
+      act({ type: 'SPLIT', date: '2028-03-01', amount: 2 }),
+    ]);
+    const row = unrealisedReport(split, prices(8, '2028-08-01'), '2028-08-01', as('company'))
+      .rows[0]!;
+    expect(row.units).toBe(200);
+    expect(row.post2027Gain).toBe(100); // 200 x 8 - 100 x 15
+  });
+
+  it('adds no foreign resident note about 8 May 2012, since the gain to 30 June 2027 is disregarded anyway', () => {
+    const opts = as('individual', { residency: 'foreign_resident' });
+    const row = unrealisedReport(old, { VAS: [q('2026-12-01', 16)] }, '2026-12-01', opts).rows[0]!;
+    expect(row.status).toBe('estimated');
+    expect(row.notes.join(' ')).not.toMatch(/8 May 2012/);
+  });
+});
+
+describe('unrealisedReport: status', () => {
+  it('is no more certain than the cost base adjustments in the parcel', () => {
+    const [p] = parcelsOf([buy('2025-01-10', 100, 10)]);
+    const adjusted = {
+      ...p!,
+      adjustments: [
+        { activityId: 'x', date: '2026-06-30', amountAud: 10, status: 'needs_review' as const },
+      ],
+    };
+    const row = unrealisedReport(
+      [adjusted],
+      { VAS: [q('2026-12-01', 13)] },
+      '2026-12-01',
+      individual,
+    ).rows[0]!;
+    expect(row.status).toBe('needs_review');
   });
 });
