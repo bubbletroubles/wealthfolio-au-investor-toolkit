@@ -24,6 +24,8 @@ import {
   type TaxActivity,
 } from '../../engine';
 import { formatUnits, Money, PINNED_HEADER, PINNED_TABLE, StatusChip } from '../shared/bits';
+import { ListRow, ListRows } from '../shared/ListRows';
+import { useNarrow } from '../shared/narrow';
 import { COST_BASE_CHANGES_HELP, discountToday, parcelStatus } from './ParcelDetailSheet';
 
 /** A transfer in's saved opening parcels. */
@@ -76,6 +78,8 @@ export function Parcels({
   onEditOpening: (activityId: string) => void;
   onOpenParcel: (parcelId: string) => void;
 }) {
+  const narrow = useNarrow();
+  const accountName = (id: string) => accounts.find((x) => x.id === id)?.name ?? 'Account';
   return (
     <>
       {parcels.length === 0 ? (
@@ -92,46 +96,61 @@ export function Parcels({
             </p>
           </CardHeader>
           <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Asset</TableHead>
-                  <TableHead>Account</TableHead>
-                  <TableHead>Transferred in</TableHead>
-                  <TableHead className="text-right">Parcels</TableHead>
-                  <TableHead className="text-right">Units</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
+            {narrow ? (
+              <ListRows>
                 {openingSets.map((o) => (
-                  <TableRow key={o.activity.id}>
-                    <TableCell>{o.activity.symbol ?? o.activity.assetId}</TableCell>
-                    <TableCell>
-                      {accounts.find((x) => x.id === o.activity.accountId)?.name ?? 'Account'}
-                    </TableCell>
-                    <TableCell>{o.activity.date}</TableCell>
-                    <TableCell className="text-right">{o.parcels.length}</TableCell>
-                    <TableCell className="text-right">
-                      {formatUnits(o.parcels.reduce((t, p) => t + p.units, 0))}
-                    </TableCell>
-                    <TableCell>
-                      <StatusChip status={o.status} />
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => onEditOpening(o.activity.id)}
-                      >
-                        Edit
-                      </Button>
-                    </TableCell>
-                  </TableRow>
+                  <ListRow
+                    key={o.activity.id}
+                    title={o.activity.symbol ?? o.activity.assetId}
+                    amount={`${formatUnits(o.parcels.reduce((t, p) => t + p.units, 0))} units`}
+                    meta={`${accountName(o.activity.accountId)} · transferred in ${o.activity.date} · ${o.parcels.length} ${o.parcels.length === 1 ? 'parcel' : 'parcels'}`}
+                    status={o.status}
+                    onSelect={() => onEditOpening(o.activity.id)}
+                  />
                 ))}
-              </TableBody>
-            </Table>
+              </ListRows>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Asset</TableHead>
+                    <TableHead>Account</TableHead>
+                    <TableHead>Transferred in</TableHead>
+                    <TableHead className="text-right">Parcels</TableHead>
+                    <TableHead className="text-right">Units</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {openingSets.map((o) => (
+                    <TableRow key={o.activity.id}>
+                      <TableCell>{o.activity.symbol ?? o.activity.assetId}</TableCell>
+                      <TableCell>
+                        {accounts.find((x) => x.id === o.activity.accountId)?.name ?? 'Account'}
+                      </TableCell>
+                      <TableCell>{o.activity.date}</TableCell>
+                      <TableCell className="text-right">{o.parcels.length}</TableCell>
+                      <TableCell className="text-right">
+                        {formatUnits(o.parcels.reduce((t, p) => t + p.units, 0))}
+                      </TableCell>
+                      <TableCell>
+                        <StatusChip status={o.status} />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onEditOpening(o.activity.id)}
+                        >
+                          Edit
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
           </CardContent>
         </Card>
       )}
@@ -154,18 +173,42 @@ export function OpenParcels({
   today: string;
   onOpen: (parcelId: string) => void;
 }) {
+  const narrow = useNarrow();
   const sorted = [...parcels].sort(
     (a, b) =>
       (a.symbol ?? '').localeCompare(b.symbol ?? '') ||
       a.accountId.localeCompare(b.accountId) ||
       a.acquired.localeCompare(b.acquired),
   );
+  const accountName = (id: string) => accounts.find((x) => x.id === id)?.name ?? 'Account';
+  const hint = (
+    <p className="text-muted-foreground text-sm">
+      Select a parcel to see where its cost base and status come from.
+    </p>
+  );
+  // A phone: a row per parcel, opening the same sheet (design spec, "Narrow screens").
+  if (narrow)
+    return (
+      <div className="space-y-2">
+        {hint}
+        <ListRows>
+          {sorted.map((p) => (
+            <ListRow
+              key={p.id}
+              title={p.symbol ?? p.assetId}
+              amount={<Money value={p.costBase} />}
+              meta={`${formatUnits(p.units)} units · ${accountName(p.accountId)} · bought ${p.acquired} · ${discountToday(p.acquired, today).short}`}
+              status={parcelStatus(p)}
+              onSelect={() => onOpen(p.id)}
+            />
+          ))}
+        </ListRows>
+      </div>
+    );
   return (
     <Card>
       <CardContent className="space-y-2 pt-6">
-        <p className="text-muted-foreground text-sm">
-          Select a parcel to see where its cost base and status come from.
-        </p>
+        {hint}
         <Table containerClassName={PINNED_TABLE}>
           <TableHeader className={PINNED_HEADER}>
             <TableRow>

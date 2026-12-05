@@ -51,7 +51,7 @@
     {
       "category": "files",
       "functions": ["openSaveDialog"],
-      "purpose": "Save a backup of your tax details, and CSV reports for your tax agent"
+      "purpose": "Save a backup of what you've entered, and CSV reports"
     },
     {
       "category": "quotes",

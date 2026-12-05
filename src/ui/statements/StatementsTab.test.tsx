@@ -10,7 +10,7 @@ import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { DISCLAIMER_VERSION } from '../shared/bits';
 import { App } from '../App';
-import { renderApp } from '../shared/test-utils';
+import { renderApp, openView } from '../shared/test-utils';
 
 describe('Statement editor navigation', () => {
   it('Cancel goes back to the Tax statements tab', async () => {
@@ -263,7 +263,7 @@ describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
         <App adapter={adapter} />
       </QueryClientProvider>,
     );
-    fireEvent.click(await screen.findByRole('tab', { name: 'Tax statements' }));
+    await openView('Tax statements');
     fireEvent.click(
       await screen.findByRole('button', {
         name: mode === 'posted' ? 'Add cost base change' : 'Draft cost base change',

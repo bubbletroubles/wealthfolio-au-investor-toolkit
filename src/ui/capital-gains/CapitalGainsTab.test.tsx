@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 // Synthetic fixtures only (CLAUDE.md, "Data privacy").
 // Capital gains: choosing a sale’s parcels.
-import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { Disposal, TaxYearResult } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import { AnnotationStore } from '../../store/annotations';
-import { renderWith } from '../shared/test-utils';
+import { CapitalGains } from './CapitalGainsTab';
+import { atPhoneWidth, PHONE_ACTIVITIES, renderWith } from '../shared/test-utils';
 
 describe('choosing a sale’s parcels from Capital gains (design spec, "Parcel management")', () => {
   it('a save that finishes after its sheet was cancelled doesn’t close the sheet opened again for the same sale', async () => {
@@ -61,5 +63,66 @@ describe('choosing a sale’s parcels from Capital gains (design spec, "Parcel m
     // The old save is stored and reloaded (its close was dispatched before this shows).
     expect(await screen.findByText('This sale')).toBeTruthy();
     expect(screen.getByLabelText('Parcels for this sale')).toBeTruthy();
+  });
+});
+
+describe('on a phone (design spec, "Narrow screens")', () => {
+  atPhoneWidth();
+
+  it('lists capital gains as rows, the total as a line, and opens a row in place for the rest and Parcels sold', async () => {
+    await renderWith(PHONE_ACTIVITIES);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Capital gains' }));
+    expect(await screen.findByText(/net capital gain/)).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+    const row = screen.getByRole('button', { name: /VAS.*100 units · sold 2026-03-01/ });
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('Cost base')).toBeNull();
+    fireEvent.click(row);
+    expect(row.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Cost base')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Parcels sold' })).toBeTruthy();
+  });
+});
+
+describe('one row per CGT event (design spec, "Parcel management")', () => {
+  // One AMIT adjustment made at two sales of the same parcel: two E10 lines with the same
+  // activity and parcel, told apart by the sale (s 104-107A, s 104-107B(4)(b)).
+  const e10 = (atSale: string, disposed: string): Disposal => ({
+    activityId: 'adj1',
+    kind: 'capital_return_excess',
+    accountId: 'acc1',
+    assetId: 'VAS',
+    symbol: 'VAS',
+    parcelId: 'p1',
+    acquired: '2024-01-01',
+    disposed,
+    units: 0,
+    proceeds: 5,
+    costBase: 0,
+    reducedCostBase: 0,
+    gainOrLoss: 5,
+    heldDays: 400,
+    discountEligible: true,
+    matching: null,
+    atSale,
+    status: 'confirmed',
+    notes: [],
+  });
+
+  it('keys E10 lines made at two sales apart, so React keeps each row its own (s 104-107B(4)(b))', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    render(
+      <CapitalGains
+        year={{ cgt: { netCapitalGain: 10 } } as TaxYearResult}
+        disposals={[e10('s1', '2026-02-01'), e10('s2', '2026-03-01')]}
+        filtered={false}
+        choosable={new Set()}
+        chosenForSale={new Set()}
+        onChooseParcels={() => undefined}
+      />,
+    );
+    expect(screen.getAllByText('VAS')).toHaveLength(2);
+    expect(errors.mock.calls.flat().join(' ')).not.toMatch(/same key/);
+    errors.mockRestore();
   });
 });

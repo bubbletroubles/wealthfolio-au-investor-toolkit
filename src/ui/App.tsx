@@ -2,16 +2,12 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
-  Badge,
   Button,
   Page,
   PageContent,
   PageHeader,
   Skeleton,
   Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
 } from '@wealthfolio/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -39,6 +35,15 @@ import {
 } from './shared/filters';
 import { type ReportId, ReportsTab } from './reports/ReportsTab';
 import { LIST_TABS, NO_TOOLBAR_TABS, REPORT_YEAR_MODE, TAB_YEAR_MODE } from './shared/tab-scope';
+import { useNarrow } from './shared/narrow';
+import {
+  HeaderActions,
+  MainTabs,
+  SubTabs,
+  useNavigation,
+  type View,
+  ViewPanel,
+} from './shared/sections';
 import { SettingsTab } from './settings/SettingsTab';
 import { StatementEditor } from './statements/StatementEditor';
 import { StatementsTab } from './statements/StatementsTab';
@@ -51,13 +56,15 @@ import { Diagnostics } from './diagnostics/DiagnosticsTab';
 import { Inbox } from './inbox/InboxTab';
 import { Income } from './income/IncomeTab';
 import { openingSets, Parcels } from './parcels/ParcelsTab';
+import { BackupReminder } from './summary/BackupReminder';
 import { Summary } from './summary/SummaryTab';
 
 export function App({ adapter }: { adapter: DataAdapter }) {
   const { data, error, isLoading, refetch } = useTaxData(adapter);
   const refresh = useRefresh();
+  const narrow = useNarrow();
   const [selectedFy, setSelectedFy] = useState<number | null>(null);
-  const [tab, setTab] = useState('summary');
+  const { view: tab, go: setTab, viewIn } = useNavigation('summary');
   const [editing, setEditing] = useState<string | null>(null);
   const [openingFor, setOpeningFor] = useState<string | null>(null);
   // Which sale's parcel picker is open; `token` tells one opening from the next, even of the same sale.
@@ -216,7 +223,21 @@ export function App({ adapter }: { adapter: DataAdapter }) {
     <Page>
       <PageHeader
         heading="AU Investor"
-        text="A toolkit for Australian investors, built on your Wealthfolio transactions"
+        // Left out on a phone, where it would be cut off (design spec, "Narrow screens").
+        text={
+          narrow
+            ? undefined
+            : 'A toolkit for Australian investors, built on your Wealthfolio transactions'
+        }
+        actions={
+          // Hidden while the statement editor or a load error replaces the tabs, where they could not show anything.
+          data &&
+          !error &&
+          !needsAck &&
+          !statementTarget && (
+            <HeaderActions view={tab} go={setTab} viewIn={viewIn} issueCount={issues.length} />
+          )
+        }
       />
       <PageContent>
         <div className="space-y-4">
@@ -274,22 +295,13 @@ export function App({ adapter }: { adapter: DataAdapter }) {
               onSaved={refresh}
             />
           ) : (
-            <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
-              <TabsList>
-                <TabsTrigger value="summary">Summary</TabsTrigger>
-                <TabsTrigger value="cgt">Capital gains</TabsTrigger>
-                <TabsTrigger value="income">Income</TabsTrigger>
-                <TabsTrigger value="statements">Tax statements</TabsTrigger>
-                <TabsTrigger value="parcels">Parcels</TabsTrigger>
-                <TabsTrigger value="inbox">
-                  Needs data{' '}
-                  {issues.length > 0 && <Badge variant="warning-subtle">{issues.length}</Badge>}
-                </TabsTrigger>
-                <TabsTrigger value="reports">Reports</TabsTrigger>
-                <TabsTrigger value="settings">Settings</TabsTrigger>
-                <TabsTrigger value="diagnostics">Diagnostics</TabsTrigger>
-              </TabsList>
-              {!NO_TOOLBAR_TABS.has(tab) && (
+            <Tabs value={tab} onValueChange={(v) => setTab(v as View)}>
+              <MainTabs viewIn={viewIn} />
+              {NO_TOOLBAR_TABS.has(tab) ? (
+                <div className="pt-2">
+                  <SubTabs view={tab} go={setTab} />
+                </div>
+              ) : (
                 <div className="pt-3 pb-1">
                   <ScopeBar
                     taxpayers={taxpayers}
@@ -308,31 +320,20 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                     holdings={holdings}
                     canReset={canReset}
                     onReset={resetFilters}
+                    compact={narrow}
+                    leading={<SubTabs view={tab} go={setTab} />}
                   />
                 </div>
               )}
-              <TabsContent value="summary" className="space-y-3">
+              <ViewPanel view="summary" className="space-y-3">
                 {backupReminderDue(
                   data.lastBackupAt,
                   data.annotations.length > 0 || data.hasSettings,
                 ) && (
-                  <Alert>
-                    <AlertTitle>
-                      {data.lastBackupAt
-                        ? 'Time to back up your tax details'
-                        : 'Back up your tax details'}
-                    </AlertTitle>
-                    <AlertDescription>
-                      {data.lastBackupAt
-                        ? `Last exported ${data.lastBackupAt.slice(0, 10)}. `
-                        : 'You haven’t exported a backup yet. '}
-                      Wealthfolio’s own backups include them, but uninstalling the add-on deletes
-                      them.{' '}
-                      <Button variant="outline" size="sm" onClick={() => setTab('settings')}>
-                        Export in Settings
-                      </Button>
-                    </AlertDescription>
-                  </Alert>
+                  <BackupReminder
+                    lastBackupAt={data.lastBackupAt}
+                    onOpenSettings={() => setTab('settings')}
+                  />
                 )}
                 {yearResults.length === 0 ? (
                   <Empty />
@@ -347,8 +348,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                     />
                   ))
                 )}
-              </TabsContent>
-              <TabsContent value="cgt" className="space-y-3">
+              </ViewPanel>
+              <ViewPanel view="cgt" className="space-y-3">
                 {yearResults.length === 0 ? (
                   <Empty />
                 ) : (
@@ -370,8 +371,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                     />
                   ))
                 )}
-              </TabsContent>
-              <TabsContent value="income" className="space-y-3">
+              </ViewPanel>
+              <ViewPanel view="income" className="space-y-3">
                 {yearResults.length === 0 ? (
                   <Empty />
                 ) : (
@@ -383,8 +384,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                     />
                   ))
                 )}
-              </TabsContent>
-              <TabsContent value="statements" className="space-y-3">
+              </ViewPanel>
+              <ViewPanel view="statements" className="space-y-3">
                 <StatementsTab
                   adapter={adapter}
                   onRefresh={refresh}
@@ -396,8 +397,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   allYears={statementYears === 'all'}
                   onOpen={setStatementTarget}
                 />
-              </TabsContent>
-              <TabsContent value="parcels" className="space-y-3">
+              </ViewPanel>
+              <ViewPanel view="parcels" className="space-y-3">
                 <Parcels
                   parcels={data.result.parcels.filter(
                     (p) => p.units > 1e-9 && shown(p.accountId, p.assetId),
@@ -421,8 +422,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   asOf={localToday(data.portfolio.timeZone)}
                   onSaved={refresh}
                 />
-              </TabsContent>
-              <TabsContent value="inbox" className="space-y-3">
+              </ViewPanel>
+              <ViewPanel view="inbox" className="space-y-3">
                 <Inbox
                   issues={inboxIssues}
                   activities={data.portfolio.activities}
@@ -442,8 +443,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                     refresh();
                   }}
                 />
-              </TabsContent>
-              <TabsContent value="reports" className="space-y-3">
+              </ViewPanel>
+              <ViewPanel view="reports" className="space-y-3">
                 <ReportsTab
                   adapter={adapter}
                   years={yearResults}
@@ -465,8 +466,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   sinceFirstPurchase={performanceYears === 'all'}
                   today={localToday(data.portfolio.timeZone)}
                 />
-              </TabsContent>
-              <TabsContent value="settings">
+              </ViewPanel>
+              <ViewPanel view="settings">
                 <SettingsTab
                   adapter={adapter}
                   settings={data.settings}
@@ -480,14 +481,14 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   today={localToday(data.portfolio.timeZone)}
                   onSaved={refresh}
                 />
-              </TabsContent>
-              <TabsContent value="diagnostics">
+              </ViewPanel>
+              <ViewPanel view="diagnostics">
                 <Diagnostics
                   shapes={data.portfolio.shapes}
                   timeZone={data.portfolio.timeZone}
                   fyStart={fyStart}
                 />
-              </TabsContent>
+              </ViewPanel>
             </Tabs>
           )}
           {/* Hidden while a reload has failed, so stale figures can't be edited or saved. */}

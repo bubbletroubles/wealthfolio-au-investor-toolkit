@@ -5,13 +5,24 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import { afterEach } from 'vitest';
+import { afterEach, beforeEach } from 'vitest';
 import { act as activity } from '../../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { App } from '../App';
 import { forgetRecentlyCreated } from './AmitDraftButton';
 import { DISCLAIMER_VERSION } from './bits';
+
+/** What Diagnostics shows when nothing has been counted. */
+const NO_SHAPES: PortfolioData['shapes'] = {
+  total: 0,
+  byStatus: {},
+  byTypeSubtype: {},
+  fieldFill: {},
+  dateEncodings: {},
+  metadataKeys: {},
+  currencies: {},
+};
 
 /** Render the app with one ETF and open the statement editor for it. */
 export async function renderApp() {
@@ -34,12 +45,7 @@ export async function renderApp() {
       activity({ type: 'DIVIDEND', date: '2025-10-15', assetId: 'ETF', symbol: 'ETF', amount: 12 }),
     ],
     drafts: [],
-    shapes: {
-      activityTypes: [],
-      subtypes: [],
-      currencies: [],
-      samples: [],
-    } as unknown as PortfolioData['shapes'],
+    shapes: NO_SHAPES,
     timeZone: 'Australia/Sydney',
     fyStart: '07-01',
   };
@@ -56,7 +62,7 @@ export async function renderApp() {
       <App adapter={adapter} />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole('tab', { name: 'Tax statements' }));
+  await openView('Tax statements');
   fireEvent.click(await screen.findByRole('button', { name: 'Enter statement' }));
   await screen.findByText(/annual tax statement · year ended 30 June 2026/);
 }
@@ -102,12 +108,7 @@ export async function renderWith(
     accounts: [{ id: 'acc1', name: 'Broker' } as PortfolioData['accounts'][number]],
     activities,
     drafts: [],
-    shapes: {
-      activityTypes: [],
-      subtypes: [],
-      currencies: [],
-      samples: [],
-    } as unknown as PortfolioData['shapes'],
+    shapes: NO_SHAPES,
     timeZone: 'Australia/Sydney',
     fyStart: '07-01',
   };
@@ -130,3 +131,66 @@ export async function renderWith(
   );
   return { store, saved };
 }
+
+/**
+ * Open a screen the way a user reaches it: Parcels and Tax statements through their main
+ * tab, then the toggle inside it; Needs data and Settings from the page header.
+ */
+export async function openView(name: 'Parcels' | 'Tax statements' | 'Needs data' | 'Settings') {
+  if (name === 'Needs data' || name === 'Settings') {
+    fireEvent.click(
+      await screen.findByRole('button', { name: name === 'Settings' ? 'Settings' : /^Needs data/ }),
+    );
+    return;
+  }
+  fireEvent.click(
+    await screen.findByRole('tab', { name: name === 'Parcels' ? 'Capital gains' : 'Income' }),
+  );
+  fireEvent.click(await screen.findByRole('tab', { name }));
+}
+
+/**
+ * Render the tests in the calling describe block at a phone's width (design spec, "Narrow
+ * screens"): Wealthfolio's useIsMobile reads the window width, under 768px being a phone.
+ */
+export function atPhoneWidth() {
+  const desktopWidth = window.innerWidth;
+  beforeEach(() => {
+    window.innerWidth = 375;
+  });
+  afterEach(() => {
+    window.innerWidth = desktopWidth;
+  });
+}
+
+/** VAS bought twice, half sold in FY 2025/26, and a dividend that year: a row on every list. */
+export const PHONE_ACTIVITIES = (() => {
+  const holding = { assetId: 'VAS', symbol: 'VAS', fee: 0 };
+  return [
+    activity({
+      ...holding,
+      type: 'BUY',
+      date: '2024-03-20',
+      quantity: 100,
+      unitPrice: 10,
+      amount: 1000,
+    }),
+    activity({
+      ...holding,
+      type: 'BUY',
+      date: '2025-01-20',
+      quantity: 100,
+      unitPrice: 12,
+      amount: 1200,
+    }),
+    activity({
+      ...holding,
+      type: 'SELL',
+      date: '2026-03-01',
+      quantity: 100,
+      unitPrice: 15,
+      amount: 1500,
+    }),
+    activity({ ...holding, type: 'DIVIDEND', date: '2025-10-15', amount: 12 }),
+  ];
+})();

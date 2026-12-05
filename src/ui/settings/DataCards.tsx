@@ -95,7 +95,7 @@ export function BackupCard({ adapter, onSaved }: Props) {
         <CardDescription>
           Everything you enter here is saved in Wealthfolio's database, so it is included in
           Wealthfolio's backups and moves with device sync. Uninstalling the add-on deletes it, so
-          export a copy first. The file contains your tax details: keep it somewhere private.
+          export a copy first. The file contains your financial details: keep it somewhere private.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

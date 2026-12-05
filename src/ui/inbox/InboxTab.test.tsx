@@ -9,7 +9,7 @@ import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { DISCLAIMER_VERSION } from '../shared/bits';
 import { App } from '../App';
-import { renderApp, renderWith } from '../shared/test-utils';
+import { renderApp, renderWith, openView } from '../shared/test-utils';
 
 describe('input checks and saved details', () => {
   async function mountWith(
@@ -127,7 +127,7 @@ describe('input checks and saved details', () => {
       },
       [pay],
     );
-    fireEvent.click(await screen.findByRole('tab', { name: 'Tax statements' }));
+    await openView('Tax statements');
     expect(await screen.findByText(/excess or shortfall, not both/)).toBeTruthy();
     expect(screen.queryByText(/approve it in Activities/)).toBeNull();
   });
@@ -142,7 +142,7 @@ describe('Opening parcels (design spec, "Onboarding existing holdings")', () => 
       id: 'tin',
     });
     const { store } = await renderWith([transfer]);
-    fireEvent.click(await screen.findByRole('tab', { name: /Needs data/ }));
+    await openView('Needs data');
     fireEvent.click(await screen.findByRole('button', { name: 'Add parcels' }));
     fireEvent.change(await screen.findByLabelText('Bought on'), {
       target: { value: '2020-05-04' },
@@ -166,7 +166,7 @@ describe('Opening parcels (design spec, "Onboarding existing holdings")', () => 
 
   it('a date after the transfer cannot be saved', async () => {
     await renderWith([activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100 })]);
-    fireEvent.click(await screen.findByRole('tab', { name: /Needs data/ }));
+    await openView('Needs data');
     fireEvent.click(await screen.findByRole('button', { name: 'Add parcels' }));
     fireEvent.change(await screen.findByLabelText('Bought on'), {
       target: { value: '2025-09-01' },
@@ -186,7 +186,7 @@ describe('the related payments question is asked where the franking credits are 
         2026,
       );
     });
-    fireEvent.click(await screen.findByRole('tab', { name: /Needs data/ }));
+    await openView('Needs data');
     expect(
       await screen.findByText('Years with no answer on related payments (franking credits)'),
     ).toBeTruthy();
@@ -212,7 +212,7 @@ describe('the related payments question is asked where the franking credits are 
     expect(
       await screen.findByRole('checkbox', { name: 'No related payments were made in FY 2025/26' }),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await openView('Settings');
     await screen.findByText('Taxpayers');
     expect(screen.queryByText('Related payments')).toBeNull();
   });
