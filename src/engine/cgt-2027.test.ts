@@ -1,8 +1,14 @@
 // The CGT changes from 1 July 2027 (design spec, "CGT changes from 1 July 2027"). Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
-import { cgtRulesFor, quarterOf, splitPost2027Gain, unitsAtTransition } from './cgt-2027';
+import {
+  cgtRulesFor,
+  quarterOf,
+  resetCostBase,
+  splitPost2027Gain,
+  unitsAtTransition,
+} from './cgt-2027';
 import { computeTax } from './compute';
-import { act, amma, buy, etf } from './test-helpers';
+import { act, amma, buy, etf, sell } from './test-helpers';
 import type { Parcel } from './types';
 
 const parcel = (extra: Partial<Parcel> = {}): Parcel => ({
@@ -189,5 +195,57 @@ describe('the 30 June 2027 cost base from the parcels (s 104-107B(4), s 112-25)'
     });
     expect(r.parcels[0]!.units).toBe(200);
     expect(unitsAtTransition(r.parcels[0]!)).toBe(100);
+  });
+
+  // 100 units costing $100; $200 returned in September 2027, of which $100 applied (cost base nil).
+  const returned = [
+    buy('2025-01-10', 100, 1),
+    act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2027-09-01', amount: 200 }),
+  ];
+
+  it('keeps the part of a capped return of capital that goes with the units left after a partial sale (s 112-155(2))', () => {
+    const r = computeTax({
+      activities: [...returned, sell('2027-12-01', 50, 12)],
+      annotations: [],
+      assetDefaults: [],
+    });
+    const left = r.parcels[0]!;
+    expect(left.units).toBe(50);
+    expect(left.adjustments[0]!.requestedAud).toBeCloseTo(-100, 6);
+    // 50 units at $10 on 30 June 2027 = 500, less their $100 share of the return.
+    expect(resetCostBase(left, 500)).toBeCloseTo(400, 6);
+  });
+
+  it('splits a capped return of capital between the units moved and the units left on a partial transfer, so it counts once', () => {
+    const r = computeTax({
+      activities: [
+        ...returned,
+        act({
+          type: 'TRANSFER_OUT',
+          date: '2027-12-01',
+          quantity: 30,
+          unitPrice: 12,
+          sourceGroupId: 'g1',
+        }),
+        act({
+          type: 'TRANSFER_IN',
+          date: '2027-12-01',
+          quantity: 30,
+          unitPrice: 12,
+          accountId: 'acc2',
+          sourceGroupId: 'g1',
+        }),
+      ],
+      annotations: [],
+      assetDefaults: [],
+    });
+    const requested = r.parcels
+      .filter((p) => p.units > 0)
+      .map((p) => [p.units, p.adjustments[0]!.requestedAud] as const)
+      .sort((x, y) => x[0] - y[0]);
+    expect(requested[0]![0]).toBe(30);
+    expect(requested[0]![1]).toBeCloseTo(-60, 6);
+    expect(requested[1]![0]).toBe(70);
+    expect(requested[1]![1]).toBeCloseTo(-140, 6);
   });
 });

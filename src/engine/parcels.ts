@@ -26,6 +26,7 @@ import { effectiveDate, orderActivities } from './activity-order';
 import { applyPreCgt } from './cgt-1985';
 import { pairTransfers } from './transfers';
 import type {
+  CostAdjustment,
   Disposal,
   Issue,
   OpeningParcel,
@@ -511,7 +512,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         originalUnits: take,
         costBase: p.costBase * fraction,
         reducedCostBase: p.reducedCostBase * fraction,
-        adjustments: p.adjustments.map((adj) => ({ ...adj, amountAud: adj.amountAud * fraction })),
+        adjustments: p.adjustments.map((adj) => scaleAdjustment(adj, fraction)),
       });
       // The units' share of AMIT weight goes with them (to the account they arrive in).
       for (const x of weighted) {
@@ -528,10 +529,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       }
       p.costBase -= p.costBase * fraction;
       p.reducedCostBase -= p.reducedCostBase * fraction;
-      p.adjustments = p.adjustments.map((adj) => ({
-        ...adj,
-        amountAud: adj.amountAud * (1 - fraction),
-      }));
+      p.adjustments = p.adjustments.map((adj) => scaleAdjustment(adj, 1 - fraction));
       p.units -= take;
       remaining -= take;
     }
@@ -1080,10 +1078,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       });
       p.costBase -= p.costBase * fraction;
       p.reducedCostBase -= p.reducedCostBase * fraction;
-      p.adjustments = p.adjustments.map((adj) => ({
-        ...adj,
-        amountAud: adj.amountAud * (1 - fraction),
-      }));
+      p.adjustments = p.adjustments.map((adj) => scaleAdjustment(adj, 1 - fraction));
       p.units -= take;
       matched += take;
     }
@@ -1240,4 +1235,13 @@ function adjustmentDates(
   effective: IsoDate,
 ): { date: IsoDate; effective?: IsoDate } {
   return effective === date ? { date } : { date, effective };
+}
+
+/** A part of a parcel's adjustment, for the units that go with that part (a sale or transfer). */
+function scaleAdjustment(adj: CostAdjustment, fraction: number): CostAdjustment {
+  return {
+    ...adj,
+    amountAud: adj.amountAud * fraction,
+    ...(adj.requestedAud == null ? {} : { requestedAud: adj.requestedAud * fraction }),
+  };
 }
