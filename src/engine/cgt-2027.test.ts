@@ -152,6 +152,24 @@ describe('splitPost2027Gain (Subdiv 112-E; design spec, "Calculating the two gai
     expect(s.post2027Gain).toBe(300); // 1600 - (1500 - 200)
   });
 
+  it('starts a later increase from nil after a return of capital used up the reset cost base, as the parcels do (s 104-107A(3), s 104-107B(3))', () => {
+    // 30 June 2027 value 1000; 1200 returned in 2028 (200 of it a gain then); a 100 shortfall in 2029.
+    const p = parcel({
+      costBase: 100,
+      adjustments: [
+        { activityId: 'y', date: '2029-06-30', amountAud: 100, status: 'confirmed' },
+        {
+          activityId: 'x',
+          date: '2028-01-10',
+          amountAud: -1010,
+          requestedAud: -1200,
+          status: 'confirmed',
+        },
+      ],
+    });
+    expect(resetCostBase(p, 1000)).toBe(100);
+  });
+
   it('keeps a split up to 30 June 2027 in the units the 30 June price applies to', () => {
     const p = parcel({ units: 200, splits: [{ date: '2027-06-30', ratio: 2 }] });
     expect(unitsAtTransition(p)).toBe(200);

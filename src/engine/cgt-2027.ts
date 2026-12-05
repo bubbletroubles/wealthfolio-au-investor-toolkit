@@ -91,14 +91,20 @@ export function adjustmentsAfterTransition(parcel: Parcel): number {
 }
 
 /**
- * The cost base after the 30 June 2027 reset: the value then plus later adjustments in full.
- * A return of capital the historical cost base stopped at nil still lowers the reset cost
- * base by all of it; a reduction below nil is a gain when it happens (E4 s 104-70, E10
- * s 104-107A(3), G1 s 104-135), so the cost base stays at nil.
+ * The cost base after the 30 June 2027 reset: the value then plus later adjustments in full,
+ * in date order. A return of capital the historical cost base stopped at nil still lowers the
+ * reset cost base by all of it. A reduction below nil is a gain when it happens (E4 s 104-70,
+ * E10 s 104-107A(3), G1 s 104-135) and the cost base stays at nil, so a later increase starts
+ * from nil, as the parcels apply them.
  */
 export function resetCostBase(parcel: Parcel, transitionValue: number): number {
-  const adjustments = later(parcel).reduce((s, a) => s + (a.requestedAud ?? a.amountAud), 0);
-  return Math.max(0, transitionValue + adjustments);
+  const dated = later(parcel)
+    .map((a, i) => ({ a, i, on: a.effective ?? a.date }))
+    .sort((x, y) => (x.on < y.on ? -1 : x.on > y.on ? 1 : x.i - y.i));
+  return dated.reduce(
+    (base, { a }) => Math.max(0, base + (a.requestedAud ?? a.amountAud)),
+    transitionValue,
+  );
 }
 
 const later = (parcel: Parcel) =>
