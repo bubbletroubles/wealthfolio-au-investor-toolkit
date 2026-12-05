@@ -51,6 +51,7 @@ import { Diagnostics } from './diagnostics/DiagnosticsTab';
 import { Inbox } from './inbox/InboxTab';
 import { Income } from './income/IncomeTab';
 import { openingSets, Parcels } from './parcels/ParcelsTab';
+import { BackupReminder } from './summary/BackupReminder';
 import { Summary } from './summary/SummaryTab';
 
 export function App({ adapter }: { adapter: DataAdapter }) {
@@ -316,23 +317,10 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   data.lastBackupAt,
                   data.annotations.length > 0 || data.hasSettings,
                 ) && (
-                  <Alert>
-                    <AlertTitle>
-                      {data.lastBackupAt
-                        ? 'Time to back up your tax details'
-                        : 'Back up your tax details'}
-                    </AlertTitle>
-                    <AlertDescription>
-                      {data.lastBackupAt
-                        ? `Last exported ${data.lastBackupAt.slice(0, 10)}. `
-                        : 'You haven’t exported a backup yet. '}
-                      Wealthfolio’s own backups include them, but uninstalling the add-on deletes
-                      them.{' '}
-                      <Button variant="outline" size="sm" onClick={() => setTab('settings')}>
-                        Export in Settings
-                      </Button>
-                    </AlertDescription>
-                  </Alert>
+                  <BackupReminder
+                    lastBackupAt={data.lastBackupAt}
+                    onOpenSettings={() => setTab('settings')}
+                  />
                 )}
                 {yearResults.length === 0 ? (
                   <Empty />
