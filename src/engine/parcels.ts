@@ -750,6 +750,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       ...adjustmentDates(a.date, eventDate),
       activityId: a.id,
       amountAud: -applied,
+      ...(isZeroAmount(excess) ? {} : { requestedAud: -share }),
       status,
     });
     if (!isZeroAmount(excess)) {

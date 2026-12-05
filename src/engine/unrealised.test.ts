@@ -274,6 +274,21 @@ describe('unrealisedReport: pre-CGT parcels, bought before 20 September 1985 (s 
     expect(row.post2027Gain).toBe(100); // 200 x 8 - 100 x 15
   });
 
+  it('lowers the reset cost base by the whole of a later return of capital, though the 1980 cost stopped it at nil: cost $100, 30 June 2027 value $1,000, $200 returned, value $1,100 gives $300 (s 112-175)', () => {
+    const returned = parcelsOf([
+      buy('1980-03-01', 100, 1),
+      act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2027-09-01', amount: 200 }),
+    ]);
+    const row = unrealisedReport(
+      returned,
+      { VAS: [q('2027-06-30', 10), q('2027-10-15', 11)] },
+      '2027-10-15',
+      individual,
+    ).rows[0]!;
+    expect(row.post2027Gain).toBe(300); // 1100 - (1000 - 200)
+    expect(row.estimatedTaxableGain).toBe(300);
+  });
+
   it('adds no foreign resident note about 8 May 2012, since the gain to 30 June 2027 is disregarded anyway', () => {
     const opts = as('individual', { residency: 'foreign_resident' });
     const row = unrealisedReport(old, { VAS: [q('2026-12-01', 16)] }, '2026-12-01', opts).rows[0]!;

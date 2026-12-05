@@ -49,6 +49,21 @@ describe('when the parcel gets the discount, as the report words it', () => {
     );
   });
 
+  it('a pre-CGT parcel from 1 July 2027 with no 30 June 2027 value says it needs one, not that its gain is disregarded (s 112-175(3))', () => {
+    expect(
+      discountText(
+        unrealisedReport(
+          parcels('1980-03-01'),
+          { VAS: [{ date: '2027-08-15', close: 16, currency: 'AUD' }] },
+          '2027-08-15',
+          {
+            taxpayer: { entity: 'individual' },
+          },
+        ).rows[0]!,
+      ),
+    ).toBe('Needs the 30 June 2027 value');
+  });
+
   it('a parcel bought from 1 July 2027 keeps "July" capitalised', () => {
     expect(textFor('2027-07-10', { taxpayer: { entity: 'individual' } })).toBe(
       'None (bought from 1 July 2027)',

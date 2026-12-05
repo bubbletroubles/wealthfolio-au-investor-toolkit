@@ -367,6 +367,11 @@ export interface CostAdjustment {
   effective?: IsoDate;
   /** Positive raises the cost base (AMIT shortfall), negative lowers it (return of capital). */
   amountAud: number;
+  /**
+   * The full reduction, when the cost base stopped it at nil (amountAud is what applied).
+   * The cost base reset at 30 June 2027 takes the full amount (s 112-155(2), s 112-175(2)).
+   */
+  requestedAud?: number;
   status: Status;
 }
 

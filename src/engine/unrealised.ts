@@ -5,11 +5,11 @@
 // Treasury Laws Amendment (Tax Reform No. 1) Act 2026 (design spec, "CGT changes from
 // 1 July 2027"), except CPI indexation, which needs the ABS series the add-on doesn't read yet.
 import {
-  adjustmentsAfterTransition,
   cgtRulesFor,
   type CgtRules,
   FOREIGN_RESIDENT_DISCOUNT_END,
   isForeignResidentIndividual,
+  resetCostBase,
   splitPost2027Gain,
   unitsAtTransition,
 } from './cgt-2027';
@@ -91,7 +91,7 @@ const NOTE_NO_PRICE = (asOf: IsoDate) =>
   `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${asOf}.`;
 const NOTE_NO_TRANSITION =
   'No 30 June 2027 value, so the deemed sale (Subdiv 112-E) cannot be worked out; no discount is applied.';
-const NOTE_NO_TRANSITION_PRE_CGT =
+export const NOTE_NO_TRANSITION_PRE_CGT =
   'No 30 June 2027 value, so the reset cost base (s 112-175) cannot be worked out; the gain shown is from the purchase cost.';
 const NOTE_FOREIGN_RESIDENT =
   'Bought by 8 May 2012: a foreign resident keeps part of the discount for the gain up to then (s 115-115), which needs the 8 May 2012 value; no discount is applied here.';
@@ -209,8 +209,7 @@ function row(
       };
     }
     if (saved) status = worstStatus(status, saved.status);
-    const resetCostBase = unitsAtTransition(p) * valuePerUnit + adjustmentsAfterTransition(p);
-    const post2027Gain = marketValue - resetCostBase;
+    const post2027Gain = marketValue - resetCostBase(p, unitsAtTransition(p) * valuePerUnit);
     const twelveMonths = discountTest(POST_2027_START, asOf).eligible;
     // Individuals and trusts: no discount for an asset acquired from 1 July 2027, indexed
     // after 12 months (s 115-100 as amended, s 110-36(1A)). Super funds keep the discount

@@ -3,6 +3,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useMemo } from 'react';
 import {
   UNIT_EPSILON,
+  NOTE_NO_TRANSITION_PRE_CGT,
   RULE_TEXT,
   unrealisedCsv,
   unrealisedReport,
@@ -149,6 +150,8 @@ export function discountText(r: UnrealisedRow): string {
   if (r.rule === 'deemed_sale' && r.discountEligibleNow)
     return `${RULE_TEXT[r.rule]}: gain to then only`;
   if (r.rule === 'pre_cgt') {
+    // From 1 July 2027 with no 30 June 2027 value, the post-2027 gain isn't known yet.
+    if (r.notes.includes(NOTE_NO_TRANSITION_PRE_CGT)) return 'Needs the 30 June 2027 value';
     if (r.post2027Gain == null) return 'Not needed: gain disregarded';
     if (r.discountEligibleNow) return 'Now (from the 1 July 2027 reset)';
   }

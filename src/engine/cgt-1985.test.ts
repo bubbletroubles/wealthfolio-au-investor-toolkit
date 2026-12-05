@@ -3,7 +3,9 @@
 import { describe, expect, it } from 'vitest';
 import { isPreCgt } from './cgt-1985';
 import { computeTax } from './compute';
+import { parcelOutcome } from './matching';
 import { buildParcels } from './parcels';
+import { defaultSettings, setMatchingDefault } from './settings';
 import { act, buy, sell } from './test-helpers';
 
 describe('isPreCgt (s 149-10(a))', () => {
@@ -60,6 +62,45 @@ describe('a pre-CGT parcel sold before 1 July 2027 (s 104-10(5))', () => {
       assetDefaults: [],
     });
     expect(r.years.find((y) => y.fy === 2026)!.cgt.totalCurrentYearGains).toBe(0);
+  });
+});
+
+describe('choosing parcels when one is pre-CGT (s 104-10(5)(a))', () => {
+  it('Minimise CGT sells the pre-CGT parcel first, since its gain is disregarded: 1980 at $1,000 and 2020 at $9,000, one sold for $10,000', () => {
+    const r = computeTax({
+      activities: [
+        buy('1980-03-01', 1, 1000, { id: 'old' }),
+        buy('2020-03-01', 1, 9000, { id: 'recent' }),
+        sell('2026-03-01', 1, 10000),
+      ],
+      annotations: [],
+      assetDefaults: [],
+      settings: setMatchingDefault(
+        defaultSettings(['acc1']),
+        'default',
+        'minimise_cgt',
+        '2000-01-01',
+      ),
+    });
+    const d = r.years.flatMap((y) => y.disposals).find((x) => x.kind === 'sale')!;
+    expect(d.parcelId).toBe('p_old');
+    expect(d.gainOrLoss).toBe(0);
+  });
+
+  it('scores a pre-CGT parcel and its pending E10 gain as $0 before 1 July 2027 (s 104-107A(4)), and as any parcel from then (s 112-175)', () => {
+    const [p] = buildParcels({ activities: [buy('1980-03-01', 1, 1000)] }).parcels;
+    const sale = (date: string) => ({
+      date,
+      proceedsPerUnit: 10000,
+      discountRate: 0.5,
+      excess: { [p!.id]: { perUnit: 50, taxablePerUnit: 25 } },
+    });
+    expect(parcelOutcome(p!, sale('2026-03-01'))).toEqual({
+      gainPerUnit: 0,
+      discountEligible: false,
+      taxablePerUnit: 0,
+    });
+    expect(parcelOutcome(p!, sale('2027-09-01')).gainPerUnit).toBe(9050);
   });
 });
 

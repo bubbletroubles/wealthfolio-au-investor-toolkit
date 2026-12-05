@@ -87,10 +87,22 @@ export function unitsAtTransition(parcel: Parcel): number {
  * part of the cost base at 30 June 2027.
  */
 export function adjustmentsAfterTransition(parcel: Parcel): number {
-  return parcel.adjustments
-    .filter((a) => (a.effective ?? a.date) > TRANSITION_DATE)
-    .reduce((s, a) => s + a.amountAud, 0);
+  return later(parcel).reduce((s, a) => s + a.amountAud, 0);
 }
+
+/**
+ * The cost base after the 30 June 2027 reset: the value then plus later adjustments in full.
+ * A return of capital the historical cost base stopped at nil still lowers the reset cost
+ * base by all of it; a reduction below nil is a gain when it happens (E4 s 104-70, E10
+ * s 104-107A(3), G1 s 104-135), so the cost base stays at nil.
+ */
+export function resetCostBase(parcel: Parcel, transitionValue: number): number {
+  const adjustments = later(parcel).reduce((s, a) => s + (a.requestedAud ?? a.amountAud), 0);
+  return Math.max(0, transitionValue + adjustments);
+}
+
+const later = (parcel: Parcel) =>
+  parcel.adjustments.filter((a) => (a.effective ?? a.date) > TRANSITION_DATE);
 
 /**
  * Splits the gain on a parcel held at 30 June 2027 and sold (or valued) from 1 July 2027,
@@ -107,7 +119,7 @@ export function splitPost2027Gain(
   const laterAdjustments = adjustmentsAfterTransition(parcel);
   const transitionValue = unitsAtTransition(parcel) * valuePerUnit;
   const deferredGain = transitionValue - (parcel.costBase - laterAdjustments);
-  const post2027Gain = saleValue - (transitionValue + laterAdjustments);
+  const post2027Gain = saleValue - resetCostBase(parcel, transitionValue);
 
   // Losses are never indexed (s 100-40(2)); they go to deferred gains first.
   let deferredLeft = Math.max(deferredGain, 0);
