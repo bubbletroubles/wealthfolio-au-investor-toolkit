@@ -24,16 +24,16 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
   if (!year) return <Empty />;
   const report = taxableIncomeReport(year);
   // Over $1,000 of foreign tax, 20O is the amount claimed, not the tax paid (s 770-75(2)).
-  const fito = year.labels.find((l) => l.label === '20O');
+  // The year's claim item is there only while there is no current answer.
+  const unanswered = year.issues.some((i) => i.code === 'foreign_tax_over_limit');
   const fitoNote =
-    fito && report.totals.foreignTaxOffset > FITO_DE_MINIMIS_AUD
+    report.totals.foreignTaxOffset > FITO_DE_MINIMIS_AUD
       ? [
           {
             who: '20O',
-            text:
-              fito.status === 'needs_review'
-                ? 'Foreign tax paid is over $1,000: say what you claim at 20O in Needs data or on the Summary.'
-                : 'Foreign tax paid is over $1,000: 20O on the Summary is the amount you claimed, not this total.',
+            text: unanswered
+              ? 'Foreign tax paid is over $1,000: say what you claim at 20O in Needs data or on the Summary.'
+              : 'Foreign tax paid is over $1,000: 20O on the Summary is the amount you claimed, not this total, and has the status of the foreign tax behind it.',
           },
         ]
       : [];

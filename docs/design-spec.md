@@ -328,6 +328,7 @@ interface Settings {
   minTaxEstimate?: { taxpayerId: string; fy: number; taxableIncomeAud: number; incomeSupportExempt: boolean }[];
   carriedLosses: { taxpayerId: string; fy: number; amountAud: number }[];
   relatedPaymentsDeclaration?: { taxpayerId: string; fy: number; noneMade: boolean }[];  // "I made no related payments this year"
+  foreignTaxClaim?: { taxpayerId: string; fy: number; claimAud: number; taxPaidAud: number }[];  // 20O claimed over $1,000 of foreign tax, and the tax it was given for
   disclaimerAcceptedAt?: string;
 }
 ```
@@ -503,8 +504,8 @@ The franking credit is the cash franked amount grossed up by the company tax rat
     - **Franked part:** only a New Zealand franking company can attach Australian franking (s 220-25). Its dividend goes at 20E and 20M with the rest, and the credit allowed (after the 45-day and related payments rules) at 20F, not 11U (Part G).
     - **Over $1,000 of foreign tax** in the year (statements' 20O plus directly held shares), the offset is capped at a limit worked out from the whole return (s 770-75(2); Part H Step 2).
       - Until the taxpayer answers, 20O is the tax paid, Needs review, with a Needs data item (`foreign_tax_over_limit`).
-      - The answer, in Needs data or on the Summary, is "Claim $1,000" (the rest can't be claimed later) or a worked-out limit, saved per taxpayer and year in `Settings.foreignTaxClaim` with the foreign tax it was given for (`taxPaidAud`). 20O is then the answer, never more than the tax paid. It is confirmed unless the foreign tax it counts is itself Needs review, such as a non-AUD payment (see the foreign currency rule).
-      - If the year's foreign tax changes after the answer (a corrected payment or statement), the answer no longer applies: 20O goes back to Needs review and the item says the answer was for a different amount. Changes elsewhere in the return, which the add-on can't see, are the taxpayer's to recheck.
+      - The answer, in Needs data or on the Summary, is "Claim $1,000" (the rest can't be claimed later) or a worked-out limit, saved per taxpayer and year in `Settings.foreignTaxClaim` with the foreign tax it was given for (`taxPaidAud`). 20O is then the answer, never more than the tax paid. It takes the status of the foreign tax it counts: Estimated if that is (a franking default, say), Needs review if that is (a non-AUD payment; see the foreign currency rule), otherwise confirmed.
+      - If the year's foreign tax changes after the answer (a corrected payment or statement), the answer no longer applies. While the year is still over $1,000, 20O goes back to Needs review and the item says the answer was for a different amount. Once it is $1,000 or less, no limit applies (s 770-75(2)(a)), so 20O is the tax paid and the old answer is ignored. Changes elsewhere in the return, which the add-on can't see, are the taxpayer's to recheck.
       - Restore rejects a claim or tax paid below 0.
       - Only foreign tax the add-on knows of counts towards the $1,000; the item says foreign tax on other income in the return counts too. Non-AUD tax is used as entered (no conversion yet), and the item says so.
     - The label summary, the taxable income report and the income schedule (kind "Foreign dividend") agree. The report's column is "Foreign tax paid" per holding (CSV `foreign_tax_paid`); only 20O takes the claim, and over $1,000 the report has a note saying so. Its franking credits include a statement's 20F, which 20E leaves out.
@@ -911,8 +912,8 @@ The summary shows one column per holding plus a total. ETF distributions are ent
   - Total return = capital gain + dividends + franking credits + foreign tax credits: every tax credit paid for the investor counts, as each comes back as a tax offset. Each is also shown as a percentage of start value plus purchases; annualised returns are Phase 3.
 - **Taxable income report** (`taxableIncomeReport`): one financial year per holding.
   - Companies: cash, franked, unfranked, the credit allowed after the 45-day rule, TFN withheld, foreign tax.
-  - A company dividend with foreign tax taken out (a directly held foreign share) is foreign income at 20E, not an unfranked amount. Foreign tax is shown as tax paid: over $1,000 for the year, 20O is the amount claimed and a note says so.
-  - Trusts and ETFs: cash plus the statement's 13U, 13C, 13Q, 13R, 18H, 20E (without a NZ franking credit it included), 20O and the AMIT excess and shortfall. 20F is added to the franking credits.
+  - A company dividend with foreign tax taken out (a directly held foreign share) is foreign income at 20E, not an unfranked amount. Foreign tax is shown as tax paid. Over $1,000 for the year, a note says either to answer the claim question or, once answered, that 20O is the amount claimed.
+  - Trusts and ETFs: cash plus the statement's 13U, 13C, 13Q, 13R, 18H, 20E (without a NZ franking credit it included), 20O and the AMIT excess and shortfall. 20F is added to the franking credits, and like 13Q makes the row no more certain than the trust credit status.
   - Statements are checked per account and holding: a trust paid in the year in an account with no statement for it is Needs review, and the tax taken from those payments is shown as TFN withheld (with a note) until the statement gives 13R.
 - **Sold securities report** (`soldSecuritiesReport`): one row per CGT event (a sale, or an E10 line made at a sale, kept apart per sale and date) (the CGT schedule has one per parcel): date, holding, account, units, parcels, proceeds, cost base, gain that gets the discount, gain that doesn't, loss, matching method.
   - The columns follow the discount, not the holding period: from 1 July 2027 a parcel held 12 months gets none on the sale line (the deemed sale decides it).

@@ -141,9 +141,10 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
     r.amitExcess += s.amit.excess ?? 0;
     r.amitShortfall += s.amit.shortfall ?? 0;
     r.status = worstStatus(r.status, st.status);
-    // 13Q is allowed only to a qualified person (s 207-145(1)(a)), so the row is no more
-    // certain than label 13Q.
-    if ((s.labels['13Q'] ?? 0) !== 0) r.status = worstStatus(r.status, year.trustCreditStatus);
+    // 13Q and 20F are allowed only to a qualified person (s 207-145(1)(a)), so the row is no
+    // more certain than labels 13Q and 20F.
+    if ((s.labels['13Q'] ?? 0) !== 0 || (s.labels['20F'] ?? 0) !== 0)
+      r.status = worstStatus(r.status, year.trustCreditStatus);
   }
   for (const r of rows.values())
     if (r.kind === 'trust' && missing.has(r.assetId)) {

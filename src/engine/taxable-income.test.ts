@@ -203,6 +203,30 @@ describe('taxableIncomeReport: per account, foreign dividends and withholding', 
     expect(taxableIncomeReport(declared).rows[0]!.status).toBe(label13Q(declared));
   });
 
+  it('makes a trust row with 20F and no 13Q no more certain than the trust credit status (s 207-145(1)(a))', () => {
+    const st = ammaStatement({
+      labels: { ...ammaStatement().labels, '13Q': 0, '20F': 5 },
+      attributionTotal: 240,
+      // 235 attributed - 20O 4 - gross cash 200: the AMIT balance confirms 20F is separate.
+      amit: { excess: 0, shortfall: 31 },
+    });
+    const run = (extra: Parameters<typeof settings>[0]) =>
+      computeTax({
+        activities: [buy('2025-01-01', 100, 10), statementPaymentA, statementPaymentB],
+        annotations: [st],
+        assetDefaults: [etf],
+        settings: settings(extra),
+      }).years.find((y) => y.fy === 2026)!;
+    const label20F = (y: ReturnType<typeof run>) => y.labels.find((l) => l.label === '20F')!.status;
+    const undeclared = run({});
+    expect(label20F(undeclared)).toBe('needs_review');
+    expect(taxableIncomeReport(undeclared).rows[0]!.status).toBe('needs_review');
+    const declared = run({
+      relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }],
+    });
+    expect(taxableIncomeReport(declared).rows[0]!.status).not.toBe('needs_review');
+  });
+
   it('shows the TFN withheld from trust payments when no statement is entered (TAA 1953 Sch 1 s 12-140)', () => {
     const div = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 53, tax: 47, ...ioz });
     const r = year([buy('2025-01-01', 10, 10, ioz), div]);
