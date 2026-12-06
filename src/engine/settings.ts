@@ -263,16 +263,29 @@ export function setForeignTaxClaim(
   };
 }
 
-/** A saved foreign tax claim as restore accepts it: amounts never negative. */
-export function isForeignTaxClaim(c: Record<string, unknown>): boolean {
-  const amount = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
-  return (
-    typeof c.taxpayerId === 'string' &&
-    c.taxpayerId !== '' &&
-    typeof c.fy === 'number' &&
-    amount(c.claimAud) &&
-    amount(c.taxPaidAud)
-  );
+/**
+ * Saved foreign tax claims as restore accepts them: amounts never negative, and at most one
+ * per taxpayer and year, as saving keeps them (setForeignTaxClaim).
+ */
+export function validForeignTaxClaims(x: unknown): boolean {
+  if (x === undefined) return true;
+  if (!Array.isArray(x)) return false;
+  const amount = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  const seen = new Set<string>();
+  return x.every((c) => {
+    if (typeof c !== 'object' || c === null) return false;
+    const { taxpayerId, fy, claimAud, taxPaidAud } = c as Record<string, unknown>;
+    const key = `${String(taxpayerId)}|${String(fy)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return (
+      typeof taxpayerId === 'string' &&
+      taxpayerId !== '' &&
+      typeof fy === 'number' &&
+      amount(claimAud) &&
+      amount(taxPaidAud)
+    );
+  });
 }
 
 /**

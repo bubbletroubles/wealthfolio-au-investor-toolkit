@@ -1,7 +1,7 @@
 // Annotation persistence (design spec, "Storage keys"). Works against a minimal
 // key-value interface, so it has no SDK import: src/sdk passes ctx.api.storage in.
 import { MATCHING_METHODS } from '../engine/matching';
-import { isForeignTaxClaim } from '../engine/settings';
+import { validForeignTaxClaims } from '../engine/settings';
 import type { Annotation, AssetDefaults, Settings } from '../engine/types';
 
 export interface KeyValueStore {
@@ -127,7 +127,7 @@ function validSettings(v: Record<string, unknown>): boolean {
       (d) => isStr(d.taxpayerId) && isNum(d.fy) && typeof d.noneMade === 'boolean',
       true,
     ) &&
-    list(v.foreignTaxClaim, isForeignTaxClaim, true) &&
+    validForeignTaxClaims(v.foreignTaxClaim) &&
     list(
       v.matchingDefaults,
       (m) => isStr(m.taxpayerId) && MATCHING_METHODS.includes(m.method as never) && isDate(m.from),

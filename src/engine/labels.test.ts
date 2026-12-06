@@ -171,6 +171,41 @@ describe('a directly held foreign share (ITAA 1936 s 44(1)(a)(i); ITAA 1997 s 6-
     expect(issue.message).toMatch(/was for \$1,200\.00 of foreign tax, which has changed/);
   });
 
+  it('ignores an old answer once the foreign tax it knows of is $1,000 or less, taking no limit to apply (s 770-75(2)(a))', () => {
+    // The answer was a $500 limit for $1,500 of tax; a correction leaves $900.
+    const div = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 9100, tax: 900, ...fph });
+    const r = computeTax({
+      activities: [buy('2025-01-01', 10, 10, fph), div],
+      annotations: [
+        divAnn(div.id, { taxFieldMeans: 'foreign', frankedAud: 0, unfrankedAud: 10000 }),
+      ],
+      assetDefaults: defaults,
+      settings: settings({
+        foreignTaxClaim: [{ taxpayerId: 'me', fy: 2026, claimAud: 500, taxPaidAud: 1500 }],
+      }),
+    });
+    expect(label(r, 2026, '20O').amountAud).toBe(900);
+    expect(label(r, 2026, '20O').status).toBe('confirmed');
+    expect(r.issues.some((i) => i.code === 'foreign_tax_over_limit')).toBe(false);
+  });
+
+  it('applies an answer again when the foreign tax returns to the amount it was given for', () => {
+    // The same as the answer above, with the tax back at $1,500.
+    const div = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 8500, tax: 1500, ...fph });
+    const r = computeTax({
+      activities: [buy('2025-01-01', 10, 10, fph), div],
+      annotations: [
+        divAnn(div.id, { taxFieldMeans: 'foreign', frankedAud: 0, unfrankedAud: 10000 }),
+      ],
+      assetDefaults: defaults,
+      settings: settings({
+        foreignTaxClaim: [{ taxpayerId: 'me', fy: 2026, claimAud: 500, taxPaidAud: 1500 }],
+      }),
+    });
+    expect(label(r, 2026, '20O').amountAud).toBe(500);
+    expect(label(r, 2026, '20O').status).toBe('confirmed');
+  });
+
   it('counts TFN withheld recorded on a foreign dividend at 11V, as the taxable income report does', () => {
     const div = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 85, tax: 15, ...fph });
     const r = computeTax({
