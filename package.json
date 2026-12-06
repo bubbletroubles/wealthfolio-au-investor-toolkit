@@ -1,6 +1,6 @@
 {
   "name": "au-investor-toolkit-wealthfolio",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A toolkit for Australian investors, built on Wealthfolio transactions: CGT parcels and cost bases, capital gains, franking credits, ETF annual tax statements and tax return figures",
   "type": "module",
   "private": true,
