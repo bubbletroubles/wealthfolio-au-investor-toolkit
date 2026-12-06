@@ -123,7 +123,7 @@ describe('a directly held foreign share (ITAA 1936 s 44(1)(a)(i); ITAA 1997 s 6-
   });
 
   it('puts the answer at 20O over $1,000, $1,000 or a worked-out limit, never more than the tax paid, and confirms it (s 770-75(2); question 20 Part H Step 2)', () => {
-    const run = (claimAud: number) => {
+    const run = (claimAud: number, taxPaidAud = 1500) => {
       const div = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 8500, tax: 1500, ...fph });
       return computeTax({
         activities: [buy('2025-01-01', 10, 10, fph), div],
@@ -131,7 +131,9 @@ describe('a directly held foreign share (ITAA 1936 s 44(1)(a)(i); ITAA 1997 s 6-
           divAnn(div.id, { taxFieldMeans: 'foreign', frankedAud: 0, unfrankedAud: 10000 }),
         ],
         assetDefaults: defaults,
-        settings: settings({ foreignTaxClaim: [{ taxpayerId: 'me', fy: 2026, claimAud }] }),
+        settings: settings({
+          foreignTaxClaim: [{ taxpayerId: 'me', fy: 2026, claimAud, taxPaidAud }],
+        }),
       });
     };
     for (const [claim, at20O] of [
@@ -144,6 +146,29 @@ describe('a directly held foreign share (ITAA 1936 s 44(1)(a)(i); ITAA 1997 s 6-
       expect(label(r, 2026, '20O').status).toBe('confirmed');
       expect(r.issues.some((i) => i.code === 'foreign_tax_over_limit')).toBe(false);
     }
+  });
+
+  it('asks again when the foreign tax changes after the answer, since the limit depends on it (s 770-75(2))', () => {
+    const run = (claimAud: number, taxPaidAud: number) => {
+      const div = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 8500, tax: 1500, ...fph });
+      return computeTax({
+        activities: [buy('2025-01-01', 10, 10, fph), div],
+        annotations: [
+          divAnn(div.id, { taxFieldMeans: 'foreign', frankedAud: 0, unfrankedAud: 10000 }),
+        ],
+        assetDefaults: defaults,
+        settings: settings({
+          foreignTaxClaim: [{ taxpayerId: 'me', fy: 2026, claimAud, taxPaidAud }],
+        }),
+      });
+    };
+    // The answer was given when the year had $1,200 of foreign tax; it now has $1,500.
+    const r = run(1000, 1200);
+    expect(label(r, 2026, '20O').amountAud).toBe(1500);
+    expect(label(r, 2026, '20O').status).toBe('needs_review');
+    const issue = r.issues.find((i) => i.code === 'foreign_tax_over_limit')!;
+    expect(issue.amountAud).toBe(1500);
+    expect(issue.message).toMatch(/was for \$1,200\.00 of foreign tax, which has changed/);
   });
 
   it('counts TFN withheld recorded on a foreign dividend at 11V, as the taxable income report does', () => {

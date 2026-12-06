@@ -1,7 +1,7 @@
 // Default settings and small helpers for editing them (design spec, "Types").
 import { discountPercentage } from './cgt';
 import { defaultMethodFor, keptDiscountRate } from './matching';
-import type { IsoDate, MatchingMethod, Settings, Taxpayer } from './types';
+import type { ForeignTaxClaim, IsoDate, MatchingMethod, Settings, Taxpayer } from './types';
 
 export const DEFAULT_TAXPAYER_ID = 'default';
 
@@ -252,15 +252,42 @@ export function setForeignTaxClaim(
   settings: Settings,
   taxpayerId: string,
   fy: number,
-  claimAud: number | null,
+  claim: { claimAud: number; taxPaidAud: number } | null,
 ): Settings {
   const rest = (settings.foreignTaxClaim ?? []).filter(
     (c) => !(c.taxpayerId === taxpayerId && c.fy === fy),
   );
   return {
     ...settings,
-    foreignTaxClaim: claimAud == null ? rest : [...rest, { taxpayerId, fy, claimAud }],
+    foreignTaxClaim: claim == null ? rest : [...rest, { taxpayerId, fy, ...claim }],
   };
+}
+
+/** A saved foreign tax claim as restore accepts it: amounts never negative. */
+export function isForeignTaxClaim(c: Record<string, unknown>): boolean {
+  const amount = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+  return (
+    typeof c.taxpayerId === 'string' &&
+    c.taxpayerId !== '' &&
+    typeof c.fy === 'number' &&
+    amount(c.claimAud) &&
+    amount(c.taxPaidAud)
+  );
+}
+
+/**
+ * The saved claim for a year's foreign tax, if it was given for the tax paid now: a change in
+ * the foreign tax (a corrected payment or statement) asks again (s 770-75(2)).
+ */
+export function claimForForeignTax(
+  settings: Settings | undefined,
+  taxpayerId: string,
+  fy: number,
+  taxPaidAud: number,
+): { current?: ForeignTaxClaim; changed?: ForeignTaxClaim } {
+  const saved = settings?.foreignTaxClaim?.find((c) => c.taxpayerId === taxpayerId && c.fy === fy);
+  if (!saved) return {};
+  return Math.abs(saved.taxPaidAud - taxPaidAud) < 0.005 ? { current: saved } : { changed: saved };
 }
 
 /** Record "I made no related payments this year" (ITAA 1997 s 207-145), or clear it. */

@@ -15,7 +15,7 @@ export interface TaxableIncomeFigures {
   cash: number;
   franked: number;
   unfranked: number;
-  /** Company franking credits allowed (11U) plus trust franking credits (13Q). */
+  /** Franking credits allowed: company (11U, or 20F for a NZ franking company) and trust (13Q, 20F). */
   frankingCredits: number;
   tfnWithheld: number;
   /** Trusts: 13U, non-primary production income excluding capital gains. */
@@ -26,7 +26,7 @@ export interface TaxableIncomeFigures {
   capitalGains: number;
   /** 20E: foreign source income. */
   foreignIncome: number;
-  /** 20O: foreign income tax offset. */
+  /** Foreign tax paid, towards 20O. Over $1,000 for the year, 20O is the amount claimed instead. */
   foreignTaxOffset: number;
   amitExcess: number;
   amitShortfall: number;
@@ -131,7 +131,8 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
     const r = row(s.assetId, st.payments[0]?.symbol ?? null, 'trust');
     r.trustIncome += s.labels['13U'] ?? 0;
     r.trustFranked += s.labels['13C'] ?? 0;
-    r.frankingCredits += s.labels['13Q'] ?? 0;
+    // 20F, the NZ franking credit, is left out of 20E above but is still a credit.
+    r.frankingCredits += (s.labels['13Q'] ?? 0) + (s.labels['20F'] ?? 0);
     r.tfnWithheld += s.labels['13R'] ?? 0;
     r.capitalGains += s.labels['18H'] ?? 0;
     // Without the NZ franking credit, as at label 20E (ATO question 20 Part E).

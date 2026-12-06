@@ -15,8 +15,8 @@ export function buildLabels(
   interest: { amountAud: number; tfnWithheldAud: number; status: Status }[],
   statements: StatementResult[],
   trustCreditStatus: Status | undefined,
-  /** The offset claimed for a year over $1,000 of foreign tax (Settings.foreignTaxClaim). */
-  foreignTaxClaimAud?: number,
+  /** The offset claimed for a year over $1,000 of foreign tax, given for the tax paid now. */
+  foreignTaxClaimAud: (taxPaidAud: number) => number | undefined = () => undefined,
 ): LabelLine[] {
   const company = income.filter((i) => !isTrustStructure(i.structure));
   // A directly held foreign share's dividend is assessable (ITAA 1936 s 44(1)(a)(i)), counted
@@ -35,8 +35,8 @@ export function buildLabels(
   const foreignTax = foreignTaxPaid(income, statements);
   const overLimit = foreignTax > FITO_DE_MINIMIS_AUD;
   // Over $1,000 the claim is the taxpayer's answer, never more than the tax paid.
-  const fito =
-    overLimit && foreignTaxClaimAud != null ? Math.min(foreignTax, foreignTaxClaimAud) : foreignTax;
+  const claim = overLimit ? foreignTaxClaimAud(foreignTax) : undefined;
+  const fito = claim != null ? Math.min(foreignTax, claim) : foreignTax;
   const trustItems = income.filter((i) => isTrustStructure(i.structure));
   const linked = new Set(
     statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)),
@@ -202,7 +202,7 @@ export function buildLabels(
               // Over $1,000 the offset is capped at a limit worked out from the whole return
               // (s 770-75(2); question 20 Part H Step 2): until the taxpayer says what they
               // claim, the year has an item asking.
-              overLimit && foreignTaxClaimAud == null ? 'needs_review' : undefined,
+              overLimit && claim == null ? 'needs_review' : undefined,
             ),
           ),
         ]

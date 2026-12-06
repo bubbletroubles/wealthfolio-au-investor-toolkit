@@ -40,7 +40,8 @@ export function Summary({
     year.labels.some((l) => ['11U', '13Q', '20F'].includes(l.label) && l.amountAud !== 0) ||
     year.income.some((i) => i.frankingCreditAud > 0);
   // Over $1,000 of foreign tax, what is claimed at 20O is the taxpayer's answer (s 770-75(2)).
-  const overFitoLimit = foreignTaxPaid(year.income, year.statements) > FITO_DE_MINIMIS_AUD;
+  const foreignTax = foreignTaxPaid(year.income, year.statements);
+  const overFitoLimit = foreignTax > FITO_DE_MINIMIS_AUD;
   return (
     <Card>
       <CardHeader>
@@ -90,10 +91,13 @@ export function Summary({
         {overFitoLimit && (
           <div className="mt-4 rounded-md border p-3">
             <ForeignTaxClaimQuestion
+              // A limit typed for one year never carries into another.
+              key={`${year.taxpayer.id}-${year.fy}`}
               adapter={adapter}
               settings={settings}
               taxpayerId={year.taxpayer.id}
               fy={year.fy}
+              taxPaidAud={foreignTax}
               onSaved={onSaved}
             />
           </div>

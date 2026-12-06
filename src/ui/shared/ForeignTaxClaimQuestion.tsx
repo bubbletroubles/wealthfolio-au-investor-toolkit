@@ -1,6 +1,6 @@
 import { Button, Input, Label } from '@wealthfolio/ui';
 import { useState } from 'react';
-import { fyLabel, setForeignTaxClaim, type Settings } from '../../engine';
+import { claimForForeignTax, fyLabel, setForeignTaxClaim, type Settings } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { Money } from './bits';
 import { amountOk, parseAmount } from './forms';
@@ -11,6 +11,8 @@ interface Props {
   settings: Settings;
   taxpayerId: string;
   fy: number;
+  /** The year's foreign tax paid: the answer is saved for it, and asked again if it changes. */
+  taxPaidAud: number;
   onSaved: () => void;
 }
 
@@ -19,21 +21,37 @@ interface Props {
  * s 770-75(2); ATO question 20 Part H Step 2): $1,000, or the offset limit they worked out.
  * Asked in Needs data and on the Summary.
  */
-export function ForeignTaxClaimQuestion({ adapter, settings, taxpayerId, fy, onSaved }: Props) {
+export function ForeignTaxClaimQuestion({
+  adapter,
+  settings,
+  taxpayerId,
+  fy,
+  taxPaidAud,
+  onSaved,
+}: Props) {
   const { save, error } = useSaveSettings(adapter, settings, onSaved);
-  const claim = settings.foreignTaxClaim?.find(
-    (c) => c.taxpayerId === taxpayerId && c.fy === fy,
-  )?.claimAud;
+  const saved = claimForForeignTax(settings, taxpayerId, fy, taxPaidAud);
+  const claim = saved.current?.claimAud;
   const [limit, setLimit] = useState('');
   const id = `au-fito-${taxpayerId}-${fy}`;
-  const set = (v: number | null) => save((s) => setForeignTaxClaim(s, taxpayerId, fy, v));
+  const set = (v: number | null) =>
+    save((s) =>
+      setForeignTaxClaim(s, taxpayerId, fy, v == null ? null : { claimAud: v, taxPaidAud }),
+    );
   const typed = parseAmount(limit);
   return (
     <div className="space-y-2">
       <p className="text-sm">
-        Foreign income tax offset claimed for {fyLabel(fy)}:{' '}
+        Foreign tax paid in {fyLabel(fy)}: <Money value={taxPaidAud} />. Offset claimed:{' '}
         {claim == null ? 'not answered' : <Money value={claim} />}
       </p>
+      {saved.changed && (
+        <p className="text-sm">
+          Your answer (<Money value={saved.changed.claimAud} />) was for{' '}
+          <Money value={saved.changed.taxPaidAud} /> of foreign tax, which has changed: answer
+          again.
+        </p>
+      )}
       <div className="flex flex-wrap items-end gap-2">
         <Button variant="outline" size="sm" onClick={() => set(1000)}>
           Claim $1,000
@@ -55,7 +73,7 @@ export function ForeignTaxClaimQuestion({ adapter, settings, taxpayerId, fy, onS
         >
           Use this limit
         </Button>
-        {claim != null && (
+        {(claim != null || saved.changed) && (
           <Button variant="ghost" size="sm" onClick={() => set(null)}>
             Clear
           </Button>

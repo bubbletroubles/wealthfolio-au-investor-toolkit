@@ -5,6 +5,7 @@ import type { StatementResult } from './statements';
 import { fyLabel } from './dates';
 import { isTrustStructure, SMALL_SHAREHOLDER_THRESHOLD_AUD } from './franking';
 import { FITO_DE_MINIMIS_AUD, foreignTaxPaid } from './labels';
+import { claimForForeignTax } from './settings';
 import type { DividendAnnotation, EntityType, Issue, Settings } from './types';
 
 /** Year issues computed per taxpayer and year, collected into the overall list too. */
@@ -88,10 +89,9 @@ export function yearLevelIssues(
   // return (ITAA 1997 s 770-75(2)); ATO question 20 Part H Step 2 offers $1,000 instead.
   // The answer clears it (Settings.foreignTaxClaim).
   const foreignTax = foreignTaxPaid(income, statements);
-  const claimed = settings?.foreignTaxClaim?.some(
-    (c) => c.taxpayerId === taxpayerId && c.fy === fy,
-  );
-  if (foreignTax > FITO_DE_MINIMIS_AUD && !claimed) {
+  // An answer given for a different amount of foreign tax no longer applies.
+  const claim = claimForForeignTax(settings, taxpayerId, fy, foreignTax);
+  if (foreignTax > FITO_DE_MINIMIS_AUD && !claim.current) {
     // Non-AUD payments are used as entered (no currency conversion yet), so say so.
     const unconverted = income.some(
       (i) => i.foreignTaxAud > 0 && i.issues.some((x) => x.code === 'non_aud_currency'),
@@ -100,7 +100,8 @@ export function yearLevelIssues(
       code: 'foreign_tax_over_limit',
       taxpayerId,
       fy,
-      message: `Foreign tax paid in ${fyLabel(fy)} is ${AUD.format(foreignTax)}${unconverted ? ' (some of it in a foreign currency, not converted)' : ''}, over $1,000, so 20O may be more than you can claim. Claim $1,000 (the rest can't be claimed later), or work out your offset limit with the ATO's Guide to foreign income tax offset rules and enter it. Foreign tax on other income in your return, such as foreign employment, counts towards the $1,000 too.`,
+      amountAud: foreignTax,
+      message: `${claim.changed ? `Your answer was for ${AUD.format(claim.changed.taxPaidAud)} of foreign tax, which has changed: answer again. ` : ''}Foreign tax paid in ${fyLabel(fy)} is ${AUD.format(foreignTax)}${unconverted ? ' (some of it in a foreign currency, not converted)' : ''}, over $1,000, so 20O may be more than you can claim. Claim $1,000 (the rest can't be claimed later), or work out your offset limit with the ATO's Guide to foreign income tax offset rules and enter it. Foreign tax on other income in your return, such as foreign employment, counts towards the $1,000 too.`,
     });
   }
   return issues;

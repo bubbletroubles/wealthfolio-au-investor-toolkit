@@ -213,7 +213,7 @@ describe('taxableIncomeReport: per account, foreign dividends and withholding', 
 });
 
 describe('foreign income from a statement (ATO question 20 Part E)', () => {
-  it('reports 20E without the NZ franking credit the statement included in it, as label 20E does', () => {
+  it('reports 20E without the NZ franking credit the statement included in it, as label 20E does, and counts the credit with the franking credits', () => {
     // 13U 50 + 13C 70 + 18H 70 + 20E 40 + NANE 5 = 235 attributed: 20E carries the $10 credit.
     const st = ammaStatement({
       labels: { ...ammaStatement().labels, '20F': 10 },
@@ -227,5 +227,7 @@ describe('foreign income from a statement (ATO question 20 Part E)', () => {
     const report = taxableIncomeReport(r.years.find((y) => y.fy === 2026)!);
     expect(label(r, 2026, '20E').amountAud).toBe(30);
     expect(report.rows.find((x) => x.kind === 'trust')!.foreignIncome).toBe(30);
+    // The credit taken out of 20E is still counted, with 13Q's $21, as a franking credit.
+    expect(report.rows.find((x) => x.kind === 'trust')!.frankingCredits).toBe(31);
   });
 });

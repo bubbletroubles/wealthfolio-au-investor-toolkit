@@ -186,17 +186,21 @@ export function Inbox({
                             />
                           </div>
                         )}
-                        {code === 'foreign_tax_over_limit' && i.taxpayerId && i.fy != null && (
-                          <div className="pt-2">
-                            <ForeignTaxClaimQuestion
-                              adapter={adapter}
-                              settings={settings}
-                              taxpayerId={i.taxpayerId}
-                              fy={i.fy}
-                              onSaved={onRefresh}
-                            />
-                          </div>
-                        )}
+                        {code === 'foreign_tax_over_limit' &&
+                          i.taxpayerId &&
+                          i.fy != null &&
+                          i.amountAud != null && (
+                            <div className="pt-2">
+                              <ForeignTaxClaimQuestion
+                                adapter={adapter}
+                                settings={settings}
+                                taxpayerId={i.taxpayerId}
+                                fy={i.fy}
+                                taxPaidAud={i.amountAud}
+                                onSaved={onRefresh}
+                              />
+                            </div>
+                          )}
                       </TableCell>
                       <TableCell className="w-28 text-right">
                         {code === 'amit_adjustment_not_posted' &&
