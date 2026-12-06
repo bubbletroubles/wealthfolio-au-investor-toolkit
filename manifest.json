@@ -1,7 +1,7 @@
 {
   "id": "au-investor-toolkit",
   "name": "Australian Investor Toolkit",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A toolkit for Australian investors, built on your Wealthfolio transactions: CGT parcels and cost bases, capital gains, dividends and franking credits, ETF annual tax statements, and tax return figures for each financial year. A calculation aid, not tax or financial advice. Check every figure before you lodge.",
   "author": "bubbletroubles",
   "main": "dist/addon.js",
