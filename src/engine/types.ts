@@ -286,6 +286,13 @@ export interface Settings {
   }[];
   carriedLosses: { taxpayerId: string; fy: number; amountAud: number }[];
   relatedPaymentsDeclaration?: { taxpayerId: string; fy: number; noneMade: boolean }[];
+  /**
+   * The foreign income tax offset claimed for a year with over $1,000 of foreign tax: $1,000,
+   * or the limit the taxpayer worked out (ITAA 1997 s 770-75(2); ATO question 20 Part H).
+   * `taxPaidAud` is the foreign tax the answer was given for: if it changes, the answer no
+   * longer applies and the year asks again.
+   */
+  foreignTaxClaim?: ForeignTaxClaim[];
   disclaimerAcceptedAt?: string;
   /**
    * How activities the add-on adds to Wealthfolio are saved: 'draft' (default)
@@ -334,12 +341,20 @@ export type IssueCode =
   | 'related_payments_undeclared'
   | 'related_payment_unsure'
   | 'trust_credits_over_threshold'
+  | 'foreign_tax_over_limit'
   | 'statement_20f_unconfirmed'
   | 'holding_period_no_units'
   | 'dividend_without_holding'
   | 'amit_record_dates_missing'
   | 'record_date_missing'
   | 'transition_value_missing';
+
+export interface ForeignTaxClaim {
+  taxpayerId: string;
+  fy: number;
+  claimAud: number;
+  taxPaidAud: number;
+}
 
 export interface Issue {
   code: IssueCode;
@@ -352,6 +367,8 @@ export interface Issue {
   /** For issues about one taxpayer's year as a whole (not tied to an account). */
   taxpayerId?: string;
   fy?: number;
+  /** For foreign_tax_over_limit: the year's foreign tax paid. */
+  amountAud?: number;
   message: string;
 }
 

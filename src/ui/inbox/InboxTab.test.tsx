@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Synthetic fixtures only (CLAUDE.md, "Data privacy").
-// Needs data: input checks, opening parcels and the related payments question.
+// Needs data: input checks, opening parcels, and the related payments and foreign tax questions.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -215,5 +215,37 @@ describe('the related payments question is asked where the franking credits are 
     await openView('Settings');
     await screen.findByText('Taxpayers');
     expect(screen.queryByText('Related payments')).toBeNull();
+  });
+});
+
+describe('the foreign tax claim over $1,000 is asked in Needs data and on the Summary (ITAA 1997 s 770-75(2); ATO question 20 Part H)', () => {
+  const setup = async (store: AnnotationStore) => {
+    await store.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' });
+    await store.save(
+      divAnn('d1', { taxFieldMeans: 'foreign', frankedAud: 0, unfrankedAud: 10000 }),
+      2026,
+    );
+  };
+  const div = () =>
+    activity({ type: 'DIVIDEND', date: '2026-03-01', amount: 8500, tax: 1500, id: 'd1' });
+
+  it('claiming $1,000 in Needs data clears the item', async () => {
+    await renderWith([div()], setup);
+    await openView('Needs data');
+    const title = 'Years with over $1,000 of foreign tax (offset limit to work out)';
+    expect(await screen.findByText(title)).toBeTruthy();
+    expect(screen.getByText(/is \$1,500\.00, over \$1,000/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Claim $1,000' }));
+    await waitFor(() => expect(screen.queryByText(title)).toBeNull());
+  });
+
+  it('the Summary takes a worked-out limit and shows it as the claim', async () => {
+    await renderWith([div()], setup);
+    fireEvent.change(await screen.findByLabelText('Or my worked-out limit'), {
+      target: { value: '1,234.50' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Use this limit' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Clear' })).toBeTruthy());
+    expect(screen.getAllByText('$1,234.50').length).toBeGreaterThan(0);
   });
 });

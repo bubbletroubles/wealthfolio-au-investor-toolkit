@@ -1,7 +1,7 @@
 // Default settings and small helpers for editing them (design spec, "Types").
 import { discountPercentage } from './cgt';
 import { defaultMethodFor, keptDiscountRate } from './matching';
-import type { IsoDate, MatchingMethod, Settings, Taxpayer } from './types';
+import type { ForeignTaxClaim, IsoDate, MatchingMethod, Settings, Taxpayer } from './types';
 
 export const DEFAULT_TAXPAYER_ID = 'default';
 
@@ -129,6 +129,9 @@ export function removeTaxpayer(settings: Settings, id: string, today: IsoDate): 
     ...(settings.minTaxEstimate && {
       minTaxEstimate: settings.minTaxEstimate.filter((m) => m.taxpayerId !== id),
     }),
+    ...(settings.foreignTaxClaim && {
+      foreignTaxClaim: settings.foreignTaxClaim.filter((c) => c.taxpayerId !== id),
+    }),
     ...(settings.matchingDefaults && {
       matchingDefaults: settings.matchingDefaults.filter((m) => m.taxpayerId !== id),
     }),
@@ -239,6 +242,65 @@ export function setCarriedLoss(
         ? rest
         : [...rest, { taxpayerId, fy, amountAud }].sort((a, b) => a.fy - b.fy),
   };
+}
+
+/**
+ * Record the foreign income tax offset claimed for a year over $1,000 of foreign tax ($1,000,
+ * or a worked-out limit; ITAA 1997 s 770-75(2)), or clear it.
+ */
+export function setForeignTaxClaim(
+  settings: Settings,
+  taxpayerId: string,
+  fy: number,
+  claim: { claimAud: number; taxPaidAud: number } | null,
+): Settings {
+  const rest = (settings.foreignTaxClaim ?? []).filter(
+    (c) => !(c.taxpayerId === taxpayerId && c.fy === fy),
+  );
+  return {
+    ...settings,
+    foreignTaxClaim: claim == null ? rest : [...rest, { taxpayerId, fy, ...claim }],
+  };
+}
+
+/**
+ * Saved foreign tax claims as restore accepts them: amounts never negative, and at most one
+ * per taxpayer and year, as saving keeps them (setForeignTaxClaim).
+ */
+export function validForeignTaxClaims(x: unknown): boolean {
+  if (x === undefined) return true;
+  if (!Array.isArray(x)) return false;
+  const amount = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  const seen = new Set<string>();
+  return x.every((c) => {
+    if (typeof c !== 'object' || c === null) return false;
+    const { taxpayerId, fy, claimAud, taxPaidAud } = c as Record<string, unknown>;
+    const key = `${String(taxpayerId)}|${String(fy)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return (
+      typeof taxpayerId === 'string' &&
+      taxpayerId !== '' &&
+      typeof fy === 'number' &&
+      amount(claimAud) &&
+      amount(taxPaidAud)
+    );
+  });
+}
+
+/**
+ * The saved claim for a year's foreign tax, if it was given for the tax paid now: a change in
+ * the foreign tax (a corrected payment or statement) asks again (s 770-75(2)).
+ */
+export function claimForForeignTax(
+  settings: Settings | undefined,
+  taxpayerId: string,
+  fy: number,
+  taxPaidAud: number,
+): { current?: ForeignTaxClaim; changed?: ForeignTaxClaim } {
+  const saved = settings?.foreignTaxClaim?.find((c) => c.taxpayerId === taxpayerId && c.fy === fy);
+  if (!saved) return {};
+  return Math.abs(saved.taxPaidAud - taxPaidAud) < 0.005 ? { current: saved } : { changed: saved };
 }
 
 /** Record "I made no related payments this year" (ITAA 1997 s 207-145), or clear it. */

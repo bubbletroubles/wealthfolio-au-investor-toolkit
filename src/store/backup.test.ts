@@ -132,6 +132,32 @@ describe('backup validation of nested fields', () => {
     ).toThrow(/damaged/);
   });
 
+  it('accepts a foreign tax claim, and rejects a negative amount or two for the same year (s 770-75(2))', () => {
+    const ok = { taxpayerId: 'me', fy: 2026, claimAud: 0, taxPaidAud: 1500 };
+    const withClaim = (c: object) =>
+      parseBackup(file({ [KEYS.settings]: { ...goodSettings, foreignTaxClaim: [c] } }));
+    expect(() => withClaim(ok)).not.toThrow();
+    expect(() => withClaim({ ...ok, claimAud: -100 })).toThrow(/damaged/);
+    expect(() => withClaim({ ...ok, taxPaidAud: -1 })).toThrow(/damaged/);
+    expect(() => withClaim({ taxpayerId: 'me', fy: 2026, claimAud: 1000 })).toThrow(/damaged/);
+    // Two answers for one year would leave 20O to the order of the list.
+    expect(() =>
+      parseBackup(
+        file({
+          [KEYS.settings]: {
+            ...goodSettings,
+            foreignTaxClaim: [ok, { ...ok, claimAud: 1000 }],
+          },
+        }),
+      ),
+    ).toThrow(/damaged/);
+    expect(() =>
+      parseBackup(
+        file({ [KEYS.settings]: { ...goodSettings, foreignTaxClaim: [ok, { ...ok, fy: 2025 }] } }),
+      ),
+    ).not.toThrow();
+  });
+
   it('accepts default matching methods, and rejects an unknown method or a bad date', () => {
     const ok = { taxpayerId: 'me', method: 'lifo', from: '2026-12-01' };
     expect(() =>

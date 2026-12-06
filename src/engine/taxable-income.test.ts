@@ -8,6 +8,7 @@ import {
   buy,
   divAnn,
   etf,
+  label,
   settings,
   statementPaymentA,
   statementPaymentB,
@@ -145,6 +146,28 @@ describe('taxableIncomeReport: per account, foreign dividends and withholding', 
     expect(f.unfranked).toBe(0);
   });
 
+  it('reports a New Zealand franking company dividend at 20E whole, franked part included, as the label summary does (s 220-25; question 20 Part E)', () => {
+    const div = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 95, tax: 5, ...nz });
+    const r = taxableIncomeReport(
+      computeTax({
+        activities: [buy('2025-01-01', 10, 10, nz), div],
+        annotations: [
+          divAnn(div.id, {
+            taxFieldMeans: 'foreign',
+            frankedAud: 70,
+            unfrankedAud: 30,
+            frankingCreditAud: 30,
+          }),
+        ],
+        assetDefaults: defaults,
+        settings: twoAccounts,
+      }).years.find((y) => y.fy === 2026)!,
+    );
+    const f = r.rows.find((x) => x.symbol === 'FPH')!;
+    expect(f.foreignIncome).toBe(100);
+    expect(f.franked).toBe(0);
+  });
+
   it('reports a foreign company dividend with no foreign tax taken at 20E, by what the tax field means (s 770-10)', () => {
     const div = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 100, tax: 0, ...nz });
     const r = taxableIncomeReport(
@@ -180,11 +203,55 @@ describe('taxableIncomeReport: per account, foreign dividends and withholding', 
     expect(taxableIncomeReport(declared).rows[0]!.status).toBe(label13Q(declared));
   });
 
+  it('makes a trust row with 20F and no 13Q no more certain than the trust credit status (s 207-145(1)(a))', () => {
+    const st = ammaStatement({
+      labels: { ...ammaStatement().labels, '13Q': 0, '20F': 5 },
+      attributionTotal: 240,
+      // 235 attributed - 20O 4 - gross cash 200: the AMIT balance confirms 20F is separate.
+      amit: { excess: 0, shortfall: 31 },
+    });
+    const run = (extra: Parameters<typeof settings>[0]) =>
+      computeTax({
+        activities: [buy('2025-01-01', 100, 10), statementPaymentA, statementPaymentB],
+        annotations: [st],
+        assetDefaults: [etf],
+        settings: settings(extra),
+      }).years.find((y) => y.fy === 2026)!;
+    const label20F = (y: ReturnType<typeof run>) => y.labels.find((l) => l.label === '20F')!.status;
+    const undeclared = run({});
+    expect(label20F(undeclared)).toBe('needs_review');
+    expect(taxableIncomeReport(undeclared).rows[0]!.status).toBe('needs_review');
+    const declared = run({
+      relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }],
+    });
+    expect(taxableIncomeReport(declared).rows[0]!.status).not.toBe('needs_review');
+  });
+
   it('shows the TFN withheld from trust payments when no statement is entered (TAA 1953 Sch 1 s 12-140)', () => {
     const div = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 53, tax: 47, ...ioz });
     const r = year([buy('2025-01-01', 10, 10, ioz), div]);
     const i = r.rows.find((x) => x.symbol === 'IOZ')!;
     expect(i.tfnWithheld).toBe(47);
     expect(i.status).toBe('needs_review');
+  });
+});
+
+describe('foreign income from a statement (ATO question 20 Part E)', () => {
+  it('reports 20E without the NZ franking credit the statement included in it, as label 20E does, and counts the credit with the franking credits', () => {
+    // 13U 50 + 13C 70 + 18H 70 + 20E 40 + NANE 5 = 235 attributed: 20E carries the $10 credit.
+    const st = ammaStatement({
+      labels: { ...ammaStatement().labels, '20F': 10 },
+      attributionTotal: 235,
+    });
+    const r = computeTax({
+      activities: [statementPaymentA, statementPaymentB],
+      annotations: [st],
+      assetDefaults: [etf],
+    });
+    const report = taxableIncomeReport(r.years.find((y) => y.fy === 2026)!);
+    expect(label(r, 2026, '20E').amountAud).toBe(30);
+    expect(report.rows.find((x) => x.kind === 'trust')!.foreignIncome).toBe(30);
+    // The credit taken out of 20E is still counted, with 13Q's $21, as a franking credit.
+    expect(report.rows.find((x) => x.kind === 'trust')!.frankingCredits).toBe(31);
   });
 });

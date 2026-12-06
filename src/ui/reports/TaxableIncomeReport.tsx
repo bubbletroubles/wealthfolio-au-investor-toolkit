@@ -1,6 +1,12 @@
 // Taxable income report (design spec, "Taxable income report"): one year's income per holding.
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
-import { fyLabel, taxableIncomeCsv, taxableIncomeReport, type TaxYearResult } from '../../engine';
+import {
+  FITO_DE_MINIMIS_AUD,
+  fyLabel,
+  taxableIncomeCsv,
+  taxableIncomeReport,
+  type TaxYearResult,
+} from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { Empty, PINNED_HEADER, PINNED_TABLE, StatusChip } from '../shared/bits';
 import { MoneyCell, ReportCard, ReportNotes, reportContext, useSaveCsv } from './ReportFrame';
@@ -17,6 +23,20 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
   const { save, message } = useSaveCsv(adapter);
   if (!year) return <Empty />;
   const report = taxableIncomeReport(year);
+  // Over $1,000 of foreign tax, 20O is the amount claimed, not the tax paid (s 770-75(2)).
+  // The year's claim item is there only while there is no current answer.
+  const unanswered = year.issues.some((i) => i.code === 'foreign_tax_over_limit');
+  const fitoNote =
+    report.totals.foreignTaxOffset > FITO_DE_MINIMIS_AUD
+      ? [
+          {
+            who: '20O',
+            text: unanswered
+              ? 'Foreign tax paid is over $1,000: say what you claim at 20O in Needs data or on the Summary.'
+              : 'Foreign tax paid is over $1,000: 20O on the Summary is the amount you claimed, not this total, and has the status of the foreign tax behind it.',
+          },
+        ]
+      : [];
   return (
     <ReportCard
       title={`Taxable income - ${fyLabel(year.fy)}`}
@@ -46,7 +66,7 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
                 <TableHead className="text-right">Trust income (13U)</TableHead>
                 <TableHead className="text-right">Capital gains (18H)</TableHead>
                 <TableHead className="text-right">Foreign income (20E)</TableHead>
-                <TableHead className="text-right">Foreign tax (20O)</TableHead>
+                <TableHead className="text-right">Foreign tax paid</TableHead>
                 <TableHead>Status</TableHead>
               </TableRow>
             </TableHeader>
@@ -73,9 +93,12 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
             </TableBody>
           </Table>
           <ReportNotes
-            notes={report.rows.flatMap((r) =>
-              r.notes.map((text) => ({ who: r.symbol ?? r.assetId, text })),
-            )}
+            notes={[
+              ...report.rows.flatMap((r) =>
+                r.notes.map((text) => ({ who: r.symbol ?? r.assetId, text })),
+              ),
+              ...fitoNote,
+            ]}
           />
         </>
       )}

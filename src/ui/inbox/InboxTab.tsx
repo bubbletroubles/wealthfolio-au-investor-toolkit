@@ -20,6 +20,7 @@ import {
   type TaxActivity,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
+import { ForeignTaxClaimQuestion } from '../shared/ForeignTaxClaimQuestion';
 import { RelatedPaymentsQuestion } from '../shared/RelatedPaymentsQuestion';
 import { Money } from '../shared/bits';
 import { AmitDraftButton } from '../shared/AmitDraftButton';
@@ -44,6 +45,7 @@ export const INBOX_TITLES: Partial<Record<IssueCode, string>> = {
   related_payment_unsure: 'Dividends with related payments marked "Not sure"',
   trust_credits_over_threshold:
     'ETF and managed fund franking credits over $5,000 (45-day rule not checked for trusts)',
+  foreign_tax_over_limit: 'Years with over $1,000 of foreign tax (offset limit to work out)',
   statement_20f_unconfirmed: 'Annual tax statements whose 20F no check confirms',
   holding_period_no_units: 'Dividends with no units held on the ex-dividend date',
   dividend_without_holding:
@@ -151,10 +153,16 @@ export function Inbox({
                       : null;
                   return (
                     <TableRow
-                      key={`${i.activityId ?? ''}-${i.annotationKey ?? ''}-${i.assetId ?? ''}-${i.fy ?? ''}`}
+                      key={`${i.activityId ?? ''}-${i.annotationKey ?? ''}-${i.assetId ?? ''}-${i.fy ?? ''}-${i.taxpayerId ?? ''}`}
                     >
                       <TableCell className="w-28">
                         {a?.date ?? (i.taxpayerId && i.fy != null ? fyLabel(i.fy) : '—')}
+                        {/* A year's item belongs to one taxpayer: name them when there are several. */}
+                        {!a && i.taxpayerId && settings.taxpayers.length > 1 && (
+                          <div className="text-muted-foreground text-xs">
+                            {settings.taxpayers.find((t) => t.id === i.taxpayerId)?.name}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell className="w-28 font-medium">{a?.symbol ?? '—'}</TableCell>
                       <TableCell className="text-muted-foreground text-sm">
@@ -178,6 +186,21 @@ export function Inbox({
                             />
                           </div>
                         )}
+                        {code === 'foreign_tax_over_limit' &&
+                          i.taxpayerId &&
+                          i.fy != null &&
+                          i.amountAud != null && (
+                            <div className="pt-2">
+                              <ForeignTaxClaimQuestion
+                                adapter={adapter}
+                                settings={settings}
+                                taxpayerId={i.taxpayerId}
+                                fy={i.fy}
+                                taxPaidAud={i.amountAud}
+                                onSaved={onRefresh}
+                              />
+                            </div>
+                          )}
                       </TableCell>
                       <TableCell className="w-28 text-right">
                         {code === 'amit_adjustment_not_posted' &&

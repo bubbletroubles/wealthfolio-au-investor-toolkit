@@ -2,7 +2,7 @@
 // Reports tab screens (design spec, "Portfolio reports"). Synthetic data only.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { act as activity } from '../../engine/test-helpers';
+import { act as activity, divAnn, settings } from '../../engine/test-helpers';
 import { renderWith } from '../shared/test-utils';
 
 // A fixed day before 1 July 2027, so the reports use the current CGT rules whenever the tests
@@ -129,5 +129,40 @@ describe('Reports tab', () => {
     expect(screen.queryByRole('combobox', { name: 'Holding' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
     expect(screen.getByRole('combobox', { name: 'Account' })).toBeTruthy();
+  });
+});
+
+describe('the taxable income report over $1,000 of foreign tax (ITAA 1997 s 770-75(2))', () => {
+  const open = async (claimed: boolean) => {
+    await renderWith(
+      [activity({ type: 'DIVIDEND', date: '2026-03-01', amount: 8500, tax: 1500, id: 'd1' })],
+      async (store) => {
+        await store.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' });
+        await store.save(
+          divAnn('d1', { taxFieldMeans: 'foreign', frankedAud: 0, unfrankedAud: 10000 }),
+          2026,
+        );
+        if (claimed)
+          await store.saveSettings(
+            settings({
+              foreignTaxClaim: [{ taxpayerId: 'me', fy: 2026, claimAud: 1000, taxPaidAud: 1500 }],
+            }),
+          );
+      },
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Reports' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Taxable income' }));
+    expect(await screen.findByText('Foreign tax paid')).toBeTruthy();
+  };
+
+  it('asks for the claim while there is no answer', async () => {
+    await open(false);
+    expect(screen.getByText(/say what you claim at 20O/)).toBeTruthy();
+  });
+
+  it('says 20O is the amount claimed once answered, not the tax paid', async () => {
+    await open(true);
+    expect(screen.getByText(/20O on the Summary is the amount you claimed/)).toBeTruthy();
+    expect(screen.queryByText(/say what you claim at 20O/)).toBeNull();
   });
 });

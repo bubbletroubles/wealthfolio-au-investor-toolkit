@@ -19,7 +19,7 @@ import {
 } from './activity-steps';
 import { buildParcels, type AmitWeighting, type ParcelInput } from './parcels';
 import { pairTransfers } from './transfers';
-import { EXCLUDED_TAXPAYER_ID, includedActivities } from './settings';
+import { claimForForeignTax, EXCLUDED_TAXPAYER_ID, includedActivities } from './settings';
 import { AMIT_MATCH_MONTHS_AFTER } from './amit-adjustments';
 import { evaluateStatements, type StatementResult, trustGainItems } from './statements';
 import { worstStatus } from './status';
@@ -487,7 +487,14 @@ export function computeTax(input: ComputeInput): ComputeResult {
         fy,
         taxpayer.entity,
       );
-      const labels = buildLabels(cgt, incomeLines, interestLines, b.statements, trustCreditStatus);
+      const labels = buildLabels(
+        cgt,
+        incomeLines,
+        interestLines,
+        b.statements,
+        trustCreditStatus,
+        (paid) => claimForForeignTax(settings, tpId, fy, paid).current?.claimAud,
+      );
       const issues = [
         ...b.issues,
         ...interestIssues,

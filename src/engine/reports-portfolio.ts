@@ -206,7 +206,7 @@ export function taxableIncomeCsv(
       'trust_franked_13C',
       'capital_gains_18H',
       'foreign_income_20E',
-      'foreign_tax_offset_20O',
+      'foreign_tax_paid',
       'amit_excess',
       'amit_shortfall',
       'status',
