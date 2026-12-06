@@ -108,6 +108,21 @@ describe('year exports (design spec, "Reports and exports")', () => {
     ).toBe(true);
   });
 
+  it('income schedule names a foreign dividend and where it goes, so its unfranked amount is not read as 11S (s 770-10(1))', () => {
+    const fph = { assetId: 'FPH', symbol: 'FPH' };
+    const div = act({ type: 'DIVIDEND', date: '2025-04-01', amount: 85, tax: 15, ...fph });
+    const r = computeTax({
+      activities: [buy('2024-01-01', 10, 10, fph), div],
+      annotations: [divAnn(div.id, { taxFieldMeans: 'foreign', frankedAud: 0, unfrankedAud: 100 })],
+      assetDefaults: [{ assetId: 'FPH', structure: 'ordinary_share' }],
+    });
+    const csv = incomeScheduleReport(
+      r.years.find((y) => y.fy === 2025)!,
+      ctx,
+    ).csv;
+    expect(csv).toContain('FPH,"Foreign dividend (20E, 20M; foreign tax at 20O)",');
+  });
+
   it('cost base register lists the parcels held now', () => {
     const r = result();
     const year = r.years.find((y) => y.fy === 2025)!;

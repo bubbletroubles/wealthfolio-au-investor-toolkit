@@ -12,8 +12,15 @@ import {
   TableHeader,
   TableRow,
 } from '@wealthfolio/ui';
-import { fyLabel, type Settings, type TaxYearResult } from '../../engine';
+import {
+  FITO_DE_MINIMIS_AUD,
+  foreignTaxPaid,
+  fyLabel,
+  type Settings,
+  type TaxYearResult,
+} from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
+import { ForeignTaxClaimQuestion } from '../shared/ForeignTaxClaimQuestion';
 import { RelatedPaymentsQuestion } from '../shared/RelatedPaymentsQuestion';
 import { Money, StatusChip } from '../shared/bits';
 
@@ -32,6 +39,8 @@ export function Summary({
   const hasCredits =
     year.labels.some((l) => ['11U', '13Q', '20F'].includes(l.label) && l.amountAud !== 0) ||
     year.income.some((i) => i.frankingCreditAud > 0);
+  // Over $1,000 of foreign tax, what is claimed at 20O is the taxpayer's answer (s 770-75(2)).
+  const overFitoLimit = foreignTaxPaid(year.income, year.statements) > FITO_DE_MINIMIS_AUD;
   return (
     <Card>
       <CardHeader>
@@ -70,6 +79,17 @@ export function Summary({
         {hasCredits && (
           <div className="mt-4 rounded-md border p-3">
             <RelatedPaymentsQuestion
+              adapter={adapter}
+              settings={settings}
+              taxpayerId={year.taxpayer.id}
+              fy={year.fy}
+              onSaved={onSaved}
+            />
+          </div>
+        )}
+        {overFitoLimit && (
+          <div className="mt-4 rounded-md border p-3">
+            <ForeignTaxClaimQuestion
               adapter={adapter}
               settings={settings}
               taxpayerId={year.taxpayer.id}

@@ -487,7 +487,14 @@ export function computeTax(input: ComputeInput): ComputeResult {
         fy,
         taxpayer.entity,
       );
-      const labels = buildLabels(cgt, incomeLines, interestLines, b.statements, trustCreditStatus);
+      const labels = buildLabels(
+        cgt,
+        incomeLines,
+        interestLines,
+        b.statements,
+        trustCreditStatus,
+        settings?.foreignTaxClaim?.find((c) => c.taxpayerId === tpId && c.fy === fy)?.claimAud,
+      );
       const issues = [
         ...b.issues,
         ...interestIssues,

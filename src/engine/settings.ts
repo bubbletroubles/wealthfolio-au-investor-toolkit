@@ -129,6 +129,9 @@ export function removeTaxpayer(settings: Settings, id: string, today: IsoDate): 
     ...(settings.minTaxEstimate && {
       minTaxEstimate: settings.minTaxEstimate.filter((m) => m.taxpayerId !== id),
     }),
+    ...(settings.foreignTaxClaim && {
+      foreignTaxClaim: settings.foreignTaxClaim.filter((c) => c.taxpayerId !== id),
+    }),
     ...(settings.matchingDefaults && {
       matchingDefaults: settings.matchingDefaults.filter((m) => m.taxpayerId !== id),
     }),
@@ -238,6 +241,25 @@ export function setCarriedLoss(
       amountAud == null
         ? rest
         : [...rest, { taxpayerId, fy, amountAud }].sort((a, b) => a.fy - b.fy),
+  };
+}
+
+/**
+ * Record the foreign income tax offset claimed for a year over $1,000 of foreign tax ($1,000,
+ * or a worked-out limit; ITAA 1997 s 770-75(2)), or clear it.
+ */
+export function setForeignTaxClaim(
+  settings: Settings,
+  taxpayerId: string,
+  fy: number,
+  claimAud: number | null,
+): Settings {
+  const rest = (settings.foreignTaxClaim ?? []).filter(
+    (c) => !(c.taxpayerId === taxpayerId && c.fy === fy),
+  );
+  return {
+    ...settings,
+    foreignTaxClaim: claimAud == null ? rest : [...rest, { taxpayerId, fy, claimAud }],
   };
 }
 

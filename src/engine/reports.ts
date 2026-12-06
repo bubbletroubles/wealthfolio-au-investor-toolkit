@@ -133,7 +133,11 @@ export function incomeScheduleReport(year: TaxYearResult, ctx: ReportContext): C
       i.symbol ?? i.assetId,
       i.structure === 'etf_amit' || i.structure === 'managed_fund'
         ? 'Trust distribution (taxed from the annual statement)'
-        : 'Dividend',
+        : // The whole dividend goes at 20E and 20M, its foreign tax at 20O and any Australian
+          // franking credit (a New Zealand franking company's) at 20F (question 20 Parts E-H).
+          i.taxFieldMeans === 'foreign'
+          ? `Foreign dividend (20E, 20M; foreign tax at 20O${i.frankingCreditAud > 0 ? '; franking credit at 20F' : ''})`
+          : 'Dividend',
       i.periodEnd,
       i.recordDate,
       money(i.cashAud),

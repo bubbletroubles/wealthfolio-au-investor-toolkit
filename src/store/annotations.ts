@@ -126,6 +126,7 @@ function validSettings(v: Record<string, unknown>): boolean {
       (d) => isStr(d.taxpayerId) && isNum(d.fy) && typeof d.noneMade === 'boolean',
       true,
     ) &&
+    list(v.foreignTaxClaim, (c) => isStr(c.taxpayerId) && isNum(c.fy) && isNum(c.claimAud), true) &&
     list(
       v.matchingDefaults,
       (m) => isStr(m.taxpayerId) && MATCHING_METHODS.includes(m.method as never) && isDate(m.from),

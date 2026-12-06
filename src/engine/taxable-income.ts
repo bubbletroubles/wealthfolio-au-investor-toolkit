@@ -6,6 +6,7 @@
 import type { TaxYearResult } from './compute';
 import { isTrustStructure } from './franking';
 import { roundCents } from './money';
+import { returnLabel20E } from './statements';
 import { worstStatus } from './status';
 import type { Status } from './types';
 
@@ -110,15 +111,18 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
       }
       continue;
     }
-    r.franked += i.frankedAud;
     r.tfnWithheld += i.tfnWithheldAud;
-    // A directly held foreign share: the dividend, with the foreign tax taken out of it, is
-    // foreign source income (20E), not an unfranked amount, and the tax is the offset (20O)
-    // (ITAA 1997 s 770-10; design spec, label mapping 20E and 20O).
+    // A directly held foreign share: the whole dividend, with the foreign tax taken out of
+    // it, is foreign source income (20E), franked part included (a New Zealand franking
+    // company's), and the tax is the offset (20O) (ITAA 1997 s 6-5(4), s 770-10(1); ATO
+    // question 20 Parts E and H; buildLabels does the same).
     if (i.taxFieldMeans === 'foreign') {
-      r.foreignIncome += i.unfrankedAud;
+      r.foreignIncome += i.frankedAud + i.unfrankedAud;
       r.foreignTaxOffset += i.foreignTaxAud;
-    } else r.unfranked += i.unfrankedAud;
+    } else {
+      r.franked += i.frankedAud;
+      r.unfranked += i.unfrankedAud;
+    }
     r.frankingCredits += i.eligibleCreditAud;
   }
 
@@ -130,7 +134,8 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
     r.frankingCredits += s.labels['13Q'] ?? 0;
     r.tfnWithheld += s.labels['13R'] ?? 0;
     r.capitalGains += s.labels['18H'] ?? 0;
-    r.foreignIncome += s.labels['20E'] ?? 0;
+    // Without the NZ franking credit, as at label 20E (ATO question 20 Part E).
+    r.foreignIncome += returnLabel20E(s, '20E');
     r.foreignTaxOffset += s.labels['20O'] ?? 0;
     r.amitExcess += s.amit.excess ?? 0;
     r.amitShortfall += s.amit.shortfall ?? 0;

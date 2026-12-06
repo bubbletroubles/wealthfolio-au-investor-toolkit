@@ -4,6 +4,7 @@ import type { IncomeLine } from './franking';
 import type { StatementResult } from './statements';
 import { fyLabel } from './dates';
 import { isTrustStructure, SMALL_SHAREHOLDER_THRESHOLD_AUD } from './franking';
+import { FITO_DE_MINIMIS_AUD, foreignTaxPaid } from './labels';
 import type { DividendAnnotation, EntityType, Issue, Settings } from './types';
 
 /** Year issues computed per taxpayer and year, collected into the overall list too. */
@@ -14,6 +15,7 @@ export const YEAR_ISSUE_CODES = new Set<Issue['code']>([
   'related_payments_undeclared',
   'related_payment_unsure',
   'trust_credits_over_threshold',
+  'foreign_tax_over_limit',
 ]);
 
 /**
@@ -82,8 +84,29 @@ export function yearLevelIssues(
       message: `${entity === 'individual' ? `Your franking credits for ${fyLabel(fy)} are over $5,000` : 'The small shareholder exemption is for individuals only'}, so the 45-day holding period rule applies to your ETF and managed fund credits (13Q, 20F) too. The add-on doesn't check it for trust units yet: check you held the units for 45 days around each ex-date, and confirm with your tax agent.`,
     });
   }
+  // Over $1,000 of foreign tax, the offset is capped at a limit worked out from the whole
+  // return (ITAA 1997 s 770-75(2)); ATO question 20 Part H Step 2 offers $1,000 instead.
+  // The answer clears it (Settings.foreignTaxClaim).
+  const foreignTax = foreignTaxPaid(income, statements);
+  const claimed = settings?.foreignTaxClaim?.some(
+    (c) => c.taxpayerId === taxpayerId && c.fy === fy,
+  );
+  if (foreignTax > FITO_DE_MINIMIS_AUD && !claimed) {
+    // Non-AUD payments are used as entered (no currency conversion yet), so say so.
+    const unconverted = income.some(
+      (i) => i.foreignTaxAud > 0 && i.issues.some((x) => x.code === 'non_aud_currency'),
+    );
+    issues.push({
+      code: 'foreign_tax_over_limit',
+      taxpayerId,
+      fy,
+      message: `Foreign tax paid in ${fyLabel(fy)} is ${AUD.format(foreignTax)}${unconverted ? ' (some of it in a foreign currency, not converted)' : ''}, over $1,000, so 20O may be more than you can claim. Claim $1,000 (the rest can't be claimed later), or work out your offset limit with the ATO's Guide to foreign income tax offset rules and enter it. Foreign tax on other income in your return, such as foreign employment, counts towards the $1,000 too.`,
+    });
+  }
   return issues;
 }
+
+const AUD = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
 
 export function dedupeIssues(issues: Issue[]): Issue[] {
   const seen = new Set<string>();

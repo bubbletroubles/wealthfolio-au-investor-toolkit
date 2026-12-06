@@ -15,8 +15,28 @@ export function buildLabels(
   interest: { amountAud: number; tfnWithheldAud: number; status: Status }[],
   statements: StatementResult[],
   trustCreditStatus: Status | undefined,
+  /** The offset claimed for a year over $1,000 of foreign tax (Settings.foreignTaxClaim). */
+  foreignTaxClaimAud?: number,
 ): LabelLine[] {
   const company = income.filter((i) => !isTrustStructure(i.structure));
+  // A directly held foreign share's dividend is assessable (ITAA 1936 s 44(1)(a)(i)), counted
+  // with the foreign tax taken out of it, since tax applied on your behalf is received (ITAA
+  // 1997 s 6-5(4); ATO question 20, Part E Step 1). It is foreign source income at 20E and 20M
+  // (Part E Step 4, Part F), not at item 11, and the tax is the foreign income tax offset at
+  // 20O (s 770-10(1); Part H Step 1). A franked part can only come from a New Zealand franking
+  // company (s 220-25): the dividend goes at 20E and 20M with the rest (Part E), and the
+  // Australian franking credit allowed at 20F, not 11U (Part G Step 1).
+  const foreignShares = company.filter((i) => i.taxFieldMeans === 'foreign');
+  const australian = company.filter((i) => i.taxFieldMeans !== 'foreign');
+  const foreignDividends = foreignShares.reduce((t, i) => t + i.frankedAud + i.unfrankedAud, 0);
+  const foreignStatus = foreignShares.length > 0 ? statusOfItems(foreignShares) : undefined;
+  const nzCredited = foreignShares.filter((i) => i.frankingCreditAud > 0);
+  const nzCredits = nzCredited.reduce((t, i) => t + i.eligibleCreditAud, 0);
+  const foreignTax = foreignTaxPaid(income, statements);
+  const overLimit = foreignTax > FITO_DE_MINIMIS_AUD;
+  // Over $1,000 the claim is the taxpayer's answer, never more than the tax paid.
+  const fito =
+    overLimit && foreignTaxClaimAud != null ? Math.min(foreignTax, foreignTaxClaimAud) : foreignTax;
   const trustItems = income.filter((i) => isTrustStructure(i.structure));
   const linked = new Set(
     statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)),
@@ -41,6 +61,7 @@ export function buildLabels(
   const nzReview = (extra = false) =>
     nzUnclear || nzUnconfirmed || extra ? 'needs_review' : undefined;
   const hasTrusts = trustItems.length > 0 || statements.length > 0;
+  const hasForeign = hasTrusts || foreignShares.length > 0;
 
   const line = (label: string, description: string, amount: number, status: Status): LabelLine => ({
     label,
@@ -66,26 +87,27 @@ export function buildLabels(
     line(
       '11S',
       'Unfranked amount',
-      company.reduce((t, i) => t + i.unfrankedAud, 0),
-      statusOf(company),
+      australian.reduce((t, i) => t + i.unfrankedAud, 0),
+      statusOf(australian),
     ),
     line(
       '11T',
       'Franked amount',
-      company.reduce((t, i) => t + i.frankedAud, 0),
-      statusOf(company),
+      australian.reduce((t, i) => t + i.frankedAud, 0),
+      statusOf(australian),
     ),
     line(
       '11U',
       'Franking credit',
-      company.reduce((t, i) => t + i.eligibleCreditAud, 0),
-      worstStatus(...company.map((i) => i.creditStatus)),
+      australian.reduce((t, i) => t + i.eligibleCreditAud, 0),
+      worstStatus(...australian.map((i) => i.creditStatus)),
     ),
     line(
       '11V',
       'TFN amounts withheld from dividends',
+      // TFN withheld is a credit wherever the dividend goes (the taxable income report agrees).
       company.reduce((t, i) => t + i.tfnWithheldAud, 0),
-      statusOf(company),
+      statusOf([...australian, ...foreignShares.filter((i) => i.tfnWithheldAud > 0)]),
     ),
     ...(hasTrusts
       ? [
@@ -136,26 +158,30 @@ export function buildLabels(
       cgt.lossesCarriedForward,
       worstStatus(cgt.status, hasTrusts ? trustStatus : undefined),
     ),
-    ...(hasTrusts
+    ...(hasForeign
       ? [
-          // Foreign source income and foreign assets or property, item 20.
+          // Foreign source income and foreign assets or property, item 20: trust statements
+          // and directly held foreign shares.
           line(
             '20E',
             'Assessable foreign source income',
-            foreignForReturn('20E'),
-            worstStatus(trustStatus, nzReview()),
+            foreignForReturn('20E') + foreignDividends,
+            worstStatus(hasTrusts ? trustStatus : undefined, nzReview(), foreignStatus),
           ),
-          // 20F appears only when a fund received franking credits from a NZ franking company.
-          ...(fromStatements('20F') !== 0
+          // 20F appears only with franking credits from a NZ franking company, through a fund
+          // or held directly.
+          ...(fromStatements('20F') !== 0 || nzCredited.length > 0
             ? [
                 line(
                   '20F',
                   'Australian franking credits from a New Zealand franking company',
-                  fromStatements('20F'),
+                  fromStatements('20F') + nzCredits,
                   worstStatus(
-                    trustStatus,
-                    trustCreditStatus,
+                    fromStatements('20F') !== 0
+                      ? worstStatus(trustStatus, trustCreditStatus)
+                      : undefined,
                     nzUnconfirmed ? 'needs_review' : undefined,
+                    ...nzCredited.map((i) => i.creditStatus),
                   ),
                 ),
               ]
@@ -163,14 +189,42 @@ export function buildLabels(
           line(
             '20M',
             'Other net foreign source income',
-            foreignForReturn('20M'),
-            worstStatus(trustStatus, nzReview(nz20MShort)),
+            foreignForReturn('20M') + foreignDividends,
+            worstStatus(hasTrusts ? trustStatus : undefined, nzReview(nz20MShort), foreignStatus),
           ),
-          line('20O', 'Foreign income tax offset', fromStatements('20O'), trustStatus),
+          line(
+            '20O',
+            'Foreign income tax offset',
+            fito,
+            worstStatus(
+              hasTrusts ? trustStatus : undefined,
+              foreignStatus,
+              // Over $1,000 the offset is capped at a limit worked out from the whole return
+              // (s 770-75(2); question 20 Part H Step 2): until the taxpayer says what they
+              // claim, the year has an item asking.
+              overLimit && foreignTaxClaimAud == null ? 'needs_review' : undefined,
+            ),
+          ),
         ]
       : []),
   ];
 }
+
+/** Foreign tax that needs no offset limit worked out: up to $1,000 (s 770-75(2)(a), Note 1). */
+export const FITO_DE_MINIMIS_AUD = 1000;
+
+/** Foreign tax paid in the year: the statements' 20O and directly held foreign shares' tax. */
+export function foreignTaxPaid(income: IncomeLine[], statements: StatementResult[]): number {
+  return (
+    statements.reduce((t, st) => t + (st.statement.labels['20O'] ?? 0), 0) +
+    income
+      .filter((i) => !isTrustStructure(i.structure) && i.taxFieldMeans === 'foreign')
+      .reduce((t, i) => t + i.foreignTaxAud, 0)
+  );
+}
+
+const statusOfItems = (xs: { amountsStatus: Status }[]) =>
+  worstStatus(...xs.map((x) => x.amountsStatus));
 
 export interface LabelLine {
   label: string;
