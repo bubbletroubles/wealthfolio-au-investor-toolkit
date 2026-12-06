@@ -120,7 +120,9 @@ describe('year exports (design spec, "Reports and exports")', () => {
       r.years.find((y) => y.fy === 2025)!,
       ctx,
     ).csv;
-    expect(csv).toContain('FPH,"Foreign dividend (20E, 20M; foreign tax at 20O)",');
+    expect(csv).toContain(
+      'FPH,"Foreign dividend (20E, 20M; foreign tax paid counts towards 20O)",',
+    );
   });
 
   it('cost base register lists the parcels held now', () => {
