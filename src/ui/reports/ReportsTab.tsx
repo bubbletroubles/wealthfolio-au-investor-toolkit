@@ -1,6 +1,5 @@
 // Reports (design spec, "Reports and exports"): the files for a tax agent, and the
 // portfolio reports (performance, taxable income, sold securities, unrealised CGT).
-import { Button } from '@wealthfolio/ui';
 import { useMemo } from 'react';
 import type {
   ChartRange,
@@ -14,6 +13,7 @@ import type {
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { PerformanceReport } from './PerformanceReport';
+import type { ReportId } from './ReportsBar';
 import { SoldSecuritiesReport } from './SoldSecuritiesReport';
 import { TaxableIncomeReport } from './TaxableIncomeReport';
 import { TaxAgentFiles } from './TaxAgentFiles';
@@ -47,22 +47,12 @@ interface Props {
   filter: string | null;
   /** Today in the portfolio's time zone. */
   today: string;
-  /** The report shown; App keeps it, since the toolbar's Year slot follows it. */
+  /** The report shown, chosen in the toolbar (ReportsBar), whose Year slot follows it. */
   report: ReportId;
-  onReport: (r: ReportId) => void;
   /** The Performance report's period, kept while other screens are open. */
   range: ChartRange;
   onRange: (r: ChartRange) => void;
 }
-
-const REPORTS = [
-  { id: 'files', label: 'Files for your tax agent' },
-  { id: 'performance', label: 'Performance' },
-  { id: 'taxable', label: 'Taxable income' },
-  { id: 'sold', label: 'Sold securities' },
-  { id: 'unrealised', label: 'Unrealised CGT' },
-] as const;
-export type ReportId = (typeof REPORTS)[number]['id'];
 
 const INDIVIDUAL = { entity: 'individual' } as const;
 
@@ -119,19 +109,6 @@ export function ReportsTab(p: Props) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Report">
-        {REPORTS.map((r) => (
-          <Button
-            key={r.id}
-            size="sm"
-            variant={report === r.id ? 'default' : 'outline'}
-            aria-pressed={report === r.id}
-            onClick={() => p.onReport(r.id)}
-          >
-            {r.label}
-          </Button>
-        ))}
-      </div>
       {report === 'files' && (
         <TaxAgentFiles
           adapter={p.adapter}

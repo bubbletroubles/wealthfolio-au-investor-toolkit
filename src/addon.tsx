@@ -29,7 +29,7 @@ const enable: AddonEnableFunction = (ctx) => {
   // Route ids must match contributes.routes[].id in manifest.json.
   ctx.router.add({
     id: 'au-investor-toolkit',
-    path: '/addons/au-investor-toolkit',
+    path: '/addons/au-investor-toolkit/investor',
     component: AddonRoute,
   });
   ctx.router.add({

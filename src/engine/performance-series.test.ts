@@ -77,6 +77,9 @@ describe('chart ranges', () => {
   });
 });
 
+/** The points alone, for tests where every holding is drawn. */
+const seriesPoints = (i: PerformanceInput, max?: number) => performanceSeries(i, max).points;
+
 describe('performanceSeries', () => {
   const activities = [
     buy('2025-02-03', 100, 10),
@@ -87,7 +90,7 @@ describe('performanceSeries', () => {
   it('ends on the Performance report for the same period, so the chart and table agree', () => {
     for (const start of [null, '2025-07-01']) {
       const i = input(activities, start, '2026-12-01');
-      const last = performanceSeries(i).at(-1)!;
+      const last = seriesPoints(i).at(-1)!;
       const t = performanceReport(i).totals;
       expect(last.date).toBe('2026-12-01');
       expect(last.marketValue).toBe(t.endValue);
@@ -99,11 +102,11 @@ describe('performanceSeries', () => {
   });
 
   it('counts the money put in as purchases less sale proceeds, with the start value for a dated range', () => {
-    const since = performanceSeries(input(activities, null, '2026-12-01')).at(-1)!;
+    const since = seriesPoints(input(activities, null, '2026-12-01')).at(-1)!;
     // $1,000 paid; 40 sold at $12 = $480 back.
     expect(since.invested).toBe(1000 - 480);
     const fyInput = input(activities, '2025-07-01', '2026-12-01');
-    const fy = performanceSeries(fyInput);
+    const fy = seriesPoints(fyInput);
     // The range starts holding 100 units, valued as the report values the start (the close
     // before the first day), with nothing bought or sold yet.
     expect(fy[0]!.invested).toBe(performanceReport(fyInput).totals.startValue);
@@ -111,7 +114,7 @@ describe('performanceSeries', () => {
   });
 
   it('adds the dividend and its franking credit to the return from their payment date', () => {
-    const s = performanceSeries(input(activities, null, '2026-12-01'));
+    const s = seriesPoints(input(activities, null, '2026-12-01'));
     const before = s.filter((p) => p.date < '2025-09-15').at(-1)!;
     const after = s.find((p) => p.date >= '2025-09-15')!;
     expect(before.dividends).toBe(0);
@@ -124,12 +127,12 @@ describe('performanceSeries', () => {
 describe('performanceSeries: where the series starts', () => {
   it('starts since first purchase at the purchase, not at an earlier cash deposit', () => {
     const deposit = act({ type: 'DEPOSIT', date: '2015-01-05', amount: 5000, assetId: null });
-    const s = performanceSeries(input([deposit, buy('2025-02-03', 100, 10)], null, '2026-12-01'));
+    const s = seriesPoints(input([deposit, buy('2025-02-03', 100, 10)], null, '2026-12-01'));
     expect(s[0]!.date).toBe('2025-02-03');
   });
 
   it('starts a dated range from the day of its start value, so the return starts at zero', () => {
-    const s = performanceSeries(input([buy('2025-02-03', 100, 10)], '2025-07-01', '2026-06-30'));
+    const s = seriesPoints(input([buy('2025-02-03', 100, 10)], '2025-07-01', '2026-06-30'));
     expect(s[0]!.date).toBe('2025-06-30');
     expect(s[0]!.totalReturn).toBe(0);
     expect(s[0]!.invested).toBe(s[0]!.marketValue);
@@ -137,7 +140,7 @@ describe('performanceSeries: where the series starts', () => {
 
   it('gives two points to draw between when the range is a single day', () => {
     const dates = (start: string | null, bought: string) =>
-      performanceSeries(input([buy(bought, 100, 10)], start, '2026-07-01')).map((p) => p.date);
+      seriesPoints(input([buy(bought, 100, 10)], start, '2026-07-01')).map((p) => p.date);
     // The first day of a financial year, and the day of the first purchase.
     expect(dates('2026-07-01', '2025-02-03')).toEqual(['2026-06-30', '2026-07-01']);
     expect(dates(null, '2026-07-01')).toEqual(['2026-06-30', '2026-07-01']);
@@ -145,25 +148,62 @@ describe('performanceSeries: where the series starts', () => {
 
   it('is empty when nothing was held in the range, as the report is', () => {
     const sold = [buy('2025-02-03', 100, 10), sell('2025-03-03', 100, 11)];
-    expect(performanceSeries(input([], '2025-12-01', '2026-12-01'))).toEqual([]);
-    expect(performanceSeries(input(sold, '2025-12-01', '2026-12-01'))).toEqual([]);
-    expect(performanceSeries(input(sold, null, '2026-12-01'))).not.toEqual([]);
+    expect(seriesPoints(input([], '2025-12-01', '2026-12-01'))).toEqual([]);
+    expect(seriesPoints(input(sold, '2025-12-01', '2026-12-01'))).toEqual([]);
+    expect(seriesPoints(input(sold, null, '2026-12-01'))).not.toEqual([]);
   });
 });
 
 describe('performanceSeries: missing prices', () => {
-  it('names the holdings with no price on a date, where the report values them at $0', () => {
-    const i = input([buy('2025-02-03', 100, 10)], null, '2026-12-01');
-    const s = performanceSeries({
-      ...i,
-      prices: { VAS: dailyPrices('2026-01-01', '2026-12-31', 10) },
-    });
-    for (const p of s) {
-      expect(p.unpriced).toEqual(p.date < '2026-01-01' ? ['VAS'] : []);
-      if (p.unpriced.length) expect(p.status).toBe('needs_review');
+  const held = (assetId: string, extra = {}) =>
+    buy('2025-02-03', 100, 10, { assetId, symbol: assetId, ...extra });
+  const all = dailyPrices('2025-01-01', '2026-12-31', 10);
+
+  it('names a holding with no price on a few dates, where the report values it at $0', () => {
+    const i = input([held('VAS')], null, '2026-12-01');
+    const VAS = all.filter((x) => x.date < '2026-01-01' || x.date > '2026-02-28');
+    const { points, leftOut } = performanceSeries({ ...i, prices: { VAS } });
+    expect(leftOut).toEqual([]);
+    const gap = points.filter((p) => p.unpriced.length > 0);
+    expect(gap.length).toBeGreaterThan(0);
+    for (const p of gap) {
+      expect(p.date > '2026-01-07' && p.date <= '2026-02-28').toBe(true);
+      expect([p.unpriced, p.status]).toEqual([['VAS'], 'needs_review']);
     }
-    expect(s[0]!.unpriced).toEqual(['VAS']);
-    expect(s.at(-1)!.status).toBe('confirmed');
+    expect(points.at(-1)!.status).toBe('confirmed');
+  });
+
+  it('leaves out a holding with no prices, and draws the rest as if it were not there', () => {
+    for (const start of [null, '2025-12-01']) {
+      const alone = input([held('VAS')], start, '2026-12-01');
+      const both = input([held('VAS'), held('GOLD')], start, '2026-12-01');
+      const series = performanceSeries({ ...both, prices: { VAS: all } });
+      expect(series.leftOut).toEqual(['GOLD']);
+      expect(series.points).toEqual(seriesPoints({ ...alone, prices: { VAS: all } }));
+    }
+  });
+
+  it('leaves out a holding with no price for its start value, which would show as a gain', () => {
+    const i = input([held('VAS'), held('NEW')], '2025-12-01', '2026-12-01');
+    const NEW = all.filter((x) => x.date >= '2025-12-10');
+    expect(performanceSeries({ ...i, prices: { VAS: all, NEW } }).leftOut).toEqual(['NEW']);
+  });
+
+  it('leaves out holdings whose gaps together would leave nothing to draw', () => {
+    // Six holdings, each with no price for a different sixth of the range.
+    const ids = ['A', 'B', 'C', 'D', 'E', 'F'];
+    const gaps = Object.fromEntries(
+      ids.map((id, n) => [id, all.filter((_, d) => d < 33 || Math.floor((d - 33) / 112) !== n)]),
+    );
+    const i = input([held('VAS'), ...ids.map((id) => held(id))], null, '2026-12-01');
+    const { points, leftOut } = performanceSeries({ ...i, prices: { VAS: all, ...gaps } });
+    expect(points.some((p, n) => !p.unpriced.length && !points[n + 1]?.unpriced.length)).toBe(true);
+    expect(leftOut).not.toContain('VAS');
+  });
+
+  it('has no points when every holding is left out', () => {
+    const i = input([held('VAS')], null, '2026-12-01');
+    expect(performanceSeries({ ...i, prices: {} })).toEqual({ points: [], leftOut: ['VAS'] });
   });
 
   it('agrees with the report at every date, with gaps, other currencies and unsorted prices', () => {
@@ -175,7 +215,7 @@ describe('performanceSeries: missing prices', () => {
     const usd = { date: '2026-08-03', close: 99, currency: 'USD' };
     const VAS = [usd, ...i.prices.VAS!.filter((x) => x.date.slice(5, 7) !== '10').reverse()];
     const gappy = { ...i, prices: { VAS } };
-    for (const p of performanceSeries(gappy, 60)) {
+    for (const p of seriesPoints(gappy, 60)) {
       const t = performanceReport({ ...gappy, end: p.date }).totals;
       const held = p.date < '2026-03-02' ? 100 : 60;
       expect(p.marketValue).toBe(t.endValue);
@@ -197,8 +237,11 @@ describe('performanceSeries: dividends reinvested', () => {
       id: 'drp',
     });
     const i = input([buy('2025-02-03', 100, 10), drp], null, '2026-12-01');
-    const flat = [q('2025-02-03', 10), q('2025-09-15', 11), q('2026-12-01', 11)];
-    const last = performanceSeries({ ...i, prices: { VAS: flat } }).at(-1)!;
+    // $10 until the dividend, $11 from it, with a close every day so the holding is drawn.
+    const flat = dailyPrices('2025-02-03', '2026-12-01', 0).map((x) =>
+      q(x.date, x.date < '2025-09-15' ? 10 : 11),
+    );
+    const last = seriesPoints({ ...i, prices: { VAS: flat } }).at(-1)!;
     expect(last.invested).toBe(1000);
     expect(last.marketValue).toBe(105 * 11);
     // The $55 is already in the market value; only the $30 franking credit is added.

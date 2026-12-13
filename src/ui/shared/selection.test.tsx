@@ -56,6 +56,7 @@ describe('the toolbar selection', () => {
     choose('Taxpayer', kid);
     choose('Financial year', '2024');
     const { saved } = await open('reports');
+    fireEvent.click(screen.getByRole('button', { name: 'Tax agent files' }));
     expect(value('Taxpayer')).toBe(kid);
     expect(value('Financial year')).toBe('2024');
     fireEvent.click(screen.getByRole('button', { name: 'CGT schedule' }));

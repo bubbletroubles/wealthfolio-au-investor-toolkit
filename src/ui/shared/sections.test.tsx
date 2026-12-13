@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // How the screens are reached (design spec, "UI and screens"). Synthetic data only.
 import manifest from '../../../manifest.json';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { act as activity } from '../../engine/test-helpers';
 import { openView, renderApp, renderWith } from './test-utils';
@@ -104,24 +104,64 @@ describe('navigation (design spec, "UI and screens")', () => {
 });
 
 describe('the AU Reports page, its own sidebar entry (design spec, "UI and screens")', () => {
-  it('opens on the reports, headed AU Reports, with no main tabs', async () => {
+  it('opens on a report, with the reports and filters at the top in place of a page header', async () => {
     await renderWith(etf, undefined, {}, 'reports');
-    expect(await screen.findByRole('button', { name: 'Files for your tax agent' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'AU Reports' })).toBeTruthy();
+    const performance = await screen.findByRole('button', { name: 'Performance' });
+    expect(performance.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('region', { name: 'Performance chart' })).toBeTruthy();
+    expect(screen.queryByText(/Reports on your holdings and income/)).toBeNull();
     expect(screen.queryByRole('tab', { name: 'Summary' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Back to reports' })).toBeNull();
+    // One row holds both: which report, then what it covers.
+    const toolbar = screen.getByRole('toolbar');
+    expect(within(toolbar).getByRole('button', { name: 'Performance' })).toBeTruthy();
+    expect(within(toolbar).getByLabelText('Account')).toBeTruthy();
+    // A single taxpayer is not a choice, so it takes no room here.
+    expect(screen.queryByLabelText('Taxpayer')).toBeNull();
   });
 
-  it('opens Needs data and Settings from the header, with a button back to the reports', async () => {
+  it('only reports: no Settings or Needs data, and no fields to fill in on any report', async () => {
     await renderWith(etf, undefined, {}, 'reports');
-    await screen.findByRole('button', { name: 'Files for your tax agent' });
-    await openView('Needs data');
-    expect(screen.queryByRole('button', { name: 'Files for your tax agent' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Back to reports' }));
-    expect(await screen.findByRole('button', { name: 'Files for your tax agent' })).toBeTruthy();
-    await openView('Settings');
-    fireEvent.click(screen.getByRole('button', { name: 'Back to reports' }));
-    expect(await screen.findByRole('button', { name: 'Files for your tax agent' })).toBeTruthy();
+    for (const name of [
+      'Performance',
+      'Taxable income',
+      'Sold securities',
+      'Unrealised CGT',
+      'Tax agent files',
+    ]) {
+      fireEvent.click(await screen.findByRole('button', { name }));
+      expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Needs data/ })).toBeNull();
+      expect(screen.queryAllByRole('textbox')).toEqual([]);
+      expect(screen.queryAllByRole('checkbox')).toEqual([]);
+      // The disclaimer stays on every report (CLAUDE.md, "Not tax advice").
+      expect(screen.getByText(/^Not tax or financial advice\. Check every figure/)).toBeTruthy();
+    }
+  });
+
+  it('says how many items need data, and opens them in AU Investor', async () => {
+    const opened: string[] = [];
+    await renderWith(
+      etf,
+      undefined,
+      { openInvestor: async () => void opened.push('investor') },
+      'reports',
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Open in AU Investor' }));
+    expect(opened).toEqual(['investor']);
+    // Wealthfolio then shows AU Investor, which opens on Needs data this once.
+    cleanup();
+    await renderWith(etf);
+    expect(await screen.findByRole('tabpanel', { name: 'Needs data' })).toBeTruthy();
+    cleanup();
+    await renderWith(etf);
+    expect(await screen.findByRole('tabpanel', { name: 'Summary' })).toBeTruthy();
+  });
+
+  it('has an address no other entry starts with, so Wealthfolio highlights one entry at a time', () => {
+    const paths = manifest.contributes.routes.map((r) => `${r.path}/`);
+    expect(paths.every((p) => p !== '/' && p !== 'undefined/')).toBe(true);
+    for (const a of paths) for (const b of paths) if (a !== b) expect(a.startsWith(b)).toBe(false);
+    expect(new Set(paths).size).toBe(paths.length);
   });
 
   it('is declared in the manifest with the route id the add-on registers', () => {

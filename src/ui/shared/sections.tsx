@@ -1,6 +1,6 @@
 // How the screens are reached (design spec, "UI and screens"): two sidebar pages, AU Investor
-// with three main tabs and AU Reports, a toggle inside a tab with more than one view, and
-// Needs data and Settings in the page header.
+// with three main tabs and AU Reports (reports only, no data entry), a toggle inside a tab with
+// more than one view, and Needs data and Settings in AU Investor's page header.
 import { Badge, Button, Icons, Tabs, TabsContent, TabsList, TabsTrigger } from '@wealthfolio/ui';
 import { type ReactNode, useState } from 'react';
 
@@ -33,8 +33,16 @@ const SECTION_OF: Record<View, Section> = {
 /** Which sidebar entry opened the add-on: AU Investor, or AU Reports. */
 export type AddonPage = 'main' | 'reports';
 
+/** The view AU Investor opens on next, when a link on AU Reports asked for one. */
+let requestedView: View | null = null;
+export const openInvestorOn = (view: View | null) => {
+  requestedView = view;
+};
+
 /** The view a page opens on. */
-export const PAGE_HOME: Record<AddonPage, View> = { main: 'summary', reports: 'reports' };
+export function firstView(page: AddonPage): View {
+  return page === 'reports' ? 'reports' : (requestedView ?? 'summary');
+}
 
 /** AU Investor's main tabs, few enough to fit a phone. Reports has its own sidebar entry. */
 const MAIN_TABS: { section: Section; label: string }[] = [
@@ -81,25 +89,7 @@ export function useNavigation(initial: View) {
  * selected whichever of its views is open. On a narrow screen the bar scrolls sideways
  * rather than squeezing the tabs, as Wealthfolio's own taxonomy tabs do.
  */
-export function MainTabs({
-  page,
-  view,
-  viewIn,
-  go,
-}: {
-  page: AddonPage;
-  view: View;
-  viewIn: (s: Section) => View;
-  go: (v: View) => void;
-}) {
-  // AU Reports is one section: from Needs data or Settings, a button goes back to it.
-  if (page === 'reports')
-    return SECTION_OF[view] === 'reports' ? null : (
-      <Button variant="ghost" size="sm" onClick={() => go('reports')}>
-        <Icons.ArrowLeft className="size-4" />
-        Back to reports
-      </Button>
-    );
+export function MainTabs({ viewIn }: { viewIn: (s: Section) => View }) {
   return (
     <div className="scrollbar-hide overflow-x-auto">
       <TabsList className="inline-flex w-max justify-start">

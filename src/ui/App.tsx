@@ -9,21 +9,11 @@ import {
   Skeleton,
   Tabs,
 } from '@wealthfolio/ui';
-import { useCallback, useMemo, useRef, useState } from 'react';
-import {
-  fyOf,
-  includedActivities,
-  type DividendAnnotation,
-  type OpeningParcel,
-  type ParcelSelection,
-} from '../engine';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { fyOf, includedActivities, type DividendAnnotation } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { DISCLAIMER_VERSION, DisclaimerBanner, Empty } from './shared/bits';
-import { DividendSheet } from './income/DividendSheet';
 import { FirstRunDialog } from './FirstRunDialog';
-import { OpeningParcelSheet } from './parcels/OpeningParcelSheet';
-import { ParcelDetailSheet } from './parcels/ParcelDetailSheet';
-import { ParcelPickerSheet } from './capital-gains/ParcelPickerSheet';
 import {
   isFiltered,
   matchesFilter,
@@ -33,15 +23,18 @@ import {
   type YearMode,
   type YearScope,
 } from './shared/filters';
-import { type ReportId, ReportsTab } from './reports/ReportsTab';
+import { FIRST_REPORT, ReportPicker, type ReportId, ReportsNotice } from './reports/ReportsBar';
+import { ReportsTab } from './reports/ReportsTab';
 import { LIST_TABS, NO_TOOLBAR_TABS, REPORT_YEAR_MODE, TAB_YEAR_MODE } from './shared/tab-scope';
+import { Sheets, useSheets } from './Sheets';
 import { useNarrow } from './shared/narrow';
 import { useSelection } from './shared/selection';
 import {
   HeaderActions,
   MainTabs,
   type AddonPage,
-  PAGE_HOME,
+  firstView,
+  openInvestorOn,
   SubTabs,
   useNavigation,
   type View,
@@ -67,15 +60,11 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   const { data, error, isLoading, refetch } = useTaxData(adapter);
   const refresh = useRefresh();
   const narrow = useNarrow();
-  const { view: tab, go: setTab, viewIn } = useNavigation(PAGE_HOME[page]);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [openingFor, setOpeningFor] = useState<string | null>(null);
-  // Which sale's parcel picker is open; `token` tells one opening from the next, even of the same sale.
-  const [picking, setPicking] = useState<{ saleId: string; token: number } | null>(null);
-  const pickingFor = picking?.saleId ?? null;
-  const pickerCount = useRef(0);
-  const openPicker = (saleId: string) => setPicking({ saleId, token: (pickerCount.current += 1) });
-  const [viewingParcel, setViewingParcel] = useState<string | null>(null);
+  // A link on AU Reports opens AU Investor on a view once; after that it opens as usual.
+  useEffect(() => openInvestorOn(null), []);
+  const { view: tab, go: setTab, viewIn } = useNavigation(firstView(page));
+  const sheets = useSheets();
+  const { setEditing, setOpeningFor, openPicker, setViewingParcel } = sheets;
   const [statementTarget, setStatementTarget] = useState<StatementTarget | null>(null);
 
   // Shared by both sidebar entries: taxpayer, year, filters and the Performance period.
@@ -84,7 +73,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   // Years filter: Tax statements default to the header year, Needs data to all years.
   const [statementYears, setStatementYears] = useState<YearScope>('one');
   const [inboxYears, setInboxYears] = useState<YearScope>('all');
-  const [report, setReport] = useState<ReportId>('files');
+  const [report, setReport] = useState<ReportId>(FIRST_REPORT);
 
   // One tax return per taxpayer (design spec, "Taxpayers and filters").
   const taxpayers = data?.settings.taxpayers ?? [];
@@ -197,45 +186,40 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     return true;
   });
   const needsAck = data != null && (data.ack == null || data.ack.textVersion < DISCLAIMER_VERSION);
-  const editingActivity = editing
-    ? data?.portfolio.activities.find((a) => a.id === editing)
-    : undefined;
-  const openingActivity = openingFor
-    ? data?.portfolio.activities.find((a) => a.id === openingFor)
-    : undefined;
-  const pickingSale = pickingFor
-    ? data?.portfolio.activities.find((a) => a.id === pickingFor)
-    : undefined;
-  const pickingPool = pickingFor ? data?.result.salePools[pickingFor] : undefined;
-  const viewedParcel = viewingParcel
-    ? data?.result.parcels.find((p) => p.id === viewingParcel)
-    : undefined;
+  const reporting = page === 'reports';
+  const openNeedsData = () => {
+    openInvestorOn('inbox');
+    void adapter.openInvestor();
+  };
 
   return (
     <Page>
-      <PageHeader
-        heading={page === 'reports' ? 'AU Reports' : 'AU Investor'}
-        // Left out on a phone, where it would be cut off (design spec, "Narrow screens").
-        text={
-          narrow
-            ? undefined
-            : page === 'reports'
-              ? 'Reports on your holdings and income, built on your Wealthfolio transactions'
+      {/* AU Reports starts with its reports and filters, as Wealthfolio's own pages do. */}
+      {reporting ? (
+        <h1 className="sr-only">AU Reports</h1>
+      ) : (
+        <PageHeader
+          heading="AU Investor"
+          // Left out on a phone, where it would be cut off (design spec, "Narrow screens").
+          text={
+            narrow
+              ? undefined
               : 'A toolkit for Australian investors, built on your Wealthfolio transactions'
-        }
-        actions={
-          // Hidden while the statement editor or a load error replaces the tabs, where they could not show anything.
-          data &&
-          !error &&
-          !needsAck &&
-          !statementTarget && (
-            <HeaderActions view={tab} go={setTab} viewIn={viewIn} issueCount={issues.length} />
-          )
-        }
-      />
+          }
+          actions={
+            // Hidden while the statement editor or a load error replaces the tabs, where they could not show anything.
+            data &&
+            !error &&
+            !needsAck &&
+            !statementTarget && (
+              <HeaderActions view={tab} go={setTab} viewIn={viewIn} issueCount={issues.length} />
+            )
+          }
+        />
+      )}
       <PageContent>
         <div className="space-y-4">
-          <DisclaimerBanner ack={data?.ack} />
+          {(!reporting || !data || error || needsAck) && <DisclaimerBanner ack={data?.ack} />}
           {error ? (
             <Alert variant="destructive">
               <AlertTitle>Could not load your transactions</AlertTitle>
@@ -253,7 +237,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
               adapter={adapter}
               onAccepted={() => {
                 // First run continues in Settings (design spec, "Flows" 1).
-                if (!data.hasSettings) setTab('settings');
+                if (!data.hasSettings && !reporting) setTab('settings');
                 refresh();
               }}
             />
@@ -290,13 +274,13 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
             />
           ) : (
             <Tabs value={tab} onValueChange={(v) => setTab(v as View)}>
-              <MainTabs page={page} view={tab} viewIn={viewIn} go={setTab} />
+              {!reporting && <MainTabs viewIn={viewIn} />}
               {NO_TOOLBAR_TABS.has(tab) ? (
                 <div className="pt-2">
                   <SubTabs view={tab} go={setTab} />
                 </div>
               ) : (
-                <div className="pt-3 pb-1">
+                <div className={reporting ? undefined : 'pt-3 pb-1'}>
                   <ScopeBar
                     taxpayers={taxpayers}
                     taxpayerId={taxpayerId}
@@ -315,8 +299,22 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     canReset={canReset}
                     onReset={resetFilters}
                     compact={narrow}
-                    leading={<SubTabs view={tab} go={setTab} />}
+                    dense={reporting}
+                    leading={
+                      reporting ? (
+                        <ReportPicker report={report} onReport={setReport} compact={narrow} />
+                      ) : (
+                        <SubTabs view={tab} go={setTab} />
+                      )
+                    }
                   />
+                  {reporting && (
+                    <ReportsNotice
+                      ack={data.ack}
+                      issueCount={issues.length}
+                      onNeedsData={openNeedsData}
+                    />
+                  )}
                 </div>
               )}
               <ViewPanel view="summary" className="space-y-3">
@@ -454,7 +452,6 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                   transition={data.result.transition}
                   filter={reportFilter}
                   report={report}
-                  onReport={setReport}
                   range={selection.range}
                   onRange={selection.selectRange}
                   today={localToday(data.portfolio.timeZone)}
@@ -485,103 +482,16 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
             </Tabs>
           )}
           {/* Hidden while a reload has failed, so stale figures can't be edited or saved. */}
-          {data && !error && openingActivity && (
-            <OpeningParcelSheet
-              key={openingActivity.id}
+          {data && !error && (
+            <Sheets
+              sheets={sheets}
               adapter={adapter}
-              activity={openingActivity}
-              existing={data.annotations.filter(
-                (a): a is OpeningParcel =>
-                  a.kind === 'opening_parcel' && a.activityId === openingActivity.id,
-              )}
+              data={data}
+              byActivity={byActivity}
               fyStart={fyStart}
-              onClose={() => setOpeningFor(null)}
               onSaved={refresh}
-            />
-          )}
-          {data && !error && viewedParcel && (
-            <ParcelDetailSheet
-              key={viewedParcel.id}
-              parcel={viewedParcel}
-              issues={data.result.issues}
-              activities={byActivity}
-              accounts={data.portfolio.accounts}
-              today={localToday(data.portfolio.timeZone)}
-              statementFor={(id) => {
-                const st = data.result.statements.find((s) => s.amitPosted.ids?.includes(id));
-                return st
-                  ? {
-                      accountId: st.statement.accountId,
-                      assetId: st.statement.assetId,
-                      fy: st.statement.fy,
-                    }
-                  : undefined;
-              }}
-              onEditOpening={(id) => {
-                setViewingParcel(null);
-                setOpeningFor(id);
-              }}
-              onOpenActivity={(id) => void adapter.openActivity(id)}
-              onOpenStatement={(target) => {
-                setViewingParcel(null);
-                setStatementTarget(target);
-              }}
-              onClose={() => setViewingParcel(null)}
-            />
-          )}
-          {data && !error && pickingSale && pickingPool && (
-            <ParcelPickerSheet
-              key={`${pickingSale.id}#${picking!.token}`}
-              adapter={adapter}
-              sale={pickingSale}
-              pool={pickingPool}
-              existing={data.annotations.find(
-                (a): a is ParcelSelection =>
-                  a.kind === 'parcel_selection' && a.activityId === pickingSale.id,
-              )}
-              parcelInput={data.result.parcelInput}
-              accountName={
-                data.portfolio.accounts.find((a) => a.id === pickingSale.accountId)?.name ??
-                'Account'
-              }
-              fyStart={fyStart}
-              onClose={(
-                (token) => () =>
-                  setPicking((cur) => (cur?.token === token ? null : cur))
-              )(picking!.token)}
-              onSaved={refresh}
-            />
-          )}
-          {data && !error && editingActivity && (
-            <DividendSheet
-              key={editingActivity.id}
-              adapter={adapter}
-              activity={editingActivity}
-              annotation={data.annotations.find(
-                (a): a is DividendAnnotation =>
-                  a.kind === 'dividend' && a.activityId === editingActivity.id,
-              )}
-              defaults={data.assetDefaults.find((d) => d.assetId === editingActivity.assetId)}
-              statement={data.result.statements.find((st) =>
-                st.statement.payments.some((p) => p.activityId === editingActivity.id),
-              )}
-              resident={
-                (
-                  data.settings.taxpayers.find(
-                    (t) =>
-                      t.id ===
-                      data.settings.accounts.find((a) => a.accountId === editingActivity.accountId)
-                        ?.taxpayerId,
-                  ) ?? data.settings.taxpayers[0]
-                )?.residency !== 'foreign_resident'
-              }
-              fyStart={fyStart}
-              onOpenStatements={() => {
-                setEditing(null);
-                setTab('statements');
-              }}
-              onClose={() => setEditing(null)}
-              onSaved={refresh}
+              onOpenStatement={setStatementTarget}
+              onOpenStatements={() => setTab('statements')}
             />
           )}
         </div>

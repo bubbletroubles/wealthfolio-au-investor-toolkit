@@ -41,7 +41,7 @@ async function openReports() {
     { quoteHistory: async () => [{ date: today, close: 12, currency: 'AUD' }] },
     'reports',
   );
-  await screen.findByRole('button', { name: 'Files for your tax agent' });
+  await screen.findByRole('button', { name: 'Tax agent files' });
   return result;
 }
 
@@ -49,8 +49,10 @@ const rowOf = (name: string) =>
   screen.getAllByRole('row').find((r) => within(r).queryByText(name))!;
 
 describe('Reports tab', () => {
-  it('opens on the files for a tax agent, and switches between reports', async () => {
+  it('opens on Performance, and switches between reports', async () => {
     await openReports();
+    expect(await screen.findByText('Performance - past year')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Tax agent files' }));
     expect(await screen.findByRole('button', { name: 'CGT schedule' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
     expect(await screen.findByText('Sold securities - FY 2025/26')).toBeTruthy();
@@ -125,6 +127,7 @@ describe('Reports tab', () => {
 
   it('offers no Account or Holding filter on the files for a tax agent, which always cover the whole taxpayer', async () => {
     await openReports();
+    fireEvent.click(screen.getByRole('button', { name: 'Tax agent files' }));
     expect(await screen.findByRole('button', { name: 'CGT schedule' })).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'Account' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Holding' })).toBeNull();

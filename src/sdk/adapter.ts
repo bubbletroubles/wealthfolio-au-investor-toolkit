@@ -95,6 +95,11 @@ export class DataAdapter {
     return (await this.ctx.api.files.openSaveDialog(content, fileName)) === true;
   }
 
+  /** Open the AU Investor page, its own sidebar entry (manifest.json, contributes.routes). */
+  async openInvestor(): Promise<void> {
+    await this.ctx.api.navigation.navigate('/addons/au-investor-toolkit/investor');
+  }
+
   /** Open one activity on Wealthfolio's Activities page (its `activity` filter shows only that one). */
   async openActivity(activityId: string): Promise<void> {
     await this.ctx.api.navigation.navigate(

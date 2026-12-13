@@ -176,7 +176,7 @@ These are the permissions the code calls today, matching `manifest.json`.
   "sdkVersion": "3.13.1",
   "minWealthfolioVersion": "3.13.0",
   "contributes": {
-    "routes": [{ "id": "au-investor-toolkit" }, { "id": "au-investor-reports", "path": "reports" }],
+    "routes": [{ "id": "au-investor-toolkit", "path": "investor" }, { "id": "au-investor-reports", "path": "reports" }],
     "links": { "sidebar": [
       { "id": "au-investor-toolkit", "route": "au-investor-toolkit", "label": "AU Investor", "icon": "receipt", "order": 100 },
       { "id": "au-investor-reports", "route": "au-investor-reports", "label": "AU Reports", "icon": "chart-line-up", "order": 101 }
@@ -203,7 +203,7 @@ These are the permissions the code calls today, matching `manifest.json`.
   - pure functions with tests beside them.
 - `src/store/` — storage shards, index, fingerprints, migrations, backup.
 - `src/ui/` — pages built with `@wealthfolio/ui` and React Query; the add-on invalidates its own queries after recalculation.
-  - `App.tsx` is the shell (toolbar, tabs, sheets)
+  - `App.tsx` is the shell (toolbar, tabs); `Sheets.tsx` holds the side sheets any tab can open
     - each tab has a folder (`summary/`, `capital-gains/`, `income/`, `parcels/`, `statements/`, `inbox/`, `reports/`, `settings/`, `diagnostics/`) holding its tab, its sheets and their screen tests
     - `shared/` holds what several tabs use (status chips, forms, filters, navigation, the data hook, screen test helpers).
 
@@ -733,8 +733,11 @@ The changes are law: the [Treasury Laws Amendment (Tax Reform No. 1) Act 2026](h
 ## UI and screens
 
 Two sidebar entries (decided 6 Dec 2026; the SDK takes a list of routes and sidebar links):
-- **AU Investor** opens the add-on at `/addons/au-investor-toolkit/`, laid out as in Navigation below.
-- **AU Reports** (chart icon) opens the same app on the reports, at `/addons/au-investor-toolkit/reports` (route `au-investor-reports`). It has no main tabs; Needs data and Settings open from its header as on AU Investor, with **Back to reports** to return. The app takes the page as a prop (`App page="reports"`), so both entries share the data, settings and toolbar, and keep the same taxpayer, year and filters chosen (see Taxpayers and filters).
+- **AU Investor** opens the add-on at `/addons/au-investor-toolkit/investor`, laid out as in Navigation below. It has its own path because Wealthfolio highlights every sidebar entry whose address the open page's address starts with: at `/addons/au-investor-toolkit` it would stay highlighted on AU Reports.
+- **AU Reports** (chart icon) opens the same app on the reports, at `/addons/au-investor-toolkit/reports` (route `au-investor-reports`). It only reports (decided 13 Dec 2026): nothing is entered or set there, so it has no Needs data, Settings or main tabs.
+  - **Top of the page:** no page header, like Wealthfolio's own pages. The first row has the reports (Performance, Taxable income, Sold securities, Unrealised CGT, Tax agent files) at the left and the filters at the right; it opens on Performance.
+  - **Under that row:** the disclaimer as one line, and, while anything needs data, how many items with **Open in AU Investor**, which opens Needs data there. Missing data is still in sight on every report, but is fixed in AU Investor.
+  - The app takes the page as a prop (`App page="reports"`), so both entries share the data, settings and toolbar, and keep the same taxpayer, year and filters chosen (see Taxpayers and filters).
 
 One toolbar, below the tabs, holds every control that decides what a tab shows, broad to narrow: Taxpayer, Year, Account, Holding (see Taxpayers and filters). The year defaults to the latest completed year.
 
@@ -744,7 +747,7 @@ Laid out so it fits a phone without hiding anything, following common practice f
 
 - **Three main tabs** on AU Investor: Summary, Capital gains, Income. Reports has its own sidebar entry, AU Reports. On a screen too narrow even for these, the bar scrolls sideways and no tab is squeezed.
 - **A toggle inside a tab** with more than one view, underlined so it reads as a level below the main tabs: Capital gains has Gains | Parcels, Income has Payments | Tax statements. Each tab, and Settings, remembers the view last open in it.
-- **In the page header:** **Needs data**, with its count, so missing figures are flagged on every screen, and a Settings button (gear). Settings has Settings | Diagnostics. While either is open, no main tab is selected. Both are hidden while the statement editor is open (it replaces the tabs until Save or Cancel) and while a load error shows.
+- **In AU Investor's page header:** **Needs data**, with its count, so missing figures are flagged on every screen, and a Settings button (gear). Settings has Settings | Diagnostics. While either is open, no main tab is selected. Both are hidden while the statement editor is open (it replaces the tabs until Save or Cancel) and while a load error shows.
 - Code: `src/ui/shared/sections.tsx`. The views keep their own names (`cgt`, `parcels`, `statements` …), so the toolbar rules below are per view.
 
 ### Taxpayers and filters
@@ -756,7 +759,7 @@ Laid out so it fits a phone without hiding anything, following common practice f
   - Issues not tied to an account (a holding without a type) show for every taxpayer.
 - **A Wealthfolio profile per person** needs nothing: each profile is its own database with its own add-on storage.
 - **One toolbar, below the tabs,** holds Taxpayer, Year, Account and Holding, in that order, in fixed slots. A tab's toggle (Gains | Parcels, Payments | Tax statements) goes first on the same row.
-  - **Layout:** a control that does not apply on a tab is dropped from the right end, so nothing to its left moves. It always shows (even with one taxpayer, account or holding) so the layout never changes, except on a phone (see Narrow screens). The page header holds only Needs data and Settings (see Navigation), never a filter.
+  - **Layout:** a control that does not apply on a tab is dropped from the right end, so nothing to its left moves. It always shows (even with one taxpayer, account or holding) so the layout never changes, except on a phone (see Narrow screens) and on AU Reports, where the taxpayer shows only when there is more than one, to fit one row. The page header holds only Needs data and Settings (see Navigation), never a filter.
   - **Year per tab:** one year required on Summary, Capital gains, Income and Reports (except Performance, which has range buttons instead, and Unrealised CGT, held now); "All years" offered on Tax statements (default the chosen year) and Needs data (default All years); "Held now" (disabled) on Parcels.
   - **Account and Holding** show on the list tabs (Capital gains, Income, Tax statements, Parcels, Needs data).
   - **Reset filters** appears when anything differs from the tab's default and restores it, years included.
@@ -830,7 +833,7 @@ On a screen under 768px wide (Wealthfolio's own phone breakpoint, `useIsMobile`)
 - update `RULES_REVIEWED` in `src/ui/shared/bits.tsx` (the review date and the financial year the rules cover) in the same change, so the disclaimer's "Tax rules last reviewed" line stays true.
 - A new date alone does not bump `DISCLAIMER_VERSION`, because what the user agrees to is unchanged; any change to the disclaimer's other wording does.
 
-**Disclaimer placement:** first-run acknowledgement dialog, a one-line banner on every report page, footer on every export, full text in Settings.
+**Disclaimer placement:** first-run acknowledgement dialog, a one-line banner on every page (plain text on AU Reports, under its filters), footer on every export, full text in Settings.
 
 - **Banner:** reads "Not tax or financial advice. Check every figure against your statements and a registered tax agent before you lodge. · Full notice". "Full notice" opens the notice in a dialog, word for word as in the first-run dialog (same title and text), ending "You accepted this on 29 Nov 2026 (notice v5)." with the date and text version from the acceptance record.
 - **The text (version 5) says:**
@@ -896,7 +899,7 @@ The summary shows one column per holding plus a total. ETF distributions are ent
 
 ### Portfolio reports
 
-**As built (AU Reports, alongside "Files for your tax agent"):**
+**As built (AU Reports, alongside "Tax agent files"):**
 
 - four reports for following the portfolio and checking its figures.
 - Each shows on screen as a table with a total row and saves as CSV with the disclaimer footer.
@@ -920,14 +923,20 @@ The summary shows one column per holding plus a total. ETF distributions are ent
   - Total return = capital gain + dividends + franking credits + foreign tax credits: every tax credit paid for the investor counts, as each comes back as a tax offset. Each is also shown as a percentage of start value plus purchases; annualised returns are Phase 3.
   - **Chart** (`performanceSeries`, `src/ui/reports/PerformanceChart.tsx`), above the table, for the holdings the Account and Holding filters leave:
     - **Range buttons:** 1M, 3M, 6M, FY (financial year to date), 1Y (the default), 5Y and All (since the first purchase or other event the report counts, not an earlier cash deposit), ending today. The choice is kept while other screens are open. They set the period for the chart and the table, and the report's title names it ("Performance - past year").
-    - **Points:** the report's totals worked out at up to 120 evenly spaced dates (`chartDates`), so the last point is the table's figures for the same period. A dated range starts from the value at the close before its first day, and that day is its first point, so the return starts at $0 and a one-day range (FY on 1 July) still has two points. Activities are paired and ordered, and prices sorted, once for all the points (`preparePerformance`).
+    - **Points:** the report's totals worked out at up to 120 evenly spaced dates (`chartDates`), so the last point is the table's figures for the same period (less any holding left out, see Missing prices). A dated range starts from the value at the close before its first day, and that day is its first point, so the return starts at $0 and a one-day range (FY on 1 July) still has two points. Activities are paired and ordered, and prices sorted, once for all the points (`preparePerformance`).
     - **No holdings** in the range: a message instead of a chart and $0 figures.
-    - **Missing prices:** a date with no price for a holding still held is left out of both views (only money put in is drawn), so the $0 the report values it at never shows as a loss. A line above the chart marks it Needs review and names the holdings. If no two dates in a row have every price, the message replaces the chart.
-    - **Return view** (default): the return to date stacked as capital gain, dividends and tax credits (franking plus foreign tax, usually small, so one layer), with positive and negative parts stacked apart (`stackOffset="sign"`).
-    - **Value view:** market value as an area, value plus dividends and tax credits as a line, and the money put in (start value + purchases - sale proceeds - capital returns) as a dashed line. Reinvested dividends (DRP shares) are left out of both lines: they are not new money, and the market value already holds them. The gap between the two lines is the total return. The look is like Wealthfolio's own chart.
-    - **Figures beside the chart:** market value, money put in, capital gain, dividends, tax credits and total return at the end of the range, with the status when it isn't confirmed. Cost base and unrealised gain stay in the Unrealised CGT report.
-    - **Colours:** Wealthfolio's theme variables `--chart-1`, `--chart-7` and `--chart-3` (`--muted-foreground` for the dashed line), so the chart follows the theme. Of the theme's nine, these keep neighbouring layers furthest apart across all eight themes, light and dark (worst pair 8.5 in OKLab, in Cyber); three themes use one-hue ramps, so there the layers differ in lightness. The legend is drawn from the same colours (Recharts' own took the layers' card-coloured edges), and a 2px gap between layers and the figures carry identity as well as colour.
-    - **Period caption:** a line above the chart says what the chart and table cover, and that Taxpayer, Account and Holding apply to both.
+    - **Missing prices** (decided 13 Dec 2026): missing prices never show as a gain or loss, and never hide the rest of the portfolio. Each case is named above the chart as Needs review.
+      - **Left out:** a holding with no price for its start value, or on more than a fifth of the dates it is held, is left out of the chart and its figures, its purchases and income included. The table still includes it, so the two differ by that holding.
+      - **Gaps:** a holding missing fewer dates stays in, and the chart breaks on those dates (only money put in is drawn). If the gaps would leave nothing to draw, every holding with a gap is left out instead.
+      - **No holding left to draw:** a message replaces the chart and its figures.
+    - **Layout** (decided 13 Dec 2026): like Wealthfolio's own dashboard, above the table's card rather than inside it. The figure the view is about comes first (total return or market value, with the return as a percentage of start value plus purchases), then the plot across the full width of the page and about half the window's height (`PerformancePlot.tsx`), the range buttons centred under it, the legend, and the figures in one row (two columns on a phone).
+    - **Return view** (default): total return as a line with a soft fill, in the theme's gain colour above zero and its loss colour below, and capital gain alone as a dashed line, so the gap between them is dividends and tax credits. It replaced layers stacked by capital gain, dividends and tax credits, which were hard to read when the capital gain was negative.
+    - **Value view:** market value as a line with a soft fill, value plus dividends and tax credits as a line, and the money put in (start value + purchases - sale proceeds - capital returns) as a dashed line. Reinvested dividends (DRP shares) are left out of the last two: they are not new money, and the market value already holds them. The gap between those two is the total return.
+    - **Pointing at a date** shows every figure for it, dividends and tax credits included.
+    - **Axes** (`chart-axis.ts`): round dollar amounts inside the plot, above faint gridlines, and each month named once. The return view always shows zero.
+    - **Figures under the chart:** money put in, market value, capital gain, dividends, tax credits and total return at the end of the range, with the status when it isn't confirmed. Cost base and unrealised gain stay in the Unrealised CGT report.
+    - **Colours:** Wealthfolio's theme variables, so the chart follows the theme and the user's choice of gain and loss colours: `--gain` and `--loss` for the return, `--investments` (the dashboard's own line) for market value, `--chart-7` for value plus income and `--muted-foreground` for the dashed lines. Colour is never the only cue: a loss is below the zero line, and the comparison lines are dashed.
+    - **How the figures are worked out** is explained under the table, so the chart comes first.
 - **Taxable income report** (`taxableIncomeReport`): one financial year per holding.
   - Companies: cash, franked, unfranked, the credit allowed after the 45-day rule, TFN withheld, foreign tax.
   - A company dividend with foreign tax taken out (a directly held foreign share) is foreign income at 20E, not an unfranked amount. Foreign tax is shown as tax paid. Over $1,000 for the year, a note says either to answer the claim question or, once answered, that 20O is the amount claimed.

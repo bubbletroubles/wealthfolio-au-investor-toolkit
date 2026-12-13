@@ -1,8 +1,14 @@
 // The Performance report over time, for its chart (design spec, "Performance report", Chart):
 // the report's totals worked out at a run of dates, so every point agrees with the table.
 import { addDays, addYears, daysBetween, fyOf, fyRange, parseIsoDate } from './dates';
-import { preparePerformance, type PerformanceInput } from './performance';
-import { roundCents } from './money';
+import {
+  preparePerformance,
+  type PerformanceInput,
+  type PerformanceReport,
+  type PerformanceRow,
+} from './performance';
+import { isZeroUnits, roundCents } from './money';
+import { worstStatus } from './status';
 import type { IsoDate, Status } from './types';
 
 export type ChartRange = '1M' | '3M' | '6M' | 'FY' | '1Y' | '5Y' | 'ALL';
@@ -32,6 +38,8 @@ export interface PerformancePoint {
   /** Franking credits and foreign tax credits: the tax paid for you that comes back. */
   taxCredits: number;
   totalReturn: number;
+  /** Total return as a share of start value + purchases, as in the report; null when that is zero. */
+  returnPercent: number | null;
   status: Status;
   /** Holdings with no price for the date: valued at $0, so the chart leaves the date out. */
   unpriced: string[];
@@ -95,6 +103,15 @@ export function chartDates(
   return dates;
 }
 
+export interface PerformanceSeries {
+  points: PerformancePoint[];
+  /** Holdings left out of every point, since they have too few prices to draw. */
+  leftOut: string[];
+}
+
+/** A holding with no price on more than this share of the dates it is held is left out. */
+const MAX_UNPRICED_SHARE = 0.2;
+
 /**
  * The Performance report's totals at each date from the start to the end: capital gain,
  * dividends and tax credits to date, market value, and the money put in. A point is
@@ -104,31 +121,79 @@ export function chartDates(
  * return starts at zero. Since first purchase starts on the first day the report counts (not
  * an earlier cash deposit), or the day before when that is the last day too, so there are
  * always two points to draw between. Empty when the report has no holdings for the range.
+ *
+ * A holding without enough prices is left out whole, its purchases and income too, so one
+ * such holding neither hides the rest of the portfolio nor shows as a false gain or loss.
  */
 export function performanceSeries(
   input: PerformanceInput,
   max = MAX_CHART_POINTS,
-): PerformancePoint[] {
+): PerformanceSeries {
   const { start, end } = input;
   const { first, reportTo } = preparePerformance(input);
-  if (reportTo(end).rows.length === 0) return [];
+  const holdings = reportTo(end).rows;
+  if (holdings.length === 0) return { points: [], leftOut: [] };
   const from = start != null ? addDays(start, -1) : first === end ? addDays(end, -1) : null;
-  return chartDates(from, end, first, max).map((date) => {
-    const { rows, totals: t } = reportTo(date);
-    const taxCredits = roundCents(t.frankingCredits + t.foreignTaxCredits);
-    return {
-      date,
-      marketValue: t.endValue,
-      invested: roundCents(
-        t.startValue + t.purchases - t.reinvested - t.proceeds - t.capitalReturns,
-      ),
-      valueWithIncome: roundCents(t.endValue + t.dividends + taxCredits - t.reinvested),
-      capitalGain: t.capitalGain,
-      dividends: t.dividends,
-      taxCredits,
-      totalReturn: t.totalReturn,
-      status: t.status,
-      unpriced: rows.filter((r) => !r.endPriced).map((r) => r.symbol ?? r.assetId),
-    };
-  });
+  const reports = chartDates(from, end, first, max).map(reportTo);
+  const leftOut = holdingsToLeaveOut(reports, start != null);
+  const name = (r: PerformanceRow) => r.symbol ?? r.assetId;
+  const points = holdings.every((r) => leftOut.has(r.assetId))
+    ? []
+    : reports.map((report) =>
+        pointOf(
+          report.end,
+          report.rows.filter((r) => !leftOut.has(r.assetId)),
+        ),
+      );
+  return { points, leftOut: holdings.filter((r) => leftOut.has(r.assetId)).map(name) };
+}
+
+/**
+ * The holdings without enough prices to draw: none for the start value (its whole value would
+ * show as a gain), or none on more than MAX_UNPRICED_SHARE of the dates held. The rest keep
+ * their few missing dates as gaps, unless their gaps together leave nothing to draw: then
+ * every holding with a gap is left out.
+ */
+function holdingsToLeaveOut(reports: PerformanceReport[], hasStartValue: boolean): Set<string> {
+  const held = new Map<string, number>();
+  const missing = new Map<string, number>();
+  const add = (m: Map<string, number>, id: string) => m.set(id, (m.get(id) ?? 0) + 1);
+  for (const { rows } of reports)
+    for (const r of rows) {
+      if (!isZeroUnits(r.endUnits)) add(held, r.assetId);
+      if (!r.endPriced) add(missing, r.assetId);
+    }
+  const noStart = new Set(
+    hasStartValue ? reports[0]?.rows.filter((r) => !r.endPriced).map((r) => r.assetId) : undefined,
+  );
+  const sparse = new Set(
+    [...missing]
+      .filter(([id, n]) => noStart.has(id) || n > (held.get(id) ?? 0) * MAX_UNPRICED_SHARE)
+      .map(([id]) => id),
+  );
+  // A line needs two dates in a row with every holding priced.
+  const whole = reports.map((r) => r.rows.every((x) => x.endPriced || sparse.has(x.assetId)));
+  return whole.some((w, i) => w && whole[i + 1]) ? sparse : new Set(missing.keys());
+}
+
+function pointOf(date: IsoDate, rows: PerformanceRow[]): PerformancePoint {
+  const sum = (value: (r: PerformanceRow) => number) =>
+    roundCents(rows.reduce((s, r) => s + value(r), 0));
+  const base = sum((r) => r.startValue + r.purchases);
+  const totalReturn = sum((r) => r.totalReturn);
+  return {
+    date,
+    marketValue: sum((r) => r.endValue),
+    invested: sum((r) => r.startValue + r.purchases - r.reinvested - r.proceeds - r.capitalReturns),
+    valueWithIncome: sum(
+      (r) => r.endValue + r.dividends + r.frankingCredits + r.foreignTaxCredits - r.reinvested,
+    ),
+    capitalGain: sum((r) => r.capitalGain),
+    dividends: sum((r) => r.dividends),
+    taxCredits: sum((r) => r.frankingCredits + r.foreignTaxCredits),
+    totalReturn,
+    returnPercent: base > 0 ? totalReturn / base : null,
+    status: worstStatus(...rows.map((r) => r.status)),
+    unpriced: rows.filter((r) => !r.endPriced).map((r) => r.symbol ?? r.assetId),
+  };
 }

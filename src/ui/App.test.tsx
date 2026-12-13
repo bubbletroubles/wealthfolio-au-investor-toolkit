@@ -351,6 +351,7 @@ describe('Reports (design spec, "Reports and exports")', () => {
       {},
       'reports',
     );
+    fireEvent.click(await screen.findByRole('button', { name: 'Tax agent files' }));
     fireEvent.click(await screen.findByRole('button', { name: 'CGT schedule' }));
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]!.fileName).toBe('au-tax-me-fy2025-cgt-schedule.csv');
