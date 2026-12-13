@@ -47,8 +47,8 @@ Download the newer zip from [Releases](https://github.com/bubbletroubles/wealthf
 - **ETFs and managed funds:** annual tax statement entry with line-by-line checks, items 13, 18 and 20, and the AMIT cost base change, spread across your parcels by the units held at each record date
 - **Taxpayers:** one tax return per person, with filters by account and holding
 - **Label summary** per taxpayer and year: 10L, 10M, 11S, 11T, 11U, 11V, 13U, 13C, 13Q, 13R, 13A, 18H, 18A, 18V, 20E, 20M, 20O
-- **Reports:** CSV files for your tax agent: label summary, CGT schedule, income schedule and cost base register, marked DRAFT while any figure isn't Confirmed
-- **Portfolio reports**, on screen and as CSV: performance (capital gain, dividends and franking credits per holding, for a year or since first purchase), taxable income, sold securities and unrealised CGT
+- **AU Reports**, its own entry in Wealthfolio's sidebar: CSV files for your tax agent: label summary, CGT schedule, income schedule and cost base register, marked DRAFT while any figure isn't Confirmed
+- **Portfolio reports**, on screen and as CSV: performance (capital gain, dividends and franking credits per holding, with a chart of the return or value over time, from the past month to since first purchase), taxable income, sold securities and unrealised CGT
 - **30 June 2027 values:** from 1 July 2027, record each holding's 30 June 2027 closing price (filled in from Wealthfolio's prices), ready for the new CGT rules
 
 **Not yet:** applying the CGT rules that start on 1 July 2027 (those sales stay Needs review), the 45-day rule for ETF and managed fund franking credits over $5,000 (these stay Needs review), foreign currency conversion, splitting joint accounts, and the special tax rates for minors.

@@ -3,6 +3,7 @@
 import { Button } from '@wealthfolio/ui';
 import { useMemo } from 'react';
 import type {
+  ChartRange,
   IncomeLine,
   Parcel,
   StatementResult,
@@ -49,8 +50,9 @@ interface Props {
   /** The report shown; App keeps it, since the toolbar's Year slot follows it. */
   report: ReportId;
   onReport: (r: ReportId) => void;
-  /** Performance: "All years" in the toolbar, so since first purchase rather than fy. */
-  sinceFirstPurchase: boolean;
+  /** The Performance report's period, kept while other screens are open. */
+  range: ChartRange;
+  onRange: (r: ChartRange) => void;
 }
 
 const REPORTS = [
@@ -144,11 +146,12 @@ export function ReportsTab(p: Props) {
           activities={activities}
           income={income}
           statements={statements}
-          fy={p.sinceFirstPurchase ? null : p.fy}
           fyStart={p.fyStart}
           today={today}
           scope={scope}
           accounts={p.accounts}
+          range={p.range}
+          onRange={p.onRange}
         />
       )}
       {report === 'taxable' && (

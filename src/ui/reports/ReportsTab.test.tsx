@@ -39,8 +39,9 @@ async function openReports() {
     ],
     (store) => store.saveAssetDefaults({ assetId: 'VAS', structure: 'etf_amit' }),
     { quoteHistory: async () => [{ date: today, close: 12, currency: 'AUD' }] },
+    'reports',
   );
-  fireEvent.click(await screen.findByRole('tab', { name: 'Reports' }));
+  await screen.findByRole('button', { name: 'Files for your tax agent' });
   return result;
 }
 
@@ -59,10 +60,8 @@ describe('Reports tab', () => {
   it('shows performance since first purchase with a total row, and a distribution no statement covers as Needs review', async () => {
     await openReports();
     fireEvent.click(screen.getByRole('button', { name: 'Performance' }));
-    // The period is the toolbar's Year: All years is since first purchase.
-    fireEvent.change(screen.getByRole('combobox', { name: 'Financial year' }), {
-      target: { value: 'all' },
-    });
+    // The period is the range buttons above the chart: All is since first purchase.
+    fireEvent.click(await screen.findByRole('button', { name: 'All' }));
     expect(await screen.findByText('Performance - since first purchase')).toBeTruthy();
     await screen.findByText('Total');
     // Paid 100, sold 4 for 60, 6 left at 12 = 72: capital gain 32.
@@ -106,15 +105,17 @@ describe('Reports tab', () => {
     expect(saved[0]!.content).not.toContain('are not applied yet');
   });
 
-  it('has one period control: the toolbar Year, with All years for Performance only and Held now for Unrealised CGT', async () => {
+  it('has one period control per report: the range buttons for Performance, the toolbar Year for the others, Held now for Unrealised CGT', async () => {
     await openReports();
     const year = () =>
       screen.getByRole('combobox', { name: 'Financial year' }) as HTMLSelectElement;
     const options = () => [...year().options].map((o) => o.text);
     fireEvent.click(screen.getByRole('button', { name: 'Performance' }));
-    expect(options()).toContain('All years');
-    expect(screen.queryByRole('button', { name: 'Since first purchase' })).toBeNull();
-    expect(await screen.findByText('Performance - FY 2025/26')).toBeTruthy();
+    // No toolbar Year on Performance: the range buttons set the chart and the table.
+    expect(screen.queryByRole('combobox', { name: 'Financial year' })).toBeNull();
+    expect(await screen.findByText('Performance - past year')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'FY' }));
+    expect(await screen.findByText('Performance - financial year to date')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
     expect(options()).not.toContain('All years');
     fireEvent.click(screen.getByRole('button', { name: 'Unrealised CGT' }));
@@ -149,8 +150,9 @@ describe('the taxable income report over $1,000 of foreign tax (ITAA 1997 s 770-
             }),
           );
       },
+      {},
+      'reports',
     );
-    fireEvent.click(await screen.findByRole('tab', { name: 'Reports' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Taxable income' }));
     expect(await screen.findByText('Foreign tax paid')).toBeTruthy();
   };

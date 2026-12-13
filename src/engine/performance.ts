@@ -26,6 +26,10 @@ export interface PriceQuote {
 /** A close more than this many days before the date is too old to value a holding with. */
 export const PRICE_MAX_AGE_DAYS = 7;
 
+/** A close that can value a holding: a positive price in AUD. */
+const isUsableClose = (q: PriceQuote) =>
+  Number.isFinite(q.close) && q.close > 0 && (!q.currency || q.currency === 'AUD');
+
 /**
  * The close used to value a holding on a date: the last close on or before it (a weekend
  * or holiday falls back to the last trading day), not more than a week older, in AUD.
@@ -36,11 +40,41 @@ export function closeOn(quotes: PriceQuote[] | undefined, date: IsoDate): number
   let best: PriceQuote | null = null;
   for (const q of quotes) {
     if (q.date > date || q.date < earliest) continue;
-    if (!Number.isFinite(q.close) || q.close <= 0) continue;
-    if (q.currency && q.currency !== 'AUD') continue;
+    if (!isUsableClose(q)) continue;
     if (!best || q.date > best.date) best = q;
   }
   return best ? best.close : null;
+}
+
+/**
+ * closeOn for many dates: each holding's usable closes are sorted once, then looked up by
+ * binary search. Same rule and same answer as closeOn.
+ */
+function closeLookup(prices: Record<string, PriceQuote[]>) {
+  const byAsset = new Map<string, PriceQuote[]>();
+  return (assetId: string, date: IsoDate): number | null => {
+    let quotes = byAsset.get(assetId);
+    if (!quotes) {
+      quotes = (prices[assetId] ?? [])
+        .filter(isUsableClose)
+        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+      byAsset.set(assetId, quotes);
+    }
+    // The number of closes on or before the date.
+    let lo = 0;
+    let hi = quotes.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (quotes[mid]!.date <= date) lo = mid + 1;
+      else hi = mid;
+    }
+    const last = quotes[lo - 1];
+    if (!last || last.date < addDays(date, -PRICE_MAX_AGE_DAYS)) return null;
+    // Of two closes on one day, the first listed, as closeOn takes.
+    let i = lo - 1;
+    while (i > 0 && quotes[i - 1]!.date === last.date) i -= 1;
+    return quotes[i]!.close;
+  };
 }
 
 export interface PerformanceInput {
@@ -63,6 +97,8 @@ export interface PerformanceFigures {
   endValue: number;
   /** What was paid in the period: purchases with brokerage, DRP shares, transfers in from outside. */
   purchases: number;
+  /** The part of purchases that was dividends reinvested (DRP shares), not new money. */
+  reinvested: number;
   /** Sale proceeds after brokerage, and transfers out to outside. */
   proceeds: number;
   /** Cash returned as capital (DIVIDEND with subtype RETURN_OF_CAPITAL). */
@@ -84,6 +120,8 @@ export interface PerformanceRow extends PerformanceFigures {
   symbol: string | null;
   startUnits: number;
   endUnits: number;
+  /** Whether the units held at the end could be valued: false when there is no price for them. */
+  endPriced: boolean;
   /** Each figure as a share of startValue + purchases; null when that is zero. */
   percent: {
     capitalGain: number;
@@ -109,6 +147,7 @@ interface Acc {
   startUnits: number;
   endUnits: number;
   purchases: number;
+  reinvested: number;
   proceeds: number;
   capitalReturns: number;
   dividends: number;
@@ -200,8 +239,42 @@ function creditsByPayment(income: IncomeLine[], statements: StatementResult[]) {
 
 /** Capital gain, dividends and tax credits per holding over a period (design spec, "Performance report"). */
 export function performanceReport(input: PerformanceInput): PerformanceReport {
-  const { start, end, prices } = input;
+  return preparePerformance(input).reportTo(input.end);
+}
+
+/**
+ * The report for one start and many end dates (the chart's points): pairing, ordering and
+ * price sorting are done once, and each end date only adds up.
+ */
+export function preparePerformance(input: Omit<PerformanceInput, 'end'>): {
+  /** The first day anything the report counts happened: a purchase, transfer, or payment. */
+  first: IsoDate | undefined;
+  reportTo: (end: IsoDate) => PerformanceReport;
+} {
   const pairs = pairTransfers(input.activities);
+  // The parcels' order and dates (activity-order.ts), so units agree with the Parcels tab:
+  // a paired transfer takes effect on its pair's departure and arrival dates.
+  const steps = orderActivities(input.activities, pairs).map((a) => ({
+    a,
+    date: effectiveDate(a, pairs),
+    paired: pairs.has(a.id),
+  }));
+  const credit = creditsByPayment(input.income, input.statements);
+  const close = closeLookup(input.prices);
+  let first = steps[0]?.date;
+  for (const line of input.income)
+    if (line.assetId && (first == null || line.paymentDate < first)) first = line.paymentDate;
+  return { first, reportTo: (end) => reportTo(input, end, steps, credit, close) };
+}
+
+function reportTo(
+  input: Omit<PerformanceInput, 'end'>,
+  end: IsoDate,
+  steps: { a: TaxActivity; date: IsoDate; paired: boolean }[],
+  credit: ReturnType<typeof creditsByPayment>,
+  closeAt: ReturnType<typeof closeLookup>,
+): PerformanceReport {
+  const { start } = input;
   const accs = new Map<string, Acc>();
   const acc = (assetId: string, symbol: string | null): Acc => {
     let a = accs.get(assetId);
@@ -212,6 +285,7 @@ export function performanceReport(input: PerformanceInput): PerformanceReport {
         startUnits: 0,
         endUnits: 0,
         purchases: 0,
+        reinvested: 0,
         proceeds: 0,
         capitalReturns: 0,
         dividends: 0,
@@ -232,17 +306,12 @@ export function performanceReport(input: PerformanceInput): PerformanceReport {
   };
   const inPeriod = (d: IsoDate) => d <= end && (start == null || d >= start);
 
-  // The parcels' order and dates (activity-order.ts), so units agree with the Parcels tab:
-  // a paired transfer takes effect on its pair's departure and arrival dates.
-  const dateOf = (a: TaxActivity) => effectiveDate(a, pairs);
-  const sorted = orderActivities(input.activities, pairs).filter((a) => dateOf(a) <= end);
-
   // Units are counted per account and holding, since a SPLIT applies to the units in its
   // own account only; the row adds them up per holding.
   const held = new Map<string, number>();
-  for (const a of sorted) {
+  for (const { a, date, paired } of steps) {
+    if (date > end) break;
     const h = acc(a.assetId!, a.symbol);
-    const date = dateOf(a);
     const key = `${a.accountId}|${a.assetId}`;
     const before = held.get(key) ?? 0;
     const delta = unitDelta(a, before);
@@ -266,7 +335,6 @@ export function performanceReport(input: PerformanceInput): PerformanceReport {
     if (a.currency && a.currency !== 'AUD')
       review(h, `An activity on ${a.date} is not in AUD; foreign currency is not converted yet.`);
     const value = unitsValue(a);
-    const paired = pairs.has(a.id);
     switch (a.type) {
       case 'BUY':
       case 'TRANSFER_IN':
@@ -294,7 +362,10 @@ export function performanceReport(input: PerformanceInput): PerformanceReport {
         h.touched = true;
         if (a.subtype === SUBTYPE_DRIP) {
           if (value == null) review(h, `A DRP on ${a.date} has no value.`);
-          else h.purchases += value;
+          else {
+            h.purchases += value;
+            h.reinvested += value;
+          }
         } else if (a.subtype === SUBTYPE_RETURN_OF_CAPITAL) {
           h.capitalReturns += Math.abs(a.amount ?? 0);
         }
@@ -305,7 +376,6 @@ export function performanceReport(input: PerformanceInput): PerformanceReport {
   }
   if (start == null) for (const h of accs.values()) h.startUnits = 0;
 
-  const credit = creditsByPayment(input.income, input.statements);
   for (const line of input.income) {
     if (!line.assetId || !inPeriod(line.paymentDate)) continue;
     const h = acc(line.assetId, line.symbol);
@@ -318,15 +388,16 @@ export function performanceReport(input: PerformanceInput): PerformanceReport {
     if (c.note) h.notes.add(c.note);
   }
 
-  const valueOn = (h: Acc, units: number, date: IsoDate): number => {
+  /** The units' value, or null (Needs review) when there is no price for the date. */
+  const valueOn = (h: Acc, units: number, date: IsoDate): number | null => {
     if (isZeroUnits(units)) return 0;
-    const close = closeOn(prices[h.assetId], date);
+    const close = closeAt(h.assetId, date);
     if (close == null) {
       review(
         h,
         `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${date}, so the holding is valued at $0.`,
       );
-      return 0;
+      return null;
     }
     return units * close;
   };
@@ -334,13 +405,15 @@ export function performanceReport(input: PerformanceInput): PerformanceReport {
   const rows: PerformanceRow[] = [];
   for (const h of accs.values()) {
     if (!h.touched && isZeroUnits(h.startUnits) && isZeroUnits(h.endUnits)) continue;
-    const startValue = start == null ? 0 : valueOn(h, h.startUnits, addDays(start, -1));
-    const endValue = valueOn(h, h.endUnits, end);
+    const startValue = start == null ? 0 : (valueOn(h, h.startUnits, addDays(start, -1)) ?? 0);
+    const valued = valueOn(h, h.endUnits, end);
+    const endValue = valued ?? 0;
     const capitalGain = endValue - startValue - h.purchases + h.proceeds + h.capitalReturns;
     const f: PerformanceFigures = {
       startValue: roundCents(startValue),
       endValue: roundCents(endValue),
       purchases: roundCents(h.purchases),
+      reinvested: roundCents(h.reinvested),
       proceeds: roundCents(h.proceeds),
       capitalReturns: roundCents(h.capitalReturns),
       capitalGain: roundCents(capitalGain),
@@ -355,6 +428,7 @@ export function performanceReport(input: PerformanceInput): PerformanceReport {
       symbol: h.symbol,
       startUnits: h.startUnits,
       endUnits: h.endUnits,
+      endPriced: valued != null,
       percent: percentOf(f),
       status: h.status,
       notes: [...h.notes],
@@ -367,6 +441,7 @@ export function performanceReport(input: PerformanceInput): PerformanceReport {
     startValue: total('startValue'),
     endValue: total('endValue'),
     purchases: total('purchases'),
+    reinvested: total('reinvested'),
     proceeds: total('proceeds'),
     capitalReturns: total('capitalReturns'),
     capitalGain: total('capitalGain'),

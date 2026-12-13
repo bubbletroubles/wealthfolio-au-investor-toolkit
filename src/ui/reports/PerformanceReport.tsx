@@ -3,10 +3,10 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
 import { useMemo } from 'react';
 import {
-  fyLabel,
-  fyRange,
+  chartRangeStart,
   performanceCsv,
   performanceReport,
+  type ChartRange,
   type IncomeLine,
   type StatementResult,
   type TaxActivity,
@@ -14,6 +14,7 @@ import {
 import type { DataAdapter } from '../../sdk/adapter';
 import { formatUnits, PINNED_HEADER, PINNED_TABLE, StatusChip } from '../shared/bits';
 import { usePrices } from '../shared/usePrices';
+import { PerformanceChart } from './PerformanceChart';
 import { MoneyCell, ReportCard, ReportNotes, reportContext, useSaveCsv } from './ReportFrame';
 
 interface Props {
@@ -21,19 +22,31 @@ interface Props {
   activities: TaxActivity[];
   income: IncomeLine[];
   statements: StatementResult[];
-  fy: number | null;
   fyStart: string;
   today: string;
   scope: string;
   accounts: { id: string; name: string }[];
+  /** The period shown, kept outside the report so leaving it doesn't change the period. */
+  range: ChartRange;
+  onRange: (range: ChartRange) => void;
 }
+
+const RANGE_TITLE: Record<ChartRange, string> = {
+  '1M': 'past month',
+  '3M': 'past 3 months',
+  '6M': 'past 6 months',
+  FY: 'financial year to date',
+  '1Y': 'past year',
+  '5Y': 'past 5 years',
+  ALL: 'since first purchase',
+};
 
 export function PerformanceReport(p: Props) {
   const { save, message } = useSaveCsv(p.adapter);
-  // The period is the toolbar's Year: one financial year, or "All years" for since first purchase.
-  const range = p.fy != null ? fyRange(p.fy, p.fyStart) : null;
-  const start = range?.start ?? null;
-  const end = range && range.end < p.today ? range.end : p.today;
+  // The range buttons above the chart set the period for the chart and the table, ending today.
+  const { range } = p;
+  const start = chartRangeStart(range, p.today, p.fyStart);
+  const end = p.today;
   // Prices only for holdings traded by the end of the period: later ones can't change it.
   const assetIds = useMemo(
     () => p.activities.flatMap((a) => (a.assetId && a.date <= end ? [a.assetId] : [])),
@@ -57,7 +70,7 @@ export function PerformanceReport(p: Props) {
 
   return (
     <ReportCard
-      title={`Performance - ${p.fy != null ? fyLabel(p.fy) : 'since first purchase'}`}
+      title={`Performance - ${RANGE_TITLE[range]}`}
       description={
         <>
           Capital gain is the value now less what was paid, plus sale proceeds and cash returns of
@@ -66,8 +79,7 @@ export function PerformanceReport(p: Props) {
           (with Australian franking credits from NZ companies) and foreign tax. Trust and ETF
           credits come from their annual tax statements, so a distribution not covered by one yet is{' '}
           <StatusChip status="needs_review" />. Percentages are of start value plus purchases, not
-          annualised. For the period, choose a year in the toolbar, or All years for since first
-          purchase.
+          annualised. The range buttons above the chart set the period for the chart and the table.
         </>
       }
       onCsv={
@@ -75,6 +87,18 @@ export function PerformanceReport(p: Props) {
       }
       message={message}
     >
+      <div className="mb-6">
+        <PerformanceChart
+          adapter={p.adapter}
+          activities={p.activities}
+          income={p.income}
+          statements={p.statements}
+          fyStart={p.fyStart}
+          today={p.today}
+          range={range}
+          onRange={p.onRange}
+        />
+      </div>
       {!report ? (
         <p className="text-muted-foreground text-sm">Loading prices...</p>
       ) : report.rows.length === 0 ? (

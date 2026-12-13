@@ -9,7 +9,7 @@
   "minWealthfolioVersion": "3.13.0",
   "enabled": true,
   "contributes": {
-    "routes": [{ "id": "au-investor-toolkit" }],
+    "routes": [{ "id": "au-investor-toolkit" }, { "id": "au-investor-reports", "path": "reports" }],
     "links": {
       "sidebar": [
         {
@@ -18,6 +18,13 @@
           "label": "AU Investor",
           "icon": "receipt",
           "order": 100
+        },
+        {
+          "id": "au-investor-reports",
+          "route": "au-investor-reports",
+          "label": "AU Reports",
+          "icon": "chart-line-up",
+          "order": 101
         }
       ]
     }

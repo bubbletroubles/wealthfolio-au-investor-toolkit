@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // How the screens are reached (design spec, "UI and screens"). Synthetic data only.
+import manifest from '../../../manifest.json';
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { act as activity } from '../../engine/test-helpers';
@@ -24,14 +25,14 @@ const selected = (name: string) =>
   screen.getByRole('tab', { name }).getAttribute('aria-selected') === 'true';
 
 describe('navigation (design spec, "UI and screens")', () => {
-  it('has four main tabs, few enough to fit a phone, with Needs data and Settings in the page header', async () => {
+  it('has three main tabs, few enough to fit a phone, with Needs data and Settings in the page header', async () => {
     await renderWith(etf);
     const main = (await screen.findByRole('tab', { name: 'Summary' })).closest('[role="tablist"]')!;
     expect(
       within(main as HTMLElement)
         .getAllByRole('tab')
         .map((t) => t.textContent),
-    ).toEqual(['Summary', 'Capital gains', 'Income', 'Reports']);
+    ).toEqual(['Summary', 'Capital gains', 'Income']);
     expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
     // The count is on the header button, so a missing figure is in sight on every screen.
     expect(screen.getByRole('button', { name: /^Needs data\s*\d+$/ })).toBeTruthy();
@@ -62,8 +63,7 @@ describe('navigation (design spec, "UI and screens")', () => {
     expect(screen.getByRole('button', { name: /^Needs data/ }).getAttribute('aria-current')).toBe(
       'page',
     );
-    for (const name of ['Summary', 'Capital gains', 'Income', 'Reports'])
-      expect(selected(name)).toBe(false);
+    for (const name of ['Summary', 'Capital gains', 'Income']) expect(selected(name)).toBe(false);
     await openView('Settings');
     expect(selected('Settings')).toBe(true);
     fireEvent.click(screen.getByRole('tab', { name: 'Diagnostics' }));
@@ -100,5 +100,36 @@ describe('navigation (design spec, "UI and screens")', () => {
     expect(screen.getByRole('tabpanel', { name: 'Settings' })).toBeTruthy();
     await openView('Needs data');
     expect(screen.getByRole('tabpanel', { name: 'Needs data' })).toBeTruthy();
+  });
+});
+
+describe('the AU Reports page, its own sidebar entry (design spec, "UI and screens")', () => {
+  it('opens on the reports, headed AU Reports, with no main tabs', async () => {
+    await renderWith(etf, undefined, {}, 'reports');
+    expect(await screen.findByRole('button', { name: 'Files for your tax agent' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'AU Reports' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Summary' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back to reports' })).toBeNull();
+  });
+
+  it('opens Needs data and Settings from the header, with a button back to the reports', async () => {
+    await renderWith(etf, undefined, {}, 'reports');
+    await screen.findByRole('button', { name: 'Files for your tax agent' });
+    await openView('Needs data');
+    expect(screen.queryByRole('button', { name: 'Files for your tax agent' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to reports' }));
+    expect(await screen.findByRole('button', { name: 'Files for your tax agent' })).toBeTruthy();
+    await openView('Settings');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to reports' }));
+    expect(await screen.findByRole('button', { name: 'Files for your tax agent' })).toBeTruthy();
+  });
+
+  it('is declared in the manifest with the route id the add-on registers', () => {
+    const route = manifest.contributes.routes.find((r) => r.id === 'au-investor-reports');
+    expect(route?.path).toBe('reports');
+    expect(manifest.contributes.links.sidebar.map((l) => [l.label, l.route])).toEqual([
+      ['AU Investor', 'au-investor-toolkit'],
+      ['AU Reports', 'au-investor-reports'],
+    ]);
   });
 });
