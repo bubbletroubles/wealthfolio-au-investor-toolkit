@@ -1,7 +1,7 @@
 // The Performance chart's axis labels (design spec, "Performance report", Chart).
 import { describe, expect, it } from 'vitest';
 import { chartDates } from '../../engine';
-import { dateTicks, valueDomain, valueTicks } from './chart-axis';
+import { dateTicks, valueDomain, valueLabels, valueTicks } from './chart-axis';
 
 describe('chart axis labels', () => {
   it('labels round amounts inside the range, zero included when it is crossed', () => {
@@ -15,6 +15,29 @@ describe('chart axis labels', () => {
     const [low, high] = valueDomain([50, 50]);
     expect(low).toBeLessThan(50);
     expect(high).toBeGreaterThan(50);
+  });
+
+  it('never gives two gridlines the same label, however small the steps', () => {
+    const labels = (low: number, high: number) => {
+      const ticks = valueTicks(low, high);
+      return ticks.map(valueLabels(ticks));
+    };
+    expect(labels(-26000, 14000)).toEqual(['-$20K', '-$10K', '$0', '$10K']);
+    expect(labels(1195000, 1235000)).toEqual(['$1.2M', '$1.21M', '$1.22M', '$1.23M']);
+    expect(labels(9900, 11300)).toEqual([
+      '$10K',
+      '$10.25K',
+      '$10.5K',
+      '$10.75K',
+      '$11K',
+      '$11.25K',
+    ]);
+    expect(labels(1200000, 1214000)[1]).toBe('$1,202,500');
+    for (const size of [1, 80, 950, 10_000, 999_000, 1_200_000, 45_000_000])
+      for (const move of [0.005, 0.03, 0.4, 3]) {
+        const got = labels(size, size * (1 + move));
+        expect(new Set(got).size, `${size} moving ${move}`).toBe(got.length);
+      }
   });
 
   it('names each month once, and never the dates at the edges', () => {

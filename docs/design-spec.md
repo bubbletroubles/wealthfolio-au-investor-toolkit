@@ -796,7 +796,7 @@ On a screen under 768px wide (Wealthfolio's own phone breakpoint, `useIsMobile`)
 
 **Flows**
 
-1. **First run:** disclaimer acknowledgement → choose entity type for each account → enter prior-year carried-forward losses → Needs data inbox.
+1. **First run** (on AU Reports, accepting the notice opens Settings in AU Investor): disclaimer acknowledgement → choose entity type for each account → enter prior-year carried-forward losses → Needs data inbox.
 2. **Fix a dividend:** inbox item → side panel with the dividend from Wealthfolio (read-only) and the annotation form (franked, unfranked, credit, ex-date) → Save marks it Confirmed.
 3. **AMMA import:** Income → Enter AMMA (a form laid out like the statement) → match rows to assets and distributions → preview of income and cost base changes → confirm.
 4. **Choose parcels for a sale:** Capital gains → sale row → Parcels sold → a method or the parcels, with the sale's gain shown → Save as Parcel selection (or back to the portfolio default).
@@ -926,14 +926,14 @@ The summary shows one column per holding plus a total. ETF distributions are ent
     - **Points:** the report's totals worked out at up to 120 evenly spaced dates (`chartDates`), so the last point is the table's figures for the same period (less any holding left out, see Missing prices). A dated range starts from the value at the close before its first day, and that day is its first point, so the return starts at $0 and a one-day range (FY on 1 July) still has two points. Activities are paired and ordered, and prices sorted, once for all the points (`preparePerformance`).
     - **No holdings** in the range: a message instead of a chart and $0 figures.
     - **Missing prices** (decided 13 Dec 2026): missing prices never show as a gain or loss, and never hide the rest of the portfolio. Each case is named above the chart as Needs review.
-      - **Left out:** a holding with no price for its start value, or on more than a fifth of the dates it is held, is left out of the chart and its figures, its purchases and income included. The table still includes it, so the two differ by that holding.
+      - **Left out:** a holding with no price for its start value or on the last date, or on more than a fifth of the dates it is held, is left out of the chart and its figures, its purchases and income included. The table still includes it, so the two differ by that holding.
       - **Gaps:** a holding missing fewer dates stays in, and the chart breaks on those dates (only money put in is drawn). If the gaps would leave nothing to draw, every holding with a gap is left out instead.
       - **No holding left to draw:** a message replaces the chart and its figures.
     - **Layout** (decided 13 Dec 2026): like Wealthfolio's own dashboard, above the table's card rather than inside it. The figure the view is about comes first (total return or market value, with the return as a percentage of start value plus purchases), then the plot across the full width of the page and about half the window's height (`PerformancePlot.tsx`), the range buttons centred under it, the legend, and the figures in one row (two columns on a phone).
     - **Return view** (default): total return as a line with a soft fill, in the theme's gain colour above zero and its loss colour below, and capital gain alone as a dashed line, so the gap between them is dividends and tax credits. It replaced layers stacked by capital gain, dividends and tax credits, which were hard to read when the capital gain was negative.
     - **Value view:** market value as a line with a soft fill, value plus dividends and tax credits as a line, and the money put in (start value + purchases - sale proceeds - capital returns) as a dashed line. Reinvested dividends (DRP shares) are left out of the last two: they are not new money, and the market value already holds them. The gap between those two is the total return.
     - **Pointing at a date** shows every figure for it, dividends and tax credits included.
-    - **Axes** (`chart-axis.ts`): round dollar amounts inside the plot, above faint gridlines, and each month named once. The return view always shows zero.
+    - **Axes** (`chart-axis.ts`): round dollar amounts inside the plot, above faint gridlines, with enough decimals that no two read the same, and each month named once. The return view always shows zero.
     - **Figures under the chart:** money put in, market value, capital gain, dividends, tax credits and total return at the end of the range, with the status when it isn't confirmed. Cost base and unrealised gain stay in the Unrealised CGT report.
     - **Colours:** Wealthfolio's theme variables, so the chart follows the theme and the user's choice of gain and loss colours: `--gain` and `--loss` for the return, `--investments` (the dashboard's own line) for market value, `--chart-7` for value plus income and `--muted-foreground` for the dashed lines. Colour is never the only cue: a loss is below the zero line, and the comparison lines are dashed.
     - **How the figures are worked out** is explained under the table, so the chart comes first.

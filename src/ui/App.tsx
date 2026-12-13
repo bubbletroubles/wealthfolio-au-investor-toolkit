@@ -187,16 +187,19 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   });
   const needsAck = data != null && (data.ack == null || data.ack.textVersion < DISCLAIMER_VERSION);
   const reporting = page === 'reports';
-  const openNeedsData = () => {
-    openInvestorOn('inbox');
-    void adapter.openInvestor();
+  const openInvestorAt = (view: View) => {
+    openInvestorOn(view);
+    return adapter.openInvestor();
   };
 
   return (
     <Page>
       {/* AU Reports starts with its reports and filters, as Wealthfolio's own pages do. */}
       {reporting ? (
-        <h1 className="sr-only">AU Reports</h1>
+        // The space a phone keeps for its status bar, which PageHeader adds on other pages.
+        <div className={narrow ? 'pt-safe' : undefined}>
+          <h1 className="sr-only">AU Reports</h1>
+        </div>
       ) : (
         <PageHeader
           heading="AU Investor"
@@ -236,9 +239,13 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
             <FirstRunDialog
               adapter={adapter}
               onAccepted={() => {
-                // First run continues in Settings (design spec, "Flows" 1).
+                // First run continues in Settings (design spec, "Flows" 1), which AU Reports
+                // doesn't have: it goes on to AU Investor, once the acceptance is loaded, so the
+                // notice isn't shown again there.
                 if (!data.hasSettings && !reporting) setTab('settings');
-                refresh();
+                const loaded = refresh();
+                if (!data.hasSettings && reporting)
+                  void loaded.then(() => openInvestorAt('settings'));
               }}
             />
           ) : statementTarget ? (
@@ -312,7 +319,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     <ReportsNotice
                       ack={data.ack}
                       issueCount={issues.length}
-                      onNeedsData={openNeedsData}
+                      onNeedsData={() => void openInvestorAt('inbox')}
                     />
                   )}
                 </div>

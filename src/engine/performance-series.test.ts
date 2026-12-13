@@ -189,6 +189,18 @@ describe('performanceSeries: missing prices', () => {
     expect(performanceSeries({ ...i, prices: { VAS: all, NEW } }).leftOut).toEqual(['NEW']);
   });
 
+  it('leaves out a holding whose prices stop before the last date, which would show as a loss', () => {
+    const i = input([held('VAS'), held('OLD')], '2025-12-01', '2026-12-01');
+    const OLD = all.filter((x) => x.date <= '2026-11-10');
+    const { points, leftOut } = performanceSeries({ ...i, prices: { VAS: all, OLD } });
+    expect(leftOut).toEqual(['OLD']);
+    const alone = input([held('VAS')], '2025-12-01', '2026-12-01');
+    expect(points.at(-1)).toEqual(seriesPoints({ ...alone, prices: { VAS: all } }).at(-1));
+    // A price up to a week old still counts, as in the report.
+    const recent = all.filter((x) => x.date <= '2026-11-25');
+    expect(performanceSeries({ ...i, prices: { VAS: all, OLD: recent } }).leftOut).toEqual([]);
+  });
+
   it('leaves out holdings whose gaps together would leave nothing to draw', () => {
     // Six holdings, each with no price for a different sixth of the range.
     const ids = ['A', 'B', 'C', 'D', 'E', 'F'];

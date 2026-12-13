@@ -15,7 +15,7 @@ import {
 import { type CSSProperties, useId, useMemo } from 'react';
 import type { ChartRange, PerformancePoint } from '../../engine';
 import { useNarrow } from '../shared/narrow';
-import { dateTicks, valueDomain, valueTicks } from './chart-axis';
+import { dateTicks, valueDomain, valueLabels, valueTicks } from './chart-axis';
 
 export type ChartView = 'return' | 'value';
 
@@ -53,23 +53,11 @@ const CONFIG: ChartConfig = Object.fromEntries(
 );
 
 const AUD = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
-const AUD_SHORT = new Intl.NumberFormat('en-AU', {
-  style: 'currency',
-  currency: 'AUD',
-  notation: 'compact',
-  maximumFractionDigits: 1,
-});
-
 const dateText = (date: string, options: Intl.DateTimeFormatOptions) =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString('en-AU', { timeZone: 'UTC', ...options });
 
-// The plot reaches both edges of the page, past the page's padding, and grows with the window.
-// Inline, since the host's stylesheet has no classes for these sizes.
-const FULL_WIDTH: CSSProperties = {
-  width: '100vw',
-  marginInline: 'calc(50% - 50vw)',
-  height: 'clamp(17.5rem, 48vh, 34rem)',
-};
+// About half the window's height. Inline, since the host's stylesheet has no class for it.
+const PLOT_HEIGHT: CSSProperties = { height: 'clamp(17.5rem, 48vh, 34rem)' };
 
 /**
  * A point as drawn: a date with an unpriced holding has no value or return, so the chart
@@ -123,13 +111,16 @@ export function PerformancePlot({
       ]),
     [points, view],
   );
+  const ticks = valueTicks(...domain);
   // Short ranges label days; longer ones months and years.
   const byDay = range === '1M' || range === '3M';
   const tick = (d: string) =>
     dateText(d, byDay ? { day: 'numeric', month: 'short' } : { month: 'short', year: '2-digit' });
 
   return (
-    <div style={FULL_WIDTH}>
+    // To both edges of the page: the margins undo PageContent's padding (px-2, md:px-4). Not
+    // 100vw, which counts the scrollbar and would push the latest value under it.
+    <div className={narrow ? '-mx-2' : '-mx-4'} style={PLOT_HEIGHT}>
       <ChartContainer config={CONFIG} className="h-full w-full">
         <ComposedChart data={plotted} margin={{ top: 12, left: 0, right: 0, bottom: 0 }}>
           <defs>
@@ -169,13 +160,13 @@ export function PerformancePlot({
           <YAxis
             // Inside the plot, so the chart itself reaches the edge.
             mirror
-            tickFormatter={(v: number) => AUD_SHORT.format(v)}
+            tickFormatter={valueLabels(ticks)}
             tickLine={false}
             axisLine={false}
             // Above its gridline.
             dy={-8}
             domain={domain}
-            ticks={valueTicks(...domain)}
+            ticks={ticks}
             interval={0}
           />
           {view === 'return' && (

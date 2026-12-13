@@ -150,7 +150,8 @@ export function performanceSeries(
 
 /**
  * The holdings without enough prices to draw: none for the start value (its whole value would
- * show as a gain), or none on more than MAX_UNPRICED_SHARE of the dates held. The rest keep
+ * show as a gain), none on the last date (it would show as a loss in the figures the chart
+ * ends on), or none on more than MAX_UNPRICED_SHARE of the dates held. The rest keep
  * their few missing dates as gaps, unless their gaps together leave nothing to draw: then
  * every holding with a gap is left out.
  */
@@ -163,12 +164,15 @@ function holdingsToLeaveOut(reports: PerformanceReport[], hasStartValue: boolean
       if (!isZeroUnits(r.endUnits)) add(held, r.assetId);
       if (!r.endPriced) add(missing, r.assetId);
     }
-  const noStart = new Set(
-    hasStartValue ? reports[0]?.rows.filter((r) => !r.endPriced).map((r) => r.assetId) : undefined,
-  );
+  const unpricedIn = (report: PerformanceReport | undefined) =>
+    report?.rows.filter((r) => !r.endPriced).map((r) => r.assetId) ?? [];
+  const noStartOrEnd = new Set([
+    ...(hasStartValue ? unpricedIn(reports[0]) : []),
+    ...unpricedIn(reports.at(-1)),
+  ]);
   const sparse = new Set(
     [...missing]
-      .filter(([id, n]) => noStart.has(id) || n > (held.get(id) ?? 0) * MAX_UNPRICED_SHARE)
+      .filter(([id, n]) => noStartOrEnd.has(id) || n > (held.get(id) ?? 0) * MAX_UNPRICED_SHARE)
       .map(([id]) => id),
   );
   // A line needs two dates in a row with every holding priced.

@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 // How the screens are reached (design spec, "UI and screens"). Synthetic data only.
 import manifest from '../../../manifest.json';
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { defaultSettings } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
+import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { openView, renderApp, renderWith } from './test-utils';
 
 const etf = [
@@ -155,6 +157,33 @@ describe('the AU Reports page, its own sidebar entry (design spec, "UI and scree
     cleanup();
     await renderWith(etf);
     expect(await screen.findByRole('tabpanel', { name: 'Summary' })).toBeTruthy();
+  });
+
+  it('goes on to Settings in AU Investor after a first run, without asking to accept twice', async () => {
+    const kept = new MemoryStore();
+    const store = new AnnotationStore(kept);
+    let acceptedWhenOpened: unknown;
+    const opened = vi.fn(async () => {
+      acceptedWhenOpened = await store.loadAck();
+    });
+    await renderWith(etf, undefined, { store, openInvestor: opened }, 'reports');
+    fireEvent.click(await screen.findByRole('button', { name: 'I agree' }));
+    await waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
+    expect(acceptedWhenOpened).toBeTruthy();
+    cleanup();
+    await renderWith(etf, undefined, { store });
+    expect(await screen.findByRole('tabpanel', { name: 'Settings' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'I agree' })).toBeNull();
+  });
+
+  it('stays on the reports after a new notice is accepted when settings are already saved', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.saveSettings(defaultSettings(['acc1']));
+    const opened = vi.fn(async () => undefined);
+    await renderWith(etf, undefined, { store, openInvestor: opened }, 'reports');
+    fireEvent.click(await screen.findByRole('button', { name: 'I agree' }));
+    expect(await screen.findByRole('button', { name: 'Performance' })).toBeTruthy();
+    expect(opened).not.toHaveBeenCalled();
   });
 
   it('has an address no other entry starts with, so Wealthfolio highlights one entry at a time', () => {

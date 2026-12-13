@@ -34,3 +34,27 @@ export function dateTicks(dates: string[], by: 'day' | 'month', count: number): 
   const every = Math.max(1, Math.ceil(candidates.length / count));
   return candidates.filter((_, i) => i % every === Math.floor(every / 2));
 }
+
+/**
+ * Labels for the value ticks: short ($1.2M, $20K) with just enough decimals that ticks a step
+ * apart read differently, or the amount in full when that would take more than two.
+ */
+export function valueLabels(ticks: number[]): (value: number) => string {
+  const step = ticks.length > 1 ? ticks[1]! - ticks[0]! : 0;
+  const largest = Math.max(0, ...ticks.map(Math.abs));
+  const unit = largest >= 1e9 ? 1e9 : largest >= 1e6 ? 1e6 : largest >= 1e3 ? 1e3 : 1;
+  const exact = (decimals: number) => {
+    const n = (step / unit) * 10 ** decimals;
+    return Math.abs(n - Math.round(n)) < 1e-6;
+  };
+  const decimals = [0, 1, 2].find(exact);
+  const format = new Intl.NumberFormat('en-AU', {
+    style: 'currency',
+    currency: 'AUD',
+    minimumFractionDigits: 0,
+    ...(decimals == null
+      ? { maximumFractionDigits: step > 0 ? Math.max(0, 1 - Math.floor(Math.log10(step))) : 2 }
+      : { notation: 'compact', maximumFractionDigits: decimals }),
+  });
+  return (value) => format.format(value);
+}
