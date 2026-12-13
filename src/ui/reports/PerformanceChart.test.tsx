@@ -1,0 +1,240 @@
+// @vitest-environment jsdom
+// The Performance chart on the Reports tab (design spec, "Performance report", Chart).
+// Synthetic data only.
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { PerformancePoint } from '../../engine';
+import { act as activity } from '../../engine/test-helpers';
+import { renderWith } from '../shared/test-utils';
+import { drawnDomain, withGap } from './PerformancePlot';
+
+// A fixed day, so the ranges are the same whenever the tests run. Only Date is faked.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-03-15T02:00:00Z'));
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
+
+/** A close of $10 every day until 1 January 2026, then $12. */
+function closes() {
+  const out: { date: string; close: number; currency: string }[] = [];
+  for (let d = new Date('2023-12-01T00:00:00Z'); d <= new Date('2026-03-15T00:00:00Z');) {
+    const date = d.toISOString().slice(0, 10);
+    out.push({ date, close: date < '2026-01-01' ? 10 : 12, currency: 'AUD' });
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return out;
+}
+
+async function openPerformance(
+  quotes = closes(),
+  others: ReturnType<typeof activity>[] = [],
+  waitFor = () => screen.findByLabelText('Figures for the range'),
+) {
+  await renderWith(
+    [
+      ...others,
+      activity({
+        type: 'BUY',
+        date: '2024-01-10',
+        quantity: 10,
+        unitPrice: 10,
+        amount: 100,
+        fee: 0,
+      }),
+    ],
+    (store) => store.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' }),
+    { quoteHistory: async (id: string) => (id === 'VAS' ? quotes : []) },
+    'reports',
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Performance' }));
+  return waitFor();
+}
+
+const figure = (panel: HTMLElement, name: string) =>
+  within(panel).getByText(name).parentElement!.querySelector('dd')!.textContent;
+
+describe('the Performance chart', () => {
+  it('shows the return over the past year by default, with the figures it ends on', async () => {
+    const panel = await openPerformance();
+    expect(screen.getByRole('button', { name: 'Return' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(screen.getByRole('button', { name: '1Y' }).getAttribute('aria-pressed')).toBe('true');
+    // Held 10 units all year: worth $100 a year ago, $120 now.
+    expect(figure(panel, 'Market value')).toBe('$120.00');
+    expect(figure(panel, 'Money put in')).toBe('$100.00');
+    expect(figure(panel, 'Capital gain')).toBe('$20.00');
+    expect(figure(panel, 'Total return')).toBe('$20.00');
+  });
+
+  it('since the first purchase, counts the money put in from the purchase', async () => {
+    const panel = await openPerformance();
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true');
+    expect(figure(panel, 'Money put in')).toBe('$100.00');
+    expect(figure(panel, 'Capital gain')).toBe('$20.00');
+  });
+
+  it('a range since the rise starts from the higher value, so it shows no gain', async () => {
+    const panel = await openPerformance();
+    fireEvent.click(screen.getByRole('button', { name: '1M' }));
+    expect(figure(panel, 'Money put in')).toBe('$120.00');
+    expect(figure(panel, 'Capital gain')).toBe('$0.00');
+  });
+
+  it('switches to the value view and back', async () => {
+    await openPerformance();
+    fireEvent.click(screen.getByRole('button', { name: 'Value' }));
+    expect(screen.getByRole('button', { name: 'Value' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Return' }));
+    expect(screen.getByRole('button', { name: 'Return' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+  });
+
+  it('leads with the figure the view is about, with its return, like the dashboard', async () => {
+    await openPerformance();
+    expect(screen.getByText(/Total return · past year/)).toBeTruthy();
+    expect(screen.getByLabelText('Total return figure').textContent).toBe('$20.00');
+    expect(screen.getByText('+20.00%')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Value' }));
+    expect(screen.getByText(/Market value · past year/)).toBeTruthy();
+    expect(screen.getByLabelText('Market value figure').textContent).toBe('$120.00');
+    expect(screen.getByText('+$20.00 total return')).toBeTruthy();
+  });
+
+  it('names the series of each view, each keyed by its line colour from the theme', async () => {
+    await openPerformance();
+    const keys = () =>
+      [...screen.getByLabelText('Legend').querySelectorAll('li')].flatMap((li) => {
+        const line = li.querySelector('line');
+        return line
+          ? [[li.textContent, line.style.stroke, line.getAttribute('stroke-dasharray') != null]]
+          : [];
+      });
+    expect(keys()).toEqual([
+      ['Total return', 'var(--gain)', false],
+      ['Capital gain only', 'var(--muted-foreground)', true],
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Value' }));
+    expect(keys()).toEqual([
+      ['Market value', 'var(--investments, var(--gain))', false],
+      ['Value plus income', 'var(--chart-7)', false],
+      ['Money put in', 'var(--muted-foreground)', true],
+    ]);
+  });
+
+  it('sets the period for the chart and the table, and both name it', async () => {
+    await openPerformance();
+    expect(screen.getByText('Performance - past year')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(screen.getByText(/Total return · since first purchase/)).toBeTruthy();
+    expect(screen.getByText('Performance - since first purchase')).toBeTruthy();
+  });
+});
+
+describe('the Performance chart with missing prices', () => {
+  it('says the chart has gaps, as Needs review, when some dates have no price', async () => {
+    const all = closes();
+    await openPerformance(all.filter((c) => c.date < '2025-08-01' || c.date > '2025-10-01'));
+    const note = screen.getByText(/The chart has gaps on dates with no price for VAS/);
+    expect(within(note).getByText('Needs review')).toBeTruthy();
+    expect(screen.getByLabelText('Legend')).toBeTruthy();
+  });
+
+  it('says why there is no chart when no date has a price', async () => {
+    const note = await openPerformance([], [], () => screen.findByText(/The chart can't be drawn/));
+    expect(note.textContent).toContain('VAS');
+    expect(screen.queryByLabelText('Figures for the range')).toBeNull();
+    expect(screen.queryByLabelText('Legend')).toBeNull();
+  });
+
+  it('draws the rest of the portfolio without a holding that has no prices, and names it', async () => {
+    const gold = activity({
+      type: 'BUY',
+      date: '2024-01-10',
+      assetId: 'XAU',
+      symbol: 'XAU',
+      quantity: 1,
+      unitPrice: 500,
+      amount: 500,
+      fee: 0,
+    });
+    const panel = await openPerformance(closes(), [gold]);
+    const note = screen.getByText(/Left out of the chart and the figures above/);
+    expect(note.textContent).toContain('XAU');
+    expect(within(note).getByText('Needs review')).toBeTruthy();
+    expect(screen.getByLabelText('Legend')).toBeTruthy();
+    expect(figure(panel, 'Market value')).toBe('$120.00');
+    // The table still lists it.
+    expect(screen.getByRole('cell', { name: 'XAU' })).toBeTruthy();
+  });
+
+  it('says nothing about prices when every date has one', async () => {
+    await openPerformance();
+    expect(screen.queryByText(/no price for|too few AUD prices/)).toBeNull();
+  });
+});
+
+describe('the value axis', () => {
+  const point = (over: Partial<PerformancePoint>): PerformancePoint => ({
+    date: '2026-01-01',
+    marketValue: 100,
+    invested: 100,
+    valueWithIncome: 100,
+    capitalGain: 0,
+    dividends: 0,
+    taxCredits: 0,
+    totalReturn: 0,
+    returnPercent: 0,
+    status: 'confirmed',
+    unpriced: [],
+    ...over,
+  });
+
+  it('covers money put in on a date with no price, which is still drawn, but not the value missing then', () => {
+    // Bought and sold again between two priced dates.
+    const gap = point({
+      marketValue: 0,
+      valueWithIncome: 0,
+      invested: 5000,
+      totalReturn: -5000,
+      capitalGain: -5000,
+      unpriced: ['VAS'],
+    });
+    const plotted = [point({}), gap, point({})].map(withGap);
+    const [low, high] = drawnDomain(plotted, 'value');
+    expect(high).toBeGreaterThanOrEqual(5000);
+    // Room is left under $100, the lowest value drawn: 8% of 100 to 5,000.
+    expect(low).toBeCloseTo(100 - 4900 * 0.08);
+    // Nothing is drawn for the return on that date, so its false loss sets no range.
+    expect(drawnDomain(plotted, 'return')).toEqual(
+      drawnDomain([point({}), point({})].map(withGap), 'return'),
+    );
+  });
+});
+
+describe('the Performance period', () => {
+  it('shows no figures for a portfolio with no holdings', async () => {
+    await renderWith([], undefined, { quoteHistory: async () => [] }, 'reports');
+    fireEvent.click(await screen.findByRole('button', { name: 'Performance' }));
+    expect(await screen.findByText('No holdings in this range.')).toBeTruthy();
+    expect(screen.queryByLabelText('Figures for the range')).toBeNull();
+  });
+
+  it('is kept while another report or AU Investor is open', async () => {
+    await openPerformance();
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    cleanup();
+    await renderWith([]);
+    cleanup();
+    await openPerformance();
+    expect(await screen.findByText('Performance - since first purchase')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Performance' }));
+    expect(await screen.findByText('Performance - since first purchase')).toBeTruthy();
+  });
+});

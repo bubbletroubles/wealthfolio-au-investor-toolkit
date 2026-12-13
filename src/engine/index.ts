@@ -25,6 +25,7 @@ export * from './holding-period';
 export * from './reports';
 export * from './transition';
 export * from './performance';
+export * from './performance-series';
 export * from './cgt-2027';
 export * from './cgt-1985';
 export * from './unrealised';

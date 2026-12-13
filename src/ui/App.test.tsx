@@ -328,25 +328,30 @@ describe('toolbar: taxpayer, year, account, holding', () => {
 
 describe('Reports (design spec, "Reports and exports")', () => {
   it('saves the CGT schedule as CSV through the save dialog, with the disclaimer footer', async () => {
-    const { saved } = await renderWith([
-      activity({
-        type: 'BUY',
-        date: '2024-01-10',
-        quantity: 10,
-        unitPrice: 10,
-        amount: 100,
-        fee: 0,
-      }),
-      activity({
-        type: 'SELL',
-        date: '2025-03-01',
-        quantity: 10,
-        unitPrice: 20,
-        amount: 200,
-        fee: 0,
-      }),
-    ]);
-    fireEvent.click(await screen.findByRole('tab', { name: 'Reports' }));
+    const { saved } = await renderWith(
+      [
+        activity({
+          type: 'BUY',
+          date: '2024-01-10',
+          quantity: 10,
+          unitPrice: 10,
+          amount: 100,
+          fee: 0,
+        }),
+        activity({
+          type: 'SELL',
+          date: '2025-03-01',
+          quantity: 10,
+          unitPrice: 20,
+          amount: 200,
+          fee: 0,
+        }),
+      ],
+      undefined,
+      {},
+      'reports',
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Tax agent files' }));
     fireEvent.click(await screen.findByRole('button', { name: 'CGT schedule' }));
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]!.fileName).toBe('au-tax-me-fy2025-cgt-schedule.csv');

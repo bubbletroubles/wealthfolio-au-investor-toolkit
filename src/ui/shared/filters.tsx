@@ -38,6 +38,9 @@ const selectClass =
  * Holding and Reset move behind a Filters button that counts what is set. The taxpayer
  * shows only when there is more than one to choose. `leading` (a tab's own toggle) goes
  * first on the same row.
+ *
+ * `dense` (AU Reports): narrower controls, and the taxpayer only when there is more than one,
+ * so the reports and their filters fit one row at the top of the page.
  */
 export function ScopeBar({
   taxpayers,
@@ -57,6 +60,7 @@ export function ScopeBar({
   canReset,
   onReset,
   compact = false,
+  dense = false,
   leading,
 }: {
   taxpayers: Taxpayer[];
@@ -77,8 +81,10 @@ export function ScopeBar({
   canReset: boolean;
   onReset: () => void;
   compact?: boolean;
+  dense?: boolean;
   leading?: ReactNode;
 }) {
+  const tight = compact || dense;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const setCount = (filter.accountId ? 1 : 0) + (filter.assetId ? 1 : 0);
   const yearValue =
@@ -86,10 +92,10 @@ export function ScopeBar({
   return (
     <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="What to show">
       {leading}
-      {(!compact || taxpayers.length > 1) && (
+      {(!tight || taxpayers.length > 1) && (
         <select
           aria-label="Taxpayer"
-          className={`${selectClass} ${compact ? 'w-32' : 'w-44'}`}
+          className={`${selectClass} ${tight ? 'w-32' : 'w-44'}`}
           value={taxpayerId}
           onChange={(e) => onTaxpayer(e.target.value)}
         >
@@ -105,7 +111,7 @@ export function ScopeBar({
         (yearMode === 'now' ? (
           <select
             aria-label="Financial year"
-            className={`${selectClass} ${compact ? 'w-32' : 'w-40'}`}
+            className={`${selectClass} ${tight ? 'w-32' : 'w-40'}`}
             disabled
             value="now"
           >
@@ -114,7 +120,7 @@ export function ScopeBar({
         ) : (
           <select
             aria-label="Financial year"
-            className={`${selectClass} ${compact ? 'w-32' : 'w-40'}`}
+            className={`${selectClass} ${tight ? 'w-32' : 'w-40'}`}
             value={yearValue}
             disabled={years.length === 0}
             onChange={(e) => {
@@ -152,7 +158,7 @@ export function ScopeBar({
         <>
           <select
             aria-label="Account"
-            className={`${selectClass} ${compact ? 'w-40' : 'w-52'}`}
+            className={`${selectClass} ${tight ? 'w-40' : 'w-52'}`}
             value={filter.accountId}
             onChange={(e) => onFilter({ ...filter, accountId: e.target.value })}
           >

@@ -53,24 +53,40 @@ export const PINNED_HEADER =
  * Shown on every page that reports figures (CLAUDE.md, "Not tax advice"). "Full
  * notice" opens the notice the user accepted, word for word, with when they did.
  */
-export function DisclaimerBanner({ ack }: { ack: Acknowledgement | undefined }) {
+export function DisclaimerBanner({
+  ack,
+  plain = false,
+}: {
+  ack: Acknowledgement | undefined;
+  plain?: boolean;
+}) {
   const [open, setOpen] = useState(false);
-  // One line on a phone, so it stays in view without taking a quarter of the screen; the
-  // full notice is a tap away (design spec, "Narrow screens").
   const narrow = useNarrow();
+  const text = (
+    <>
+      {narrow
+        ? 'Not tax or financial advice'
+        : 'Not tax or financial advice. Check every figure against your statements and a registered tax agent before you lodge.'}{' '}
+      ·{' '}
+      <Button
+        variant="link"
+        size="xs"
+        className={plain ? 'h-auto p-0 text-xs' : 'h-auto p-0'}
+        onClick={() => setOpen(true)}
+      >
+        Full notice
+      </Button>
+    </>
+  );
   return (
     <>
-      <Alert variant="warning" className={narrow ? 'py-2' : undefined}>
-        <AlertDescription>
-          {narrow
-            ? 'Not tax or financial advice'
-            : 'Not tax or financial advice. Check every figure against your statements and a registered tax agent before you lodge.'}{' '}
-          ·{' '}
-          <Button variant="link" size="xs" className="h-auto p-0" onClick={() => setOpen(true)}>
-            Full notice
-          </Button>
-        </AlertDescription>
-      </Alert>
+      {plain ? (
+        <p className="text-muted-foreground text-xs">{text}</p>
+      ) : (
+        <Alert variant="warning" className={narrow ? 'py-2' : undefined}>
+          <AlertDescription>{text}</AlertDescription>
+        </Alert>
+      )}
       {open && <DisclaimerNoticeDialog ack={ack} onClose={() => setOpen(false)} />}
     </>
   );

@@ -10,8 +10,10 @@ import { act as activity } from '../../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { App } from '../App';
+import type { AddonPage } from './sections';
 import { forgetRecentlyCreated } from './AmitDraftButton';
 import { DISCLAIMER_VERSION } from './bits';
+import { forgetSelection } from './selection';
 
 /** What Diagnostics shows when nothing has been counted. */
 const NO_SHAPES: PortfolioData['shapes'] = {
@@ -92,6 +94,7 @@ if (!window.matchMedia) {
 afterEach(() => {
   cleanup();
   forgetRecentlyCreated();
+  forgetSelection();
 });
 
 /** Render the app with given activities; returns the store and what was saved through the save dialog. */
@@ -99,6 +102,7 @@ export async function renderWith(
   activities: PortfolioData['activities'],
   setup: (store: AnnotationStore) => Promise<void> = async () => undefined,
   extra: Partial<DataAdapter> = {},
+  page: AddonPage = 'main',
 ) {
   const store = new AnnotationStore(new MemoryStore());
   await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
@@ -126,7 +130,7 @@ export async function renderWith(
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <App adapter={adapter} />
+      <App adapter={adapter} page={page} />
     </QueryClientProvider>,
   );
   return { store, saved };

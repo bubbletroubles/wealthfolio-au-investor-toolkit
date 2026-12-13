@@ -1,5 +1,6 @@
-// How the screens are reached (design spec, "UI and screens"): four main tabs, a toggle
-// inside a tab with more than one view, and Needs data and Settings in the page header.
+// How the screens are reached (design spec, "UI and screens"): two sidebar pages, AU Investor
+// with three main tabs and AU Reports (reports only, no data entry), a toggle inside a tab with
+// more than one view, and Needs data and Settings in AU Investor's page header.
 import { Badge, Button, Icons, Tabs, TabsContent, TabsList, TabsTrigger } from '@wealthfolio/ui';
 import { type ReactNode, useState } from 'react';
 
@@ -29,12 +30,25 @@ const SECTION_OF: Record<View, Section> = {
   diagnostics: 'settings',
 };
 
-/** The main tabs, few enough to fit a phone. */
+/** Which sidebar entry opened the add-on: AU Investor, or AU Reports. */
+export type AddonPage = 'main' | 'reports';
+
+/** The view AU Investor opens on next, when a link on AU Reports asked for one. */
+let requestedView: View | null = null;
+export const openInvestorOn = (view: View | null) => {
+  requestedView = view;
+};
+
+/** The view a page opens on. */
+export function firstView(page: AddonPage): View {
+  return page === 'reports' ? 'reports' : (requestedView ?? 'summary');
+}
+
+/** AU Investor's main tabs, few enough to fit a phone. Reports has its own sidebar entry. */
 const MAIN_TABS: { section: Section; label: string }[] = [
   { section: 'summary', label: 'Summary' },
   { section: 'cgt', label: 'Capital gains' },
   { section: 'income', label: 'Income' },
-  { section: 'reports', label: 'Reports' },
 ];
 
 /** The views inside a section with more than one, the first shown first. */
@@ -97,10 +111,11 @@ export function MainTabs({ viewIn }: { viewIn: (s: Section) => View }) {
 const panelId = (view: View) => `au-panel-${view}`;
 
 /**
- * A view opened from the page header has no main tab to name its panel, so it is named
- * here: Needs data, Settings and Diagnostics.
+ * A view with no main tab to name its panel is named here: those opened from the page
+ * header, and the reports, which have their own page.
  */
 const PANEL_LABEL: Partial<Record<View, string>> = {
+  reports: 'Reports',
   inbox: 'Needs data',
   settings: 'Settings',
   diagnostics: 'Diagnostics',

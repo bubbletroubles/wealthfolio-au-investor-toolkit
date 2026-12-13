@@ -10,20 +10,10 @@ import {
   Tabs,
 } from '@wealthfolio/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  fyOf,
-  includedActivities,
-  type DividendAnnotation,
-  type OpeningParcel,
-  type ParcelSelection,
-} from '../engine';
+import { fyOf, includedActivities, type DividendAnnotation } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { DISCLAIMER_VERSION, DisclaimerBanner, Empty } from './shared/bits';
-import { DividendSheet } from './income/DividendSheet';
 import { FirstRunDialog } from './FirstRunDialog';
-import { OpeningParcelSheet } from './parcels/OpeningParcelSheet';
-import { ParcelDetailSheet } from './parcels/ParcelDetailSheet';
-import { ParcelPickerSheet } from './capital-gains/ParcelPickerSheet';
 import {
   isFiltered,
   matchesFilter,
@@ -33,12 +23,18 @@ import {
   type YearMode,
   type YearScope,
 } from './shared/filters';
-import { type ReportId, ReportsTab } from './reports/ReportsTab';
+import { FIRST_REPORT, ReportPicker, type ReportId, ReportsNotice } from './reports/ReportsBar';
+import { ReportsTab } from './reports/ReportsTab';
 import { LIST_TABS, NO_TOOLBAR_TABS, REPORT_YEAR_MODE, TAB_YEAR_MODE } from './shared/tab-scope';
+import { Sheets, useSheets } from './Sheets';
 import { useNarrow } from './shared/narrow';
+import { useSelection } from './shared/selection';
 import {
   HeaderActions,
   MainTabs,
+  type AddonPage,
+  firstView,
+  openInvestorOn,
   SubTabs,
   useNavigation,
   type View,
@@ -59,29 +55,25 @@ import { openingSets, Parcels } from './parcels/ParcelsTab';
 import { BackupReminder } from './summary/BackupReminder';
 import { Summary } from './summary/SummaryTab';
 
-export function App({ adapter }: { adapter: DataAdapter }) {
+/** The add-on's page; `page` says which sidebar entry opened it (AU Investor or AU Reports). */
+export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: AddonPage }) {
   const { data, error, isLoading, refetch } = useTaxData(adapter);
   const refresh = useRefresh();
   const narrow = useNarrow();
-  const [selectedFy, setSelectedFy] = useState<number | null>(null);
-  const { view: tab, go: setTab, viewIn } = useNavigation('summary');
-  const [editing, setEditing] = useState<string | null>(null);
-  const [openingFor, setOpeningFor] = useState<string | null>(null);
-  // Which sale's parcel picker is open; `token` tells one opening from the next, even of the same sale.
-  const [picking, setPicking] = useState<{ saleId: string; token: number } | null>(null);
-  const pickingFor = picking?.saleId ?? null;
-  const pickerCount = useRef(0);
-  const openPicker = (saleId: string) => setPicking({ saleId, token: (pickerCount.current += 1) });
-  const [viewingParcel, setViewingParcel] = useState<string | null>(null);
+  // A link on AU Reports opens AU Investor on a view once; after that it opens as usual.
+  useEffect(() => openInvestorOn(null), []);
+  const { view: tab, go: setTab, viewIn } = useNavigation(firstView(page));
+  const sheets = useSheets();
+  const { setEditing, setOpeningFor, openPicker, setViewingParcel } = sheets;
   const [statementTarget, setStatementTarget] = useState<StatementTarget | null>(null);
 
-  const [selectedTaxpayer, setSelectedTaxpayer] = useState<string | null>(null);
-  const [filter, setFilter] = useState<RegisterFilter>(NO_FILTER);
+  // Shared by both sidebar entries: taxpayer, year, filters and the Performance period.
+  const selection = useSelection();
+  const { taxpayerId: selectedTaxpayer, fy: selectedFy } = selection;
   // Years filter: Tax statements default to the header year, Needs data to all years.
   const [statementYears, setStatementYears] = useState<YearScope>('one');
   const [inboxYears, setInboxYears] = useState<YearScope>('all');
-  const [report, setReport] = useState<ReportId>('files');
-  const [performanceYears, setPerformanceYears] = useState<YearScope>('one');
+  const [report, setReport] = useState<ReportId>(FIRST_REPORT);
 
   // One tax return per taxpayer (design spec, "Taxpayers and filters").
   const taxpayers = data?.settings.taxpayers ?? [];
@@ -92,6 +84,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
     taxpayers.find((t) => data?.result.years.some((y) => y.taxpayer.id === t.id))?.id ??
     taxpayers[0]?.id ??
     'default';
+  const filter = selection.filterFor(taxpayerId);
+  const setFilter = (f: RegisterFilter) => selection.selectFilter(taxpayerId, f);
   const taxpayerAccountIds = useMemo(
     () =>
       new Set(
@@ -112,7 +106,6 @@ export function App({ adapter }: { adapter: DataAdapter }) {
       .map(([assetId, symbol]) => ({ assetId, symbol }))
       .sort((a, b) => a.symbol.localeCompare(b.symbol));
   }, [data, taxpayerAccountIds]);
-  useEffect(() => setFilter(NO_FILTER), [taxpayerId]);
   const shown = useCallback(
     (accountId: string, assetId: string | null | undefined) =>
       taxpayerAccountIds.has(accountId) && matchesFilter(filter, accountId, assetId),
@@ -127,14 +120,18 @@ export function App({ adapter }: { adapter: DataAdapter }) {
       .filter(Boolean)
       .join(', ') || null;
 
-  const years = useMemo(
-    () =>
-      [
-        ...new Set(
-          data?.result.years.filter((y) => y.taxpayer.id === taxpayerId).map((y) => y.fy) ?? [],
-        ),
-      ].sort((a, b) => b - a),
+  // Memoised: the performance report is worked out again whenever these change.
+  const taxpayerYears = useMemo(
+    () => data?.result.years.filter((y) => y.taxpayer.id === taxpayerId) ?? [],
     [data, taxpayerId],
+  );
+  const taxpayerActivities = useMemo(
+    () => (data?.portfolio.activities ?? []).filter((a) => taxpayerAccountIds.has(a.accountId)),
+    [data, taxpayerAccountIds],
+  );
+  const years = useMemo(
+    () => [...new Set(taxpayerYears.map((y) => y.fy))].sort((a, b) => b - a),
+    [taxpayerYears],
   );
   const fyStart = data?.portfolio.fyStart ?? '07-01';
   // Default to the latest completed year that has data (design spec, "UI and screens").
@@ -144,8 +141,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
     years.find((y) => y < currentFy) ??
     years[0] ??
     null;
-  const yearResults =
-    data?.result.years.filter((y) => y.fy === fy && y.taxpayer.id === taxpayerId) ?? [];
+  const yearResults = taxpayerYears.filter((y) => y.fy === fy);
   const byActivity = useMemo(
     () => new Map((data?.portfolio.activities ?? []).map((a) => [a.id, a])),
     [data],
@@ -160,36 +156,21 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   // The toolbar above the tabs: what each tab offers (design spec, "Taxpayers and filters").
   const yearMode: YearMode =
     (tab === 'reports' ? REPORT_YEAR_MODE[report] : TAB_YEAR_MODE[tab]) ?? 'none';
-  const performanceTab = tab === 'reports' && report === 'performance';
   // The tax agent files always cover the whole taxpayer, so they offer no list filters.
   const showListFilters = LIST_TABS.has(tab) && !(tab === 'reports' && report === 'files');
   const yearScope: YearScope =
-    tab === 'statements'
-      ? statementYears
-      : tab === 'inbox'
-        ? inboxYears
-        : performanceTab
-          ? performanceYears
-          : 'one';
+    tab === 'statements' ? statementYears : tab === 'inbox' ? inboxYears : 'one';
   const setYearScope = (v: YearScope) =>
-    tab === 'statements'
-      ? setStatementYears(v)
-      : tab === 'inbox'
-        ? setInboxYears(v)
-        : performanceTab
-          ? setPerformanceYears(v)
-          : undefined;
+    tab === 'statements' ? setStatementYears(v) : tab === 'inbox' ? setInboxYears(v) : undefined;
   const canReset =
     showListFilters &&
     (isFiltered(filter) ||
       (tab === 'statements' && statementYears !== 'one') ||
-      (tab === 'inbox' && inboxYears !== 'all') ||
-      (performanceTab && performanceYears !== 'one'));
+      (tab === 'inbox' && inboxYears !== 'all'));
   const resetFilters = () => {
     setFilter(NO_FILTER);
     setStatementYears('one');
     setInboxYears('all');
-    setPerformanceYears('one');
   };
   // Needs data, narrowed by the filter bar. An item with no account, holding or year shows whatever is chosen.
   const inboxIssues = issues.filter((i) => {
@@ -205,43 +186,51 @@ export function App({ adapter }: { adapter: DataAdapter }) {
     return true;
   });
   const needsAck = data != null && (data.ack == null || data.ack.textVersion < DISCLAIMER_VERSION);
-  const editingActivity = editing
-    ? data?.portfolio.activities.find((a) => a.id === editing)
-    : undefined;
-  const openingActivity = openingFor
-    ? data?.portfolio.activities.find((a) => a.id === openingFor)
-    : undefined;
-  const pickingSale = pickingFor
-    ? data?.portfolio.activities.find((a) => a.id === pickingFor)
-    : undefined;
-  const pickingPool = pickingFor ? data?.result.salePools[pickingFor] : undefined;
-  const viewedParcel = viewingParcel
-    ? data?.result.parcels.find((p) => p.id === viewingParcel)
-    : undefined;
+  const reporting = page === 'reports';
+  // Whether this page is still open, for a step that waits: it must not pull the user back.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const openInvestorAt = (view: View) => {
+    openInvestorOn(view);
+    return adapter.openInvestor();
+  };
 
   return (
     <Page>
-      <PageHeader
-        heading="AU Investor"
-        // Left out on a phone, where it would be cut off (design spec, "Narrow screens").
-        text={
-          narrow
-            ? undefined
-            : 'A toolkit for Australian investors, built on your Wealthfolio transactions'
-        }
-        actions={
-          // Hidden while the statement editor or a load error replaces the tabs, where they could not show anything.
-          data &&
-          !error &&
-          !needsAck &&
-          !statementTarget && (
-            <HeaderActions view={tab} go={setTab} viewIn={viewIn} issueCount={issues.length} />
-          )
-        }
-      />
+      {/* AU Reports starts with its reports and filters, as Wealthfolio's own pages do. */}
+      {reporting ? (
+        // The space a phone keeps for its status bar, which PageHeader adds on other pages.
+        <div className={narrow ? 'pt-safe' : undefined}>
+          <h1 className="sr-only">AU Reports</h1>
+        </div>
+      ) : (
+        <PageHeader
+          heading="AU Investor"
+          // Left out on a phone, where it would be cut off (design spec, "Narrow screens").
+          text={
+            narrow
+              ? undefined
+              : 'A toolkit for Australian investors, built on your Wealthfolio transactions'
+          }
+          actions={
+            // Hidden while the statement editor or a load error replaces the tabs, where they could not show anything.
+            data &&
+            !error &&
+            !needsAck &&
+            !statementTarget && (
+              <HeaderActions view={tab} go={setTab} viewIn={viewIn} issueCount={issues.length} />
+            )
+          }
+        />
+      )}
       <PageContent>
         <div className="space-y-4">
-          <DisclaimerBanner ack={data?.ack} />
+          {(!reporting || !data || error || needsAck) && <DisclaimerBanner ack={data?.ack} />}
           {error ? (
             <Alert variant="destructive">
               <AlertTitle>Could not load your transactions</AlertTitle>
@@ -258,9 +247,15 @@ export function App({ adapter }: { adapter: DataAdapter }) {
             <FirstRunDialog
               adapter={adapter}
               onAccepted={() => {
-                // First run continues in Settings (design spec, "Flows" 1).
-                if (!data.hasSettings) setTab('settings');
-                refresh();
+                // First run continues in Settings (design spec, "Flows" 1), which AU Reports
+                // doesn't have: it goes on to AU Investor, once the acceptance is loaded, so the
+                // notice isn't shown again there.
+                if (!data.hasSettings && !reporting) setTab('settings');
+                const loaded = refresh();
+                if (!data.hasSettings && reporting)
+                  void loaded.then(() => {
+                    if (mounted.current) void openInvestorAt('settings');
+                  });
               }}
             />
           ) : statementTarget ? (
@@ -296,20 +291,20 @@ export function App({ adapter }: { adapter: DataAdapter }) {
             />
           ) : (
             <Tabs value={tab} onValueChange={(v) => setTab(v as View)}>
-              <MainTabs viewIn={viewIn} />
+              {!reporting && <MainTabs viewIn={viewIn} />}
               {NO_TOOLBAR_TABS.has(tab) ? (
                 <div className="pt-2">
                   <SubTabs view={tab} go={setTab} />
                 </div>
               ) : (
-                <div className="pt-3 pb-1">
+                <div className={reporting ? undefined : 'pt-3 pb-1'}>
                   <ScopeBar
                     taxpayers={taxpayers}
                     taxpayerId={taxpayerId}
-                    onTaxpayer={setSelectedTaxpayer}
+                    onTaxpayer={selection.selectTaxpayer}
                     years={years}
                     fy={fy}
-                    onFy={setSelectedFy}
+                    onFy={selection.selectFy}
                     yearMode={yearMode}
                     yearScope={yearScope}
                     onYearScope={setYearScope}
@@ -321,8 +316,22 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                     canReset={canReset}
                     onReset={resetFilters}
                     compact={narrow}
-                    leading={<SubTabs view={tab} go={setTab} />}
+                    dense={reporting}
+                    leading={
+                      reporting ? (
+                        <ReportPicker report={report} onReport={setReport} compact={narrow} />
+                      ) : (
+                        <SubTabs view={tab} go={setTab} />
+                      )
+                    }
                   />
+                  {reporting && (
+                    <ReportsNotice
+                      ack={data.ack}
+                      issueCount={issues.length}
+                      onNeedsData={() => void openInvestorAt('inbox')}
+                    />
+                  )}
                 </div>
               )}
               <ViewPanel view="summary" className="space-y-3">
@@ -448,11 +457,9 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 <ReportsTab
                   adapter={adapter}
                   years={yearResults}
-                  allYears={data.result.years.filter((y) => y.taxpayer.id === taxpayerId)}
+                  allYears={taxpayerYears}
                   parcels={data.result.parcels.filter((p) => taxpayerAccountIds.has(p.accountId))}
-                  activities={data.portfolio.activities.filter((a) =>
-                    taxpayerAccountIds.has(a.accountId),
-                  )}
+                  activities={taxpayerActivities}
                   statements={data.result.statements}
                   accounts={data.portfolio.accounts}
                   shown={shown}
@@ -462,8 +469,8 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   transition={data.result.transition}
                   filter={reportFilter}
                   report={report}
-                  onReport={setReport}
-                  sinceFirstPurchase={performanceYears === 'all'}
+                  range={selection.range}
+                  onRange={selection.selectRange}
                   today={localToday(data.portfolio.timeZone)}
                 />
               </ViewPanel>
@@ -472,7 +479,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   adapter={adapter}
                   settings={data.settings}
                   taxpayerId={taxpayerId}
-                  onSelectTaxpayer={setSelectedTaxpayer}
+                  onSelectTaxpayer={selection.selectTaxpayer}
                   accounts={data.portfolio.accounts}
                   activities={data.portfolio.activities}
                   assetDefaults={data.assetDefaults}
@@ -492,103 +499,16 @@ export function App({ adapter }: { adapter: DataAdapter }) {
             </Tabs>
           )}
           {/* Hidden while a reload has failed, so stale figures can't be edited or saved. */}
-          {data && !error && openingActivity && (
-            <OpeningParcelSheet
-              key={openingActivity.id}
+          {data && !error && (
+            <Sheets
+              sheets={sheets}
               adapter={adapter}
-              activity={openingActivity}
-              existing={data.annotations.filter(
-                (a): a is OpeningParcel =>
-                  a.kind === 'opening_parcel' && a.activityId === openingActivity.id,
-              )}
+              data={data}
+              byActivity={byActivity}
               fyStart={fyStart}
-              onClose={() => setOpeningFor(null)}
               onSaved={refresh}
-            />
-          )}
-          {data && !error && viewedParcel && (
-            <ParcelDetailSheet
-              key={viewedParcel.id}
-              parcel={viewedParcel}
-              issues={data.result.issues}
-              activities={byActivity}
-              accounts={data.portfolio.accounts}
-              today={localToday(data.portfolio.timeZone)}
-              statementFor={(id) => {
-                const st = data.result.statements.find((s) => s.amitPosted.ids?.includes(id));
-                return st
-                  ? {
-                      accountId: st.statement.accountId,
-                      assetId: st.statement.assetId,
-                      fy: st.statement.fy,
-                    }
-                  : undefined;
-              }}
-              onEditOpening={(id) => {
-                setViewingParcel(null);
-                setOpeningFor(id);
-              }}
-              onOpenActivity={(id) => void adapter.openActivity(id)}
-              onOpenStatement={(target) => {
-                setViewingParcel(null);
-                setStatementTarget(target);
-              }}
-              onClose={() => setViewingParcel(null)}
-            />
-          )}
-          {data && !error && pickingSale && pickingPool && (
-            <ParcelPickerSheet
-              key={`${pickingSale.id}#${picking!.token}`}
-              adapter={adapter}
-              sale={pickingSale}
-              pool={pickingPool}
-              existing={data.annotations.find(
-                (a): a is ParcelSelection =>
-                  a.kind === 'parcel_selection' && a.activityId === pickingSale.id,
-              )}
-              parcelInput={data.result.parcelInput}
-              accountName={
-                data.portfolio.accounts.find((a) => a.id === pickingSale.accountId)?.name ??
-                'Account'
-              }
-              fyStart={fyStart}
-              onClose={(
-                (token) => () =>
-                  setPicking((cur) => (cur?.token === token ? null : cur))
-              )(picking!.token)}
-              onSaved={refresh}
-            />
-          )}
-          {data && !error && editingActivity && (
-            <DividendSheet
-              key={editingActivity.id}
-              adapter={adapter}
-              activity={editingActivity}
-              annotation={data.annotations.find(
-                (a): a is DividendAnnotation =>
-                  a.kind === 'dividend' && a.activityId === editingActivity.id,
-              )}
-              defaults={data.assetDefaults.find((d) => d.assetId === editingActivity.assetId)}
-              statement={data.result.statements.find((st) =>
-                st.statement.payments.some((p) => p.activityId === editingActivity.id),
-              )}
-              resident={
-                (
-                  data.settings.taxpayers.find(
-                    (t) =>
-                      t.id ===
-                      data.settings.accounts.find((a) => a.accountId === editingActivity.accountId)
-                        ?.taxpayerId,
-                  ) ?? data.settings.taxpayers[0]
-                )?.residency !== 'foreign_resident'
-              }
-              fyStart={fyStart}
-              onOpenStatements={() => {
-                setEditing(null);
-                setTab('statements');
-              }}
-              onClose={() => setEditing(null)}
-              onSaved={refresh}
+              onOpenStatement={setStatementTarget}
+              onOpenStatements={() => setTab('statements')}
             />
           )}
         </div>

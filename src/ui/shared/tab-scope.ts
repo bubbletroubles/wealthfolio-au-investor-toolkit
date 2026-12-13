@@ -22,13 +22,14 @@ export const NO_TOOLBAR_TABS = new Set(['settings', 'diagnostics']);
 export const LIST_TABS = new Set(['cgt', 'income', 'statements', 'parcels', 'inbox', 'reports']);
 
 /**
- * The Year slot on the Reports tab follows the report: Performance offers "All years" (since
- * first purchase), so the report needs no period control of its own; Unrealised CGT values
- * what is held today; the others belong to one year.
+ * The Year slot on the reports follows the report: hidden on Performance, whose range buttons
+ * set the period for its chart and table; Unrealised CGT values what is held today; the
+ * others belong to one year.
  */
 export const REPORT_YEAR_MODE: Record<string, YearMode> = {
   files: 'required',
-  performance: 'optional',
+  // Its range buttons set the period for the chart and the table.
+  performance: 'none',
   taxable: 'required',
   sold: 'required',
   unrealised: 'now',
