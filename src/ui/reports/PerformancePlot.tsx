@@ -63,7 +63,7 @@ const PLOT_HEIGHT: CSSProperties = { height: 'clamp(17.5rem, 48vh, 34rem)' };
  * A point as drawn: a date with an unpriced holding has no value or return, so the chart
  * breaks there instead of drawing the holding's $0 as a loss. Money put in needs no price.
  */
-function withGap(pt: PerformancePoint) {
+export function withGap(pt: PerformancePoint) {
   if (pt.unpriced.length === 0) return pt;
   return {
     ...pt,
@@ -74,6 +74,15 @@ function withGap(pt: PerformancePoint) {
     taxCredits: null,
     totalReturn: null,
   };
+}
+
+/** The value axis's range: every value drawn, money put in on a date with a gap included. */
+export function drawnDomain(plotted: ReturnType<typeof withGap>[], view: ChartView) {
+  return valueDomain([
+    // A return is measured from zero, so zero is always in view.
+    ...(view === 'return' ? [0] : []),
+    ...plotted.flatMap((pt) => SERIES[view].map((s) => pt[s.key]).filter((v) => v != null)),
+  ]);
 }
 
 export function PerformancePlot({
@@ -100,17 +109,7 @@ export function PerformancePlot({
   const lossOnly = zero === 0;
   const crosses = zero > 0 && zero < 1;
   const color = lossOnly ? 'var(--loss)' : main!.color;
-  const domain = useMemo(
-    () =>
-      valueDomain([
-        // A return is measured from zero, so zero is always in view.
-        ...(view === 'return' ? [0] : []),
-        ...points
-          .filter((pt) => !pt.unpriced.length)
-          .flatMap((pt) => SERIES[view].map((s) => pt[s.key])),
-      ]),
-    [points, view],
-  );
+  const domain = useMemo(() => drawnDomain(plotted, view), [plotted, view]);
   const ticks = valueTicks(...domain);
   // Short ranges label days; longer ones months and years.
   const byDay = range === '1M' || range === '3M';

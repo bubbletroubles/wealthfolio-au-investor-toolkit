@@ -9,7 +9,7 @@ import {
   Skeleton,
   Tabs,
 } from '@wealthfolio/ui';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fyOf, includedActivities, type DividendAnnotation } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { DISCLAIMER_VERSION, DisclaimerBanner, Empty } from './shared/bits';
@@ -187,6 +187,14 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   });
   const needsAck = data != null && (data.ack == null || data.ack.textVersion < DISCLAIMER_VERSION);
   const reporting = page === 'reports';
+  // Whether this page is still open, for a step that waits: it must not pull the user back.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const openInvestorAt = (view: View) => {
     openInvestorOn(view);
     return adapter.openInvestor();
@@ -245,7 +253,9 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                 if (!data.hasSettings && !reporting) setTab('settings');
                 const loaded = refresh();
                 if (!data.hasSettings && reporting)
-                  void loaded.then(() => openInvestorAt('settings'));
+                  void loaded.then(() => {
+                    if (mounted.current) void openInvestorAt('settings');
+                  });
               }}
             />
           ) : statementTarget ? (

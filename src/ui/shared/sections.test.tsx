@@ -110,6 +110,8 @@ describe('the AU Reports page, its own sidebar entry (design spec, "UI and scree
     await renderWith(etf, undefined, {}, 'reports');
     const performance = await screen.findByRole('button', { name: 'Performance' });
     expect(performance.getAttribute('aria-pressed')).toBe('true');
+    // No tab names the panel here, so it carries its own name for screen readers.
+    expect(screen.getByRole('tabpanel', { name: 'Reports' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Performance chart' })).toBeTruthy();
     expect(screen.queryByText(/Reports on your holdings and income/)).toBeNull();
     expect(screen.queryByRole('tab', { name: 'Summary' })).toBeNull();
@@ -174,6 +176,27 @@ describe('the AU Reports page, its own sidebar entry (design spec, "UI and scree
     await renderWith(etf, undefined, { store });
     expect(await screen.findByRole('tabpanel', { name: 'Settings' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'I agree' })).toBeNull();
+  });
+
+  it('does not open Settings after a first run once the user has left the page', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    const opened = vi.fn(async () => undefined);
+    await renderWith(etf, undefined, { store, openInvestor: opened }, 'reports');
+    // Hold up the reload that follows accepting the notice.
+    const agree = await screen.findByRole('button', { name: 'I agree' });
+    const loadAck = store.loadAck.bind(store);
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    const reload = vi.spyOn(store, 'loadAck').mockImplementation(async () => {
+      await held;
+      return loadAck();
+    });
+    fireEvent.click(agree);
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    cleanup();
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(opened).not.toHaveBeenCalled();
   });
 
   it('stays on the reports after a new notice is accepted when settings are already saved', async () => {

@@ -111,10 +111,11 @@ export function MainTabs({ viewIn }: { viewIn: (s: Section) => View }) {
 const panelId = (view: View) => `au-panel-${view}`;
 
 /**
- * A view opened from the page header has no main tab to name its panel, so it is named
- * here: Needs data, Settings and Diagnostics.
+ * A view with no main tab to name its panel is named here: those opened from the page
+ * header, and the reports, which have their own page.
  */
 const PANEL_LABEL: Partial<Record<View, string>> = {
+  reports: 'Reports',
   inbox: 'Needs data',
   settings: 'Settings',
   diagnostics: 'Diagnostics',

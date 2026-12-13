@@ -3,8 +3,10 @@
 // Synthetic data only.
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { PerformancePoint } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import { renderWith } from '../shared/test-utils';
+import { drawnDomain, withGap } from './PerformancePlot';
 
 // A fixed day, so the ranges are the same whenever the tests run. Only Date is faked.
 beforeAll(() => {
@@ -174,6 +176,44 @@ describe('the Performance chart with missing prices', () => {
   it('says nothing about prices when every date has one', async () => {
     await openPerformance();
     expect(screen.queryByText(/no price for|too few AUD prices/)).toBeNull();
+  });
+});
+
+describe('the value axis', () => {
+  const point = (over: Partial<PerformancePoint>): PerformancePoint => ({
+    date: '2026-01-01',
+    marketValue: 100,
+    invested: 100,
+    valueWithIncome: 100,
+    capitalGain: 0,
+    dividends: 0,
+    taxCredits: 0,
+    totalReturn: 0,
+    returnPercent: 0,
+    status: 'confirmed',
+    unpriced: [],
+    ...over,
+  });
+
+  it('covers money put in on a date with no price, which is still drawn, but not the value missing then', () => {
+    // Bought and sold again between two priced dates.
+    const gap = point({
+      marketValue: 0,
+      valueWithIncome: 0,
+      invested: 5000,
+      totalReturn: -5000,
+      capitalGain: -5000,
+      unpriced: ['VAS'],
+    });
+    const plotted = [point({}), gap, point({})].map(withGap);
+    const [low, high] = drawnDomain(plotted, 'value');
+    expect(high).toBeGreaterThanOrEqual(5000);
+    // Room is left under $100, the lowest value drawn: 8% of 100 to 5,000.
+    expect(low).toBeCloseTo(100 - 4900 * 0.08);
+    // Nothing is drawn for the return on that date, so its false loss sets no range.
+    expect(drawnDomain(plotted, 'return')).toEqual(
+      drawnDomain([point({}), point({})].map(withGap), 'return'),
+    );
   });
 });
 
