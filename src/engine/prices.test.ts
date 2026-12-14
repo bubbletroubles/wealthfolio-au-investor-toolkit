@@ -39,6 +39,12 @@ describe('foreign prices in AUD', () => {
     expect(quoteOn(vas([usd('2026-06-10', 100), aud]), '2026-06-10')).toEqual(aud);
   });
 
+  it('a price in aud needs no rate', () => {
+    const aud = { date: '2026-06-10', close: 149, currency: 'aud' };
+    expect(priceCurrencies({ VAS: [aud] })).toEqual([]);
+    expect(closeOn(vas([aud]), '2026-06-10')).toBe(149);
+  });
+
   it('prices in pence are hundredths of a pound', () => {
     const pence = { date: '2026-06-10', close: 250, currency: 'GBp' };
     expect(priceCurrencies({ VAS: [pence, usd('2026-06-10', 1)], X: [] })).toEqual(['GBP', 'USD']);

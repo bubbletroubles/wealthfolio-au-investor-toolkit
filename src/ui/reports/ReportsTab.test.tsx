@@ -203,5 +203,8 @@ describe('holdings priced in a foreign currency', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
     await waitFor(() => expect(rowOf('2024-01-10').textContent).toContain('Needs review'));
+    // Neither the US dollar price nor the value it would give is shown.
+    expect(rowOf('2024-01-10').textContent).toContain('$0.00');
+    expect(rowOf('2024-01-10').textContent).not.toMatch(/\$12(0)?\.00/);
   });
 });

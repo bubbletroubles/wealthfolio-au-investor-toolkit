@@ -3,6 +3,7 @@
 // credits and dividends").
 import { fyOf, parseIsoDate } from './dates';
 import { frankingCreditFor } from './franking';
+import { isAudCode } from './foreign-currency';
 import { roundCents } from './money';
 import { SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
 import { worstStatus } from './status';
@@ -151,7 +152,7 @@ export function attributeFy(
  * withholding, because no TFN or ABN was quoted (TAA 1953 Sch 1 s 12-140).
  */
 export function inferTaxField(a: TaxActivity, resident: boolean): TaxFieldMeans {
-  if (a.currency !== 'AUD') return 'foreign';
+  if (!isAudCode(a.currency)) return 'foreign';
   return resident ? 'tfn' : 'non_resident';
 }
 
@@ -206,7 +207,7 @@ export function incomeItem(
   const item = incomeItemAud(a, annotation, defaults, opts);
   // Amounts are used as entered; foreign currency conversion is not supported yet,
   // so a non-AUD payment never reaches the AUD labels as Confirmed.
-  if (!a.currency || a.currency === 'AUD') return item;
+  if (isAudCode(a.currency)) return item;
   return {
     ...item,
     amountsStatus: 'needs_review',

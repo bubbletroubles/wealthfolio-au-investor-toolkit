@@ -2,7 +2,13 @@
 // A price in a foreign currency is converted at Wealthfolio's rate for its day (design spec,
 // "Foreign currency").
 import { addDays } from './dates';
-import { majorCurrency, RATE_MAX_AGE_DAYS, rateText, type AudRate } from './foreign-currency';
+import {
+  isAudCode,
+  majorCurrency,
+  RATE_MAX_AGE_DAYS,
+  rateText,
+  type AudRate,
+} from './foreign-currency';
 import type { IsoDate } from './types';
 
 export interface PriceQuote {
@@ -16,7 +22,7 @@ export interface PriceQuote {
 /** A close more than this many days before the date is too old to value a holding with. */
 export const PRICE_MAX_AGE_DAYS = 7;
 
-const isAud = (q: PriceQuote) => !q.currency || q.currency === 'AUD';
+const isAud = (q: PriceQuote) => isAudCode(q.currency);
 
 /** A close that can value a holding: a positive price in AUD. */
 const isUsableClose = (q: PriceQuote) => Number.isFinite(q.close) && q.close > 0 && isAud(q);

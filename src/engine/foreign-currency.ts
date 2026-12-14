@@ -25,6 +25,9 @@ export const RATE_MAX_AGE_DAYS = 7;
 /** A trade's own rate further than this from Wealthfolio's for the day needs checking. */
 export const RATE_TOLERANCE = 0.05;
 
+/** 1.05 / 1 - 1 comes to just over 0.05, so a rate exactly on the limit needs this much room. */
+const ROUNDING = 1e-9;
+
 /** Section 960-50 applies to transactions from this day (s 960-55(1), s 775-155). */
 const TRANSLATION_RULES_START: IsoDate = '2003-07-01';
 
@@ -47,7 +50,11 @@ export function majorCurrency(code: string): { currency: string; perUnit: number
   return QUOTE_UNITS[upper] ?? { currency: upper, perUnit: 1 };
 }
 
-const isForeign = (a: TaxActivity) => !!a.currency && a.currency !== 'AUD';
+/** Whether a currency code is Australian dollars, in any letter case; none given counts as AUD. */
+export const isAudCode = (code: string | null | undefined): boolean =>
+  !code?.trim() || majorCurrency(code).currency === 'AUD';
+
+const isForeign = (a: TaxActivity) => !isAudCode(a.currency);
 
 /**
  * Whether a calculation would use this activity's amounts as entered in a foreign currency. A
@@ -86,12 +93,13 @@ function conversionFor(a: TaxActivity, fx: ForeignExchange): AudConversion | nul
   const market = rateOn(fx.rates[currency], a.date);
   // The rate saved on a trade converts to its account's currency, so it is only a rate to
   // Australian dollars in an AUD account. Wealthfolio applies it to pounds, not pence.
-  const own =
-    a.fxRate != null && a.fxRate > 0 && fx.accountCurrency[a.accountId] === 'AUD' ? a.fxRate : null;
+  const accountCurrency = fx.accountCurrency[a.accountId];
+  const inAudAccount = !!accountCurrency && isAudCode(accountCurrency);
+  const own = a.fxRate != null && a.fxRate > 0 && inAudAccount ? a.fxRate : null;
   const base = { currency };
   const early = a.date < TRANSLATION_RULES_START;
   if (own != null) {
-    const far = market != null && Math.abs(own / market.rate - 1) > RATE_TOLERANCE;
+    const far = market != null && Math.abs(own / market.rate - 1) > RATE_TOLERANCE + ROUNDING;
     const status: Status = early || far ? 'needs_review' : market ? 'confirmed' : 'estimated';
     return {
       ...base,

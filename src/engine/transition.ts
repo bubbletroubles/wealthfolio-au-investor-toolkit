@@ -5,6 +5,7 @@
 // add-on records the 30 June 2027 close as that value; the apportioning method
 // (s 112-185) doesn't cover them. Phase 1 captures the value; Phase 2 uses it.
 import { addDays } from './dates';
+import { isAudCode } from './foreign-currency';
 import type { IsoDate, Issue, TransitionSnapshot } from './types';
 
 /** The day whose market value counts: just before 1 July 2027 (s 112-155). */
@@ -74,7 +75,7 @@ export function transitionClose(
         q.date >= earliest &&
         Number.isFinite(q.close) &&
         q.close > 0 &&
-        (!q.currency || q.currency === 'AUD'),
+        isAudCode(q.currency),
     )
     .sort((a, b) => (a.date < b.date ? 1 : -1));
   const best = candidates[0];

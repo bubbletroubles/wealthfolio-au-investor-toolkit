@@ -12,7 +12,7 @@ import { discountPercentage } from './cgt';
 import { addDays, POST_2027_START } from './dates';
 import { discountTest, requiresPost2027Rules } from './discount';
 import { EX_DATE_WINDOW_DAYS, exDateForRecordDate } from './ex-dates';
-import { conversionText, isUnconverted, RATE_MAX_AGE_DAYS } from './foreign-currency';
+import { conversionText, isAudCode, isUnconverted, RATE_MAX_AGE_DAYS } from './foreign-currency';
 import {
   defaultMethodFor,
   effectiveMethod,
@@ -239,7 +239,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       reached: false,
       applied: false,
       status: worstStatus(
-        a.currency && a.currency !== 'AUD'
+        !isAudCode(a.currency)
           ? 'needs_review'
           : w.recordDates
             ? datesCertain && !w.yearEstimated

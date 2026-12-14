@@ -125,6 +125,29 @@ describe('currency codes (as Wealthfolio matches them)', () => {
       expect(majorCurrency(code)).toEqual({ currency: 'GBP', perUnit: 1 });
   });
 
+  it('a trade in aud is in Australian dollars, so a rate saved on it is not applied', () => {
+    const trade = buy('2024-01-10', 10, 100, { currency: 'aud', fxRate: 1.5 });
+    const r = compute([trade], fx());
+    expect(currenciesToConvert([trade])).toEqual([]);
+    expect(r.parcels[0]).toMatchObject({ costBase: 1000, status: 'confirmed' });
+    expect(r.issues).toEqual([]);
+    // Kept as entered, so the fingerprint of saved details doesn't change.
+    expect(r.parcelInput.activities[0]!.currency).toBe('aud');
+  });
+
+  it('interest in aud stays Confirmed', () => {
+    const r = compute([act({ type: 'INTEREST', date: '2026-01-31', amount: 50, currency: 'aud' })]);
+    expect(label(r, 2026, '10L').status).toBe('confirmed');
+    expect(r.issues.some((i) => i.code === 'non_aud_currency')).toBe(false);
+  });
+
+  it('the rate saved on a trade is used in an account whose currency is aud', () => {
+    const rates = { USD: [{ date: '2024-01-10', rate: 1.5 }] };
+    const trade = buy('2024-01-10', 10, 100, { currency: 'USD', fxRate: 1.52 });
+    const r = compute([trade], fx(rates, { acc1: 'aud' }));
+    expect(r.parcels[0]).toMatchObject({ costBase: 1520, status: 'confirmed' });
+  });
+
   it('a trade in pence typed as gbx is not converted as pounds', () => {
     const r = compute([buy('2024-01-10', 100, 250, { currency: 'gbx', fxRate: 1.9 })], fx());
     expect(r.parcels[0]!.costBase).toBeCloseTo(475);
@@ -178,6 +201,19 @@ describe('foreign currency trades in AUD at the rate on the trade date (s 960-50
     expect(r.parcels[0]!.status).toBe('needs_review');
     const issue = r.issues.find((i) => i.code === 'fx_rate_check')!;
     expect(issue.message).toContain("Wealthfolio's rate for 2024-01-10 is 1.5, more than 5% away");
+  });
+
+  it('a saved rate exactly 5% from the market rate is Confirmed, and any further is not', () => {
+    const status = (fxRate: number, rate: number) =>
+      compute(
+        [buy('2024-01-10', 10, 100, { ...usd, fxRate })],
+        fx({ USD: [{ date: '2024-01-10', rate }] }),
+      ).parcels[0]!.status;
+    expect(status(1.05, 1)).toBe('confirmed');
+    expect(status(0.95, 1)).toBe('confirmed');
+    expect(status(1.575, 1.5)).toBe('confirmed');
+    expect(status(1.0501, 1)).toBe('needs_review');
+    expect(status(0.9499, 1)).toBe('needs_review');
   });
 
   it('a saved rate with no market rate to compare with is Estimated', () => {

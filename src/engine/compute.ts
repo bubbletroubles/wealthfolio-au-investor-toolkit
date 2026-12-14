@@ -39,7 +39,7 @@ import type {
   Taxpayer,
   TransitionSnapshot,
 } from './types';
-import { convertTrades, type ForeignExchange } from './foreign-currency';
+import { convertTrades, isAudCode, type ForeignExchange } from './foreign-currency';
 import { buildLabels, type LabelLine } from './labels';
 import { dedupeIssues, YEAR_ISSUE_CODES, yearLevelIssues } from './year-issues';
 
@@ -463,10 +463,10 @@ export function computeTax(input: ComputeInput): ComputeResult {
         amountAud: roundCents(Math.abs(i.amount ?? 0)),
         tfnWithheldAud: roundCents(Math.abs(i.tax ?? 0)),
         // Amounts are used as entered; foreign currency conversion is not supported yet.
-        status: (i.currency && i.currency !== 'AUD' ? 'needs_review' : 'confirmed') as Status,
+        status: (isAudCode(i.currency) ? 'confirmed' : 'needs_review') as Status,
       }));
       const interestIssues: Issue[] = b.interest
-        .filter((i) => i.currency && i.currency !== 'AUD')
+        .filter((i) => !isAudCode(i.currency))
         .map((i) => ({
           code: 'non_aud_currency' as const,
           activityId: i.id,

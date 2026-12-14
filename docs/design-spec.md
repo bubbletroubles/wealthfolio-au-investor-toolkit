@@ -650,7 +650,7 @@ Purchases and sales in a foreign currency are converted to AUD once (`foreign-cu
 
 - **Law:** an amount relevant to a capital gain is translated at the exchange rate applicable at the time of the transaction or event (s 960-50(6) item 5), and each amount is translated before the gain is worked out (s 960-50(4)). The time is the trade date (s 109-5(2)). So the price, the amount and the brokerage of a trade are each converted at its trade date's rate.
 - **Rate used:** the rate saved on the trade (`fxRate`) when its account is in AUD, since Wealthfolio's `fxRate` converts to the account's currency. Otherwise Wealthfolio's daily rate for the trade date, or the last one up to 7 days before it; never a later one.
-- **Currencies:** any that Wealthfolio has a direct AUD rate for, either way round; not through a third currency. With both ways round, the direct rate is used on a day that has both. Pence, cents and similar quote units (GBp, GBX, ZAc, ILA, USX, KWF) count as parts of their currency, in any letter case as in Wealthfolio (except that GBP is pounds), and a rate saved on such a trade is for the whole unit (the pound), as Wealthfolio applies it.
+- **Currencies:** any that Wealthfolio has a direct AUD rate for, either way round; not through a third currency. With both ways round, the direct rate is used on a day that has both. Pence, cents and similar quote units (GBp, GBX, ZAc, ILA, USX, KWF) count as parts of their currency, in any letter case as in Wealthfolio (except that GBP is pounds), and a rate saved on such a trade is for the whole unit (the pound), as Wealthfolio applies it. AUD matches in any letter case too, for trades, income, prices and accounts.
 
 | Rate | Status |
 | --- | --- |
