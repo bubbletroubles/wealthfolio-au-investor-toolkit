@@ -149,6 +149,14 @@ describe('activity tax field (design spec, "Franking credits and dividends": an 
     });
     expect(r.issues.map((i) => i.code)).toContain('tax_field_inferred');
   });
+  it('unstated, AUD typed as aud: TFN withholding, not foreign tax', () => {
+    const r = incomeItem({ ...taxed('t9'), currency: 'aud' }, undefined, {
+      ...share,
+      frankingPct: 0,
+    });
+    expect(r).toMatchObject({ foreignTaxAud: 0, tfnWithheldAud: 47, amountsStatus: 'estimated' });
+    expect(r.issues.some((i) => i.code === 'non_aud_currency')).toBe(false);
+  });
   it('unstated, foreign currency: inferred as foreign tax', () => {
     const r = incomeItem({ ...taxed('t7'), currency: 'USD' }, undefined, {
       ...share,

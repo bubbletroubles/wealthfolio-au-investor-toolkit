@@ -25,7 +25,7 @@ The name changed from Australian Tax Tracker to reflect that scope (December 202
 
 **In scope (v1):** individual taxpayers and industry super funds' member-direct investment options, ASX shares and ETFs, dividends with franking, AMIT trust distributions, CGT with the 50% discount, capital losses, splits, DRP, transfers between accounts, AUD base currency, and the 1 July 2027 CGT changes (two rule sets, 30 June 2027 values).
 
-**Later:** SMSFs, company rates, joint ownership, foreign shares with FX, demergers and rollovers, tax-loss planning.
+**Later:** SMSFs, company rates, joint ownership, foreign income in AUD, demergers and rollovers, tax-loss planning.
 
 **Non-goals:** lodging with the ATO, financial advice, replacing a tax agent, being a second ledger.
 
@@ -156,13 +156,14 @@ Only the dashed path writes to core, and only as drafts the user posts. Recalcul
 | activities | `getAll`, `create` (DRAFT adjustments from AMMA entries) | Read transactions for CGT and income, and create draft cost base adjustments from your annual tax statements for you to review and post |
 | settings | `get` | Read your timezone so transaction dates fall on the right day |
 | files | `openSaveDialog` | Save a backup of what you've entered, and CSV reports |
-| quotes | `getHistory` | Read each holding's 30 June 2027 closing price, which the CGT rules from 1 July 2027 use |
+| quotes | `getHistory` | Read price history for the reports and for 30 June 2027 values, which the CGT rules from 1 July 2027 use, and exchange rate history |
+| currency | `getAll` (`exchangeRates.getAll`) | Convert purchases, sales and prices in a foreign currency to Australian dollars |
 | events | `onUpdateComplete` (`portfolio.onUpdateComplete`) | Recalculate after your portfolio changes |
 
 These are the permissions the code calls today, matching `manifest.json`.
 
 - Declare only functions the code calls: Wealthfolio detects undeclared calls at install and refuses them at runtime.
-- Planned features will add `currency.getRatesForDates` (AUD values on trade dates), `portfolio.getHoldings` (reconcile cost base with core), `assets.getProfile` (detect ASX shares, ETFs and trusts), `files.openCsvDialog` (import AMMA statements and backups) and optionally `network.request` for host `data.api.abs.gov.au` (ABS CPI series for indexation; no portfolio data sent).
+- Planned features will add `portfolio.getHoldings` (reconcile cost base with core), `assets.getProfile` (detect ASX shares, ETFs and trusts), `files.openCsvDialog` (import AMMA statements and backups) and optionally `network.request` for host `data.api.abs.gov.au` (ABS CPI series for indexation; no portfolio data sent).
 - Add each to the manifest and this table when the feature lands.
 
 ### Manifest outline
@@ -241,7 +242,7 @@ type Status = 'confirmed' | 'estimated' | 'needs_review';
 
 interface AnnotationBase {
   activityId: string;
-  fingerprint: string;   // hash at save time of every field a calculation reads: type, subtype, date, qty, amount, asset, symbol, tax, fee, unit price, account, currency, transfer link, created time
+  fingerprint: string;   // hash at save time of every field a calculation reads: type, subtype, date, qty, amount, asset, symbol, tax, fee, unit price, account, currency, transfer link, created time, exchange rate
   status: Status;
   source?: string;       // e.g. 'Registry payment advice, 2025-01-31'
   notes?: string;        // e.g. 'CGT event G1 per ATO class ruling'
@@ -354,7 +355,8 @@ A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it.
 
 - **Stale:** the activity's current fingerprint differs from the saved one → Needs review, for every kind of detail (dividend details, parcel selections, opening parcels, statement payments).
   - The fingerprint includes every activity field a calculation reads.
-  - Versions have been published, so its fields are never changed in place: a change needs a versioned comparison (the current fingerprint is version 1, with no prefix; a new version is prefixed, and a saved fingerprint is compared using the version it was made with), so existing saved details are not all flagged at once.
+  - Versions have been published, so its fields are never changed in place: a change needs a versioned comparison (each new version is prefixed, and a saved fingerprint is compared using the version it was made with), so existing saved details are not all flagged at once.
+  - Version 1 (no prefix) was saved up to 0.5.0. Version 2 (`v2:`, from 0.6.0) adds the exchange rate, which converted trades use. Details saved with version 1 can't notice a changed exchange rate until they are saved again. Details with no fingerprint (an edited backup) don't match, so they are Needs review.
 - **One copy per key:** saving details writes them to the shard of the activity's current year and removes any copy in another year's shard (the date may have moved in Wealthfolio); delete removes every copy. If an older version left copies, the newest `updatedAt` wins on load.
 - **Settings saves** apply each change to the latest saved settings, one save at a time, so two quick changes can't overwrite each other.
 - **Orphaned:** the activity id no longer exists → listed in the inbox to delete or keep.
@@ -495,7 +497,7 @@ The franking credit is the cash franked amount grossed up by the company tax rat
 - Per-asset defaults (franking %, company tax rate) fill in new dividends as Estimated.
 - Assessable dividend = unfranked + franked + **eligible** franking credit. A credit denied by the holding period rule (no exemption) or the related payments rule is left out of both assessable income and 11U.
 - **Missing values are not zero.** A buy with no price or amount has an unknown cost base, and a sale with no price or amount has unknown proceeds: each raises an item and is Needs review, while an amount entered as 0 is used as 0.
-- **Foreign currency is not converted yet.** Any non-AUD dividend, interest payment or transfer leg is used as entered, raises a "foreign currency" item and is Needs review, so an unconverted amount never reaches an AUD label as Confirmed.
+- **Foreign currency income is not converted yet** (purchases and sales are: see "Foreign currency"). Any non-AUD dividend, interest payment, or transfer from or to outside the user's accounts is used as entered, raises a "foreign currency" item and is Needs review, so an unconverted amount never reaches an AUD label as Confirmed. A split or a transfer between the user's own accounts isn't flagged for its currency: a split has only a ratio and a transfer keeps the parcels' cost, so no amount of theirs is used.
 - **An amount in the tax field that isn't tax** (`taxFieldMeans: none`, e.g. a fee) is not added to the gross dividend. A franking credit copied from a statement is used even when the franked and unfranked amounts are left to the default %.
 - **Amounts typed in the editors** must be blank or a number of zero or more; negative or garbled text blocks Save (and is marked in red in the statement editor) rather than being dropped.
 - **The activity's tax field is an amount withheld, not a label.** Users are never asked about "the tax field".
@@ -642,9 +644,29 @@ In the year's results:
 - Each such account is its own taxpayer of type `super_member_direct`, using complying super fund rules: 15% on income, a 33⅓% CGT discount (10% effective on gains held over 12 months), 0% in retirement phase, franking credits offset against the fund's tax, and no 2027 indexation or minimum tax.
 - Purpose: estimate the tax the fund deducts and reconcile it with the fund's transaction statements. *Open:* confirm from the fund's PDS how it applies tax and credits franking within Member Direct.
 
-### Foreign currency (later phase)
+### Foreign currency
 
-Cost base in AUD uses the rate on the purchase date; proceeds use the rate on the sale date. Rates come from `exchangeRates.getRatesForDates`, with the activity's own fxRate preferred when it is set.
+Purchases and sales in a foreign currency are converted to AUD once (`foreign-currency.ts`, `convertTrades`), before anything is calculated, so parcels, capital gains and every report use the same amounts. The activities in Wealthfolio are never changed.
+
+- **Law:** an amount relevant to a capital gain is translated at the exchange rate applicable at the time of the transaction or event (s 960-50(6) item 5), and each amount is translated before the gain is worked out (s 960-50(4)). The time is the trade date (s 109-5(2)). So the price, the amount and the brokerage of a trade are each converted at its trade date's rate.
+- **Rate used:** the rate saved on the trade (`fxRate`) when its account is in AUD, since Wealthfolio's `fxRate` converts to the account's currency. Otherwise Wealthfolio's daily rate for the trade date, or the last one up to 7 days before it; never a later one.
+- **Currencies:** any that Wealthfolio has a direct AUD rate for, either way round; not through a third currency. With both ways round, the direct rate is used on a day that has both. Pence, cents and similar quote units (GBp, GBX, ZAc, ILA, USX, KWF) count as parts of their currency, in any letter case as in Wealthfolio (except that GBP is pounds), and a rate saved on such a trade is for the whole unit (the pound), as Wealthfolio applies it. AUD matches in any letter case too, for trades, income, prices and accounts.
+
+| Rate | Status |
+| --- | --- |
+| Saved on the trade, within 5% of Wealthfolio's rate for the day | Confirmed |
+| Saved on the trade, more than 5% away (mistyped or upside down) | Needs review (`fx_rate_check`) |
+| Saved on the trade, with no Wealthfolio rate to compare | Estimated |
+| Wealthfolio's daily rate | Estimated |
+| None | Needs review (`non_aud_currency`), amounts as entered |
+| Any, for a trade before 1 July 2003 (s 960-50 applies from then: s 960-55(1), s 775-155) | Needs review (`fx_rate_check`) |
+
+- **Record of the rate:** the rate and where it came from are shown on the parcel and the sale, and are in the notes of the CGT schedule and cost base register CSVs. The ATO doesn't prescribe a source, but the rate and its source need to be kept.
+- **Reading the rates:** `exchangeRates.getAll` gives the pairs, and each pair's id is also the id of its price history (`quotes.getHistory`). A rate's day is its London day: Yahoo stamps each rate at midnight there, which is 23:00 UTC the day before in British summer time. Of two rates for one day, the one the user entered in Wealthfolio is used, otherwise the later one. `getRatesForDates` is not used: it falls back to the nearest rate of any age, or a later one, without saying so. If the rates can't be read, the add-on still loads and the trades stay as entered.
+- **Prices** (`prices.ts`, `convertPrices`): the Performance and Unrealised CGT reports and the chart convert each foreign close at the rate for its own day, or the last one up to 7 days before it. An AUD close is used over a converted one on the same day. A converted value is never better than Estimated, and the report's notes name the rate. A price with no rate isn't used, so the holding is Needs review as if it had no price.
+  - The 30 June 2027 values saved in Parcels are filled in from AUD closes only; for another holding the user enters the value.
+- **Not converted yet:** dividends, interest and transfers from or to outside the user's accounts in a foreign currency (Needs review, see "Missing values" and income rules above).
+- **Not worked out:** gains and losses on foreign currency itself (Division 775): holding and spending foreign cash (s 775-40), and the change in the rate between a trade and its payment, which can adjust the cost base or be its own CGT event (s 775-70, s 775-75).
 
 ### CGT changes from 1 July 2027
 
@@ -919,7 +941,7 @@ The summary shows one column per holding plus a total. ETF distributions are ent
   - Units are counted per account and holding (a split applies to its own account's units), in the parcels' order and dates (`activity-order.ts`: a paired transfer leaves on the earlier of its two dates and arrives on the later; on one day, additions, cost changes, splits, sales, transfers out, transfers in), then added up per holding, so they agree with Capital gains → Parcels.
     - A sale or transfer out of more units than the account holds is Needs review, since the history before it is incomplete; selling every unit is not.
   - Prices are read only for holdings traded by the end of the period, four requests at a time.
-  - Values use the last AUD close on or before the date, at most 7 days old (`closeOn`); without one the holding is valued at $0 and is Needs review. Activities in another currency are Needs review (not converted yet).
+  - Values use the last close on or before the date, at most 7 days old (`closeOn`), in AUD or converted to it (see "Foreign currency"); without one the holding is valued at $0 and is Needs review. Purchases and sales in another currency are in AUD with the status of their exchange rate (see "Foreign currency"); one with no rate is Needs review.
   - Total return = capital gain + dividends + franking credits + foreign tax credits: every tax credit paid for the investor counts, as each comes back as a tax offset. Each is also shown as a percentage of start value plus purchases; annualised returns are Phase 3.
   - **Chart** (`performanceSeries`, `src/ui/reports/PerformanceChart.tsx`), above the table, for the holdings the Account and Holding filters leave:
     - **Range buttons:** 1M, 3M, 6M, FY (financial year to date), 1Y (the default), 5Y and All (since the first purchase or other event the report counts, not an earlier cash deposit), ending today. The choice is kept while other screens are open. They set the period for the chart and the table, and the report's title names it ("Performance - past year").
@@ -1014,7 +1036,7 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
    - Phase 1 does not apply the CGT rules that start on 1 July 2027.
    - Any sale on or after that date, and every report for FY 2027/28 onward, stays Needs review with "requires post-2027 CGT rules" and cannot be confirmed or exported as final until Phase 2 ships; no discount is applied to such a sale in the meantime.
    - Phase 2 must ship before FY 2027/28 returns are due.
-4. **Phase 3:** foreign shares with FX, demergers, SMSF and company rates, joint ownership, tax-loss planning view, annualised returns in the performance report. (Unrealised gains and returns including franking credits are built: see "Portfolio reports".)
+4. **Phase 3:** foreign income in AUD (purchases, sales and prices are built: see "Foreign currency"), demergers, SMSF and company rates, joint ownership, tax-loss planning view, annualised returns in the performance report. (Unrealised gains and returns including franking credits are built: see "Portfolio reports".)
 
 ### Backlog
 

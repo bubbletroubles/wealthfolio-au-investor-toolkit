@@ -1,7 +1,8 @@
 // Performance report (design spec, "Performance report"). Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
-import { closeOn, performanceReport, type PriceQuote } from './performance';
+import { performanceReport } from './performance';
+import { closeOn, type PriceQuote } from './prices';
 import {
   act,
   ammaStatement,

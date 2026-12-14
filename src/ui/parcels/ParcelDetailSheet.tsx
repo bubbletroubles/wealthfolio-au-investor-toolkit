@@ -9,6 +9,7 @@ import {
 } from '@wealthfolio/ui';
 import type { ReactNode } from 'react';
 import {
+  conversionText,
   discountEligibleFrom,
   fyLabel,
   requiresPost2027Rules,
@@ -146,14 +147,23 @@ export function ParcelDetailSheet({
                 {t.in?.date ?? t.out?.date}, keeping its purchase date and cost.
               </p>
             ))}
+            {parcel.converted && parcel.converted.status !== 'needs_review' && (
+              <p className="text-sm">{conversionText(parcel.converted)}</p>
+            )}
             <Reasons
               reasons={purchaseReasons}
               status={parcel.status}
-              confirmed="From Wealthfolio, in Australian dollars, with nothing missing."
+              confirmed={
+                parcel.converted
+                  ? 'From Wealthfolio, with nothing missing.'
+                  : 'From Wealthfolio, in Australian dollars, with nothing missing.'
+              }
               fallback={
                 opening
                   ? 'The opening parcel you entered carries this status: open it to check the date and cost.'
-                  : 'See Needs data for this holding.'
+                  : parcel.converted?.status === 'estimated'
+                    ? 'The exchange rate is a daily market rate, or could not be checked against one.'
+                    : 'See Needs data for this holding.'
               }
             />
             <div className="flex flex-wrap gap-2">

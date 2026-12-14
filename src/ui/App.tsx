@@ -126,7 +126,11 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     [data, taxpayerId],
   );
   const taxpayerActivities = useMemo(
-    () => (data?.portfolio.activities ?? []).filter((a) => taxpayerAccountIds.has(a.accountId)),
+    // With foreign currency trades in Australian dollars, as the parcels use them.
+    () =>
+      (data?.result.parcelInput.activities ?? []).filter((a) =>
+        taxpayerAccountIds.has(a.accountId),
+      ),
     [data, taxpayerAccountIds],
   );
   const years = useMemo(

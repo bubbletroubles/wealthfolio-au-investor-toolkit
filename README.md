@@ -15,7 +15,8 @@ You need Wealthfolio 3.13 or later (desktop app or self-hosted).
    - **Activities (create)**: to add the cost base change from an annual tax statement, only when you confirm it
    - **Settings**: to read your timezone, so dates fall on the right day
    - **Files**: to save a backup of what you've entered, and CSV reports
-   - **Quotes**: to read each holding's 30 June 2027 closing price, which the CGT rules from 1 July 2027 use
+   - **Quotes**: to read price history for the reports and 30 June 2027 values (which the CGT rules from 1 July 2027 use), and exchange rate history
+   - **Exchange rates**: to convert purchases, sales and prices in a foreign currency to Australian dollars
    - **Events**: to recalculate when your portfolio changes
 4. **AU Investor** appears in the sidebar. Open it, read and accept the disclaimer, and you'll see your figures.
 
@@ -43,6 +44,7 @@ Download the newer zip from [Releases](https://github.com/bubbletroubles/wealthf
 
 - **Capital gains:** parcels rebuilt from your activities and matched first-in, first-out within each account; splits, dividend reinvestment, transfers between accounts; carried-forward losses; the 50% discount
 - **Dividends:** franking credits, with the small shareholder exemption and the 45-day holding period rule (it needs the ex-dividend date from the payment advice); tax withheld, asked in plain words
+- **Foreign currency trades:** purchases and sales converted to Australian dollars at the rate on the trade, or Wealthfolio's rate for that day, with the rate and its source shown; holdings priced in a foreign currency valued in Australian dollars in the reports
 - **Transfers in with no history:** opening parcels with their purchase date and cost base
 - **ETFs and managed funds:** annual tax statement entry with line-by-line checks, items 13, 18 and 20, and the AMIT cost base change, spread across your parcels by the units held at each record date
 - **Taxpayers:** one tax return per person, with filters by account and holding
@@ -51,7 +53,7 @@ Download the newer zip from [Releases](https://github.com/bubbletroubles/wealthf
 - **Portfolio reports**, on screen and as CSV: performance (capital gain, dividends and franking credits per holding, with a chart of the return or value over time, from the past month to since first purchase), taxable income, sold securities and unrealised CGT
 - **30 June 2027 values:** from 1 July 2027, record each holding's 30 June 2027 closing price (filled in from Wealthfolio's prices), ready for the new CGT rules
 
-**Not yet:** applying the CGT rules that start on 1 July 2027 (those sales stay Needs review), the 45-day rule for ETF and managed fund franking credits over $5,000 (these stay Needs review), foreign currency conversion, splitting joint accounts, and the special tax rates for minors.
+**Not yet:** applying the CGT rules that start on 1 July 2027 (those sales stay Needs review), the 45-day rule for ETF and managed fund franking credits over $5,000 (these stay Needs review), dividends and interest in a foreign currency, gains and losses on foreign cash itself (including a rate change between a trade and its payment), splitting joint accounts, and the special tax rates for minors.
 
 ## Contributing
 

@@ -19,6 +19,7 @@ import {
 import { useMemo, useState } from 'react';
 import {
   activityFingerprint,
+  conversionText,
   annotationKeyOf,
   discountEligibleFrom,
   fingerprintMatches,
@@ -160,6 +161,8 @@ export function ParcelPickerSheet({
     .reduce((t, d) => t + d.gainOrLoss, 0);
   const losses = lines.filter((d) => d.gainOrLoss < 0).reduce((t, d) => t + d.gainOrLoss, 0);
   const stale = existing != null && !fingerprintMatches(sale, existing.fingerprint);
+  // `sale` is as entered in Wealthfolio; the parcels were built from it in Australian dollars.
+  const converted = parcelInput.activities.find((a) => a.id === sale.id)?.converted;
   const options = [
     {
       value: 'default' as const,
@@ -223,6 +226,7 @@ export function ParcelPickerSheet({
             ) : (
               'with no price or amount, so the proceeds are unknown: add them in Wealthfolio.'
             )}{' '}
+            {converted && `${conversionText(converted)} `}
             Choose which parcels they came from.
           </SheetDescription>
         </SheetHeader>

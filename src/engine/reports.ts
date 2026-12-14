@@ -3,6 +3,7 @@
 // saves the text through the host's save dialog.
 import { discountEligibleFrom } from './discount';
 import type { TaxYearResult } from './compute';
+import { conversionText } from './foreign-currency';
 import type { Parcel, Status } from './types';
 import {
   csv,
@@ -211,6 +212,7 @@ export function costBaseRegisterReport(
       'adjustments_aud',
       'adjustment_count',
       'status',
+      'notes',
     ],
     ...open.map((p) => [
       ctx.accountName(p.accountId),
@@ -225,6 +227,8 @@ export function costBaseRegisterReport(
       money(p.adjustments.reduce((t, a) => t + a.amountAud, 0)),
       p.adjustments.length,
       STATUS_TEXT[statusOf(p)],
+      // The rate used, for the user's records (ATO, "General information on average rates").
+      p.converted ? conversionText(p.converted) : '',
     ]),
     ...footer(ctx, year),
   ];

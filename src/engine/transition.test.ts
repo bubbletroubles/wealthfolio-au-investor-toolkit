@@ -116,6 +116,11 @@ describe('the 30 June 2027 close among quotes in more than one currency', () => 
       ]),
     ).toEqual({ date: '2027-06-30', close: 101 });
   });
+
+  it('takes a close in AUD whatever the letter case of its code', () => {
+    const quote = { date: '2027-06-30', close: 101, currency: 'aud' };
+    expect(transitionClose([quote])).toEqual({ date: '2027-06-30', close: 101 });
+  });
 });
 
 describe('units between the taxpayer’s accounts on 30 June 2027', () => {

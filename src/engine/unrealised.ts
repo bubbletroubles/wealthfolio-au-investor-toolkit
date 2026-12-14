@@ -17,7 +17,7 @@ import { isPreCgt, NOTE_PRE_CGT_K6 } from './cgt-1985';
 import { POST_2027_START } from './dates';
 import { discountEligibleFrom, discountTest, requiresPost2027Rules } from './discount';
 import { roundCents, UNIT_EPSILON } from './money';
-import { closeOn, PRICE_MAX_AGE_DAYS, type PriceQuote } from './performance';
+import { PRICE_MAX_AGE_DAYS, priceText, quoteOn, type PriceQuote } from './prices';
 import { worstStatus } from './status';
 import { TRANSITION_DATE } from './transition';
 import type { IsoDate, Parcel, Status, Taxpayer } from './types';
@@ -136,7 +136,8 @@ function row(
   rules: CgtRules,
   options: UnrealisedOptions,
 ): UnrealisedRow {
-  const price = closeOn(prices[p.assetId], asOf);
+  const quote = quoteOn(prices[p.assetId], asOf);
+  const price = quote?.close ?? null;
   const marketValue = price == null ? 0 : p.units * price;
   const gain = marketValue - p.costBase;
   const from = discountEligibleFrom(p.acquired);
@@ -148,6 +149,7 @@ function row(
     status = 'needs_review';
     notes.push(NOTE_NO_PRICE(asOf));
   }
+  if (quote?.converted) notes.push(priceText(quote));
   if (
     isForeignResidentIndividual(options.taxpayer) &&
     !isPreCgt(p.acquired) &&
@@ -170,6 +172,12 @@ function row(
     marketValue: roundCents(marketValue),
     gain: roundCents(gain),
     discountEligibleFrom: from,
+  };
+  /** The 30 June 2027 close, for a holding with no saved value, with its rate in the notes. */
+  const transitionClose = (): number | null => {
+    const q = quoteOn(prices[p.assetId], TRANSITION_DATE);
+    if (q?.converted && q.date !== quote?.date) notes.push(priceText(q));
+    return q?.close ?? null;
   };
   const discounted = (g: number) => (g > 0 ? g * (1 - rules.discountRate) : g);
 
@@ -194,7 +202,7 @@ function row(
     // reacquisition on 1 July 2027 for that amount (s 112-175(2), (3)(a) and notes 3-4). The
     // discount and indexation then count from 1 July 2027, as for a purchase that day.
     const saved = options.transitionValues?.[p.assetId];
-    const valuePerUnit = saved?.valuePerUnitAud ?? closeOn(prices[p.assetId], TRANSITION_DATE);
+    const valuePerUnit = saved?.valuePerUnitAud ?? transitionClose();
     if (valuePerUnit == null) {
       notes.push(NOTE_NO_TRANSITION_PRE_CGT);
       return {
@@ -284,7 +292,7 @@ function row(
   // Deemed sale and reacquisition at 30 June 2027 (s 112-155, s 112-165): a deferred gain
   // that keeps the discount (s 112-160) and a post-2027 gain that is indexed.
   const saved = options.transitionValues?.[p.assetId];
-  const valuePerUnit = saved?.valuePerUnitAud ?? closeOn(prices[p.assetId], TRANSITION_DATE);
+  const valuePerUnit = saved?.valuePerUnitAud ?? transitionClose();
   if (valuePerUnit == null) {
     notes.push(NOTE_NO_TRANSITION);
     return {

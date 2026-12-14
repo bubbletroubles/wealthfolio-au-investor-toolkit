@@ -12,6 +12,7 @@ import { discountPercentage } from './cgt';
 import { addDays, POST_2027_START } from './dates';
 import { discountTest, requiresPost2027Rules } from './discount';
 import { EX_DATE_WINDOW_DAYS, exDateForRecordDate } from './ex-dates';
+import { conversionText, isAudCode, isUnconverted, RATE_MAX_AGE_DAYS } from './foreign-currency';
 import {
   defaultMethodFor,
   effectiveMethod,
@@ -137,17 +138,31 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     );
   };
 
-  const flagCurrency = (a: TaxActivity) => {
-    if (a.currency && a.currency !== 'AUD') {
+  /** What an activity's currency does to its status: converted trades carry the rate's. */
+  const currencyStatus = (a: TaxActivity): Status => {
+    if (a.converted) {
+      if (a.converted.status === 'needs_review')
+        issues.push({
+          code: 'fx_rate_check',
+          activityId: a.id,
+          assetId: a.assetId,
+          message: conversionText(a.converted),
+        });
+      return a.converted.status;
+    }
+    if (isUnconverted(a, pairs.has(a.id))) {
       issues.push({
         code: 'non_aud_currency',
         activityId: a.id,
         assetId: a.assetId,
-        message: `Activity in ${a.currency}: foreign currency conversion is not supported yet, amounts are used as entered.`,
+        message:
+          a.type === 'BUY' || a.type === 'SELL'
+            ? `Trade in ${a.currency} with no exchange rate to Australian dollars, on the trade or in Wealthfolio within ${RATE_MAX_AGE_DAYS} days before it: the amounts are used as entered.`
+            : `Activity in ${a.currency}: foreign currency conversion is not supported yet for this kind, so the amounts are used as entered.`,
       });
-      return true;
+      return 'needs_review';
     }
-    return false;
+    return 'confirmed';
   };
 
   const sortKey = (a: TaxActivity) => effectiveDate(a, pairs);
@@ -224,7 +239,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       reached: false,
       applied: false,
       status: worstStatus(
-        a.currency && a.currency !== 'AUD'
+        !isAudCode(a.currency)
           ? 'needs_review'
           : w.recordDates
             ? datesCertain && !w.yearEstimated
@@ -302,8 +317,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     if (sortKey(a) >= POST_2027_START) captureHeldAtTransition();
     const assetId = a.assetId!;
     const step = stepOf(a);
-    const foreign = flagCurrency(a);
-    const baseStatus: Status = foreign ? 'needs_review' : 'confirmed';
+    const baseStatus = currencyStatus(a);
 
     if (step === 'add') {
       const units = Math.abs(a.quantity ?? 0);
@@ -336,6 +350,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         adjustments: [],
         sourceActivityId: a.id,
         via: [],
+        ...(a.converted && { converted: a.converted }),
         status: known == null ? 'needs_review' : baseStatus,
       });
       continue;
@@ -387,11 +402,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         });
         continue;
       }
-      // A problem on the outgoing leg (say a foreign currency) travels with the units.
-      inTransit.set(
-        a.id,
-        moved.taken.map((p) => ({ ...p, status: worstStatus(p.status, baseStatus) })),
-      );
+      inTransit.set(a.id, moved.taken);
       if (moved.shortfall > 0) {
         issues.push({
           code: 'oversold',
@@ -430,7 +441,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
             accountId: a.accountId,
             adjustments: [...p.adjustments],
             via: [...p.via, pair.outId, a.id],
-            status: crossesTaxpayers ? 'needs_review' : worstStatus(p.status, baseStatus),
+            status: crossesTaxpayers ? 'needs_review' : p.status,
           });
           // The units keep the AMIT weight they earned on the source account's record dates.
           for (const m of movedWeights) {
@@ -1047,6 +1058,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       const proceeds = (proceedsTotal * take) / units;
       const dt = discountTest(p.acquired, a.date);
       const notes: string[] = [...amit.notes];
+      if (p.converted) notes.push(`Cost: ${conversionText(p.converted)}`);
+      if (a.converted) notes.push(`Proceeds: ${conversionText(a.converted)}`);
       if (dt.leapDayAmbiguous)
         notes.push('Acquired 29 February; sold the day after the 28 February anniversary');
       disposals.push({

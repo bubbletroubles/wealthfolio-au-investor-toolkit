@@ -46,7 +46,10 @@ async function openPerformance(
       }),
     ],
     (store) => store.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' }),
-    { quoteHistory: async (id: string) => (id === 'VAS' ? quotes : []) },
+    {
+      quoteHistory: async (id: string) => (id === 'VAS' ? quotes : []),
+      audRates: async () => ({}),
+    },
     'reports',
   );
   fireEvent.click(await screen.findByRole('button', { name: 'Performance' }));
@@ -140,7 +143,9 @@ describe('the Performance chart with missing prices', () => {
   it('says the chart has gaps, as Needs review, when some dates have no price', async () => {
     const all = closes();
     await openPerformance(all.filter((c) => c.date < '2025-08-01' || c.date > '2025-10-01'));
-    const note = screen.getByText(/The chart has gaps on dates with no price for VAS/);
+    const note = screen.getByText(
+      /The chart has gaps on dates with no price or exchange rate for VAS/,
+    );
     expect(within(note).getByText('Needs review')).toBeTruthy();
     expect(screen.getByLabelText('Legend')).toBeTruthy();
   });
@@ -150,6 +155,14 @@ describe('the Performance chart with missing prices', () => {
     expect(note.textContent).toContain('VAS');
     expect(screen.queryByLabelText('Figures for the range')).toBeNull();
     expect(screen.queryByLabelText('Legend')).toBeNull();
+  });
+
+  it('says a rate may be missing when the prices are foreign and there are no exchange rates', async () => {
+    const usd = closes().map((c) => ({ ...c, currency: 'USD' }));
+    const note = await openPerformance(usd, [], () =>
+      screen.findByText(/The chart can't be drawn/),
+    );
+    expect(note.textContent).toContain('too few prices or exchange rates in Wealthfolio for VAS');
   });
 
   it('draws the rest of the portfolio without a holding that has no prices, and names it', async () => {
@@ -175,7 +188,7 @@ describe('the Performance chart with missing prices', () => {
 
   it('says nothing about prices when every date has one', async () => {
     await openPerformance();
-    expect(screen.queryByText(/no price for|too few AUD prices/)).toBeNull();
+    expect(screen.queryByText(/no price or exchange rate|too few prices/)).toBeNull();
   });
 });
 

@@ -171,3 +171,40 @@ describe('the taxable income report over $1,000 of foreign tax (ITAA 1997 s 770-
     expect(screen.queryByText(/say what you claim at 20O/)).toBeNull();
   });
 });
+
+describe('holdings priced in a foreign currency', () => {
+  it('are valued in AUD, with the rate noted once however many parcels there are', async () => {
+    const bought = (date: string) => activity({ type: 'BUY', date, quantity: 10, unitPrice: 10 });
+    await renderWith(
+      [bought('2024-01-10'), bought('2024-02-10')],
+      undefined,
+      {
+        quoteHistory: async () => [{ date: today, close: 12, currency: 'USD' }],
+        audRates: async () => ({ USD: [{ date: today, rate: 1.5 }] }),
+      },
+      'reports',
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
+    await waitFor(() => expect(rowOf('2024-01-10').textContent).toContain('$180.00'));
+    expect(screen.getAllByText(/The USD price of 2026-03-15 is converted at 1.5/)).toHaveLength(1);
+  });
+
+  it('with no exchange rates, stay without a value and Needs review', async () => {
+    await renderWith(
+      [activity({ type: 'BUY', date: '2024-01-10', quantity: 10, unitPrice: 10 })],
+      undefined,
+      {
+        quoteHistory: async () => [{ date: today, close: 12, currency: 'USD' }],
+        audRates: async () => {
+          throw new Error('not permitted');
+        },
+      },
+      'reports',
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
+    await waitFor(() => expect(rowOf('2024-01-10').textContent).toContain('Needs review'));
+    // Neither the US dollar price nor the value it would give is shown.
+    expect(rowOf('2024-01-10').textContent).toContain('$0.00');
+    expect(rowOf('2024-01-10').textContent).not.toMatch(/\$12(0)?\.00/);
+  });
+});

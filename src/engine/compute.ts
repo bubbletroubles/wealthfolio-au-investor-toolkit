@@ -39,6 +39,7 @@ import type {
   Taxpayer,
   TransitionSnapshot,
 } from './types';
+import { convertTrades, isAudCode, type ForeignExchange } from './foreign-currency';
 import { buildLabels, type LabelLine } from './labels';
 import { dedupeIssues, YEAR_ISSUE_CODES, yearLevelIssues } from './year-issues';
 
@@ -57,6 +58,8 @@ export interface ComputeInput {
   fingerprint?: (a: TaxActivity) => string;
   /** DRAFT activities in Wealthfolio (never counted), to tell whether an AMIT adjustment is already drafted. */
   draftActivities?: TaxActivity[];
+  /** Exchange rates for foreign currency trades; without them amounts stay as entered, Needs review. */
+  fx?: ForeignExchange;
   /** Today (YYYY-MM-DD): a 45-day window that hasn't closed can still change. Default: the latest activity date. */
   asOf?: string;
 }
@@ -118,7 +121,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
       .filter((a) => a.taxpayerId === EXCLUDED_TAXPAYER_ID)
       .map((a) => a.accountId),
   );
-  const activities = includedActivities(input.activities, settings);
+  // After the integrity check, which compares the activities as they are in Wealthfolio.
+  const activities = convertTrades(includedActivities(input.activities, settings), input.fx);
   const annotations = excluded.size
     ? input.annotations.filter((a) => !(a.kind === 'distribution' && excluded.has(a.accountId)))
     : input.annotations;
@@ -459,10 +463,10 @@ export function computeTax(input: ComputeInput): ComputeResult {
         amountAud: roundCents(Math.abs(i.amount ?? 0)),
         tfnWithheldAud: roundCents(Math.abs(i.tax ?? 0)),
         // Amounts are used as entered; foreign currency conversion is not supported yet.
-        status: (i.currency && i.currency !== 'AUD' ? 'needs_review' : 'confirmed') as Status,
+        status: (isAudCode(i.currency) ? 'confirmed' : 'needs_review') as Status,
       }));
       const interestIssues: Issue[] = b.interest
-        .filter((i) => i.currency && i.currency !== 'AUD')
+        .filter((i) => !isAudCode(i.currency))
         .map((i) => ({
           code: 'non_aud_currency' as const,
           activityId: i.id,

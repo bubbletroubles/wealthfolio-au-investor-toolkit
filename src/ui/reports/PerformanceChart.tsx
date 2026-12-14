@@ -115,12 +115,12 @@ export function PerformanceChart(p: Props) {
       {leftOut.length > 0 && (
         <Note>
           {last
-            ? `Left out of the chart and the figures above, with too few AUD prices in Wealthfolio for this range: ${nameList(leftOut)}. The table still includes them.`
-            : `The chart can't be drawn: there are too few AUD prices in Wealthfolio for ${nameList(leftOut)} in this range.`}
+            ? `Left out of the chart and the figures above, with too few prices or exchange rates in Wealthfolio for this range: ${nameList(leftOut)}. The table still includes them.`
+            : `The chart can't be drawn: there are too few prices or exchange rates in Wealthfolio for ${nameList(leftOut)} in this range.`}
         </Note>
       )}
       {last && unpriced.length > 0 && (
-        <Note>{`The chart has gaps on dates with no price for ${nameList(unpriced)}.`}</Note>
+        <Note>{`The chart has gaps on dates with no price or exchange rate for ${nameList(unpriced)}.`}</Note>
       )}
       {last && last.status !== 'confirmed' && (
         <p className="text-muted-foreground text-xs">

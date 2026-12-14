@@ -48,6 +48,24 @@ export function quoteDay(value: string | Date): IsoDate | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
 }
 
+const LONDON_DAY = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/London',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/**
+ * An exchange rate's day. Yahoo stamps each day's rate at midnight in London, which is 23:00
+ * UTC the day before during British summer time, so its UTC day would be a day early.
+ */
+export function rateDay(value: string | Date): IsoDate | null {
+  const day = quoteDay(value);
+  const date = new Date(value);
+  // London is never more than an hour ahead of UTC, so only the last hour can differ.
+  return day && date.getUTCHours() === 23 ? LONDON_DAY.format(date) : day;
+}
+
 /** SDK numbers come as decimal strings, sometimes as numbers. */
 export function toNumber(value: unknown): number | null {
   if (value == null || value === '') return null;

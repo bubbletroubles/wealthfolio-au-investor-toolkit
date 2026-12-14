@@ -45,6 +45,25 @@ export interface TaxActivity {
   /** For a stable order between activities on the same day. */
   createdAt: string;
   notes: string | null;
+  /** Set by convertTrades when the amounts were converted to Australian dollars. */
+  converted?: AudConversion;
+}
+
+/** How a foreign currency trade was converted to Australian dollars (foreign-currency.ts). */
+export interface AudConversion {
+  /** The currency it was entered in (GBP for an amount in pence). */
+  currency: string;
+  /** Australian dollars for one unit of that currency. */
+  rate: number;
+  /** The rate saved on the trade, or Wealthfolio's daily rate. */
+  source: 'trade' | 'wealthfolio';
+  /** The day of Wealthfolio's rate, used or compared with. */
+  rateDate?: IsoDate;
+  /** Wealthfolio's rate for the day, when the trade's own rate was compared with it. */
+  marketRate?: number;
+  /** Why it isn't confirmed, beyond using Wealthfolio's rate. */
+  check?: 'rates_differ' | 'nothing_to_compare' | 'before_rules';
+  status: Status;
 }
 
 // ---------------------------------------------------------------------------
@@ -324,6 +343,7 @@ export type IssueCode =
   | 'post_2027_rules_required'
   | 'leap_day_anniversary'
   | 'non_aud_currency'
+  | 'fx_rate_check'
   | 'cost_base_unknown'
   | 'proceeds_unknown'
   | 'dividend_without_franking'
@@ -413,6 +433,8 @@ export interface Parcel {
   via: string[];
   /** Splits since the parcel was acquired, in order; units are already multiplied by them. */
   splits?: { date: IsoDate; ratio: number }[];
+  /** How the purchase was converted, when it was in a foreign currency. */
+  converted?: AudConversion;
   status: Status;
 }
 

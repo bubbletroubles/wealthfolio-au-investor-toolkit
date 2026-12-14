@@ -21,3 +21,34 @@ describe('fingerprint covers currency and the transfer link', () => {
     );
   });
 });
+
+describe('fingerprint versions (CLAUDE.md, "Core rules")', () => {
+  const trade = act({
+    id: 't',
+    type: 'BUY',
+    date: '2024-05-01',
+    quantity: 10,
+    unitPrice: 20,
+    amount: 200,
+    fee: 5,
+    currency: 'USD',
+    fxRate: 1.5,
+    createdAt: '2024-05-01T00:00:00Z',
+  });
+  // What version 0.5.0 saved for this trade.
+  const saved050 = '082c2af9';
+
+  it('details saved by 0.5.0 still match, and still notice a change', () => {
+    expect(fingerprintMatches(trade, saved050)).toBe(true);
+    expect(fingerprintMatches({ ...trade, quantity: 11 }, saved050)).toBe(false);
+  });
+  it('details saved now notice a change to the exchange rate', () => {
+    const saved = activityFingerprint(trade);
+    expect(saved).toMatch(/^v2:/);
+    expect(fingerprintMatches(trade, saved)).toBe(true);
+    expect(fingerprintMatches({ ...trade, fxRate: 1.6 }, saved)).toBe(false);
+  });
+  it('details with no fingerprint (a damaged backup) do not match, rather than failing', () => {
+    expect(fingerprintMatches(trade, undefined)).toBe(false);
+  });
+});

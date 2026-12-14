@@ -70,6 +70,7 @@ export function useTaxData(adapter: DataAdapter) {
         fyStart: portfolio.fyStart,
         fingerprint: activityFingerprint,
         draftActivities: portfolio.drafts,
+        ...(portfolio.fx && { fx: portfolio.fx }),
         asOf: localToday(portfolio.timeZone),
       });
       return {

@@ -10,72 +10,14 @@ import {
 } from './activity-steps';
 import { effectiveDate, orderActivities } from './activity-order';
 import { addDays } from './dates';
+import { conversionText, isUnconverted } from './foreign-currency';
 import type { IncomeLine } from './franking';
 import { isZeroUnits, roundCents, UNIT_EPSILON } from './money';
+import { closeLookup, PRICE_MAX_AGE_DAYS, priceText, type PriceQuote } from './prices';
 import type { StatementResult } from './statements';
 import { worstStatus } from './status';
 import { pairTransfers } from './transfers';
 import type { IsoDate, Status, TaxActivity } from './types';
-
-export interface PriceQuote {
-  date: IsoDate;
-  close: number;
-  currency: string;
-}
-
-/** A close more than this many days before the date is too old to value a holding with. */
-export const PRICE_MAX_AGE_DAYS = 7;
-
-/** A close that can value a holding: a positive price in AUD. */
-const isUsableClose = (q: PriceQuote) =>
-  Number.isFinite(q.close) && q.close > 0 && (!q.currency || q.currency === 'AUD');
-
-/**
- * The close used to value a holding on a date: the last close on or before it (a weekend
- * or holiday falls back to the last trading day), not more than a week older, in AUD.
- */
-export function closeOn(quotes: PriceQuote[] | undefined, date: IsoDate): number | null {
-  if (!quotes) return null;
-  const earliest = addDays(date, -PRICE_MAX_AGE_DAYS);
-  let best: PriceQuote | null = null;
-  for (const q of quotes) {
-    if (q.date > date || q.date < earliest) continue;
-    if (!isUsableClose(q)) continue;
-    if (!best || q.date > best.date) best = q;
-  }
-  return best ? best.close : null;
-}
-
-/**
- * closeOn for many dates: each holding's usable closes are sorted once, then looked up by
- * binary search. Same rule and same answer as closeOn.
- */
-function closeLookup(prices: Record<string, PriceQuote[]>) {
-  const byAsset = new Map<string, PriceQuote[]>();
-  return (assetId: string, date: IsoDate): number | null => {
-    let quotes = byAsset.get(assetId);
-    if (!quotes) {
-      quotes = (prices[assetId] ?? [])
-        .filter(isUsableClose)
-        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-      byAsset.set(assetId, quotes);
-    }
-    // The number of closes on or before the date.
-    let lo = 0;
-    let hi = quotes.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (quotes[mid]!.date <= date) lo = mid + 1;
-      else hi = mid;
-    }
-    const last = quotes[lo - 1];
-    if (!last || last.date < addDays(date, -PRICE_MAX_AGE_DAYS)) return null;
-    // Of two closes on one day, the first listed, as closeOn takes.
-    let i = lo - 1;
-    while (i > 0 && quotes[i - 1]!.date === last.date) i -= 1;
-    return quotes[i]!.close;
-  };
-}
 
 export interface PerformanceInput {
   /** POSTED activities in the accounts the report covers. */
@@ -332,8 +274,15 @@ function reportTo(
       continue;
     }
     if (!inPeriod(date)) continue;
-    if (a.currency && a.currency !== 'AUD')
-      review(h, `An activity on ${a.date} is not in AUD; foreign currency is not converted yet.`);
+    if (isUnconverted(a, paired))
+      review(h, `An activity on ${a.date} is not in AUD and could not be converted.`);
+    if (a.converted) {
+      h.status = worstStatus(h.status, a.converted.status);
+      if (a.converted.status !== 'confirmed')
+        h.notes.add(
+          `${a.type === 'SELL' ? 'Sale' : 'Purchase'} on ${a.date}: ${conversionText(a.converted)}`,
+        );
+    }
     const value = unitsValue(a);
     switch (a.type) {
       case 'BUY':
@@ -399,7 +348,12 @@ function reportTo(
       );
       return null;
     }
-    return units * close;
+    // At a daily market rate: never better than Estimated.
+    if (close.converted) {
+      h.status = worstStatus(h.status, 'estimated');
+      h.notes.add(priceText(close));
+    }
+    return units * close.close;
   };
 
   const rows: PerformanceRow[] = [];

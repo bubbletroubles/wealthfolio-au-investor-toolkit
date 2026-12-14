@@ -55,6 +55,8 @@ export const INBOX_TITLES: Partial<Record<IssueCode, string>> = {
   record_date_missing: 'Trust distributions needing a record date (units changed during the year)',
   missing_opening_parcel: 'Transfers in with no purchase history: add opening parcels',
   opening_parcel_units_mismatch: 'Opening parcels that don’t add up to the units transferred in',
+  non_aud_currency: 'Amounts in a foreign currency that are not converted',
+  fx_rate_check: 'Foreign currency trades whose exchange rate needs checking',
   transition_value_missing: '30 June 2027 values not recorded (Parcels)',
   cost_adjustment_by_units: 'Cost base changes spread by units held on their date',
   amit_adjustment_unmatched: 'AMIT cost base changes not matched to an annual tax statement',

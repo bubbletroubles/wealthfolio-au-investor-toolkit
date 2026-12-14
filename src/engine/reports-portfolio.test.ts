@@ -1,7 +1,8 @@
 // Portfolio report exports as CSV (design spec, "Portfolio reports"). Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
-import { performanceReport, type PriceQuote } from './performance';
+import { performanceReport } from './performance';
+import type { PriceQuote } from './prices';
 import type { ReportContext } from './reports';
 import {
   performanceCsv,
