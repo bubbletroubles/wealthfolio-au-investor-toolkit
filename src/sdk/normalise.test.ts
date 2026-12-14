@@ -1,6 +1,13 @@
 import type { ActivityDetails } from '@wealthfolio/addon-sdk';
 import { describe, expect, it } from 'vitest';
-import { normaliseActivities, normaliseDrafts, quoteDay, toLocalDate, toNumber } from './normalise';
+import {
+  normaliseActivities,
+  normaliseDrafts,
+  quoteDay,
+  rateDay,
+  toLocalDate,
+  toNumber,
+} from './normalise';
 
 describe('toLocalDate (design spec: dates arrive as ISO strings)', () => {
   it('keeps a UTC-midnight row on the same day in Sydney', () => {
@@ -66,5 +73,19 @@ describe('quote days (Wealthfolio buckets daily quotes by UTC day)', () => {
     expect(quoteDay('2027-06-30T23:30:00Z')).toBe('2027-06-30');
     expect(quoteDay('2027-06-30')).toBe('2027-06-30');
     expect(quoteDay('nonsense')).toBeNull();
+  });
+});
+
+describe("an exchange rate's day is its London day (Yahoo stamps rates at midnight there)", () => {
+  it('in British summer time, 23:00 UTC is the next day', () => {
+    expect(rateDay('2024-06-04T23:00:00Z')).toBe('2024-06-05');
+  });
+  it('in winter it is the UTC day', () => {
+    expect(rateDay('2024-01-10T00:00:00Z')).toBe('2024-01-10');
+    expect(rateDay('2024-01-10T23:00:00Z')).toBe('2024-01-10');
+  });
+  it('a plain date is kept, and nonsense is null', () => {
+    expect(rateDay('2024-06-04')).toBe('2024-06-04');
+    expect(rateDay('nonsense')).toBeNull();
   });
 });

@@ -9,6 +9,34 @@ import type { DataAdapter } from '../../sdk/adapter';
 import { atPhoneWidth, openView, PHONE_ACTIVITIES, renderWith } from '../shared/test-utils';
 
 describe('Parcels page explains each parcel (design spec, "Parcel management")', () => {
+  it('a parcel bought in a foreign currency shows its cost in AUD and the rate used', async () => {
+    const trade = activity({
+      type: 'BUY',
+      date: '2024-03-20',
+      quantity: 100,
+      unitPrice: 10,
+      currency: 'USD',
+      fxRate: 1.5,
+      id: 'b1',
+    });
+    await renderWith([trade], undefined, {}, 'main', {
+      fx: {
+        accountCurrency: { acc1: 'AUD' },
+        rates: { USD: [{ date: '2024-03-20', rate: 1.51 }] },
+      },
+    });
+    await openView('Parcels');
+    const row = await screen.findByRole('row', { name: 'VAS bought 2024-03-20: details' });
+    expect(row.textContent).toContain('1,500.00');
+    expect(row.textContent).toContain('Confirmed');
+    fireEvent.click(row);
+    expect(
+      await screen.findByText(
+        'Converted from USD at 1.5 Australian dollars, the rate saved on the trade.',
+      ),
+    ).toBeTruthy();
+  });
+
   it('a parcel is Estimated because of its cost base change, and selecting it says why', async () => {
     await renderWith([
       activity({

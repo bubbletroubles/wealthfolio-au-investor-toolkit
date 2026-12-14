@@ -2,7 +2,8 @@
 // Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
-import { closeOn, performanceReport, type PerformanceInput, type PriceQuote } from './performance';
+import { performanceReport, type PerformanceInput } from './performance';
+import { closeOn, type PriceQuote } from './prices';
 import {
   addMonths,
   CHART_RANGES,

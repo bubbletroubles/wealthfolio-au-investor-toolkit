@@ -115,8 +115,8 @@ export function PerformanceChart(p: Props) {
       {leftOut.length > 0 && (
         <Note>
           {last
-            ? `Left out of the chart and the figures above, with too few AUD prices in Wealthfolio for this range: ${nameList(leftOut)}. The table still includes them.`
-            : `The chart can't be drawn: there are too few AUD prices in Wealthfolio for ${nameList(leftOut)} in this range.`}
+            ? `Left out of the chart and the figures above, with too few prices in Wealthfolio for this range: ${nameList(leftOut)}. The table still includes them.`
+            : `The chart can't be drawn: there are too few prices in Wealthfolio for ${nameList(leftOut)} in this range.`}
         </Note>
       )}
       {last && unpriced.length > 0 && (

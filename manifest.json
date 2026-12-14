@@ -66,7 +66,12 @@
     {
       "category": "quotes",
       "functions": ["getHistory"],
-      "purpose": "Read each holding's 30 June 2027 closing price, which the CGT rules from 1 July 2027 use"
+      "purpose": "Read price history for the reports and for 30 June 2027 values, which the CGT rules from 1 July 2027 use, and exchange rate history"
+    },
+    {
+      "category": "currency",
+      "functions": ["getAll"],
+      "purpose": "Convert purchases, sales and prices in a foreign currency to Australian dollars"
     },
     {
       "category": "events",

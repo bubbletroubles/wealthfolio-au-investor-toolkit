@@ -107,11 +107,13 @@ export function MoneyCell({ value, pct }: { value: number; pct?: number | null }
 
 /** Notes behind Needs review figures, listed under a table. */
 export function ReportNotes({ notes }: { notes: { who: string; text: string }[] }) {
-  if (notes.length === 0) return null;
+  // Each once: the parcels of one holding often share a note.
+  const unique = [...new Map(notes.map((n) => [`${n.who}:${n.text}`, n]))];
+  if (unique.length === 0) return null;
   return (
     <ul className="text-muted-foreground space-y-1 text-sm">
-      {notes.map((n) => (
-        <li key={`${n.who}:${n.text}`}>
+      {unique.map(([key, n]) => (
+        <li key={key}>
           <span className="font-medium">{n.who}:</span> {n.text}
         </li>
       ))}

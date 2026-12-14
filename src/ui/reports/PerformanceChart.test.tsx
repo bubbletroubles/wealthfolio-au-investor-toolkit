@@ -175,7 +175,7 @@ describe('the Performance chart with missing prices', () => {
 
   it('says nothing about prices when every date has one', async () => {
     await openPerformance();
-    expect(screen.queryByText(/no price for|too few AUD prices/)).toBeNull();
+    expect(screen.queryByText(/no price for|too few prices/)).toBeNull();
   });
 });
 

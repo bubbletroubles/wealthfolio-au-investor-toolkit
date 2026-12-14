@@ -2,7 +2,7 @@
 // Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
-import type { PriceQuote } from './performance';
+import type { PriceQuote } from './prices';
 import { act, buy } from './test-helpers';
 import type { EntityType, TaxActivity, Taxpayer } from './types';
 import { unrealisedReport, type UnrealisedOptions } from './unrealised';

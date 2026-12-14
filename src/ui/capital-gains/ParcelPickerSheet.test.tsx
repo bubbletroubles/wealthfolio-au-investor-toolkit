@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import {
   activityFingerprint,
+  convertTrades,
   buildParcels,
   type ParcelInput,
   type ParcelSelection,
@@ -20,19 +21,18 @@ const recent = buy('2026-01-10', 100, 12, { id: 'b-recent' });
 const sale = sell('2026-06-01', 100, 10, { id: 's1' });
 const input: ParcelInput = { activities: [old, recent, sale] };
 
-function setup(existing?: ParcelSelection) {
+function setup(existing?: ParcelSelection, parcelInput: ParcelInput = input) {
   const store = new AnnotationStore(new MemoryStore());
   const adapter = { store } as unknown as DataAdapter;
-  const pool = buildParcels({ ...input, parcelSelections: existing ? [existing] : [] }).salePools[
-    's1'
-  ]!;
+  const pool = buildParcels({ ...parcelInput, parcelSelections: existing ? [existing] : [] })
+    .salePools['s1']!;
   render(
     <ParcelPickerSheet
       adapter={adapter}
       sale={sale}
       pool={pool}
       existing={existing}
-      parcelInput={input}
+      parcelInput={parcelInput}
       accountName="Broker"
       fyStart="07-01"
       onClose={() => undefined}
@@ -73,6 +73,19 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     );
     expect(unitsBox('2020-01-10').textContent).toBe('100');
     expect(unitsBox('2026-01-10').textContent).toBe('-');
+  });
+
+  it('a sale in a foreign currency shows its proceeds in AUD and the rate used', () => {
+    const activities = convertTrades([old, recent, { ...sale, currency: 'USD' }], {
+      accountCurrency: {},
+      rates: { USD: [{ date: '2026-06-01', rate: 1.5 }] },
+    });
+    setup(undefined, { activities });
+    const about = screen.getByText(/units sold on 2026-06-01/).textContent;
+    expect(about).toContain('$15.00');
+    expect(about).toContain(
+      "Converted from USD at 1.5 Australian dollars, Wealthfolio's rate for 2026-06-01.",
+    );
   });
 
   it('a method for this sale shows its parcels and gain, and saving records the method against the sale', async () => {

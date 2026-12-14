@@ -103,6 +103,7 @@ export async function renderWith(
   setup: (store: AnnotationStore) => Promise<void> = async () => undefined,
   extra: Partial<DataAdapter> = {},
   page: AddonPage = 'main',
+  portfolioExtra: Partial<PortfolioData> = {},
 ) {
   const store = new AnnotationStore(new MemoryStore());
   await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
@@ -115,6 +116,7 @@ export async function renderWith(
     shapes: NO_SHAPES,
     timeZone: 'Australia/Sydney',
     fyStart: '07-01',
+    ...portfolioExtra,
   };
   const adapter = {
     store,
