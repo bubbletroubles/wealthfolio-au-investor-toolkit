@@ -78,7 +78,8 @@ export type Fix =
   | { kind: 'parcels'; saleId: string }
   | { kind: 'statement'; target: StatementTarget }
   | { kind: 'settings' }
-  | { kind: 'inbox'; key: string };
+  | { kind: 'transition' }
+  | { kind: 'inbox'; key?: string };
 
 /** A button that opens a fix: what it says, and what it opens. */
 export interface FixButton {
@@ -126,6 +127,9 @@ export function fixesFor(i: Issue, a: TaxActivity | undefined): FixButton[] {
     a?.type === 'SELL'
   )
     buttons.push({ label: 'Choose parcels', fix: { kind: 'parcels', saleId: a.id } });
+  // Recorded on the Parcels page, in its 30 June 2027 card.
+  if (code === 'transition_value_missing')
+    buttons.push({ label: 'Open Parcels', fix: { kind: 'transition' } });
   return buttons;
 }
 

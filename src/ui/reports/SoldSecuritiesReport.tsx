@@ -57,7 +57,7 @@ export function SoldSecuritiesReport({ adapter, year, accounts, filter }: Props)
                 <MoneyCell value={r.otherGain} />
                 <MoneyCell value={r.loss} />
                 <TableCell>
-                  <StatusChip status={r.status} />
+                  <StatusChip status={r.status} reasons={r.reasons} />
                 </TableCell>
               </TableRow>
             ))}
@@ -72,7 +72,7 @@ export function SoldSecuritiesReport({ adapter, year, accounts, filter }: Props)
               <MoneyCell value={t.otherGain} />
               <MoneyCell value={t.loss} />
               <TableCell>
-                <StatusChip status={t.status} />
+                <StatusChip status={t.status} reasons={t.reasons} />
               </TableCell>
             </TableRow>
           </TableBody>

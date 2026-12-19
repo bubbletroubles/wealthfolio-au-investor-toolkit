@@ -497,7 +497,10 @@ export function DividendSheet(props: Props) {
                 <span>
                   Financial year: <strong>{fyLabel(preview.fy)}</strong>
                 </span>
-                <StatusChip status={worstStatus(preview.amountsStatus, preview.fyStatus)} />
+                <StatusChip
+                  status={worstStatus(preview.amountsStatus, preview.fyStatus)}
+                  reasons={preview.reasons}
+                />
               </div>
               {!trust && (
                 <>

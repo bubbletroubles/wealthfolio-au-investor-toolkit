@@ -2,12 +2,21 @@
 // editor, Settings, or Needs data on the item. AU Reports has no data entry, so there AU
 // Investor opens on the fix instead, once its data has loaded.
 import { useEffect, useState } from 'react';
+import type { TaxActivity } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import type { FixContextValue } from './FixActions';
 import type { Fix } from './fixes';
 import type { StatementTarget } from './navigation';
 import { type AddonPage, FIX_VIEW, requestedFix, type View } from './sections';
 import type { TaxData } from './useTaxData';
+
+const ids = new WeakMap<TaxData, Map<string, TaxActivity>>();
+/** The activities by id, worked out once per load. */
+const byId = (data: TaxData) => {
+  let m = ids.get(data);
+  if (!m) ids.set(data, (m = new Map(data.portfolio.activities.map((a) => [a.id, a]))));
+  return m;
+};
 
 export function useFixOpener(p: {
   adapter: DataAdapter;
@@ -58,10 +67,13 @@ export function useFixOpener(p: {
       case 'settings':
         p.setTab('settings');
         break;
+      case 'transition':
+        p.setTab('parcels');
+        break;
       case 'inbox':
         // Every filter cleared, so the item is in the list.
         p.resetFilters();
-        setInboxFocus(fix.key);
+        setInboxFocus(fix.key ?? null);
         p.setTab('inbox');
         break;
     }
@@ -80,6 +92,7 @@ export function useFixOpener(p: {
         settings: data.settings,
         statements: data.result.statements,
         accounts: data.portfolio.accounts,
+        activities: byId(data),
         postDirectly: data.settings.coreActivityStatus === 'posted',
         onRefresh: () => void p.refresh(),
         open,

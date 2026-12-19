@@ -86,7 +86,7 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
                   <MoneyCell value={r.foreignIncome} />
                   <MoneyCell value={r.foreignTaxOffset} />
                   <TableCell>
-                    <StatusChip status={r.status} />
+                    <StatusChip status={r.status} reasons={r.reasons} />
                   </TableCell>
                 </TableRow>
               ))}

@@ -53,6 +53,7 @@ export const FIX_VIEW: Record<Fix['kind'], View> = {
   parcels: 'cgt',
   statement: 'statements',
   settings: 'settings',
+  transition: 'parcels',
   inbox: 'inbox',
 };
 

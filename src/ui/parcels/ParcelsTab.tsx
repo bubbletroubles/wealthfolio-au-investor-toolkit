@@ -18,22 +18,25 @@ import {
 import {
   type Annotation,
   type OpeningParcel,
-  openingSetStatus,
+  openingSetReview,
   type Parcel,
+  type Issue,
+  type ReviewReason,
   type Status,
   type TaxActivity,
 } from '../../engine';
 import { formatUnits, Money, PINNED_HEADER, PINNED_TABLE, StatusChip } from '../shared/bits';
 import { ListRow, ListRows } from '../shared/ListRows';
 import { useNarrow } from '../shared/narrow';
-import { COST_BASE_CHANGES_HELP, discountToday, parcelStatus } from './ParcelDetailSheet';
+import { COST_BASE_CHANGES_HELP, discountToday, parcelReview } from './ParcelDetailSheet';
 
 /** A transfer in's saved opening parcels. */
 export interface OpeningSet {
   activity: TaxActivity;
   parcels: OpeningParcel[];
-  /** As the parcels see the set (openingSetStatus). */
+  /** As the parcels see the set (openingSetReview). */
   status: Status;
+  reasons?: ReviewReason[];
 }
 
 /** Every transfer in with saved opening parcels, newest first. */
@@ -42,6 +45,8 @@ export function openingSets(
   annotations: Annotation[],
   activities: TaxActivity[],
   included: TaxActivity[],
+  /** Needs data items, so a set in review links to its own. */
+  issues: Issue[] = [],
 ): OpeningSet[] {
   const byActivity = new Map<string, OpeningParcel[]>();
   for (const a of annotations)
@@ -51,7 +56,7 @@ export function openingSets(
   for (const [id, parcels] of byActivity) {
     const activity = activities.find((x) => x.id === id);
     if (activity)
-      sets.push({ activity, parcels, status: openingSetStatus(activity, parcels, included) });
+      sets.push({ activity, parcels, ...openingSetReview(activity, parcels, included, issues) });
   }
   return sets.sort((x, y) =>
     x.activity.date < y.activity.date ? 1 : x.activity.date > y.activity.date ? -1 : 0,
@@ -105,6 +110,7 @@ export function Parcels({
                     amount={`${formatUnits(o.parcels.reduce((t, p) => t + p.units, 0))} units`}
                     meta={`${accountName(o.activity.accountId)} · transferred in ${o.activity.date} · ${o.parcels.length} ${o.parcels.length === 1 ? 'parcel' : 'parcels'}`}
                     status={o.status}
+                    reasons={o.reasons}
                     onSelect={() => onEditOpening(o.activity.id)}
                   />
                 ))}
@@ -135,7 +141,7 @@ export function Parcels({
                         {formatUnits(o.parcels.reduce((t, p) => t + p.units, 0))}
                       </TableCell>
                       <TableCell>
-                        <StatusChip status={o.status} />
+                        <StatusChip status={o.status} reasons={o.reasons} />
                       </TableCell>
                       <TableCell className="text-right">
                         <Button
@@ -198,7 +204,7 @@ export function OpenParcels({
               title={p.symbol ?? p.assetId}
               amount={<Money value={p.costBase} />}
               meta={`${formatUnits(p.units)} units · ${accountName(p.accountId)} · bought ${p.acquired} · ${discountToday(p.acquired, today).short}`}
-              status={parcelStatus(p)}
+              {...parcelReview(p)}
               onSelect={() => onOpen(p.id)}
             />
           ))}
@@ -266,7 +272,7 @@ export function OpenParcels({
                   )}
                 </TableCell>
                 <TableCell>
-                  <StatusChip status={parcelStatus(p)} />
+                  <StatusChip {...parcelReview(p)} />
                 </TableCell>
               </TableRow>
             ))}

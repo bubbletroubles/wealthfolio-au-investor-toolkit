@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+// Why a figure needs review (design spec, "Why a figure needs review"): Needs review opens a panel
+// of the figure's reasons, each with a way to its fix. Synthetic data only.
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { Issue, ReviewReason } from '../../engine';
+import { act as activity } from '../../engine/test-helpers';
+import type { AnnotationStore } from '../../store/annotations';
+import { MAX_REASONS, ReviewReasons } from './ReviewPanel';
+import { atPhoneWidth, renderWith, withFixes } from './test-utils';
+
+const dividend = activity({
+  type: 'DIVIDEND',
+  date: '2025-10-15',
+  assetId: 'CO',
+  symbol: 'CO',
+  amount: 12,
+});
+const shares = (s: AnnotationStore) =>
+  s.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' });
+const PANEL = 'Why this needs review';
+
+describe('Needs review opens why', () => {
+  it('lists the reason with its fix, and the fix opens with the panel closed', async () => {
+    await renderWith([dividend], shares);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Needs review' }));
+    expect(await screen.findByText(PANEL)).toBeTruthy();
+    expect(screen.getByText('Dividends without franking details')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Fix' }));
+    expect(await screen.findByRole('dialog', { name: /^CO · paid/ })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(PANEL)).toBeNull());
+  });
+
+  it('Confirmed and Estimated stay plain labels', async () => {
+    const bought = activity({
+      type: 'BUY',
+      date: '2024-01-10',
+      quantity: 10,
+      unitPrice: 10,
+      amount: 100,
+      fee: 0,
+    });
+    const sold = activity({
+      type: 'SELL',
+      date: '2025-08-01',
+      quantity: 10,
+      unitPrice: 15,
+      amount: 150,
+      fee: 0,
+    });
+    await renderWith([bought, sold]);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Capital gains' }));
+    expect(await screen.findByText('Confirmed')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Confirmed' })).toBeNull();
+  });
+
+  it('a missing price opens the holding in Wealthfolio', async () => {
+    const openHolding = vi.fn(async () => undefined);
+    await renderWith(
+      [activity({ type: 'BUY', date: '2024-01-10', quantity: 10, unitPrice: 10, amount: 100 })],
+      undefined,
+      { quoteHistory: async () => [], openHolding },
+      'reports',
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
+    const chips = await screen.findAllByRole('button', { name: 'Needs review' });
+    fireEvent.click(chips[0]!);
+    expect(await screen.findByText('No price in Wealthfolio')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the holding in Wealthfolio' }));
+    expect(openHolding).toHaveBeenCalledWith('VAS');
+    await waitFor(() => expect(screen.queryByText(PANEL)).toBeNull());
+  });
+
+  it('on AU Reports, a fix opens AU Investor on it', async () => {
+    const openInvestor = vi.fn(async () => undefined);
+    await renderWith([dividend], shares, { openInvestor }, 'reports');
+    fireEvent.click(await screen.findByRole('button', { name: 'Taxable income' }));
+    const row = (await screen.findAllByRole('row')).find((r) => within(r).queryByText('CO'))!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Needs review' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fix' }));
+    expect(openInvestor).toHaveBeenCalledTimes(1);
+    cleanup();
+    await renderWith([dividend], shares);
+    expect(await screen.findByRole('dialog', { name: /^CO · paid/ })).toBeTruthy();
+  });
+});
+
+describe('what the panel lists', () => {
+  const note = (n: number): ReviewReason => ({ kind: 'no_fix', message: `Note ${n}.` });
+
+  it(`shows at most ${MAX_REASONS}, and leaves the rest to Needs data`, () => {
+    const reasons = Array.from({ length: MAX_REASONS + 2 }, (_, n) => note(n));
+    const opened = withFixes(<ReviewReasons reasons={reasons} onLeave={() => undefined} />);
+    expect(screen.getAllByRole('listitem')).toHaveLength(MAX_REASONS);
+    expect(screen.getByText(/And 2 more/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Needs data' }));
+    expect(opened).toEqual([{ kind: 'inbox' }]);
+  });
+
+  it('something the add-on can’t work out says so, with nothing to press', () => {
+    withFixes(<ReviewReasons reasons={[note(1)]} onLeave={() => undefined} />);
+    expect(screen.getByText('Note 1.')).toBeTruthy();
+    expect(screen.getByText(/Nothing in the add-on fixes this/)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('an item with no fix of its own opens Needs data on it', () => {
+    const item: Issue = { code: 'cost_adjustment_by_units', assetId: 'VAS', message: 'Spread.' };
+    const opened = withFixes(
+      <ReviewReasons reasons={[{ kind: 'issue', issue: item }]} onLeave={() => undefined} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Needs data' }));
+    expect(opened).toEqual([{ kind: 'inbox', key: expect.stringContaining('cost_adjustment') }]);
+  });
+
+  it('groups the reasons by holding when they cover more than one', () => {
+    const a = activity({ type: 'DIVIDEND', date: '2025-10-15', assetId: 'AAA', symbol: 'AAA' });
+    const b = activity({ type: 'DIVIDEND', date: '2025-10-16', assetId: 'BBB', symbol: 'BBB' });
+    const item = (id: string): ReviewReason => ({
+      kind: 'issue',
+      issue: { code: 'dividend_without_franking', activityId: id, message: 'No franking.' },
+    });
+    withFixes(<ReviewReasons reasons={[item(a.id), item(b.id)]} onLeave={() => undefined} />, {
+      activities: [a, b],
+    });
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['AAA', 'BBB']);
+  });
+});
+
+describe('on a phone', () => {
+  atPhoneWidth();
+
+  it('the panel opens from the bottom of the screen, and the row stays as it was', async () => {
+    await renderWith([dividend], shares);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Needs review' }));
+    expect(await screen.findByRole('dialog', { name: PANEL })).toBeTruthy();
+    // The chip is drawn over the row's own button, not inside it, so the row didn't open.
+    const row = screen.getByRole('button', { name: /CO/, hidden: true });
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+  });
+});

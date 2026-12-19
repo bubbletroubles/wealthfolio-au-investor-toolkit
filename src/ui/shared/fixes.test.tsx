@@ -5,13 +5,11 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { defaultSettings, issueKey, type Issue } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
-import type { DataAdapter } from '../../sdk/adapter';
 import type { AnnotationStore } from '../../store/annotations';
 import { Inbox } from '../inbox/InboxTab';
-import { FixProvider, IssueActions, type FixContextValue } from './FixActions';
-import type { Fix } from './fixes';
+import { IssueActions } from './FixActions';
 import { openInvestorOn } from './sections';
-import { renderWith } from './test-utils';
+import { renderWith, withFixes } from './test-utils';
 
 const dividend = activity({
   type: 'DIVIDEND',
@@ -32,32 +30,17 @@ const relatedPayments: Issue = {
   message: 'No answer on related payments.',
 };
 
-function withFixes(ui: React.ReactNode, reporting: boolean) {
-  const opened: Fix[] = [];
-  const value: FixContextValue = {
-    adapter: {} as DataAdapter,
-    settings: defaultSettings(['acc1']),
-    statements: [],
-    accounts: [{ id: 'acc1', name: 'Broker' }],
-    postDirectly: false,
-    onRefresh: () => undefined,
-    open: (fix) => void opened.push(fix),
-    deleteAnnotation: () => undefined,
-    reporting,
-  };
-  render(<FixProvider value={value}>{ui}</FixProvider>);
-  return opened;
-}
-
 describe('the buttons that open a fix', () => {
   it('open the fix a Needs data item names', () => {
-    const opened = withFixes(<IssueActions issue={noFranking} activity={dividend} />, false);
+    const opened = withFixes(<IssueActions issue={noFranking} activity={dividend} />, {
+      activities: [dividend],
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Fix' }));
     expect(opened).toEqual([{ kind: 'dividend', activityId: dividend.id }]);
   });
 
   it('on AU Reports, which has no data entry, a question answered in place opens Needs data', () => {
-    const opened = withFixes(<IssueActions issue={relatedPayments} />, true);
+    const opened = withFixes(<IssueActions issue={relatedPayments} />, { reporting: true });
     fireEvent.click(screen.getByRole('button', { name: 'Open in Needs data' }));
     expect(opened).toEqual([{ kind: 'inbox', key: issueKey(relatedPayments) }]);
   });
@@ -70,7 +53,6 @@ describe('the buttons that open a fix', () => {
         settings={defaultSettings(['acc1'])}
         focus={issueKey(noFranking)}
       />,
-      false,
     );
     const marked = document.querySelectorAll('tr[aria-current="true"]');
     expect(marked).toHaveLength(1);

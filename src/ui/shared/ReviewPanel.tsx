@@ -1,0 +1,236 @@
+// Why a figure needs review (design spec, "Why a figure needs review"): Needs review is a button
+// that opens a panel listing the figure's reasons, each with a way to its fix. A popover on a
+// wide screen; on a phone, a sheet from the bottom of the screen.
+import {
+  Badge,
+  Button,
+  Popover,
+  PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from '@wealthfolio/ui';
+import { useState } from 'react';
+import { issueKey, type ReviewReason } from '../../engine';
+import {
+  FixProvider,
+  IssueActions,
+  IssueQuestion,
+  useOptionalFixes,
+  type FixContextValue,
+} from './FixActions';
+import { fixesFor, groupFix, INBOX_TITLES, INLINE_CODES } from './fixes';
+import { useNarrow } from './narrow';
+
+/** The most reasons a panel lists; the rest are in Needs data. */
+export const MAX_REASONS = 10;
+
+const TITLE = 'Why this needs review';
+
+/** The Needs review chip: a button opening the panel when the figure says why, else a plain label. */
+export function ReviewChip({ reasons, label }: { reasons?: ReviewReason[]; label: string }) {
+  const fixes = useOptionalFixes();
+  const narrow = useNarrow();
+  const [open, setOpen] = useState(false);
+  const chip = <Badge variant="warning-subtle">{label}</Badge>;
+  if (!fixes || !reasons?.length) return chip;
+  // A fix opens with the panel closed, so it isn't left over the sheet or editor it opens.
+  const closing: FixContextValue = {
+    ...fixes,
+    open: (fix) => {
+      setOpen(false);
+      fixes.open(fix);
+    },
+  };
+  const body = (
+    <FixProvider value={closing}>
+      <ReviewReasons reasons={reasons} onLeave={() => setOpen(false)} />
+    </FixProvider>
+  );
+  const trigger = 'cursor-pointer rounded-full';
+  if (narrow)
+    return (
+      <>
+        <button type="button" className={trigger} onClick={() => setOpen(true)}>
+          {chip}
+        </button>
+        <Sheet open={open} onOpenChange={setOpen}>
+          <SheetContent side="bottom" className="mx-1 max-h-[90dvh] overflow-y-auto rounded-t-4xl">
+            <SheetHeader>
+              <SheetTitle>{TITLE}</SheetTitle>
+            </SheetHeader>
+            <div className="px-4 pb-6">{body}</div>
+          </SheetContent>
+        </Sheet>
+      </>
+    );
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger className={trigger}>{chip}</PopoverTrigger>
+      <PopoverContent align="start" className="max-h-96 w-96 overflow-y-auto">
+        <PopoverHeader>
+          <PopoverTitle>{TITLE}</PopoverTitle>
+        </PopoverHeader>
+        {body}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * The reasons, each once, grouped by holding when they cover more than one (a total or a tax
+ * return label), at most MAX_REASONS with the rest left to Needs data.
+ */
+export function ReviewReasons({
+  reasons,
+  onLeave,
+}: {
+  reasons: ReviewReason[];
+  /** Called before a link that leaves the add-on for a page of Wealthfolio's. */
+  onLeave: () => void;
+}) {
+  const f = useOptionalFixes()!;
+  const assetOf = (r: ReviewReason): string | null => {
+    if (r.kind === 'no_price') return r.assetId;
+    if (r.kind !== 'issue') return null;
+    const a = r.issue.activityId ? f.activities.get(r.issue.activityId) : undefined;
+    return r.issue.assetId ?? a?.assetId ?? null;
+  };
+  const symbols = new Map<string, string>();
+  for (const a of f.activities.values())
+    if (a.assetId && a.symbol && !symbols.has(a.assetId)) symbols.set(a.assetId, a.symbol);
+  const shown = reasons.slice(0, MAX_REASONS);
+  const groups = new Map<string | null, ReviewReason[]>();
+  for (const r of shown) {
+    const k = assetOf(r);
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
+  const named = groups.size > 1;
+  const more = reasons.length - shown.length;
+  return (
+    <div className="space-y-4 text-sm">
+      {[...groups].map(([assetId, list]) => (
+        <section key={assetId ?? ''} className="space-y-3">
+          {named && (
+            <h3 className="text-muted-foreground text-xs font-medium uppercase">
+              {assetId ? (symbols.get(assetId) ?? assetId) : 'Other'}
+            </h3>
+          )}
+          <ul className="space-y-3">
+            {list.map((r) => (
+              <li key={reasonKey(r)} className="space-y-1">
+                <Reason reason={r} onLeave={onLeave} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {more > 0 && (
+        <p className="text-muted-foreground">
+          And {more} more.{' '}
+          <Button variant="link" size="sm" onClick={() => f.open({ kind: 'inbox' })}>
+            Open Needs data
+          </Button>
+        </p>
+      )}
+    </div>
+  );
+}
+
+const reasonKey = (r: ReviewReason) =>
+  r.kind === 'issue'
+    ? `issue|${issueKey(r.issue)}`
+    : r.kind === 'no_price'
+      ? `price|${r.assetId}|${r.date}`
+      : r.kind === 'no_rate'
+        ? `rate|${r.currency}|${r.date}`
+        : `none|${r.message}`;
+
+function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => void }) {
+  const f = useOptionalFixes()!;
+  const leave = (go: () => Promise<void>) => {
+    onLeave();
+    void go();
+  };
+  switch (r.kind) {
+    case 'issue': {
+      const i = r.issue;
+      const a = i.activityId ? f.activities.get(i.activityId) : undefined;
+      const group = groupFix(i.code);
+      // An item with no fix of its own in the add-on opens Needs data on it.
+      const nowhere = !INLINE_CODES.has(i.code) && !group && fixesFor(i, a).length === 0;
+      return (
+        <>
+          <p className="font-medium">{INBOX_TITLES[i.code] ?? i.message}</p>
+          <p className="text-muted-foreground text-xs">
+            {a && `${a.date} ${a.symbol ?? ''} · `}
+            {i.message}
+          </p>
+          <IssueQuestion issue={i} />
+          <div className="flex flex-wrap gap-2 pt-1">
+            <IssueActions issue={i} activity={a} />
+            {group && (
+              <Button variant="outline" size="sm" onClick={() => f.open(group.fix)}>
+                {group.label}
+              </Button>
+            )}
+            {nowhere && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => f.open({ kind: 'inbox', key: issueKey(i) })}
+              >
+                Open in Needs data
+              </Button>
+            )}
+          </div>
+        </>
+      );
+    }
+    case 'no_price':
+      return (
+        <>
+          <p className="font-medium">No price in Wealthfolio</p>
+          <p className="text-muted-foreground text-xs">{r.message}</p>
+          <div className="pt-1">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => leave(() => f.adapter.openHolding(r.assetId))}
+            >
+              Open the holding in Wealthfolio
+            </Button>
+          </div>
+        </>
+      );
+    case 'no_rate':
+      return (
+        <>
+          <p className="font-medium">No {r.currency} exchange rate in Wealthfolio</p>
+          <p className="text-muted-foreground text-xs">{r.message}</p>
+          <div className="pt-1">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => leave(() => f.adapter.openExchangeRates())}
+            >
+              Open exchange rates in Wealthfolio
+            </Button>
+          </div>
+        </>
+      );
+    case 'no_fix':
+      return (
+        <>
+          <p>{r.message}</p>
+          <p className="text-muted-foreground text-xs">
+            Nothing in the add-on fixes this: check it yourself.
+          </p>
+        </>
+      );
+  }
+}

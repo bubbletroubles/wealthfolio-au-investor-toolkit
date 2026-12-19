@@ -4,8 +4,8 @@
 import { daysBetween } from './dates';
 import { fingerprintMatches } from './fingerprint';
 import { isZeroUnits } from './money';
-import { worstStatus } from './status';
-import type { OpeningParcel, Status, TaxActivity } from './types';
+import { becauseOf, combine, noFix, type Reviewed } from './review';
+import type { Issue, OpeningParcel, ReviewReason, Status, TaxActivity } from './types';
 
 /** Transfers more than this many days apart are not paired automatically. */
 const TRANSFER_PAIR_WINDOW_DAYS = 7;
@@ -80,11 +80,54 @@ export function openingSetStatus(
   parcels: OpeningParcel[],
   activities: TaxActivity[],
 ): Status {
+  return openingSetReview(transfer, parcels, activities).status;
+}
+
+/**
+ * openingSetStatus with why it is Needs review (design spec, "Why a figure needs review"): the
+ * Needs data item for each check when `issues` has it, else a note.
+ */
+export function openingSetReview(
+  transfer: TaxActivity,
+  parcels: OpeningParcel[],
+  activities: TaxActivity[],
+  issues: Issue[] = [],
+): Reviewed {
   const units = Math.abs(transfer.quantity ?? 0);
   const total = parcels.reduce((t, p) => t + p.units, 0);
-  const review =
-    parcels.some((p) => !fingerprintMatches(transfer, p.fingerprint)) ||
-    !isZeroUnits(total - units) ||
-    pairTransfers(activities.filter((a) => a.assetId === transfer.assetId)).has(transfer.id);
-  return worstStatus(...parcels.map((p) => p.status), review ? 'needs_review' : undefined);
+  const item = (code: Issue['code'], note: string): ReviewReason[] => {
+    const found = issues.filter(
+      (i) =>
+        i.code === code &&
+        i.activityId === transfer.id &&
+        (code !== 'annotation_stale' || i.annotationKey?.startsWith('opening_parcel:')),
+    );
+    return found.length ? becauseOf(...found) : noFix(note);
+  };
+  const reasons: ReviewReason[] = [];
+  if (parcels.some((p) => !fingerprintMatches(transfer, p.fingerprint)))
+    reasons.push(
+      ...item(
+        'annotation_stale',
+        'The transfer in changed in Wealthfolio after its opening parcels were saved.',
+      ),
+    );
+  if (!isZeroUnits(total - units))
+    reasons.push(
+      ...item(
+        'opening_parcel_units_mismatch',
+        `The opening parcels add up to ${total} units, not the ${units} transferred in.`,
+      ),
+    );
+  if (pairTransfers(activities.filter((a) => a.assetId === transfer.assetId)).has(transfer.id))
+    reasons.push(
+      ...noFix(
+        'The transfer in is now paired with a transfer out from another of your accounts, so these opening parcels aren’t used.',
+      ),
+    );
+  const saved = parcels.map((p) => ({
+    status: p.status,
+    ...(p.status === 'needs_review' && { reasons: noFix('Saved as Needs review.') }),
+  }));
+  return combine(saved, reasons.length ? reasons : undefined);
 }

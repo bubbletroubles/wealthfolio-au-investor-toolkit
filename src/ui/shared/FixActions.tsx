@@ -21,6 +21,8 @@ export interface FixContextValue {
   settings: Settings;
   statements: StatementResult[];
   accounts: { id: string; name: string }[];
+  /** Wealthfolio's activities by id, for the fix an item's activity needs. */
+  activities: Map<string, TaxActivity>;
   postDirectly: boolean;
   onRefresh: () => void;
   /** Opens a fix: on AU Reports, in AU Investor, where data is entered. */
@@ -32,6 +34,9 @@ export interface FixContextValue {
 
 const FixContext = createContext<FixContextValue | null>(null);
 export const FixProvider = FixContext.Provider;
+
+/** The fixes, or null outside the app shell (a sheet or note drawn on its own). */
+export const useOptionalFixes = () => useContext(FixContext);
 
 export function useFixes(): FixContextValue {
   const value = useContext(FixContext);

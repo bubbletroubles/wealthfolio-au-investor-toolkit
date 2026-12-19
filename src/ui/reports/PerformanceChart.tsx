@@ -12,6 +12,7 @@ import {
   type PerformancePoint,
   type StatementResult,
   type TaxActivity,
+  type Issue,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { Money, StatusChip } from '../shared/bits';
@@ -24,6 +25,8 @@ interface Props {
   activities: TaxActivity[];
   income: IncomeLine[];
   statements: StatementResult[];
+  /** Needs data items, so a row in review links to its own. */
+  issues?: Issue[];
   fyStart: string;
   today: string;
   /** The report's period, shared with its table. */
@@ -58,12 +61,13 @@ export function PerformanceChart(p: Props) {
             activities: p.activities,
             income: p.income,
             statements: p.statements,
+            issues: p.issues,
             prices: prices.data,
             start,
             end: p.today,
           })
         : null,
-    [prices.data, p.activities, p.income, p.statements, start, p.today],
+    [prices.data, p.activities, p.income, p.statements, p.issues, start, p.today],
   );
   const points = series?.points;
   const leftOut = series?.leftOut ?? [];
@@ -124,8 +128,8 @@ export function PerformanceChart(p: Props) {
       )}
       {last && last.status !== 'confirmed' && (
         <p className="text-muted-foreground text-xs">
-          <StatusChip status={last.status} /> Some figures in this range need checking: the notes
-          under the table say why.
+          <StatusChip status={last.status} reasons={last.reasons} /> Some figures in this range need
+          checking: the notes under the table say why.
         </p>
       )}
     </section>

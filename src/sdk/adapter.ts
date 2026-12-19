@@ -169,6 +169,16 @@ export class DataAdapter {
     );
   }
 
+  /** Open a holding's page in Wealthfolio, where its prices are (`/holdings/:assetId`). */
+  async openHolding(assetId: string): Promise<void> {
+    await this.ctx.api.navigation.navigate(`/holdings/${encodeURIComponent(assetId)}`);
+  }
+
+  /** Open Wealthfolio's general settings, where its exchange rates are entered. */
+  async openExchangeRates(): Promise<void> {
+    await this.ctx.api.navigation.navigate('/settings/general');
+  }
+
   log(message: string): void {
     this.ctx.api.logger.info(`[au-investor-toolkit] ${message}`);
   }

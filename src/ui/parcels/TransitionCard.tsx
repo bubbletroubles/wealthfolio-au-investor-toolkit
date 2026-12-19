@@ -19,6 +19,9 @@ import {
   transitionClose,
   type TransitionHolding,
   type TransitionSnapshot,
+  becauseOf,
+  noFix,
+  transitionIssues,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { StatusChip } from '../shared/bits';
@@ -242,9 +245,23 @@ export function TransitionCard({ adapter, holdings, asOf, onSaved }: Props) {
                     </TableCell>
                     <TableCell>
                       {h.snapshot ? (
-                        <StatusChip status={h.snapshot.status} />
+                        <StatusChip
+                          status={h.snapshot.status}
+                          reasons={noFix(
+                            'Saved as Needs review: check the value and save it again.',
+                          )}
+                        />
                       ) : (
-                        <StatusChip status="needs_review" />
+                        <StatusChip
+                          status="needs_review"
+                          reasons={
+                            open
+                              ? becauseOf(...transitionIssues([h], asOf))
+                              : noFix(
+                                  'No 30 June 2027 value yet: record it here after 30 June 2027.',
+                                )
+                          }
+                        />
                       )}
                     </TableCell>
                     <TableCell className="text-right">

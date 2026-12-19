@@ -11,9 +11,10 @@ import {
   Button,
 } from '@wealthfolio/ui';
 import { useState } from 'react';
-import type { Status } from '../../engine';
+import type { ReviewReason, Status } from '../../engine';
 import type { Acknowledgement } from '../../store/annotations';
 import { useNarrow } from './narrow';
+import { ReviewChip } from './ReviewPanel';
 
 const STATUS_LABEL: Record<Status, string> = {
   confirmed: 'Confirmed',
@@ -27,7 +28,13 @@ const STATUS_VARIANT = {
   needs_review: 'warning-subtle',
 } as const;
 
-export function StatusChip({ status }: { status: Status }) {
+/**
+ * A figure's status. Needs review with the figure's reasons is a button that opens them (design
+ * spec, "Why a figure needs review").
+ */
+export function StatusChip({ status, reasons }: { status: Status; reasons?: ReviewReason[] }) {
+  if (status === 'needs_review')
+    return <ReviewChip reasons={reasons} label={STATUS_LABEL[status]} />;
   return <Badge variant={STATUS_VARIANT[status]}>{STATUS_LABEL[status]}</Badge>;
 }
 

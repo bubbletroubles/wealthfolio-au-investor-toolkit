@@ -436,6 +436,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                       data.annotations,
                       data.portfolio.activities,
                       includedActivities(data.portfolio.activities, data.settings),
+                      data.result.issues,
                     ).filter((o) => shown(o.activity.accountId, o.activity.assetId))}
                     accounts={data.portfolio.accounts}
                     onEditOpening={setOpeningFor}
@@ -468,6 +469,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     parcels={data.result.parcels.filter((p) => taxpayerAccountIds.has(p.accountId))}
                     activities={taxpayerActivities}
                     statements={data.result.statements}
+                    issues={issues}
                     accounts={data.portfolio.accounts}
                     shown={shown}
                     fy={fy}
