@@ -1,0 +1,94 @@
+// How the app opens a fix (design spec, "Why a figure needs review"): the sheets, the statement
+// editor, Settings, or Needs data on the item. AU Reports has no data entry, so there AU
+// Investor opens on the fix instead, once its data has loaded.
+import { useEffect, useState } from 'react';
+import type { DataAdapter } from '../../sdk/adapter';
+import type { FixContextValue } from './FixActions';
+import type { Fix } from './fixes';
+import type { StatementTarget } from './navigation';
+import { type AddonPage, FIX_VIEW, requestedFix, type View } from './sections';
+import type { TaxData } from './useTaxData';
+
+export function useFixOpener(p: {
+  adapter: DataAdapter;
+  /** The loaded data, or null while it loads, has failed, or waits for the notice to be accepted. */
+  data: TaxData | null;
+  page: AddonPage;
+  tab: View;
+  setTab: (v: View) => void;
+  refresh: () => unknown;
+  resetFilters: () => void;
+  openInvestorAt: (view: View, fix?: Fix) => unknown;
+  sheets: {
+    setEditing: (activityId: string) => void;
+    setOpeningFor: (activityId: string) => void;
+    openPicker: (saleId: string) => void;
+  };
+  setStatementTarget: (t: StatementTarget) => void;
+}): { fixes: FixContextValue | null; inboxFocus: string | null } {
+  const { data, tab } = p;
+  const reporting = p.page === 'reports';
+  // Read on the first render, before the request is cleared (App, openInvestorOn(null)).
+  const [pendingFix, setPendingFix] = useState(() => (reporting ? null : requestedFix()));
+  // The Needs data item a figure's panel opened, marked there until another view is shown.
+  const [inboxFocus, setInboxFocus] = useState<string | null>(null);
+  useEffect(() => {
+    if (tab !== 'inbox') setInboxFocus(null);
+  }, [tab]);
+
+  const open = (fix: Fix) => {
+    if (reporting) {
+      void p.openInvestorAt(FIX_VIEW[fix.kind], fix);
+      return;
+    }
+    switch (fix.kind) {
+      case 'dividend':
+        p.sheets.setEditing(fix.activityId);
+        break;
+      case 'opening':
+        p.sheets.setOpeningFor(fix.activityId);
+        break;
+      case 'parcels':
+        // A sale with no parcels to choose from (all from other accounts) has no picker.
+        if (data?.result.salePools[fix.saleId]) p.sheets.openPicker(fix.saleId);
+        break;
+      case 'statement':
+        p.setStatementTarget(fix.target);
+        break;
+      case 'settings':
+        p.setTab('settings');
+        break;
+      case 'inbox':
+        // Every filter cleared, so the item is in the list.
+        p.resetFilters();
+        setInboxFocus(fix.key);
+        p.setTab('inbox');
+        break;
+    }
+  };
+
+  // A fix asked for from AU Reports, opened once the data it needs has loaded.
+  useEffect(() => {
+    if (!pendingFix || !data) return;
+    setPendingFix(null);
+    open(pendingFix);
+  });
+
+  const fixes: FixContextValue | null = data
+    ? {
+        adapter: p.adapter,
+        settings: data.settings,
+        statements: data.result.statements,
+        accounts: data.portfolio.accounts,
+        postDirectly: data.settings.coreActivityStatus === 'posted',
+        onRefresh: () => void p.refresh(),
+        open,
+        deleteAnnotation: async (key) => {
+          await p.adapter.store.removeByKey(key);
+          p.refresh();
+        },
+        reporting,
+      }
+    : null;
+  return { fixes, inboxFocus };
+}

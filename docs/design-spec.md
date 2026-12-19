@@ -811,7 +811,9 @@ Decided 19 Dec 2026. Every **Needs review** on every screen is a button. It open
   - **Saved details whose activity changed** carry their `annotation_stale` item as their reason while the calculations use them (`reviewIfStale`); it is never saved.
   - **New Needs data item:** a dividend whose saved franked and unfranked amounts don't add up to the cash plus tax taken out (`dividend_amounts_mismatch`) was Needs review with no item; it now has one, fixed in the dividend editor.
   - **Reports:** Performance and Unrealised CGT take the Needs data items (`issues`), to link a row to the items for its activities or its 30 June 2027 value; without them the reason is the row's note. A missing close is `no_rate` when Wealthfolio has a price in another currency that day but no exchange rate, otherwise `no_price`.
-- **Code:** the buttons that open a fix move out of Needs data (`src/ui/inbox/InboxTab.tsx`) into `src/ui/shared/`, so Needs data and the panel open fixes the same way. The link from AU Reports to AU Investor (`openInvestorOn`) carries the fix to open, not only the view.
+- **Code:** Needs data and the panel open fixes the same way.
+  - `src/ui/shared/fixes.ts` says which fix each Needs data item has (`fixesFor`, `groupFix`) and holds the item titles; `FixActions.tsx` draws its buttons (`IssueActions`) and in-place questions (`IssueQuestion`), and `useFixOpener.ts` opens a fix: the dividend editor, opening parcels, choosing parcels, the statement editor, Settings, or Needs data with every filter cleared and the item marked. The app shell provides them to every screen (`FixProvider`).
+  - **On AU Reports** a fix opens AU Investor on it: the link (`openInvestorOn`) carries the fix, not only the view, and AU Investor opens it once its data has loaded, that one time. A fix made in place (a question, an AMIT draft, deleting saved details) opens Needs data on the item instead, as AU Reports has no data entry.
 
 ### Narrow screens
 
