@@ -8,8 +8,8 @@ import {
   type PerformanceRow,
 } from './performance';
 import { isZeroUnits, roundCents } from './money';
-import { worstStatus } from './status';
-import type { IsoDate, Status } from './types';
+import { combine, withReasons } from './review';
+import type { IsoDate, ReviewReason, Status } from './types';
 
 export type ChartRange = '1M' | '3M' | '6M' | 'FY' | '1Y' | '5Y' | 'ALL';
 
@@ -41,6 +41,7 @@ export interface PerformancePoint {
   /** Total return as a share of start value + purchases, as in the report; null when that is zero. */
   returnPercent: number | null;
   status: Status;
+  reasons?: ReviewReason[];
   /** Holdings with no price for the date: valued at $0, so the chart leaves the date out. */
   unpriced: string[];
 }
@@ -197,7 +198,7 @@ function pointOf(date: IsoDate, rows: PerformanceRow[]): PerformancePoint {
     taxCredits: sum((r) => r.frankingCredits + r.foreignTaxCredits),
     totalReturn,
     returnPercent: base > 0 ? totalReturn / base : null,
-    status: worstStatus(...rows.map((r) => r.status)),
+    ...withReasons(combine(rows)),
     unpriced: rows.filter((r) => !r.endPriced).map((r) => r.symbol ?? r.assetId),
   };
 }

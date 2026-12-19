@@ -4,12 +4,14 @@
 import type { GainItem } from './cgt';
 import { attributeFy } from './income';
 import { roundCents } from './money';
+import { becauseOf, combine, noFix, type Reviewed, withReasons } from './review';
 import { SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
 import type {
   Annotation,
   DistributionAnnotation,
   DividendAnnotation,
   Issue,
+  ReviewReason,
   StatementLabel,
   Status,
   TaxActivity,
@@ -309,6 +311,26 @@ export function checkStatement(
   return checks;
 }
 
+/** The item for a statement whose 20F no check confirms, so 20E, 20M and 20F can't be confirmed. */
+export function statement20fIssue(
+  s: DistributionAnnotation,
+  key: string,
+  checks: StatementCheck[],
+): Issue | undefined {
+  if ((s.labels['20F'] ?? 0) === 0) return undefined;
+  if (nzCreditConfirmed(checks) && nzCreditInE(s) !== 'unknown') return undefined;
+  return {
+    code: 'statement_20f_unconfirmed',
+    assetId: s.assetId,
+    accountId: s.accountId,
+    fy: s.fy,
+    annotationKey: key,
+    message:
+      fyLabel(s.fy) +
+      ' annual tax statement: no check confirms its 20F (Australian franking credits from a New Zealand franking company), so 20E, 20M and 20F can’t be confirmed. Open it and enter what its "Not checked" list asks for: the attribution total, or the gross cash and AMIT excess or shortfall.',
+  };
+}
+
 /** Saved status, downgraded to Needs review when any check fails. */
 export function statementStatus(
   s: DistributionAnnotation,
@@ -320,18 +342,31 @@ export function statementStatus(
 }
 
 /** Trust gains for the s 102-5 method statement: discounted gains enter grossed up. */
-export function trustGainItems(s: DistributionAnnotation, status: Status): GainItem[] {
+export function trustGainItems(
+  s: DistributionAnnotation,
+  statement: Status | Reviewed,
+): GainItem[] {
+  const review = typeof statement === 'string' ? { status: statement } : statement;
   const ref = `AMMA ${s.assetId} ${s.fy}`;
   const items: GainItem[] = [];
   const discounted = grossedUpDiscounted(s);
   // Income years from 1 July 2027 fall under the post-2027 CGT rules, not applied
   // yet: no 50% discount, and Needs review (as for sales on or after that date).
   const post2027 = s.fy >= FIRST_POST_2027_FY;
+  const item = withReasons(
+    combine(
+      [review],
+      post2027 &&
+        noFix(
+          'Capital gains for income years from 1 July 2027 fall under the new CGT rules, which the add-on does not apply yet.',
+        ),
+    ),
+  );
   if (discounted > 0) {
     items.push({
       amount: discounted,
       discountable: !post2027,
-      status: post2027 ? 'needs_review' : status,
+      ...item,
       ref: `${ref} discounted`,
     });
   }
@@ -339,7 +374,7 @@ export function trustGainItems(s: DistributionAnnotation, status: Status): GainI
     items.push({
       amount: v(s.capitalGains.otherMethod),
       discountable: false,
-      status: post2027 ? 'needs_review' : status,
+      ...item,
       ref: `${ref} other method`,
     });
   }
@@ -412,18 +447,8 @@ export function evaluateStatements(
           message: title + 'some figures do not add up.',
         });
       }
-      if (
-        (s.labels['20F'] ?? 0) !== 0 &&
-        (!nzCreditConfirmed(checks) || nzCreditInE(s) === 'unknown')
-      ) {
-        issues.push({
-          code: 'statement_20f_unconfirmed',
-          ...ref,
-          message:
-            title +
-            'no check confirms its 20F (Australian franking credits from a New Zealand franking company), so 20E, 20M and 20F can’t be confirmed. Open it and enter what its "Not checked" list asks for: the attribution total, or the gross cash and AMIT excess or shortfall.',
-        });
-      }
+      const nz = statement20fIssue(s, key, checks);
+      if (nz) issues.push(nz);
       if (paymentsChanged) {
         issues.push({
           code: 'statement_payments_changed',
@@ -446,6 +471,12 @@ export function evaluateStatements(
                 : 'its AMIT cost base change is not in Wealthfolio yet, so later sales use the wrong cost base.'),
         });
       }
+      const status = statementStatus(s, checks, paymentsChanged);
+      const own = issues.filter(
+        (i) =>
+          i.annotationKey === key &&
+          (i.code === 'statement_does_not_add_up' || i.code === 'statement_payments_changed'),
+      );
       return {
         key,
         statement: s,
@@ -455,7 +486,10 @@ export function evaluateStatements(
         amitPosted: posted,
         amitDrafted: drafted,
         amitDrafts,
-        status: statementStatus(s, checks, paymentsChanged),
+        ...withReasons({
+          status,
+          reasons: own.length ? becauseOf(...own) : noFix('Saved as Needs review.'),
+        }),
       };
     });
   return { statements, issues };
@@ -477,4 +511,5 @@ export interface StatementResult {
   /** Draft activities still to create for the AMIT cost base net amount. */
   amitDrafts: AmitDraft[];
   status: Status;
+  reasons?: ReviewReason[];
 }

@@ -30,6 +30,7 @@ import type { StatementTarget } from '../shared/navigation';
 export const INBOX_TITLES: Partial<Record<IssueCode, string>> = {
   asset_structure_unknown: 'Holdings without a type (company share, ETF or managed fund)',
   dividend_without_franking: 'Dividends without franking details',
+  dividend_amounts_mismatch: 'Dividends whose franked and unfranked amounts don’t add up',
   trust_distribution_without_period_end:
     'Trust distributions without a period end (year is estimated)',
   tax_field_unknown: 'Payments with tax withheld of an unknown kind',
@@ -74,6 +75,7 @@ export const INBOX_TITLES: Partial<Record<IssueCode, string>> = {
 export const DIVIDEND_CODES = new Set<IssueCode>([
   'asset_structure_unknown',
   'dividend_without_franking',
+  'dividend_amounts_mismatch',
   'trust_distribution_without_period_end',
   'tax_field_unknown',
   'tax_field_inferred',

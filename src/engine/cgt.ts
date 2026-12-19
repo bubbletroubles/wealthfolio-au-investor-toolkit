@@ -1,14 +1,15 @@
 // Net capital gain for one taxpayer and one income year, following the method
 // statement in ITAA 1997 s 102-5(1) as it applies to CGT events before 1 July 2027.
 import { roundCents } from './money';
-import { worstStatus } from './status';
-import type { Disposal, EntityType, Status } from './types';
+import { combine } from './review';
+import type { Disposal, EntityType, ReviewReason, Status } from './types';
 
 /** A gain going into the method statement. */
 export interface GainItem {
   amount: number;
   discountable: boolean;
   status: Status;
+  reasons?: ReviewReason[];
   /** Where it came from, for the audit trail. */
   ref: string;
 }
@@ -24,6 +25,7 @@ export interface NetCapitalGainInput {
   /** Net capital losses carried forward from earlier years (s 102-15). */
   priorYearLosses: number;
   priorYearLossesStatus?: Status;
+  priorYearLossesReasons?: ReviewReason[];
   entity: EntityType;
 }
 
@@ -42,6 +44,7 @@ export interface NetCapitalGainResult {
   /** 18V: net capital losses carried forward to later income years. */
   lossesCarriedForward: number;
   status: Status;
+  reasons?: ReviewReason[];
 }
 
 /**
@@ -85,10 +88,10 @@ function applyLosses(gains: GainItem[], losses: number): number {
 export function netCapitalGain(input: NetCapitalGainInput): NetCapitalGainResult {
   const gains: GainItem[] = [];
   let currentYearLosses = 0;
-  const statuses: Status[] = [];
+  const figures: { status: Status; reasons?: ReviewReason[] }[] = [];
 
   for (const d of input.disposals) {
-    statuses.push(d.status);
+    figures.push(d);
     if (d.gainOrLoss > 0) {
       gains.push({
         amount: d.gainOrLoss,
@@ -101,7 +104,7 @@ export function netCapitalGain(input: NetCapitalGainInput): NetCapitalGainResult
     }
   }
   for (const g of input.trustGains ?? []) {
-    statuses.push(g.status);
+    figures.push(g);
     if (g.amount > 0) gains.push({ ...g });
   }
 
@@ -111,7 +114,11 @@ export function netCapitalGain(input: NetCapitalGainInput): NetCapitalGainResult
   const currentYearLossesApplied = applyLosses(gains, currentYearLosses);
   // Step 2: net capital losses from earlier years (s 102-5(1) step 2, s 102-15).
   const priorYearLossesApplied = applyLosses(gains, input.priorYearLosses);
-  if (input.priorYearLosses > 0) statuses.push(input.priorYearLossesStatus ?? 'confirmed');
+  if (input.priorYearLosses > 0)
+    figures.push({
+      status: input.priorYearLossesStatus ?? 'confirmed',
+      reasons: input.priorYearLossesReasons,
+    });
 
   // Step 3: discount the remaining discountable gains (s 115-100).
   const discountableAfterLosses = gains
@@ -141,6 +148,6 @@ export function netCapitalGain(input: NetCapitalGainInput): NetCapitalGainResult
     discountAmount: roundCents(discountAmount),
     netCapitalGain: roundCents(net),
     lossesCarriedForward: roundCents(lossesCarriedForward),
-    status: worstStatus(...statuses),
+    ...combine(figures),
   };
 }

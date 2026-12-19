@@ -201,3 +201,43 @@ export const holdingTest = (
     asOf: extra.asOf ?? '2027-06-30',
     ...extra,
   });
+
+/** Field names that hold a status (status, amountsStatus, fyStatus ...). */
+const isStatusKey = (k: string) => k === 'status' || /^[a-z]+Status$/.test(k);
+
+/**
+ * The paths of figures that are Needs review without a reason (design spec, "Why a figure needs
+ * review"). Inputs are skipped: saved details, activities and Needs data items have no reasons.
+ */
+export function unexplainedReviews(value: unknown, path = '', seen = new Set<object>()): string[] {
+  if (!value || typeof value !== 'object' || seen.has(value)) return [];
+  seen.add(value);
+  if (Array.isArray(value))
+    return value.flatMap((v, i) => unexplainedReviews(v, `${path}[${i}]`, seen));
+  const o = value as Record<string, unknown>;
+  const here =
+    Object.entries(o).some(([k, v]) => isStatusKey(k) && v === 'needs_review') &&
+    !(Array.isArray(o.reasons) && o.reasons.length > 0)
+      ? [path || '(root)']
+      : [];
+  return [
+    ...here,
+    ...Object.entries(o)
+      .filter(([k]) => !INPUT_KEYS.has(k))
+      .flatMap(([k, v]) => unexplainedReviews(v, `${path}.${k}`, seen)),
+  ];
+}
+
+/** Keys holding inputs or Needs data items, not figures. */
+const INPUT_KEYS = new Set([
+  'parcelInput',
+  'integrity',
+  'issues',
+  'reasons',
+  'converted',
+  'holdingPeriod',
+  'annotation',
+  'annotations',
+  'statement',
+  'activity',
+]);

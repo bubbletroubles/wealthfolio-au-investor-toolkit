@@ -1,11 +1,12 @@
 // Dividends and distributions: amounts, franking, withholding, and the financial
 // year each belongs to (design spec, "Financial year attribution", "Franking
 // credits and dividends").
-import { fyOf, parseIsoDate } from './dates';
+import { fyLabel, fyOf, parseIsoDate } from './dates';
 import { frankingCreditFor } from './franking';
 import { isAudCode } from './foreign-currency';
 import { roundCents } from './money';
 import { SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
+import { becauseOf, combine, uniqueReasons } from './review';
 import { worstStatus } from './status';
 import type {
   AssetDefaults,
@@ -13,6 +14,7 @@ import type {
   DividendAnnotation,
   IsoDate,
   Issue,
+  ReviewReason,
   Status,
   TaxActivity,
   TaxFieldMeans,
@@ -50,6 +52,8 @@ export interface IncomeItem {
   foreignTaxAud: number;
   nonResidentWithheldAud: number;
   amountsStatus: Status;
+  /** Why its year or amounts need review, while they do (design spec, "Why a figure needs review"). */
+  reasons?: ReviewReason[];
   issues: Issue[];
 }
 
@@ -61,6 +65,8 @@ export interface IncomeOptions {
   statementFy?: number;
   /** Status of that statement; trust amounts take it once linked. */
   statementStatus?: Status;
+  /** Why that statement needs review. */
+  statementReasons?: ReviewReason[];
 }
 
 /** A July record date relates to the June period (design spec, "Missing period end"). */
@@ -84,10 +90,10 @@ export function attributeFy(
   a: TaxActivity,
   structure: AssetStructure | 'unknown',
   annotation:
-    | (Pick<DividendAnnotation, 'periodEnd' | 'recordDate'> & { status?: Status })
+    | (Pick<DividendAnnotation, 'periodEnd' | 'recordDate' | 'reasons'> & { status?: Status })
     | undefined,
   opts: IncomeOptions = {},
-): { fy: number; status: Status; issue?: Issue } {
+): { fy: number; status: Status; reasons?: ReviewReason[]; issue?: Issue } {
   const fyStart = opts.fyStart ?? '07-01';
   if (!isTrust(structure)) return { fy: fyOf(a.date, fyStart), status: 'confirmed' };
   // The annual statement says which income year it covers.
@@ -96,7 +102,9 @@ export function attributeFy(
   if (annotation?.periodEnd) {
     return {
       fy: fyOf(annotation.periodEnd, fyStart),
-      status: annotation.status === 'needs_review' ? 'needs_review' : 'confirmed',
+      ...(annotation.status === 'needs_review'
+        ? { status: 'needs_review' as const, reasons: annotation.reasons ?? [] }
+        : { status: 'confirmed' as const }),
     };
   }
 
@@ -208,20 +216,19 @@ export function incomeItem(
   // Amounts are used as entered; foreign currency conversion is not supported yet,
   // so a non-AUD payment never reaches the AUD labels as Confirmed.
   if (isAudCode(a.currency)) return item;
+  const foreign: Issue = {
+    code: 'non_aud_currency',
+    activityId: a.id,
+    assetId: a.assetId,
+    accountId: a.accountId,
+    fy: item.fy,
+    message: `Payment in ${a.currency}: foreign currency conversion is not supported yet, so the amount is used as entered.`,
+  };
   return {
     ...item,
     amountsStatus: 'needs_review',
-    issues: [
-      ...item.issues,
-      {
-        code: 'non_aud_currency',
-        activityId: a.id,
-        assetId: a.assetId,
-        accountId: a.accountId,
-        fy: item.fy,
-        message: `Payment in ${a.currency}: foreign currency conversion is not supported yet, so the amount is used as entered.`,
-      },
-    ],
+    reasons: uniqueReasons(item.reasons, becauseOf(foreign)),
+    issues: [...item.issues, foreign],
   };
 }
 
@@ -268,10 +275,28 @@ function incomeItemAud(
     nonResidentWithheldAud: roundCents(wh.nonResident),
   };
 
+  const explained = (amountsStatus: Status, amounts?: ReviewReason[]) => {
+    const fyReasons = fy.status === 'needs_review' ? fy.reasons : undefined;
+    const reasons = uniqueReasons(fyReasons, amountsStatus === 'needs_review' ? amounts : []);
+    return { amountsStatus, ...(reasons.length > 0 && { reasons }) };
+  };
+
   if (isTrust(structure)) {
     // Taxable components, 13R and 13A come from the AMMA statement, not the cash.
-    const amountsStatus: Status = opts.statementStatus ?? 'needs_review';
-    return { ...base, frankedAud: 0, unfrankedAud: 0, frankingCreditAud: 0, amountsStatus, issues };
+    const amounts =
+      opts.statementStatus != null
+        ? explained(opts.statementStatus, opts.statementReasons)
+        : explained(
+            'needs_review',
+            becauseOf({
+              code: 'trust_statement_missing',
+              assetId: a.assetId,
+              accountId: a.accountId,
+              fy: fy.fy,
+              message: `No ${fyLabel(fy.fy)} annual tax statement (AMMA) entered for ${a.symbol ?? 'this holding'}: its income, gains and offsets are missing.`,
+            }),
+          );
+    return { ...base, frankedAud: 0, unfrankedAud: 0, frankingCreditAud: 0, ...amounts, issues };
   }
 
   // The gross dividend is the cash plus whatever tax was withheld from it; an
@@ -288,16 +313,25 @@ function incomeItemAud(
     const tfnOutsideField =
       wh.means === 'tfn' || annotation.tfnWithheldAud == null ? 0 : annotation.tfnWithheldAud;
     const mismatch = Math.abs(franked + unfranked - (gross + tfnOutsideField)) > 0.02;
+    const mismatched: Issue | undefined = mismatch
+      ? {
+          code: 'dividend_amounts_mismatch',
+          activityId: a.id,
+          assetId: a.assetId,
+          message: `The franked and unfranked amounts saved for this payment don't add up to the cash received plus the tax taken out: check them against the payment advice.`,
+        }
+      : undefined;
+    if (mismatched) issues.push(mismatched);
+    const amounts = combine(
+      [annotation, { status: withholdingStatus ?? 'confirmed' }],
+      mismatched && becauseOf(mismatched),
+    );
     return {
       ...base,
       frankedAud: roundCents(franked),
       unfrankedAud: roundCents(unfranked),
       frankingCreditAud: roundCents(credit),
-      amountsStatus: worstStatus(
-        annotation.status,
-        withholdingStatus,
-        mismatch ? 'needs_review' : undefined,
-      ),
+      ...explained(amounts.status, amounts.reasons),
       issues,
     };
   }
@@ -315,28 +349,32 @@ function incomeItemAud(
           ? roundCents(annotation.frankingCreditAud)
           : frankingCreditFor(franked, rate),
       // A saved credit on details whose activity changed needs checking again.
-      amountsStatus: worstStatus(
-        'estimated',
-        withholdingStatus,
-        annotation?.frankingCreditAud != null ? annotation.status : undefined,
+      ...explained(
+        worstStatus(
+          'estimated',
+          withholdingStatus,
+          annotation?.frankingCreditAud != null ? annotation.status : undefined,
+        ),
+        annotation?.reasons,
       ),
       issues,
     };
   }
 
-  issues.push({
+  const noFranking: Issue = {
     code: 'dividend_without_franking',
     activityId: a.id,
     assetId: a.assetId,
     message: 'Dividend has no franking details: enter them from the payment advice.',
-  });
+  };
+  issues.push(noFranking);
   return {
     ...base,
     frankedAud: 0,
     unfrankedAud: roundCents(gross),
     frankingCreditAud:
       annotation?.frankingCreditAud != null ? roundCents(annotation.frankingCreditAud) : 0,
-    amountsStatus: 'needs_review',
+    ...explained('needs_review', becauseOf(noFranking)),
     issues,
   };
 }

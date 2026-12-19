@@ -12,7 +12,7 @@ import { discountPercentage } from './cgt';
 import { addDays, POST_2027_START } from './dates';
 import { discountTest, requiresPost2027Rules } from './discount';
 import { EX_DATE_WINDOW_DAYS, exDateForRecordDate } from './ex-dates';
-import { conversionText, isAudCode, isUnconverted, RATE_MAX_AGE_DAYS } from './foreign-currency';
+import { conversionText, isUnconverted, RATE_MAX_AGE_DAYS } from './foreign-currency';
 import {
   defaultMethodFor,
   effectiveMethod,
@@ -22,7 +22,8 @@ import {
   samePicks,
 } from './matching';
 import { isZeroAmount, isZeroUnits } from './money';
-import { worstStatus } from './status';
+import { datingReasons, weightedReview } from './parcel-reasons';
+import { becauseOf, combine, type Reviewed, withReasons } from './review';
 import { effectiveDate, orderActivities } from './activity-order';
 import { applyPreCgt } from './cgt-1985';
 import { pairTransfers } from './transfers';
@@ -34,6 +35,7 @@ import type {
   Parcel,
   ParcelResult,
   ParcelSelection,
+  ReviewReason,
   Settings,
   IsoDate,
   MatchingLabel,
@@ -75,6 +77,10 @@ export interface AmitWeighting {
   yearEstimated?: boolean;
   /** Status of the saved details the dates come from (stale details: needs_review). */
   datesStatus?: Status;
+  /** Why those details need review. */
+  datesReasons?: ReviewReason[];
+  /** Without record dates, while units changed during the year: the items asking for them. */
+  datesMissing?: Issue[];
 }
 
 export function buildParcels(input: ParcelInput): ParcelResult {
@@ -138,20 +144,29 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     );
   };
 
+  /** Adds a Needs data item, and gives it as the reason for what it makes Needs review. */
+  const flag = (issue: Issue) => {
+    issues.push(issue);
+    return becauseOf(issue);
+  };
+
   /** What an activity's currency does to its status: converted trades carry the rate's. */
-  const currencyStatus = (a: TaxActivity): Status => {
+  const currencyStatus = (a: TaxActivity): Reviewed => {
     if (a.converted) {
       if (a.converted.status === 'needs_review')
-        issues.push({
-          code: 'fx_rate_check',
-          activityId: a.id,
-          assetId: a.assetId,
-          message: conversionText(a.converted),
-        });
-      return a.converted.status;
+        return {
+          status: 'needs_review',
+          reasons: flag({
+            code: 'fx_rate_check',
+            activityId: a.id,
+            assetId: a.assetId,
+            message: conversionText(a.converted),
+          }),
+        };
+      return { status: a.converted.status };
     }
     if (isUnconverted(a, pairs.has(a.id))) {
-      issues.push({
+      const reasons = flag({
         code: 'non_aud_currency',
         activityId: a.id,
         assetId: a.assetId,
@@ -160,9 +175,9 @@ export function buildParcels(input: ParcelInput): ParcelResult {
             ? `Trade in ${a.currency} with no exchange rate to Australian dollars, on the trade or in Wealthfolio within ${RATE_MAX_AGE_DAYS} days before it: the amounts are used as entered.`
             : `Activity in ${a.currency}: foreign currency conversion is not supported yet for this kind, so the amounts are used as entered.`,
       });
-      return 'needs_review';
+      return { status: 'needs_review', reasons };
     }
-    return 'confirmed';
+    return { status: 'confirmed' };
   };
 
   const sortKey = (a: TaxActivity) => effectiveDate(a, pairs);
@@ -188,7 +203,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     totalWeight: number;
     reached: boolean;
     applied: boolean;
-    status: Status;
+    review: Reviewed;
     /** Weight on units that left the taxpayer's accounts (an unpaired transfer out). */
     lost: number;
   }
@@ -238,21 +253,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       totalWeight: totals.reduce((t, u) => t + u, 0),
       reached: false,
       applied: false,
-      status: worstStatus(
-        !isAudCode(a.currency)
-          ? 'needs_review'
-          : w.recordDates
-            ? datesCertain && !w.yearEstimated
-              ? 'confirmed'
-              : 'estimated'
-            : // No record dates: exact when units were steady all year; otherwise not known.
-              w.unitsSteady
-              ? w.yearEstimated
-                ? 'estimated'
-                : 'confirmed'
-              : 'needs_review',
-        w.datesStatus,
-      ),
+      review: weightedReview(a, w, datesCertain),
       lost: 0,
     });
     if (exDates && !datesCertain) {
@@ -317,7 +318,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     if (sortKey(a) >= POST_2027_START) captureHeldAtTransition();
     const assetId = a.assetId!;
     const step = stepOf(a);
-    const baseStatus = currencyStatus(a);
+    const base = currencyStatus(a);
 
     if (step === 'add') {
       const units = Math.abs(a.quantity ?? 0);
@@ -326,15 +327,15 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       // A DRP allotment's cost base is the amount reinvested (ATO, "Dividend reinvestment plans").
       const known = unitsValue(a);
       // No price and no amount: the cost is unknown, which is not the same as zero.
-      if (known == null) {
-        issues.push({
+      const unknown =
+        known == null &&
+        flag({
           code: 'cost_base_unknown',
           activityId: a.id,
           assetId,
           message:
             'This acquisition has no price or amount in Wealthfolio, so its cost base is unknown: add it to the activity.',
         });
-      }
       const value = known ?? 0;
       const cost = value + (a.type === 'BUY' ? feeOutsideValue(a) : 0);
       addParcel({
@@ -351,7 +352,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         sourceActivityId: a.id,
         via: [],
         ...(a.converted && { converted: a.converted }),
-        status: known == null ? 'needs_review' : baseStatus,
+        ...withReasons(unknown ? combine([], unknown) : base),
       });
       continue;
     }
@@ -379,12 +380,12 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     }
 
     if (step === 'cost') {
-      applyCostAdjustment(a, assetId, baseStatus);
+      applyCostAdjustment(a, assetId, base);
       continue;
     }
 
     if (step === 'sell') {
-      sell(a, assetId, baseStatus);
+      sell(a, assetId, base);
       continue;
     }
 
@@ -422,15 +423,15 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         const fromTp = outAccount ? taxpayerOf.get(outAccount) : undefined;
         const toTp = taxpayerOf.get(a.accountId);
         const crossesTaxpayers = fromTp != null && toTp != null && fromTp !== toTp;
-        if (crossesTaxpayers) {
-          issues.push({
+        const crossing =
+          crossesTaxpayers &&
+          flag({
             code: 'transfer_between_taxpayers',
             activityId: a.id,
             assetId,
             message:
               'Units moved between accounts of different taxpayers: a change of ownership is a CGT event (s 104-10), which is not handled yet.',
           });
-        }
         // Same owner: no CGT event; parcels keep their dates and cost (Wealthfolio R2.4).
         const movedWeights = weightsInTransit.get(pair.outId) ?? [];
         for (const p of moved) {
@@ -441,7 +442,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
             accountId: a.accountId,
             adjustments: [...p.adjustments],
             via: [...p.via, pair.outId, a.id],
-            status: crossesTaxpayers ? 'needs_review' : p.status,
+            ...withReasons(crossing ? combine([], crossing) : p),
           });
           // The units keep the AMIT weight they earned on the source account's record dates.
           for (const m of movedWeights) {
@@ -457,7 +458,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
                 (m.x.amount * m.weight) / m.x.totalWeight,
                 m.x.increase,
                 m.x.activity,
-                m.x.status,
+                m.x.review,
                 m.x.w.fyEnd,
               );
           }
@@ -466,7 +467,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         weightsInTransit.delete(pair.outId);
         continue;
       }
-      openingParcelsFor(a, assetId, baseStatus);
+      openingParcelsFor(a, assetId, base);
       continue;
     }
   }
@@ -548,20 +549,20 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     return { taken, shortfall: isZeroUnits(remaining) ? 0 : remaining };
   }
 
-  function openingParcelsFor(a: TaxActivity, assetId: string, baseStatus: Status) {
+  function openingParcelsFor(a: TaxActivity, assetId: string, base: Reviewed) {
     const units = Math.abs(a.quantity ?? 0);
     const ops = openings.get(a.id);
     if (ops && ops.length > 0) {
       const total = ops.reduce((t, op) => t + op.units, 0);
       const mismatch = !isZeroUnits(total - units);
-      if (mismatch) {
-        issues.push({
+      const mismatched =
+        mismatch &&
+        flag({
           code: 'opening_parcel_units_mismatch',
           activityId: a.id,
           assetId,
           message: `Opening parcels cover ${total} units but the transfer in is ${units} units.`,
         });
-      }
       for (const op of ops) {
         addParcel({
           id: op.parcelId,
@@ -576,13 +577,13 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           adjustments: [],
           sourceActivityId: a.id,
           via: [],
-          status: worstStatus(op.status, baseStatus, mismatch ? 'needs_review' : undefined),
+          ...withReasons(combine([op, base], mismatched)),
         });
       }
       return;
     }
     if (isZeroUnits(units)) return;
-    issues.push({
+    const missing = flag({
       code: 'missing_opening_parcel',
       activityId: a.id,
       assetId,
@@ -604,6 +605,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       sourceActivityId: a.id,
       via: [],
       status: 'needs_review',
+      reasons: missing,
     });
   }
 
@@ -634,7 +636,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           (x.amount * wgt) / x.totalWeight,
           x.increase,
           x.activity,
-          x.status,
+          x.review,
           x.w.fyEnd,
         );
       }
@@ -644,14 +646,14 @@ export function buildParcels(input: ParcelInput): ParcelResult {
   /** Units that left with no matching transfer in took a share nobody holds now. */
   function reportLost(x: Weighted) {
     if (!(x.lost > 0) || !(x.totalWeight > 0)) return;
-    x.status = 'needs_review';
     const missing = Math.round(((x.amount * x.lost) / x.totalWeight) * 100) / 100;
-    issues.push({
+    const unapplied = flag({
       code: 'amit_share_unapplied',
       activityId: x.activity.id,
       assetId: x.assetId,
       message: `Units transferred out with no matching transfer in had a share of this AMIT cost base change (about $${missing.toFixed(2)}), which isn't applied to any parcel. If they left your ownership, record the transfer as a sale.`,
     });
+    x.review = combine([x.review], unapplied);
   }
 
   /**
@@ -679,9 +681,9 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     p: Parcel,
     take: number,
     sale: TaxActivity,
-  ): { shares: { amount: number; x: Weighted }[]; status: Status | undefined; notes: string[] } {
+  ): { shares: { amount: number; x: Weighted }[]; review: Reviewed; notes: string[] } {
     const shares: { amount: number; x: Weighted }[] = [];
-    let status: Status | undefined;
+    let review: Reviewed = { status: 'confirmed' };
     const notes: string[] = [];
     for (const x of weighted) {
       if (x.applied || x.assetId !== p.assetId) continue;
@@ -691,7 +693,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         x.weights.set(p.id, wgt - sold);
         const share = (x.amount * sold) / x.totalWeight;
         shares.push({ amount: x.increase ? share : -share, x });
-        status = worstStatus(status, x.status);
+        review = combine([review, x.review]);
         notes.push(
           'Includes its share of the AMIT cost base change for the year, applied before the sale',
         );
@@ -703,21 +705,21 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         sale.date <= x.w.fyEnd
       ) {
         // Units at 30 June can't give a share to units sold during the year.
-        status = 'needs_review';
         notes.push(
           'Sold during a year with an AMIT cost base change: enter the record dates of that year’s distributions to work out its share',
         );
-        issues.push({
+        const datesMissing = flag({
           code: 'amit_record_dates_missing',
           activityId: sale.id,
           assetId: p.assetId,
           message:
             'Sold during a year with an AMIT cost base change. Enter the record date on each of that year’s distributions, so the sold units take their share of it.',
         });
+        review = combine([review], datesMissing);
       }
     }
     shares.sort((m, n) => (m.x.w.fyEnd < n.x.w.fyEnd ? -1 : m.x.w.fyEnd > n.x.w.fyEnd ? 1 : 0));
-    return { shares, status, notes };
+    return { shares, review, notes };
   }
 
   /**
@@ -731,7 +733,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     share: number,
     increase: boolean,
     a: TaxActivity,
-    status: Status,
+    review: Reviewed,
     eventDate: IsoDate = a.date,
   ) {
     if (increase) {
@@ -743,7 +745,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         ...adjustmentDates(a.date, eventDate),
         activityId: a.id,
         amountAud: share,
-        status,
+        ...withReasons(review),
       });
       return;
     }
@@ -760,7 +762,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       activityId: a.id,
       amountAud: -applied,
       ...(isZeroAmount(excess) ? {} : { requestedAud: -share }),
-      status,
+      ...withReasons(review),
     });
     if (!isZeroAmount(excess)) {
       const dt = discountTest(p.acquired, eventDate);
@@ -783,18 +785,13 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         discountEligible: dt.eligible && !post2027,
         // Not part of a sale: no parcels were matched.
         matching: null,
-        status: worstStatus(
-          status,
-          p.status,
-          ...p.adjustments.map((x) => x.status),
-          post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined,
-        ),
+        ...withReasons(combine([review, p, ...p.adjustments], datingReasons(post2027, dt))),
         notes: ['Return of capital exceeded the cost base'],
       });
     }
   }
 
-  function applyCostAdjustment(a: TaxActivity, assetId: string, baseStatus: Status) {
+  function applyCostAdjustment(a: TaxActivity, assetId: string, base: Reviewed) {
     const weightedAdj = weightedById.get(a.id);
     if (weightedAdj) {
       weightedAdj.reached = true;
@@ -819,7 +816,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     const increase = a.subtype === SUBTYPE_NOTIONAL_DISTRIBUTION;
     // Not tied to a fund year (a cash return of capital, or a holding not set up as a
     // trust): spread by units held on the activity's date, marked Estimated.
-    const status: Status = worstStatus(baseStatus, 'estimated');
+    const review = combine([base, { status: 'estimated' }]);
     issues.push({
       code: 'cost_adjustment_by_units',
       activityId: a.id,
@@ -827,37 +824,37 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       message:
         'Cost base adjustment spread across parcels by units held on the activity date. If this holding is an ETF or managed fund, set its type in Settings → Holdings.',
     });
-    for (const p of list) applyShare(p, (amount * p.units) / totalUnits, increase, a, status);
+    for (const p of list) applyShare(p, (amount * p.units) / totalUnits, increase, a, review);
   }
 
-  function sell(a: TaxActivity, assetId: string, activityStatus: Status) {
+  function sell(a: TaxActivity, assetId: string, activity: Reviewed) {
     const units = Math.abs(a.quantity ?? 0);
     if (isZeroUnits(units)) return;
     // No price and no amount: the proceeds are unknown, which is not the same as zero.
     const proceedsKnown = unitsValue(a) != null;
-    if (!proceedsKnown) {
-      issues.push({
+    const unknownProceeds =
+      !proceedsKnown &&
+      flag({
         code: 'proceeds_unknown',
         activityId: a.id,
         assetId,
         message:
           'This sale has no price or amount in Wealthfolio, so its proceeds are unknown: add them to the activity.',
       });
-    }
-    const baseStatus: Status = proceedsKnown ? activityStatus : 'needs_review';
+    const base = unknownProceeds ? combine([], unknownProceeds) : activity;
     // Capital proceeds net of brokerage: brokerage on sale is a cost base element
     // (s 110-25(2)); netting it off proceeds gives the same gain, as the ATO shows it.
     const proceedsTotal = (unitsValue(a) ?? 0) - feeOutsideValue(a);
     const post2027 = requiresPost2027Rules(a.date);
-    if (post2027) {
-      issues.push({
+    const post2027Rules =
+      post2027 &&
+      flag({
         code: 'post_2027_rules_required',
         activityId: a.id,
         assetId,
         message:
           'Sale on or after 1 July 2027 requires the post-2027 CGT rules, which are not applied yet.',
       });
-    }
 
     const list = holding(a.accountId, assetId);
     // The parcels as the sale sees them: each with its share of any AMIT cost base change
@@ -921,7 +918,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       saleContext,
     );
     let matching: MatchingLabel = METHOD_LABEL[method];
-    let selectionStatus: Status | undefined;
+    let selection: Reviewed | undefined;
     const pool: SalePool = {
       activityId: a.id,
       accountId: a.accountId,
@@ -958,7 +955,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       if (valid) {
         picks = resolved as { parcel: Parcel; units: number }[];
         matching = selMethod ? METHOD_LABEL[selMethod] : 'SPECIFIC';
-        selectionStatus = sel.status;
+        selection = sel;
         pool.chosenForSale = true;
         // The method would now take other parcels: an earlier activity or choice changed.
         if (
@@ -968,40 +965,46 @@ export function buildParcels(input: ParcelInput): ParcelResult {
             methodPicks.map((x) => ({ parcelId: x.parcel.id, units: x.units })),
           )
         ) {
-          selectionStatus = 'needs_review';
           // The saved parcels are no longer the method's: say they were chosen, not the method.
           matching = 'SPECIFIC';
-          issues.push({
-            code: 'parcel_choice_changed',
-            activityId: a.id,
-            assetId,
-            message: `The parcels saved for this sale are no longer the ones ${METHOD_LABEL[selMethod!]} picks, because an earlier activity or parcel choice changed: open it and save again.`,
-          });
+          selection = combine(
+            [],
+            flag({
+              code: 'parcel_choice_changed',
+              activityId: a.id,
+              assetId,
+              message: `The parcels saved for this sale are no longer the ones ${METHOD_LABEL[selMethod!]} picks, because an earlier activity or parcel choice changed: open it and save again.`,
+            }),
+          );
         }
       } else if (methodPicks) {
         picks = methodPicks;
         matching = METHOD_LABEL[selMethod!];
-        selectionStatus = 'needs_review';
-        issues.push({
-          code: 'bad_parcel_selection',
-          activityId: a.id,
-          assetId,
-          message: `The parcels saved for this sale are no longer all held before it: ${METHOD_LABEL[selMethod!]} now picks others. Open it and save again.`,
-        });
+        selection = combine(
+          [],
+          flag({
+            code: 'bad_parcel_selection',
+            activityId: a.id,
+            assetId,
+            message: `The parcels saved for this sale are no longer all held before it: ${METHOD_LABEL[selMethod!]} now picks others. Open it and save again.`,
+          }),
+        );
       } else {
-        issues.push({
-          code: 'bad_parcel_selection',
-          activityId: a.id,
-          assetId,
-          message: `Saved parcel selection no longer matches the open parcels or the units sold: the default method (${METHOD_LABEL[method]}) was used instead. Choose the parcels again.`,
-        });
-        selectionStatus = 'needs_review';
+        selection = combine(
+          [],
+          flag({
+            code: 'bad_parcel_selection',
+            activityId: a.id,
+            assetId,
+            message: `Saved parcel selection no longer matches the open parcels or the units sold: the default method (${METHOD_LABEL[method]}) was used instead. Choose the parcels again.`,
+          }),
+        );
       }
     } else if (sel && methodPicks) {
       // A method with no parcels recorded: it picks each time.
       picks = methodPicks;
       matching = METHOD_LABEL[selMethod!];
-      selectionStatus = sel.status;
+      selection = sel;
       pool.chosenForSale = true;
     }
 
@@ -1047,11 +1050,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           // Part of this sale, so its parcels were chosen the same way.
           matching,
           atSale: a.id,
-          status: worstStatus(
-            sh.x.status,
-            p.status,
-            post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined,
-          ),
+          ...withReasons(combine([sh.x.review, p], datingReasons(post2027, dt))),
           notes: ['AMIT excess exceeded the cost base of the units sold'],
         });
       }
@@ -1079,13 +1078,11 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         heldDays: dt.heldDays,
         discountEligible: dt.eligible && !post2027,
         matching,
-        status: worstStatus(
-          baseStatus,
-          p.status,
-          selectionStatus,
-          amit.status,
-          ...p.adjustments.map((x) => x.status),
-          post2027 || dt.leapDayAmbiguous ? 'needs_review' : undefined,
+        ...withReasons(
+          combine(
+            [base, p, selection, amit.review, ...p.adjustments],
+            post2027Rules || datingReasons(false, dt),
+          ),
         ),
         notes,
       });
@@ -1099,7 +1096,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
 
     const shortfall = units - matched;
     if (!isZeroUnits(shortfall)) {
-      issues.push({
+      const oversold = flag({
         code: 'oversold',
         activityId: a.id,
         assetId,
@@ -1124,6 +1121,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         discountEligible: false,
         matching,
         status: 'needs_review',
+        reasons: oversold,
         notes: ['No parcel found for these units'],
       });
     }

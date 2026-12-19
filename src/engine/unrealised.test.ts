@@ -303,7 +303,14 @@ describe('unrealisedReport: status', () => {
     const adjusted = {
       ...p!,
       adjustments: [
-        { activityId: 'x', date: '2026-06-30', amountAud: 10, status: 'needs_review' as const },
+        // As the engine makes one: a Needs review figure always says why.
+        {
+          activityId: 'x',
+          date: '2026-06-30',
+          amountAud: 10,
+          status: 'needs_review' as const,
+          reasons: [{ kind: 'no_fix' as const, message: 'Checked by hand.' }],
+        },
       ],
     };
     const row = unrealisedReport(

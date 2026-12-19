@@ -3,8 +3,8 @@
 // schedule (one line per parcel there, one per sale here).
 import type { TaxYearResult } from './compute';
 import { roundCents } from './money';
-import { worstStatus } from './status';
-import type { DisposalKind, IsoDate, MatchingLabel, Status } from './types';
+import { combine, withReasons } from './review';
+import type { DisposalKind, IsoDate, MatchingLabel, ReviewReason, Status } from './types';
 
 export interface SoldSecuritiesFigures {
   proceeds: number;
@@ -30,12 +30,14 @@ export interface SoldSecurityRow extends SoldSecuritiesFigures {
   parcels: number;
   matching: MatchingLabel | null;
   status: Status;
+  /** Why it needs review, while it does (design spec, "Why a figure needs review"). */
+  reasons?: ReviewReason[];
 }
 
 export interface SoldSecuritiesReport {
   fy: number;
   rows: SoldSecurityRow[];
-  totals: SoldSecuritiesFigures & { status: Status };
+  totals: SoldSecuritiesFigures & { status: Status; reasons?: ReviewReason[] };
 }
 
 /** One row per sale (design spec, "Sold securities report"). */
@@ -75,7 +77,7 @@ export function soldSecuritiesReport(year: TaxYearResult): SoldSecuritiesReport 
       if (d.discountEligible) r.discountableGain += d.gainOrLoss;
       else r.otherGain += d.gainOrLoss;
     } else r.loss += -d.gainOrLoss;
-    r.status = worstStatus(r.status, d.status);
+    Object.assign(r, withReasons(combine([r, d])));
   }
   const keys: (keyof SoldSecuritiesFigures)[] = [
     'proceeds',
@@ -100,7 +102,7 @@ export function soldSecuritiesReport(year: TaxYearResult): SoldSecuritiesReport 
       discountableGain: total('discountableGain'),
       otherGain: total('otherGain'),
       loss: total('loss'),
-      status: list.length ? worstStatus(...list.map((r) => r.status)) : 'confirmed',
+      ...withReasons(combine(list)),
     },
   };
 }

@@ -7,8 +7,9 @@ import type { TaxYearResult } from './compute';
 import { isTrustStructure } from './franking';
 import { roundCents } from './money';
 import { returnLabel20E } from './statements';
+import { combine, noFix, type Reviewed, uniqueReasons, withReasons } from './review';
 import { worstStatus } from './status';
-import type { Status } from './types';
+import type { ReviewReason, Status } from './types';
 
 export interface TaxableIncomeFigures {
   /** Cash paid for the year (dividends and distributions attributed to it). */
@@ -37,13 +38,15 @@ export interface TaxableIncomeRow extends TaxableIncomeFigures {
   symbol: string | null;
   kind: 'company' | 'trust';
   status: Status;
+  /** Why it needs review, while it does (design spec, "Why a figure needs review"). */
+  reasons?: ReviewReason[];
   notes: string[];
 }
 
 export interface TaxableIncomeReport {
   fy: number;
   rows: TaxableIncomeRow[];
-  totals: TaxableIncomeFigures & { status: Status };
+  totals: TaxableIncomeFigures & { status: Status; reasons?: ReviewReason[] };
 }
 
 const KEYS: (keyof TaxableIncomeFigures)[] = [
@@ -81,24 +84,25 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
   const covered = new Set(
     year.statements.map((st) => key(st.statement.accountId, st.statement.assetId)),
   );
-  const missing = new Set<string>();
+  const missing = new Map<string, ReviewReason[]>();
+  /** The row as sure as the least sure figure in it, with their reasons. */
+  const take = (r: TaxableIncomeRow, ...figures: (Reviewed | undefined)[]) =>
+    Object.assign(r, withReasons(combine([r, ...figures])));
 
   for (const i of year.income) {
     if (!i.assetId) continue;
     const trust = isTrustStructure(i.structure);
     const r = row(i.assetId, i.symbol, trust ? 'trust' : 'company');
     r.cash += i.cashAud;
-    r.status = worstStatus(
-      r.status,
-      i.amountsStatus,
-      i.fyStatus,
-      trust ? undefined : i.creditStatus,
-    );
+    take(r, {
+      status: worstStatus(i.amountsStatus, i.fyStatus, trust ? undefined : i.creditStatus),
+      reasons: i.reasons,
+    });
     if (trust) {
       // With no statement for this account, the TFN withheld from the payments is the only
       // figure there is (13R comes from the statement once it is entered; design spec, 13R).
       if (!covered.has(key(i.accountId, i.assetId))) {
-        missing.add(i.assetId);
+        missing.set(i.assetId, uniqueReasons(missing.get(i.assetId), i.reasons));
         // Trust payments leave the tax field's meaning open; with no statement it is most
         // likely TFN withholding (TAA 1953 Sch 1 s 12-140), as for a company dividend.
         const withheld = i.taxFieldMeans == null ? i.taxWithheldAud : i.tfnWithheldAud;
@@ -140,15 +144,22 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
     r.foreignTaxOffset += s.labels['20O'] ?? 0;
     r.amitExcess += s.amit.excess ?? 0;
     r.amitShortfall += s.amit.shortfall ?? 0;
-    r.status = worstStatus(r.status, st.status);
+    take(r, st);
     // 13Q and 20F are allowed only to a qualified person (s 207-145(1)(a)), so the row is no
     // more certain than labels 13Q and 20F.
     if ((s.labels['13Q'] ?? 0) !== 0 || (s.labels['20F'] ?? 0) !== 0)
-      r.status = worstStatus(r.status, year.trustCreditStatus);
+      take(r, {
+        status: year.trustCreditStatus ?? 'confirmed',
+        reasons: year.trustCreditReasons,
+      });
   }
   for (const r of rows.values())
     if (r.kind === 'trust' && missing.has(r.assetId)) {
-      r.status = 'needs_review';
+      const reasons = missing.get(r.assetId)!;
+      take(r, {
+        status: 'needs_review',
+        reasons: reasons.length ? reasons : noFix('No annual tax statement entered for this year.'),
+      });
       r.notes.push(
         year.statements.some((st) => st.statement.assetId === r.assetId)
           ? 'An account paid distributions with no annual tax statement entered for this year, so its taxable components are missing.'
@@ -169,7 +180,7 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
     rows: list,
     totals: {
       ...totals,
-      status: list.length ? worstStatus(...list.map((r) => r.status)) : 'confirmed',
+      ...withReasons(combine(list)),
     },
   };
 }

@@ -2,6 +2,7 @@ export * from './types';
 export * from './dates';
 export * from './money';
 export * from './status';
+export * from './review';
 export * from './discount';
 export * from './parcels';
 export * from './activity-steps';

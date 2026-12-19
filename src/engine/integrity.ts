@@ -3,7 +3,8 @@
 // exists (or is no longer POSTED) is orphaned.
 import { annotationKeyOf } from './keys';
 import { fingerprintMatches } from './fingerprint';
-import type { Annotation, Issue, TaxActivity } from './types';
+import { becauseOf } from './review';
+import type { Annotation, Issue, ReviewReason, TaxActivity } from './types';
 
 export interface IntegrityResult {
   /** Annotation keys (`<kind>:<id>`) whose activity changed since save. */
@@ -47,4 +48,19 @@ export function checkAnnotations(
     }
   }
   return { stale, orphaned, issues };
+}
+
+/** Why details whose activity changed need review: their annotation_stale item. */
+export function staleReasons(integrity: IntegrityResult, key: string): ReviewReason[] {
+  return becauseOf(
+    ...integrity.issues.filter((i) => i.code === 'annotation_stale' && i.annotationKey === key),
+  );
+}
+
+/** Details as the calculations use them: stale ones are Needs review, saying why. */
+export function reviewIfStale<T extends Annotation>(integrity: IntegrityResult, x: T): T {
+  const key = annotationKeyOf(x);
+  return integrity.stale.has(key)
+    ? { ...x, status: 'needs_review' as const, reasons: staleReasons(integrity, key) }
+    : x;
 }

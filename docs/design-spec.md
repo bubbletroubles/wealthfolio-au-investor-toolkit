@@ -789,6 +789,30 @@ Laid out so it fits a phone without hiding anything, following common practice f
   - **No toolbar:** Settings and Diagnostics. Settings covers the whole profile, and its per-taxpayer card (carried-forward losses) has its own taxpayer picker when there is more than one taxpayer.
 - **Long tables:** the Capital gains, Income and Parcels tables keep their column headings in view while the page scrolls, just under the page header, as Wealthfolio's own activity table does.
 
+### Why a figure needs review
+
+Decided 19 Dec 2026. Every **Needs review** on every screen is a button. It opens a panel, "Why this needs review", that lists each reason the figure needs review, with a way to where it is fixed. Confirmed and Estimated stay plain labels.
+
+- **Everywhere:** figures in tables and lists, parcel and sale sheets, the Summary's labels, the reports and their totals, and the notes that use the status in a sentence (`<StatusChip>`), on AU Investor and AU Reports.
+- **Always the panel,** even with one reason, so a click always does the same thing and the reason is read before anything opens.
+- **Each reason is one of:**
+
+| Reason | Its button |
+| --- | --- |
+| A Needs data item (`Issue`) | Its fix, as in Needs data: the dividend editor, opening parcels, choosing parcels, the statement editor, Settings, or the question it asks. Opened from AU Reports, AU Investor opens on that fix. An item with no fix in the add-on opens Needs data on it. |
+| A missing price | Wealthfolio's page for the holding (`/holdings/<assetId>`), where its prices are |
+| A missing exchange rate | Wealthfolio's exchange rates, in its general settings |
+| Something the add-on can't work out or doesn't do yet (the CGT rules from 1 July 2027, indexation, a foreign resident's discount to 8 May 2012, a 29 February purchase sold the day after the anniversary, foreign income) | None: the panel says what it is, so nothing looks like the user's to fix |
+
+- **Totals and labels** list the reasons of the figures in them, each once, grouped by holding. With more than 10, the panel shows the first 10 and links to Needs data with the filters set to match.
+- **Phone:** the panel opens from the bottom of the screen, as the parcel sheet does.
+- **Engine** (`review.ts`): a Needs review figure carries `reasons: ReviewReason[]` beside its status (`issue`, `no_price`, `no_rate` or `no_fix`), and `combine` replaces `worstStatus` wherever figures are combined, keeping the reasons of the inputs that need review, each once. Two reasons for one Needs data item are one: items are matched by the key Needs data lists them by (code, activity, saved detail, holding, account, year, taxpayer). The report notes stay as they are.
+  - **Never without a reason:** every test runs with `src/engine/review-setup.ts`, which checks what `computeTax` and the report functions return and fails the test on any Needs review figure without a reason. Inputs (saved details, activities, Needs data items) aren't checked.
+  - **Saved details whose activity changed** carry their `annotation_stale` item as their reason while the calculations use them (`reviewIfStale`); it is never saved.
+  - **New Needs data item:** a dividend whose saved franked and unfranked amounts don't add up to the cash plus tax taken out (`dividend_amounts_mismatch`) was Needs review with no item; it now has one, fixed in the dividend editor.
+  - **Reports:** Performance and Unrealised CGT take the Needs data items (`issues`), to link a row to the items for its activities or its 30 June 2027 value; without them the reason is the row's note. A missing close is `no_rate` when Wealthfolio has a price in another currency that day but no exchange rate, otherwise `no_price`.
+- **Code:** the buttons that open a fix move out of Needs data (`src/ui/inbox/InboxTab.tsx`) into `src/ui/shared/`, so Needs data and the panel open fixes the same way. The link from AU Reports to AU Investor (`openInvestorOn`) carries the fix to open, not only the view.
+
 ### Narrow screens
 
 On a screen under 768px wide (Wealthfolio's own phone breakpoint, `useIsMobile`), the first screen shows content, not controls; wide screens are unchanged. Code: `src/ui/shared/narrow.ts` (the one check every phone layout uses), `ListRows.tsx`, and a `compact` toolbar in `filters.tsx`.
@@ -1089,6 +1113,7 @@ Each item is its own future pull request.
 | Stale annotations | Still applied, but the figures they feed become Needs review until saved again; checked by fingerprint on every load |
 | Holding type in the dividend editor | Setting it there saves the holding's AssetDefaults, so it applies to every payment from that holding |
 | First run | Figures stay hidden until the disclaimer is accepted; then Settings opens if none are saved |
+| Needs review | A button on every screen, opening a panel of the figure's reasons, each with a way to its fix; Confirmed and Estimated stay plain (19 Dec 2026, see "Why a figure needs review") |
 
 ### Open questions
 

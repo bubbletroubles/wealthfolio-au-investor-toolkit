@@ -5,19 +5,27 @@ import type { StatementResult } from './statements';
 import { isTrustStructure } from './franking';
 import { roundCents } from './money';
 import { nzCreditConfirmed } from './statement-fields';
-import { nzCreditInE, nzCreditShort20M, returnLabel20E } from './statements';
+import { becauseOf, combine, noFix, type Reviewed, uniqueReasons, withReasons } from './review';
+import { nzCreditInE, nzCreditShort20M, returnLabel20E, statement20fIssue } from './statements';
 import { worstStatus } from './status';
-import type { StatementLabel, Status } from './types';
+import type { Issue, ReviewReason, StatementLabel, Status } from './types';
 
 export function buildLabels(
   cgt: NetCapitalGainResult,
   income: IncomeLine[],
   interest: { amountAud: number; tfnWithheldAud: number; status: Status }[],
   statements: StatementResult[],
-  trustCreditStatus: Status | undefined,
+  trustCredit: Status | Reviewed | undefined,
   /** The offset claimed for a year over $1,000 of foreign tax, given for the tax paid now. */
   foreignTaxClaimAud: (taxPaidAud: number) => number | undefined = () => undefined,
+  /** The year's Needs data items, for the reasons a label needs review. */
+  yearIssues: Issue[] = [],
 ): LabelLine[] {
+  const trustCreditStatus = typeof trustCredit === 'string' ? { status: trustCredit } : trustCredit;
+  const amountsOf = (xs: IncomeLine[]): Reviewed[] =>
+    xs.map((x) => ({ status: x.amountsStatus, reasons: x.reasons }));
+  const creditsOf = (xs: IncomeLine[]): Reviewed[] =>
+    xs.map((x) => ({ status: x.creditStatus, reasons: x.reasons }));
   const company = income.filter((i) => !isTrustStructure(i.structure));
   // A directly held foreign share's dividend is assessable (ITAA 1936 s 44(1)(a)(i)), counted
   // with the foreign tax taken out of it, since tax applied on your behalf is received (ITAA
@@ -29,7 +37,7 @@ export function buildLabels(
   const foreignShares = company.filter((i) => i.taxFieldMeans === 'foreign');
   const australian = company.filter((i) => i.taxFieldMeans !== 'foreign');
   const foreignDividends = foreignShares.reduce((t, i) => t + i.frankedAud + i.unfrankedAud, 0);
-  const foreignStatus = foreignShares.length > 0 ? statusOfItems(foreignShares) : undefined;
+  const foreignStatus = foreignShares.length > 0 ? combine(amountsOf(foreignShares)) : undefined;
   const nzCredited = foreignShares.filter((i) => i.frankingCreditAud > 0);
   const nzCredits = nzCredited.reduce((t, i) => t + i.eligibleCreditAud, 0);
   const foreignTax = foreignTaxPaid(income, statements);
@@ -41,9 +49,13 @@ export function buildLabels(
   const linked = new Set(
     statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)),
   );
-  const trustStatus = worstStatus(
-    ...statements.map((st) => st.status),
-    trustItems.some((i) => !linked.has(i.activityId)) ? 'needs_review' : undefined,
+  const unlinked = trustItems.filter((i) => !linked.has(i.activityId));
+  const trustStatus = combine(
+    statements,
+    unlinked.length > 0 &&
+      uniqueReasons(
+        ...unlinked.map((i) => i.reasons ?? noFix('Annual tax statement not entered.')),
+      ),
   );
   const fromStatements = (label: StatementLabel) =>
     statements.reduce((t, st) => t + (st.statement.labels[label] ?? 0), 0);
@@ -58,31 +70,51 @@ export function buildLabels(
   const nzUnconfirmed = statements.some(
     (st) => (st.statement.labels['20F'] ?? 0) !== 0 && !nzCreditConfirmed(st.checks),
   );
-  const nzReview = (extra = false) =>
-    nzUnclear || nzUnconfirmed || extra ? 'needs_review' : undefined;
+  const nzItems = statements.flatMap(
+    (st) => statement20fIssue(st.statement, st.key, st.checks) ?? [],
+  );
+  const nzReasons = nzItems.length
+    ? becauseOf(...nzItems)
+    : noFix('A New Zealand franking credit on an annual tax statement needs checking.');
+  const nzReview = (extra = false): Reviewed | undefined =>
+    nzUnclear || nzUnconfirmed
+      ? { status: 'needs_review', reasons: nzReasons }
+      : extra
+        ? {
+            status: 'needs_review',
+            reasons: noFix(
+              "20M on an annual tax statement is less than its New Zealand franking credit: check the statement's 20M and 20F.",
+            ),
+          }
+        : undefined;
   const hasTrusts = trustItems.length > 0 || statements.length > 0;
   const hasForeign = hasTrusts || foreignShares.length > 0;
 
-  const line = (label: string, description: string, amount: number, status: Status): LabelLine => ({
+  const line = (
+    label: string,
+    description: string,
+    amount: number,
+    review: Reviewed,
+  ): LabelLine => ({
     label,
     description,
     amountAud: roundCents(amount),
-    status,
+    ...withReasons(review),
   });
-  const statusOf = (xs: { amountsStatus: Status }[]) =>
-    worstStatus(...xs.map((x) => x.amountsStatus));
+  const statusOf = (xs: IncomeLine[]) => combine(amountsOf(xs));
+  const overLimitItem = yearIssues.find((i) => i.code === 'foreign_tax_over_limit');
   return [
     line(
       '10L',
       'Gross interest',
       interest.reduce((t, i) => t + i.amountAud, 0),
-      worstStatus(...interest.map((i) => i.status)),
+      combine(interest),
     ),
     line(
       '10M',
       'TFN amounts withheld from gross interest',
       interest.reduce((t, i) => t + i.tfnWithheldAud, 0),
-      worstStatus(...interest.map((i) => i.status)),
+      combine(interest),
     ),
     line(
       '11S',
@@ -100,7 +132,7 @@ export function buildLabels(
       '11U',
       'Franking credit',
       australian.reduce((t, i) => t + i.eligibleCreditAud, 0),
-      worstStatus(...australian.map((i) => i.creditStatus)),
+      combine(creditsOf(australian)),
     ),
     line(
       '11V',
@@ -123,7 +155,7 @@ export function buildLabels(
             '13Q',
             'Share of franking credits from franked dividends',
             fromStatements('13Q'),
-            worstStatus(trustStatus, fromStatements('13Q') !== 0 ? trustCreditStatus : undefined),
+            combine([trustStatus, fromStatements('13Q') !== 0 ? trustCreditStatus : undefined]),
           ),
           line(
             '13R',
@@ -144,19 +176,19 @@ export function buildLabels(
       '18H',
       'Total current year capital gains',
       cgt.totalCurrentYearGains,
-      worstStatus(cgt.status, hasTrusts ? trustStatus : undefined),
+      combine([cgt, hasTrusts ? trustStatus : undefined]),
     ),
     line(
       '18A',
       'Net capital gain',
       cgt.netCapitalGain,
-      worstStatus(cgt.status, hasTrusts ? trustStatus : undefined),
+      combine([cgt, hasTrusts ? trustStatus : undefined]),
     ),
     line(
       '18V',
       'Net capital losses carried forward to later income years',
       cgt.lossesCarriedForward,
-      worstStatus(cgt.status, hasTrusts ? trustStatus : undefined),
+      combine([cgt, hasTrusts ? trustStatus : undefined]),
     ),
     ...(hasForeign
       ? [
@@ -166,7 +198,7 @@ export function buildLabels(
             '20E',
             'Assessable foreign source income',
             foreignForReturn('20E') + foreignDividends,
-            worstStatus(hasTrusts ? trustStatus : undefined, nzReview(), foreignStatus),
+            combine([hasTrusts ? trustStatus : undefined, nzReview(), foreignStatus]),
           ),
           // 20F appears only with franking credits from a NZ franking company, through a fund
           // or held directly.
@@ -176,12 +208,12 @@ export function buildLabels(
                   '20F',
                   'Australian franking credits from a New Zealand franking company',
                   fromStatements('20F') + nzCredits,
-                  worstStatus(
-                    fromStatements('20F') !== 0
-                      ? worstStatus(trustStatus, trustCreditStatus)
-                      : undefined,
-                    nzUnconfirmed ? 'needs_review' : undefined,
-                    ...nzCredited.map((i) => i.creditStatus),
+                  combine(
+                    [
+                      ...(fromStatements('20F') !== 0 ? [trustStatus, trustCreditStatus] : []),
+                      ...creditsOf(nzCredited),
+                    ],
+                    nzUnconfirmed && nzReasons,
                   ),
                 ),
               ]
@@ -190,19 +222,22 @@ export function buildLabels(
             '20M',
             'Other net foreign source income',
             foreignForReturn('20M') + foreignDividends,
-            worstStatus(hasTrusts ? trustStatus : undefined, nzReview(nz20MShort), foreignStatus),
+            combine([hasTrusts ? trustStatus : undefined, nzReview(nz20MShort), foreignStatus]),
           ),
           line(
             '20O',
             'Foreign income tax offset',
             fito,
-            worstStatus(
-              hasTrusts ? trustStatus : undefined,
-              foreignStatus,
+            combine(
+              [hasTrusts ? trustStatus : undefined, foreignStatus],
               // Over $1,000 the offset is capped at a limit worked out from the whole return
               // (s 770-75(2); question 20 Part H Step 2): until the taxpayer says what they
               // claim, the year has an item asking.
-              overLimit && claim == null ? 'needs_review' : undefined,
+              overLimit &&
+                claim == null &&
+                (overLimitItem
+                  ? becauseOf(overLimitItem)
+                  : noFix('Over $1,000 of foreign tax: say what you claim at 20O.')),
             ),
           ),
         ]
@@ -231,4 +266,5 @@ export interface LabelLine {
   description: string;
   amountAud: number;
   status: Status;
+  reasons?: ReviewReason[];
 }

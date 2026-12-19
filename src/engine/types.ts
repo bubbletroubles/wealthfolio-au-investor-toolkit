@@ -84,6 +84,11 @@ export interface SavedBase {
   source?: string;
   notes?: string;
   updatedAt: string;
+  /**
+   * Set by the engine, never saved: why details whose activity changed need review (the
+   * annotation_stale item).
+   */
+  reasons?: ReviewReason[];
 }
 
 export interface AnnotationBase extends SavedBase {
@@ -347,6 +352,7 @@ export type IssueCode =
   | 'cost_base_unknown'
   | 'proceeds_unknown'
   | 'dividend_without_franking'
+  | 'dividend_amounts_mismatch'
   | 'trust_distribution_without_period_end'
   | 'tax_field_unknown'
   | 'asset_structure_unknown'
@@ -375,6 +381,17 @@ export interface ForeignTaxClaim {
   claimAud: number;
   taxPaidAud: number;
 }
+
+/**
+ * Why a figure is Needs review (design spec, "Why a figure needs review"): a Needs data item,
+ * a price or exchange rate missing in Wealthfolio, or something the add-on can't work out or
+ * doesn't do yet.
+ */
+export type ReviewReason =
+  | { kind: 'issue'; issue: Issue }
+  | { kind: 'no_price'; assetId: string; date: IsoDate; message: string }
+  | { kind: 'no_rate'; currency: string; date: IsoDate; message: string }
+  | { kind: 'no_fix'; message: string };
 
 export interface Issue {
   code: IssueCode;
@@ -410,6 +427,7 @@ export interface CostAdjustment {
    */
   requestedAud?: number;
   status: Status;
+  reasons?: ReviewReason[];
 }
 
 export interface Parcel {
@@ -436,6 +454,8 @@ export interface Parcel {
   /** How the purchase was converted, when it was in a foreign currency. */
   converted?: AudConversion;
   status: Status;
+  /** Why it needs review, while it does (design spec, "Why a figure needs review"). */
+  reasons?: ReviewReason[];
 }
 
 export type DisposalKind = 'sale' | 'capital_return_excess';
@@ -463,6 +483,7 @@ export interface Disposal {
   /** An E10 line made just before a sale (its activityId is the adjustment's): that sale's activity. */
   atSale?: string;
   status: Status;
+  reasons?: ReviewReason[];
   notes: string[];
 }
 
