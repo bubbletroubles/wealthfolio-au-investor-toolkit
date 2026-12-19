@@ -52,8 +52,13 @@ export interface IncomeItem {
   foreignTaxAud: number;
   nonResidentWithheldAud: number;
   amountsStatus: Status;
-  /** Why its year or amounts need review, while they do (design spec, "Why a figure needs review"). */
+  /**
+   * Why the payment needs review, while it does (design spec, "Why a figure needs review"): its
+   * year's and amounts' reasons here, and its franking credit's too once the year adds them.
+   */
   reasons?: ReviewReason[];
+  /** Why the amounts alone need review, while they do: what a label made of amounts lists. */
+  amountsReasons?: ReviewReason[];
   issues: Issue[];
 }
 
@@ -277,8 +282,13 @@ function incomeItemAud(
 
   const explained = (amountsStatus: Status, amounts?: ReviewReason[]) => {
     const fyReasons = fy.status === 'needs_review' ? fy.reasons : undefined;
-    const reasons = uniqueReasons(fyReasons, amountsStatus === 'needs_review' ? amounts : []);
-    return { amountsStatus, ...(reasons.length > 0 && { reasons }) };
+    const own = amountsStatus === 'needs_review' ? (amounts ?? []) : [];
+    const reasons = uniqueReasons(fyReasons, own);
+    return {
+      amountsStatus,
+      ...(reasons.length > 0 && { reasons }),
+      ...(own.length > 0 && { amountsReasons: own }),
+    };
   };
 
   if (isTrust(structure)) {

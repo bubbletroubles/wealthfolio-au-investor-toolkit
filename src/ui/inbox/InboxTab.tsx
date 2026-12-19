@@ -19,6 +19,7 @@ import {
   type Settings,
   type TaxActivity,
 } from '../../engine';
+import { useEffect, useRef } from 'react';
 import { Money } from '../shared/bits';
 import { IssueActions, IssueQuestion, useFixes } from '../shared/FixActions';
 import { groupFix, INBOX_TITLES } from '../shared/fixes';
@@ -36,6 +37,12 @@ export function Inbox({
   focus?: string | null;
 }) {
   const fixes = useFixes();
+  // The item opened from a figure's panel is scrolled into view once, when it is opened, not on
+  // every redraw, so the list doesn't jump back to it while other items are fixed.
+  const focusedRow = useRef<HTMLTableRowElement>(null);
+  useEffect(() => {
+    if (focus != null) focusedRow.current?.scrollIntoView?.({ block: 'center' });
+  }, [focus]);
   if (issues.length === 0)
     return <p className="text-muted-foreground p-6 text-sm">Nothing needs attention.</p>;
   const byId = new Map(activities.map((a) => [a.id, a]));
@@ -69,7 +76,7 @@ export function Inbox({
                     <TableRow
                       key={`${i.activityId ?? ''}-${i.annotationKey ?? ''}-${i.assetId ?? ''}-${i.fy ?? ''}-${i.taxpayerId ?? ''}`}
                       // An item opened from a figure's panel: shown in view and marked.
-                      ref={focused ? (el) => el?.scrollIntoView?.({ block: 'center' }) : undefined}
+                      ref={focused ? focusedRow : undefined}
                       aria-current={focused ? 'true' : undefined}
                       className={focused ? 'bg-muted/50' : undefined}
                     >

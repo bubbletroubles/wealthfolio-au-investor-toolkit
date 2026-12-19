@@ -185,6 +185,7 @@ export function DividendSheet(props: Props) {
           ...(statement && {
             statementFy: statement.statement.fy,
             statementStatus: statement.status,
+            statementReasons: statement.reasons,
           }),
         },
       ),

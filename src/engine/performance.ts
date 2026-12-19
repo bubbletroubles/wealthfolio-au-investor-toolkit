@@ -206,7 +206,7 @@ function creditsByPayment(income: IncomeLine[], statements: StatementResult[]) {
       franking: line.frankingCreditAud,
       foreign: line.foreignTaxAud,
       status: line.amountsStatus,
-      reasons: line.reasons,
+      reasons: line.amountsReasons ?? line.reasons,
     };
   };
 }

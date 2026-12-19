@@ -154,12 +154,17 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     [data],
   );
   // Issues for this taxpayer; ones not tied to an account (e.g. a holding without a type) always show.
-  const issues = (data?.result.issues ?? []).filter((i) => {
-    if (i.taxpayerId) return i.taxpayerId === taxpayerId;
-    const accountId =
-      i.accountId ?? (i.activityId ? byActivity.get(i.activityId)?.accountId : undefined);
-    return accountId == null || taxpayerAccountIds.has(accountId);
-  });
+  // Memoised: the reports take it, and work their figures out again whenever it changes.
+  const issues = useMemo(
+    () =>
+      (data?.result.issues ?? []).filter((i) => {
+        if (i.taxpayerId) return i.taxpayerId === taxpayerId;
+        const accountId =
+          i.accountId ?? (i.activityId ? byActivity.get(i.activityId)?.accountId : undefined);
+        return accountId == null || taxpayerAccountIds.has(accountId);
+      }),
+    [data, taxpayerId, byActivity, taxpayerAccountIds],
+  );
   // The toolbar above the tabs: what each tab offers (design spec, "Taxpayers and filters").
   const yearMode: YearMode =
     (tab === 'reports' ? REPORT_YEAR_MODE[report] : TAB_YEAR_MODE[tab]) ?? 'none';

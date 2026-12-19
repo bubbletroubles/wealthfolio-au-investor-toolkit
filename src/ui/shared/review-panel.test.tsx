@@ -2,12 +2,14 @@
 // Why a figure needs review (design spec, "Why a figure needs review"): Needs review opens a panel
 // of the figure's reasons, each with a way to its fix. Synthetic data only.
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
-import type { Issue, ReviewReason } from '../../engine';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { useState } from 'react';
+import { defaultSettings, issueKey, type Issue, type ReviewReason } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import type { AnnotationStore } from '../../store/annotations';
 import { MAX_REASONS, ReviewReasons } from './ReviewPanel';
-import { atPhoneWidth, renderWith, withFixes } from './test-utils';
+import { Inbox } from '../inbox/InboxTab';
+import { atPhoneWidth, renderApp, renderWith, withFixes } from './test-utils';
 
 const dividend = activity({
   type: 'DIVIDEND',
@@ -116,6 +118,55 @@ describe('Needs review in a sentence opens why, when a figure is behind it', () 
     fireEvent.click(await screen.findByRole('button', { name: 'Full notice' }));
     const notice = await screen.findByRole('alertdialog');
     expect(within(notice).queryByRole('button', { name: 'Needs review' })).toBeNull();
+  });
+});
+
+describe('what each panel opens from', () => {
+  it('the dividend editor’s preview says why a payment on a statement in review needs review', async () => {
+    await renderApp();
+    // A net cash distribution of $200 against the $12 paid: the statement doesn't add up, and
+    // can still be saved.
+    fireEvent.change(screen.getByLabelText(/^13U/), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText(/^Net Cash Distribution/), { target: { value: '200' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Payments' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const sheet = await screen.findByRole('dialog', { name: /^ETF · paid/ });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Needs review' }));
+    expect(
+      await screen.findByText('Annual tax statements whose figures don’t add up'),
+    ).toBeTruthy();
+  });
+
+  it('Needs data scrolls to the item a panel opened once, not on every redraw', () => {
+    const items: Issue[] = [
+      { code: 'cost_adjustment_by_units', assetId: 'VAS', message: 'Spread.' },
+      { code: 'cost_adjustment_by_units', assetId: 'CO', message: 'Also spread.' },
+    ];
+    // jsdom has no scrollIntoView: count the calls with a stand-in, removed after.
+    const scrolled = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scrolled;
+    onTestFinished(() => {
+      delete (window.HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    });
+    function Redrawn() {
+      const [n, setN] = useState(0);
+      return (
+        <>
+          <button onClick={() => setN(n + 1)}>Redraw</button>
+          <Inbox
+            issues={[...items]}
+            activities={[]}
+            settings={defaultSettings(['acc1'])}
+            focus={issueKey(items[1]!)}
+          />
+        </>
+      );
+    }
+    withFixes(<Redrawn />);
+    fireEvent.click(screen.getByRole('button', { name: 'Redraw' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Redraw' }));
+    expect(scrolled).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -2,12 +2,14 @@ import { roundCents } from './money';
 import type { StatementResult } from './statements';
 import { type HoldingPeriodResult, holdingPeriodTest } from './holding-period';
 import type { IncomeItem } from './income';
+import { combine, type Reviewed } from './review';
 import { worstStatus } from './status';
 import type {
   DividendAnnotation,
   EntityType,
   Issue,
   OpeningParcel,
+  ReviewReason,
   Settings,
   Status,
   TaxActivity,
@@ -175,16 +177,25 @@ export function frankingLines(
   const exemptionApplies =
     entity === 'individual' && totalCredits <= SMALL_SHAREHOLDER_THRESHOLD_AUD;
 
+  /** The credit's status with its own reasons (design spec, "Why a figure needs review"). */
+  const credit = (...figures: Reviewed[]) => {
+    const r = combine(figures);
+    return {
+      creditStatus: r.status,
+      ...(r.status === 'needs_review' && { creditReasons: r.reasons ?? [] }),
+    };
+  };
   return items.map((i): IncomeLine => {
     const base = { ...i, eligibleCreditAud: i.frankingCreditAud, holdingPeriod: null };
-    if (i.frankingCreditAud === 0)
-      return { ...base, creditStatus: i.amountsStatus, creditNote: null };
+    const amounts: Reviewed = { status: i.amountsStatus, reasons: i.amountsReasons };
+    if (i.frankingCreditAud === 0) return { ...base, ...credit(amounts), creditNote: null };
     const own = annotations.get(i.activityId)?.relatedPayment;
     const related = own ?? (declaration?.noneMade ? 'none' : 'unknown');
     if (related === 'unknown') {
       return {
         ...base,
         creditStatus: 'needs_review',
+        creditAwaits: own === 'unknown' ? 'related_payment_unsure' : 'related_payments_undeclared',
         creditNote:
           own === 'unknown'
             ? 'Related payments marked "Not sure" on this payment: change it in the payment’s details (Income → Edit).'
@@ -194,11 +205,9 @@ export function frankingLines(
     if (related === 'none' && exemptionApplies) {
       return {
         ...base,
-        creditStatus: worstStatus(
-          i.amountsStatus,
-          trustsMissing ? 'estimated' : undefined,
-          exemptionStatus,
-        ),
+        ...credit(amounts, {
+          status: worstStatus(trustsMissing ? 'estimated' : undefined, exemptionStatus),
+        }),
         creditNote: trustsMissing
           ? 'Small shareholder exemption assumed; trust franking credits from statements not yet entered are not counted toward the $5,000 limit.'
           : 'Small shareholder exemption applies, so the 45-day holding period rule is not applied.',
@@ -216,6 +225,7 @@ export function frankingLines(
       return {
         ...base,
         creditStatus: 'needs_review',
+        creditAwaits: i.assetId ? 'ex_date_missing' : 'dividend_without_holding',
         creditNote: i.assetId
           ? 'Ex-dividend date needed for the 45-day holding period rule.'
           : 'No holding on this payment in Wealthfolio, so the 45-day rule can’t be checked.',
@@ -226,6 +236,7 @@ export function frankingLines(
         ...base,
         holdingPeriod: result,
         creditStatus: 'needs_review',
+        creditAwaits: 'holding_period_no_units',
         creditNote: 'No units held on the ex-dividend date: check the date.',
       };
     }
@@ -244,10 +255,10 @@ export function frankingLines(
       eligibleCreditAud: eligible,
       holdingPeriod: result,
       // An estimated purchase date (an opening parcel) makes the result an estimate too.
-      creditStatus: worstStatus(
-        i.amountsStatus,
-        result.pending ? 'estimated' : undefined,
-        result.acquisitionStatus,
+      ...credit(
+        amounts,
+        { status: result.pending ? 'estimated' : 'confirmed' },
+        { status: result.acquisitionStatus, reasons: result.acquisitionReasons },
       ),
       creditNote: note,
     };
@@ -295,6 +306,19 @@ export interface IncomeLine extends IncomeItem {
   /** Status of the franking credit after the holding period and related payments rules. */
   creditStatus: Status;
   creditNote: string | null;
+  /**
+   * Why the franking credit alone needs review, while it does: what a label made of credits
+   * lists (design spec, "Why a figure needs review"). Items from Needs data are linked by the
+   * year (explainCredits).
+   */
+  creditReasons?: ReviewReason[];
+  /** The Needs data item that holds the credit up, for the year to link: one per payment, or the year's. */
+  creditAwaits?:
+    | 'related_payment_unsure'
+    | 'related_payments_undeclared'
+    | 'dividend_without_holding'
+    | 'ex_date_missing'
+    | 'holding_period_no_units';
   /** The franking credit after the holding period rule: what goes in 11U. */
   eligibleCreditAud: number;
   /** The 45-day test, when it applied. */

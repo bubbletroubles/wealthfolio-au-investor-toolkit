@@ -66,6 +66,21 @@ export function combine(
   return { status, reasons: uniqueReasons(reasonsOf(...figures), extra || undefined) };
 }
 
+/**
+ * Reasons that name a Needs data item by its code and activity only (made where the full item
+ * isn't at hand, as in the 45-day test) swapped for the item Needs data lists, so the panel
+ * links to it.
+ */
+export function linkIssues(reasons: ReviewReason[], issues: Issue[]): ReviewReason[] {
+  return reasons.map((r) => {
+    if (r.kind !== 'issue') return r;
+    const listed = issues.find(
+      (i) => i.code === r.issue.code && i.activityId === r.issue.activityId,
+    );
+    return listed ? { kind: 'issue', issue: listed } : r;
+  });
+}
+
 /** A figure's reasons field: present only while it needs review. */
 export const withReasons = (r: Reviewed): { status: Status; reasons?: ReviewReason[] } =>
   r.status === 'needs_review'

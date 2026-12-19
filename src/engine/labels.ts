@@ -23,9 +23,9 @@ export function buildLabels(
 ): LabelLine[] {
   const trustCreditStatus = typeof trustCredit === 'string' ? { status: trustCredit } : trustCredit;
   const amountsOf = (xs: IncomeLine[]): Reviewed[] =>
-    xs.map((x) => ({ status: x.amountsStatus, reasons: x.reasons }));
+    xs.map((x) => ({ status: x.amountsStatus, reasons: x.amountsReasons ?? x.reasons }));
   const creditsOf = (xs: IncomeLine[]): Reviewed[] =>
-    xs.map((x) => ({ status: x.creditStatus, reasons: x.reasons }));
+    xs.map((x) => ({ status: x.creditStatus, reasons: x.creditReasons ?? x.reasons }));
   const company = income.filter((i) => !isTrustStructure(i.structure));
   // A directly held foreign share's dividend is assessable (ITAA 1936 s 44(1)(a)(i)), counted
   // with the foreign tax taken out of it, since tax applied on your behalf is received (ITAA

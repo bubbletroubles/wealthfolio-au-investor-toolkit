@@ -120,6 +120,55 @@ describe('income says why it needs review', () => {
   });
 });
 
+describe('franking credits and tax return labels say only their own reasons', () => {
+  const label = (r: ReturnType<typeof compute>, id: string) =>
+    r.years.find((y) => y.fy === 2026)!.labels.find((l) => l.label === id)!;
+  const details = (a: TaxActivity, extra: Parameters<typeof divAnn>[1]) =>
+    divAnn(a.id, { fingerprint: activityFingerprint(a), ...extra });
+
+  it('a credit held up by its units’ purchase date names that, not the year’s related payments question (s 207-145)', () => {
+    // Units transferred in with no purchase history, so the 45-day test can't be sure of their
+    // dates. A related payment is made on this payment, so the test applies whatever the total.
+    const moved = act({ type: 'TRANSFER_IN', date: '2025-01-10', quantity: 100 });
+    const dividend = act({ type: 'DIVIDEND', date: '2025-10-15', amount: 70 });
+    const r = compute([moved, dividend], {
+      annotations: [
+        details(dividend, {
+          frankedAud: 70,
+          unfrankedAud: 0,
+          frankingCreditAud: 30,
+          relatedPayment: 'made',
+          exDate: '2025-09-01',
+        }),
+      ],
+      fingerprint: activityFingerprint,
+    });
+    const line = r.years.find((y) => y.fy === 2026)!.income[0]!;
+    expect(line.creditStatus).toBe('needs_review');
+    expect(codes(line.creditReasons)).toEqual(['missing_opening_parcel']);
+    expect(codes(label(r, '11U').reasons)).toEqual(['missing_opening_parcel']);
+  });
+
+  it('11T lists what is wrong with the amounts, and 11U what holds up the credit', () => {
+    // Franked $50 of a $70 payment: the amounts don't add up. A related payment is made and
+    // there is no ex-dividend date, so the 45-day test (s 207-145) can't be done.
+    const dividend = act({ type: 'DIVIDEND', date: '2025-10-15', amount: 70 });
+    const r = compute([buy('2024-01-10', 100, 10), dividend], {
+      annotations: [
+        details(dividend, {
+          frankedAud: 50,
+          unfrankedAud: 0,
+          frankingCreditAud: 21,
+          relatedPayment: 'made',
+        }),
+      ],
+      fingerprint: activityFingerprint,
+    });
+    expect(codes(label(r, '11T').reasons)).toEqual(['dividend_amounts_mismatch']);
+    expect(codes(label(r, '11U').reasons)).toEqual(['ex_date_missing']);
+  });
+});
+
 describe('reports say why they need review', () => {
   const usd = (date: string, close: number): PriceQuote => ({ date, close, currency: 'USD' });
 
