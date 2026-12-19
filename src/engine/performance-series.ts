@@ -108,6 +108,11 @@ export interface PerformanceSeries {
   points: PerformancePoint[];
   /** Holdings left out of every point, since they have too few prices to draw. */
   leftOut: string[];
+  /**
+   * The latest missing price or exchange rate of each holding left out or with gaps, by the
+   * name the notes use (design spec, "Why a figure needs review").
+   */
+  priceReasons: Record<string, ReviewReason>;
 }
 
 /** A holding with no price on more than this share of the dates it is held is left out. */
@@ -133,7 +138,7 @@ export function performanceSeries(
   const { start, end } = input;
   const { first, reportTo } = preparePerformance(input);
   const holdings = reportTo(end).rows;
-  if (holdings.length === 0) return { points: [], leftOut: [] };
+  if (holdings.length === 0) return { points: [], leftOut: [], priceReasons: {} };
   const from = start != null ? addDays(start, -1) : first === end ? addDays(end, -1) : null;
   const reports = chartDates(from, end, first, max).map(reportTo);
   const leftOut = holdingsToLeaveOut(reports, start != null);
@@ -146,7 +151,21 @@ export function performanceSeries(
           report.rows.filter((r) => !leftOut.has(r.assetId)),
         ),
       );
-  return { points, leftOut: holdings.filter((r) => leftOut.has(r.assetId)).map(name) };
+  // Reports run in date order, so each holding keeps its latest.
+  const priceReasons: Record<string, ReviewReason> = {};
+  for (const { rows } of reports)
+    for (const r of rows)
+      if (!r.endPriced) {
+        const missing = (r.reasons ?? [])
+          .filter((x) => x.kind === 'no_price' || x.kind === 'no_rate')
+          .at(-1);
+        if (missing) priceReasons[name(r)] = missing;
+      }
+  return {
+    points,
+    leftOut: holdings.filter((r) => leftOut.has(r.assetId)).map(name),
+    priceReasons,
+  };
 }
 
 /**

@@ -793,7 +793,8 @@ Laid out so it fits a phone without hiding anything, following common practice f
 
 Decided 19 Dec 2026. Every **Needs review** on every screen is a button. It opens a panel, "Why this needs review", that lists each reason the figure needs review, with a way to where it is fixed. Confirmed and Estimated stay plain labels.
 
-- **Everywhere:** figures in tables and lists, parcel and sale sheets, the Summary's labels, the reports and their totals, and the notes that use the status in a sentence (`<StatusChip>`), on AU Investor and AU Reports.
+- **Everywhere:** figures in tables and lists, parcel and sale sheets, the Summary's labels, the reports and their totals, on AU Investor and AU Reports.
+- **In a sentence** (`<StatusChip>`), Needs review opens the panel when a figure is behind it: the count of Needs data items on AU Reports opens the items, and the Performance chart's notes on holdings left out or with gaps open their missing prices or exchange rates (`performanceSeries` `priceReasons`). A sentence that explains what a status means (the disclaimer, the report descriptions) or what a figure will be once saved (the statement and opening parcel editors) has no figure behind it, so its chip stays a plain label.
 - **Always the panel,** even with one reason, so a click always does the same thing and the reason is read before anything opens.
 - **Each reason is one of:**
 

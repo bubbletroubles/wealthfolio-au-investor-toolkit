@@ -348,7 +348,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     {reporting && (
                       <ReportsNotice
                         ack={data.ack}
-                        issueCount={issues.length}
+                        issues={issues}
                         onNeedsData={() => void openInvestorAt('inbox')}
                       />
                     )}

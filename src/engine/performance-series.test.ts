@@ -216,7 +216,12 @@ describe('performanceSeries: missing prices', () => {
 
   it('has no points when every holding is left out', () => {
     const i = input([held('VAS')], null, '2026-12-01');
-    expect(performanceSeries({ ...i, prices: {} })).toEqual({ points: [], leftOut: ['VAS'] });
+    expect(performanceSeries({ ...i, prices: {} })).toEqual({
+      points: [],
+      leftOut: ['VAS'],
+      // The latest missing price, for the note's Needs review (design spec, "Why a figure needs review").
+      priceReasons: { VAS: expect.objectContaining({ kind: 'no_price', date: '2026-12-01' }) },
+    });
   });
 
   it('agrees with the report at every date, with gaps, other currencies and unsorted prices', () => {

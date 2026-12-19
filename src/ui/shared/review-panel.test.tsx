@@ -86,6 +86,39 @@ describe('Needs review opens why', () => {
   });
 });
 
+describe('Needs review in a sentence opens why, when a figure is behind it', () => {
+  const within_ = (text: RegExp) => within(screen.getByText(text).closest('p')!);
+
+  it('the count of items on AU Reports opens the items', async () => {
+    await renderWith([dividend], shares, {}, 'reports');
+    await screen.findByText(/item to\s+fix/);
+    fireEvent.click(within_(/item to\s+fix/).getByRole('button', { name: 'Needs review' }));
+    expect(await screen.findByText('Dividends without franking details')).toBeTruthy();
+  });
+
+  it('the chart’s note on a holding left out opens its missing price', async () => {
+    await renderWith(
+      [activity({ type: 'BUY', date: '2024-01-10', quantity: 10, unitPrice: 10, amount: 100 })],
+      undefined,
+      { quoteHistory: async () => [] },
+      'reports',
+    );
+    await screen.findByText(/The chart can't be drawn/);
+    fireEvent.click(
+      within_(/The chart can't be drawn/).getByRole('button', { name: 'Needs review' }),
+    );
+    expect(await screen.findByText('No price in Wealthfolio')).toBeTruthy();
+  });
+
+  it('an explanation of what the statuses mean stays a plain label', async () => {
+    await renderWith([dividend], shares);
+    // The disclaimer's own explanation of the statuses has no figure behind it.
+    fireEvent.click(await screen.findByRole('button', { name: 'Full notice' }));
+    const notice = await screen.findByRole('alertdialog');
+    expect(within(notice).queryByRole('button', { name: 'Needs review' })).toBeNull();
+  });
+});
+
 describe('what the panel lists', () => {
   const note = (n: number): ReviewReason => ({ kind: 'no_fix', message: `Note ${n}.` });
 
