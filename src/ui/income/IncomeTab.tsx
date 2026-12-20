@@ -93,7 +93,7 @@ export function Income({
                 <>
                   {i.symbol ?? i.assetId}
                   {isTrustStructure(i.structure) && (
-                    <div className="text-muted-foreground min-w-32 text-xs">{trustAmounts(i)}</div>
+                    <div className="text-muted-foreground text-xs">{trustAmounts(i)}</div>
                   )}
                 </>
               ),

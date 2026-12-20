@@ -410,7 +410,7 @@ Every event that adds units creates a parcel; every event that removes units con
 
 Built (`src/engine/matching.ts`, `src/ui/capital-gains/ParcelPickerSheet.tsx`).
 
-- **Parcels sold:** on Capital gains, each sale's first line has **Parcels sold**, and the Parcels column says which method chose them ("This sale" when chosen for that sale).
+- **Parcels sold:** on Capital gains, every line of a sale has **Parcels sold** (sorting or the Status filter can leave any one on its own; the choice is for the whole sale), and the Parcels column says which method chose them ("This sale" when chosen for that sale).
   - The sheet lists the parcels the account held just before the sale (`salePools`), each with its acquisition date, units, cost base, gain or loss if all sold, and whether the discount applies (or the date it would).
   - Each cost base includes the parcel's share of any AMIT cost base change applied just before the sale (s 104-107B(4)(b)), stopping at nil, and an excess over it is the parcel's E10 gain (s 104-107E), discounted on its own 12-month test and with the taxpayer's discount at its own date (the sale, or the fund year end if earlier), even when the sale is from 1 July 2027. The gain-based methods rank on both, so they rank on the gains the sale realises.
   - The sale's total includes any E10 gain its parcels make just before it (s 104-107E). With the proceeds unknown, no total is shown.
@@ -807,13 +807,13 @@ Laid out so it fits a phone without hiding anything, following common practice f
   - **Account and Holding** show on the list tabs (Capital gains, Income, Tax statements, Parcels, Needs data).
     - Any number can be picked, and none picked is all of them (decided 20 Dec 2026). Report headings and file names list up to three of each, then "and 2 more".
     - Holding lists what any of the chosen accounts has activity in, holdings since sold included, as Gains and Income still list them. The list is the same on Parcels, so moving there keeps the chosen holdings; ones that have been sold say they have no open parcels.
-    - Changing the accounts keeps the holdings any of them has and drops the rest. The choice is also checked wherever it is used (`possibleFilter`), so an impossible one is never applied on another tab or on AU Reports.
+    - Changing the accounts leaves out holdings none of them has. They come back if an account that has them is picked while the holdings are left alone, so ticking accounts one at a time loses nothing. The choice is also checked wherever it is used (`possibleFilter`), so an impossible one is never applied on another tab or on AU Reports.
   - **Reset filters** appears when anything differs from the tab's default and restores it, years included.
   - **Kept for the session** (decided 13 Dec 2026): the taxpayer, year, Account and Holding filters and the Performance period are held outside the screens (`src/ui/shared/selection.ts`), because each sidebar entry mounts its own app. Moving between AU Investor and AU Reports keeps them, so a file saved in AU Reports is for the taxpayer and year just checked. They are not saved: restarting Wealthfolio or turning the add-on off goes back to the defaults. Changing taxpayer clears the Account and Holding filters.
   - **No toolbar:** Settings and Diagnostics. Settings covers the whole profile, and its per-taxpayer card (carried-forward losses) has its own taxpayer picker when there is more than one taxpayer.
 - **Long tables** (decided 20 Dec 2026): Capital gains, Income, Parcels, Performance, Taxable income, Sold securities and Unrealised CGT all use Wealthfolio's `DataTable`, as its Holdings page does, through one wrapper (`src/ui/shared/RecordTable.tsx`).
   - **The page never scrolls sideways.** The table sits in a box no taller than the window; what doesn't fit scrolls inside the box, with the headings staying at its top.
-  - **Columns** menu: every figure can be shown or hidden, except the name and the status. Performance starts with Capital returns and Foreign tax credits hidden while every amount in them is $0, so a hidden column never hides an amount by default.
+  - **Columns** menu: every figure can be shown or hidden, except the name and the status. Performance starts with Capital returns and Foreign tax credits hidden while every amount in them is $0, so a hidden column never hides an amount by default. One that gains an amount, say over a longer period, comes into view; the filter, sorting and other columns stay as set.
   - **Status** filter, and headings that sort. The total is the first row and stays there. While the filter is on it adds up the rows shown and says so ("Total of 3 shown"); its status is theirs too.
   - Neither changes the CSV, which always has every row and column, nor the toolbar's filters, which also decide what the chart and the CSV cover.
   - A trust payment on Income has "-" for its franked, unfranked and credit amounts, with where they are under its name.

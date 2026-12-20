@@ -1,25 +1,27 @@
 // @vitest-environment jsdom
 // The long tables, on Wealthfolio's DataTable (design spec, "Long tables" and "Narrow screens").
 // Synthetic data only.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
-import type { Status } from '../../engine';
+import type { ReviewReason, Status } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import { Figure, RecordTable } from './RecordTable';
-import { atPhoneWidth, pickFilter, renderWith } from './test-utils';
+import { atPhoneWidth, pickFilter, renderWith, withFixes } from './test-utils';
 
 interface Row {
   name: string;
-  cash: number;
+  cash: number | null;
   foreign: number;
   status: Status;
+  reasons?: ReviewReason[];
 }
 const ROWS: Row[] = [
   { name: 'BBB', cash: 20, foreign: 0, status: 'confirmed' },
   { name: 'AAA', cash: 100, foreign: 0, status: 'estimated' },
   { name: 'CCC', cash: 3, foreign: 0, status: 'confirmed' },
 ];
-const sum = (rows: Row[], k: 'cash' | 'foreign') => rows.reduce((t, r) => t + r[k], 0);
+const sum = (rows: Row[], k: 'cash' | 'foreign') => rows.reduce((t, r) => t + (r[k] ?? 0), 0);
 
 const table = (rows: Row[]) => (
   <RecordTable
@@ -41,7 +43,7 @@ const table = (rows: Row[]) => (
         label: 'Cash',
         right: true,
         sort: (r) => r.cash,
-        cell: (r) => <Figure value={r.cash} />,
+        cell: (r) => <Figure value={r.cash ?? 0} />,
         total: (t) => <Figure value={t.cash} />,
       },
       {
@@ -107,11 +109,46 @@ describe('long tables (design spec, "Long tables")', () => {
     await waitFor(() => expect(cells()[0]).toEqual(['Total', '$123.00', '$0.00', 'Estimated']));
   });
 
-  it('brings a column that starts hidden into view once it holds an amount', () => {
+  it('brings a column that starts hidden into view once it holds an amount', async () => {
     const { rerender } = render(table(ROWS));
     expect(cells()[1]).toHaveLength(3);
-    rerender(table([{ ...ROWS[0]!, foreign: 5 }]));
-    expect(cells()[0]).toEqual(['Total', '$20.00', '$5.00', 'Confirmed']);
+    // The filter chosen before stays on.
+    await pickFilter('Status', 'Confirmed');
+    rerender(table([{ ...ROWS[0]!, foreign: 5 }, ROWS[1]!]));
+    expect(cells()).toEqual([
+      ['Total of 1 shown', '$20.00', '$5.00', 'Confirmed'],
+      ['BBB', '$20.00', '$5.00', 'Confirmed'],
+    ]);
+  });
+
+  it('lists rows with nothing in the column last, whichever way it is sorted', async () => {
+    render(table([{ ...ROWS[0]!, cash: null }, ROWS[1]!, ROWS[2]!]));
+    await sortBy('Cash', 'Desc');
+    expect(cells().map((r) => r[0])).toEqual(['Total', 'AAA', 'CCC', 'BBB']);
+    await sortBy('Cash', 'Asc');
+    expect(cells().map((r) => r[0])).toEqual(['Total', 'CCC', 'AAA', 'BBB']);
+  });
+
+  it('closes an open Needs review panel rather than move it to another row when rows change', async () => {
+    const row = (name: string): Row => ({
+      name,
+      cash: 1,
+      foreign: 0,
+      status: 'needs_review',
+      reasons: [{ kind: 'no_fix', message: `Why ${name}` }],
+    });
+    let drop = () => {};
+    function Changing() {
+      const [rows, setRows] = useState([row('AAA'), row('BBB')]);
+      drop = () => setRows([row('BBB')]);
+      return table(rows);
+    }
+    withFixes(<Changing />);
+    const first = screen.getByText('AAA').closest('tr')!;
+    fireEvent.click(within(first).getByRole('button', { name: 'Needs review' }));
+    expect(await screen.findByText('Why this needs review')).toBeTruthy();
+    act(() => drop());
+    await waitFor(() => expect(screen.queryByText('Why this needs review')).toBeNull());
   });
 
   it('keeps the CSV whole whatever the table shows', async () => {

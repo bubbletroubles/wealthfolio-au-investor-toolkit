@@ -111,7 +111,13 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     [data, taxpayerAccountIds],
   );
   const filter = useMemo(() => possible(chosenFilter), [possible, chosenFilter]);
-  const setFilter = (f: RegisterFilter) => selection.selectFilter(taxpayerId, possible(f));
+  // Holdings left alone are saved as chosen, not as applied: ticking accounts one at a time must
+  // not lose those of an account not ticked yet.
+  const setFilter = (f: RegisterFilter) =>
+    selection.selectFilter(taxpayerId, {
+      accountIds: f.accountIds,
+      assetIds: f.assetIds === filter.assetIds ? chosenFilter.assetIds : f.assetIds,
+    });
   // Only those the chosen accounts have, sold ones included: Gains and Income still list them.
   const holdings = useMemo(
     () =>

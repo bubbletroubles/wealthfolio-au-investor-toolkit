@@ -227,16 +227,21 @@ describe('the Holding filter', () => {
     expect(symbols()).toEqual(['A200', 'XAU', 'XAU']);
   });
 
-  it('keeps the holdings the new accounts have, and drops the rest', async () => {
+  it('leaves out holdings the chosen accounts don’t have, and loses none while accounts are ticked one at a time', async () => {
     await open();
     await openView('Parcels');
     await pickFilter('Holding', 'XAU', 'A200');
     await pickFilter('Account', 'Gold');
     expect(pickedIn('Holding')).toEqual(['XAU']);
     expect(within(screen.getByRole('table')).getByText('XAU')).toBeTruthy();
-    // A200 was cleared, not hidden: it doesn't come back with the other account.
+    // A200 is in Shares: back as soon as that is ticked too.
     await pickFilter('Account', 'Shares');
-    expect(pickedIn('Holding')).toEqual(['XAU']);
+    expect(pickedIn('Holding')).toEqual(['A200', 'XAU']);
+    // Once the holdings themselves are changed, only what the picker showed is kept.
+    await pickFilter('Account', 'Shares');
+    await pickFilter('Holding', 'XAU');
+    await pickFilter('Account', 'Shares');
+    expect(pickedIn('Holding')).toEqual([]);
   });
 
   it('can’t show an impossible pair on another tab or AU Reports, whose file names still name the holding', async () => {

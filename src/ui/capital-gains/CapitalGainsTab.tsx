@@ -30,14 +30,6 @@ export function CapitalGains({
   onChooseParcels: (saleId: string) => void;
 }) {
   const narrow = useNarrow();
-  // The parcel choice is per sale: offered on each sale's first line.
-  const firstLine = new Set<Disposal>();
-  const seen = new Set<string>();
-  for (const d of disposals) {
-    if (d.kind !== 'sale' || seen.has(d.activityId)) continue;
-    seen.add(d.activityId);
-    firstLine.add(d);
-  }
   if (disposals.length === 0) return <Empty />;
   const title = filtered ? (
     <>
@@ -64,8 +56,9 @@ export function CapitalGains({
       )}
     </>
   );
+  // On every line of a sale: sorting and the Status filter can leave any one of them on its own.
   const parcelsSold = (d: Disposal) =>
-    firstLine.has(d) &&
+    d.kind === 'sale' &&
     choosable.has(d.activityId) && (
       <Button variant="ghost" size="sm" onClick={() => onChooseParcels(d.activityId)}>
         Parcels sold
@@ -168,7 +161,12 @@ export function CapitalGains({
               sort: (r) => r.gainOrLoss,
               cell: (r) => <Money value={r.gainOrLoss} />,
             },
-            { id: 'discount', label: 'Discount', sort: discount, cell: discount },
+            {
+              id: 'discount',
+              label: 'Discount',
+              sort: (d) => (d.discountEligible ? d.heldDays : -1),
+              cell: discount,
+            },
             {
               id: 'parcels',
               label: 'Parcels',

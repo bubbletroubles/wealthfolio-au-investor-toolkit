@@ -7,7 +7,7 @@ import type { Disposal, TaxYearResult } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import { AnnotationStore } from '../../store/annotations';
 import { CapitalGains } from './CapitalGainsTab';
-import { atPhoneWidth, PHONE_ACTIVITIES, renderWith } from '../shared/test-utils';
+import { atPhoneWidth, PHONE_ACTIVITIES, renderWith, pickFilter } from '../shared/test-utils';
 
 describe('choosing a sale’s parcels from Capital gains (design spec, "Parcel management")', () => {
   it('a save that finishes after its sheet was cancelled doesn’t close the sheet opened again for the same sale', async () => {
@@ -124,5 +124,41 @@ describe('one row per CGT event (design spec, "Parcel management")', () => {
     expect(screen.getAllByText('VAS')).toHaveLength(2);
     expect(errors.mock.calls.flat().join(' ')).not.toMatch(/same key/);
     errors.mockRestore();
+  });
+
+  it('offers Parcels sold on whichever lines of a sale are shown, and sorts Discount by days held', async () => {
+    const line = (parcelId: string, heldDays: number, status: Disposal['status']): Disposal => ({
+      ...e10('', '2026-02-01'),
+      atSale: undefined,
+      activityId: 'sale1',
+      kind: 'sale',
+      parcelId,
+      heldDays,
+      status,
+    });
+    render(
+      <CapitalGains
+        year={{ cgt: { netCapitalGain: 10 } } as TaxYearResult}
+        disposals={[
+          line('p1', 1000, 'confirmed'),
+          line('p2', 2500, 'confirmed'),
+          line('p3', 400, 'estimated'),
+        ]}
+        filtered={false}
+        choosable={new Set(['sale1'])}
+        chosenForSale={new Set()}
+        onChooseParcels={() => undefined}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Discount' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Asc' }));
+    expect(screen.getAllByText(/^Yes \(/).map((c) => c.textContent)).toEqual([
+      'Yes (400 days)',
+      'Yes (1000 days)',
+      'Yes (2500 days)',
+    ]);
+    await pickFilter('Status', 'Estimated');
+    expect(screen.getAllByText(/^Yes \(/)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Parcels sold' })).toBeTruthy();
   });
 });

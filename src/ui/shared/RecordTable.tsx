@@ -10,7 +10,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@wealthfolio/ui';
-import { type ComponentProps, type ReactNode, useMemo, useRef } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useMemo, useRef } from 'react';
 import type { ReviewReason, Status } from '../../engine';
 import { Money, STATUS_LABEL, StatusChip } from './bits';
 import { Details, ListRow, ListRows } from './ListRows';
@@ -87,8 +87,21 @@ export function RecordTable<R, T extends Reviewed = never>({
   );
   // The table treats a cell's function as a component, so a new one on every draw would throw
   // away what is open or focused in the cell. These stay the same and read the latest props.
-  const latest = useRef({ columns, review, totals });
-  latest.current = { columns, review, totals };
+  const latest = useRef({ columns, review, totals, rowKey });
+  latest.current = { columns, review, totals, rowKey };
+  // The table itself, for showing a column later: it reads the starting columns only once.
+  const grid = useRef<{
+    getColumn: (id: string) => { toggleVisibility: (on: boolean) => void } | undefined;
+  }>(null);
+  const hidden = columns.filter((c) => c.hidden).map((c) => c.id);
+  // A column that gains an amount, say from a longer period, must come into view. The rest of
+  // what was chosen (filter, sorting, columns) stays.
+  const wasHidden = useRef(hidden);
+  useEffect(() => {
+    for (const id of wasHidden.current)
+      if (!hidden.includes(id)) grid.current?.getColumn(id)?.toggleVisibility(true);
+    wasHidden.current = hidden;
+  }, [hidden.join()]);
   const shape = JSON.stringify(
     columns.map((c) => [c.id, c.label, c.right, c.help, c.nowrap, c.actions, c.sort != null]),
   );
@@ -112,19 +125,23 @@ export function RecordTable<R, T extends Reviewed = never>({
           : c.id === 'status'
             ? latest.current.review(e.row).status
             : (spec(c.id)?.sort?.(e.row) ?? undefined),
+      // Rows with nothing in the column go last, whichever way it is sorted.
+      sortUndefined: 'last',
       enableSorting: c.id === 'status' || c.sort != null,
       // Every figure carries a status (CLAUDE.md), so that column can't be hidden either.
       enableHiding: i > 0 && c.id !== 'status' && !c.actions,
       sortingFn: (a, b, id) => compare(a.getValue(id), b.getValue(id)),
       filterFn: (r, id, chosen: string[]) =>
         r.original.row == null || chosen.includes(r.getValue(id)),
-      header: ({ column }) =>
-        c.actions ? null : (
+      header: ({ column, table }) => {
+        grid.current = table;
+        return c.actions ? null : (
           <div className={`flex items-center gap-1 ${c.right ? 'justify-end' : ''}`}>
             <DataTableColumnHeader column={column} title={c.label} />
             {c.help && <HeadingHelp label={c.label} help={c.help} />}
           </div>
-        ),
+        );
+      },
       cell: ({ row, table }) => {
         const now = latest.current;
         let content: ReactNode;
@@ -153,7 +170,10 @@ export function RecordTable<R, T extends Reviewed = never>({
         const total = row.original.row == null ? 'font-medium' : '';
         // Amounts sit under their heading's text, which its button insets.
         return (
+          // Keyed by record: the table keys rows by position, so an open Needs review panel would
+          // otherwise move to whichever row takes that place.
           <div
+            key={row.original.row == null ? 'total' : now.rowKey(row.original.row)}
             className={`${c.right ? 'pe-3 text-end' : ''} ${c.right || c.nowrap ? 'whitespace-nowrap' : ''} ${total}`}
           >
             {content}
@@ -195,14 +215,10 @@ export function RecordTable<R, T extends Reviewed = never>({
     );
   }
 
-  const hidden = columns.filter((c) => c.hidden).map((c) => c.id);
   return (
     // Rows as tall as Holdings' own.
     <div className="[&_td]:py-2.5">
       <DataTable
-        // It reads the starting columns only once. A column that gains an amount, say from a
-        // longer period, must come into view, so the table starts again.
-        key={hidden.join()}
         data={data}
         columns={defs}
         filters={[STATUS_FILTER]}
