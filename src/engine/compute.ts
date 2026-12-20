@@ -3,7 +3,13 @@ import { netCapitalGain } from './cgt';
 import { fyLabel, fyOf, fyRange } from './dates';
 import { applyFrankingRules, isTrustStructure, trustFrankingStatus } from './franking';
 import { checkAnnotations, type IntegrityResult, reviewIfStale, staleReasons } from './integrity';
-import { incomeItem, isIncomeDividend, type IncomeItem, type IncomeOptions } from './income';
+import {
+  incomeItem,
+  isIncomeDividend,
+  type IncomeItem,
+  type IncomeOptions,
+  notDueReview,
+} from './income';
 import { roundCents } from './money';
 import { transitionHoldings, transitionIssues } from './transition';
 import {
@@ -209,8 +215,10 @@ export function computeTax(input: ComputeInput): ComputeResult {
         : datedFy);
     const range = fyRange(fy, fyStart);
     const { needed, dated } = yearDates({ accountId: a.accountId, assetId: a.assetId }, fy);
-    const byRecordDate = dated.length > 0 && dated.every((d) => d.payment.recordDate != null);
-    // Units changed: the record dates decide each parcel's share, so they are required.
+    // Units changed: the record dates decide each parcel's share, so they are required. Units that
+    // didn't are shared exactly by units at 30 June, so any dates entered aren't read.
+    const byRecordDate =
+      needed && dated.length > 0 && dated.every((d) => d.payment.recordDate != null);
     const datesMissing = needed
       ? dated.flatMap((d) => (d.issue?.code === 'record_date_missing' ? d.issue : []))
       : [];
@@ -442,7 +450,11 @@ export function computeTax(input: ComputeInput): ComputeResult {
       const trustGainsMissing = withoutStatement.some((i) => !i.statementNotDue);
       // Likewise a statement in review (figures that don't add up, say): its gains may be wrong.
       carriedReview = combine(
-        [cgt, ...b.statements, withoutStatement.length > 0 ? { status: 'estimated' } : undefined],
+        [
+          cgt,
+          ...b.statements,
+          ...withoutStatement.filter((i) => i.statementNotDue).map(notDueReview),
+        ],
         trustGainsMissing &&
           becauseOf(...b.issues.filter((i) => i.code === 'trust_statement_missing')),
       );

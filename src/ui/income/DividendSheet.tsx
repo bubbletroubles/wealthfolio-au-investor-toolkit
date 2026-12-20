@@ -154,10 +154,12 @@ export function DividendSheet(props: Props) {
       ...(ann?.drpUnits != null && { drpUnits: ann.drpUnits }),
       ...(ann?.drpPrice != null && { drpPrice: ann.drpPrice }),
       ...(ann?.drpResidualAud != null && { drpResidualAud: ann.drpResidualAud }),
-      ...(trust ? recordDate && { recordDate } : ann?.recordDate && { recordDate: ann.recordDate }),
+      ...(trust
+        ? recordDate && isDate(recordDate) && { recordDate }
+        : ann?.recordDate && { recordDate: ann.recordDate }),
       // Kept from the saved details: TFN withheld entered from a statement (no field for it here).
       ...(ann?.tfnWithheldAud != null && { tfnWithheldAud: ann.tfnWithheldAud }),
-      ...(trust && periodEnd && { periodEnd }),
+      ...(trust && periodEnd && isDate(periodEnd) && { periodEnd }),
       ...(exDate && { exDate }),
       ...(company && parseAmount(franked) != null && { frankedAud: parseAmount(franked) }),
       ...(company && parseAmount(unfranked) != null && { unfrankedAud: parseAmount(unfranked) }),
@@ -548,7 +550,7 @@ export function DividendSheet(props: Props) {
           )}
 
           {!datesValid && <p className="text-destructive text-sm">Dates must be YYYY-MM-DD.</p>}
-          {datesProblem && <p className="text-destructive text-sm">{datesProblem}</p>}
+          {datesProblem && datesValid && <p className="text-destructive text-sm">{datesProblem}</p>}
           {!amountsValid && (
             <p className="text-destructive text-sm">
               Amounts must be numbers of zero or more, or left blank.

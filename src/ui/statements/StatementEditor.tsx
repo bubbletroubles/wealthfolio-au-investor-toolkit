@@ -256,7 +256,10 @@ export function StatementEditor(props: Props) {
         const before = savedDates(a.id);
         if (recordDate === before.recordDate && exDate === before.exDate) continue;
         await adapter.store.updateDividend(a.id, fyOf(a.date, fyStart), (saved) =>
-          withDistributionDates(saved, a, { recordDate, exDate }),
+          withDistributionDates(saved, a, {
+            ...(recordDate !== before.recordDate && { recordDate }),
+            ...(exDate !== before.exDate && { exDate }),
+          }),
         );
       }
       await adapter.store.save(draft, fy);

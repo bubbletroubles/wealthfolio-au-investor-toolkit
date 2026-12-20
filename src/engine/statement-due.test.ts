@@ -33,6 +33,30 @@ describe('an annual tax statement that can’t have been issued yet (s 276-80)',
     expect(y.status).toBe('estimated');
   });
 
+  it('a payment that needs review for its own reason still makes the totals Needs review', () => {
+    const usd = [
+      activities[0]!,
+      act({ type: 'DIVIDEND', date: '2026-10-20', amount: 50, currency: 'USD' }),
+    ];
+    const r = computeTax({
+      activities: usd,
+      annotations: [],
+      assetDefaults: [etf],
+      asOf: '2026-12-20',
+    });
+    const y = r.years.find((x) => x.fy === 2027)!;
+    expect(label(r, 2027, '13U').status).toBe('needs_review');
+    const perf = performanceReport({
+      activities: usd,
+      income: y.income,
+      statements: [],
+      prices: { VAS: [{ date: '2026-12-18', close: 11, currency: 'AUD' }] },
+      start: null,
+      end: '2026-12-20',
+    });
+    expect(perf.rows[0]!.status).toBe('needs_review');
+  });
+
   it('the reports say why its credits and components are not counted', () => {
     const y = run('2026-12-20').years.find((x) => x.fy === 2027)!;
     const row = taxableIncomeReport(y).rows[0]!;

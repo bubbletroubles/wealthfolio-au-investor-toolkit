@@ -75,6 +75,15 @@ export interface IncomeItem {
   issues: Issue[];
 }
 
+/**
+ * How sure figures are that leave out a statement not issued yet: Estimated, or worse when the
+ * payment itself needs review (a foreign currency, or saved details whose activity changed).
+ */
+export const notDueReview = (i: IncomeItem): Reviewed => ({
+  status: worstStatus('estimated', i.amountsStatus, i.fyStatus),
+  reasons: i.reasons,
+});
+
 /** How sure everything on a payment is, for its row and its editor. */
 export const paymentReview = (i: IncomeItem & { creditStatus?: Status }): Reviewed =>
   combine([

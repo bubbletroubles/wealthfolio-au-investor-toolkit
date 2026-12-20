@@ -1,4 +1,5 @@
 // myTax label totals for a taxpayer's year (design spec, "Tax return label summary (individual)").
+import { notDueReview } from './income';
 import type { NetCapitalGainResult } from './cgt';
 import type { IncomeLine } from './franking';
 import type { StatementResult } from './statements';
@@ -53,7 +54,7 @@ export function buildLabels(
   // A year still running has no statements to enter yet: Estimated, not Needs review.
   const overdue = unlinked.filter((i) => !i.statementNotDue);
   const trustStatus = combine(
-    [...statements, unlinked.length > 0 ? { status: 'estimated' } : undefined],
+    [...statements, ...unlinked.filter((i) => i.statementNotDue).map(notDueReview)],
     overdue.length > 0 &&
       uniqueReasons(...overdue.map((i) => i.reasons ?? noFix('Annual tax statement not entered.'))),
   );

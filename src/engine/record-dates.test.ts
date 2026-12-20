@@ -95,6 +95,26 @@ describe('record dates are asked for from the statement (s 104-107B)', () => {
   });
 });
 
+describe('record dates that aren’t needed are not read (design spec, "No guessing")', () => {
+  it('units steady all year, with a split just before a record date, stay Confirmed', () => {
+    const r = run(
+      [
+        held,
+        act({ type: 'SPLIT', date: '2025-09-30', amount: 2 }),
+        act({
+          type: 'ADJUSTMENT',
+          subtype: 'NOTIONAL_DISTRIBUTION',
+          date: '2026-06-30',
+          amount: 30,
+        }),
+      ],
+      recordDates,
+    );
+    expect(r.parcels[0]!.adjustments[0]!.status).toBe('confirmed');
+    expect(r.parcels[0]!.costBase).toBeCloseTo(1030, 6);
+  });
+});
+
 describe('when units count as changed (design spec, "No guessing")', () => {
   const changed = (...trades: TaxActivity[]) =>
     unitsChangedInYear({ activities: trades }, { accountId: 'acc1', assetId: 'VAS' }, 2026);
@@ -123,6 +143,7 @@ describe('dates that can’t be right', () => {
     expect(problem('2025-10-16')).toMatch(/after the payment date/);
     expect(problem('2025-10-01', '2025-10-02')).toMatch(/after the record date/);
     expect(problem('2024-10-01')).toMatch(/check its year/);
+    expect(problem('20255-10-01')).toMatch(/YYYY-MM-DD/);
   });
 });
 
@@ -139,7 +160,8 @@ describe('dates entered beside the statement (CLAUDE.md: fingerprints)', () => {
     const next = withDistributionDates(saved, p, dates);
     expect(next.notes).toBe('Keep me');
     expect(next.recordDate).toBe('2025-10-01');
-    expect(next.exDate).toBeUndefined();
+    expect(next.exDate).toBe('2025-09-29');
+    expect(withDistributionDates(saved, p, { exDate: '' }).exDate).toBeUndefined();
   });
 
   it('don’t mark details whose activity changed as checked', () => {

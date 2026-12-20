@@ -64,6 +64,12 @@ describe('the statement editor', () => {
     fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-10-20' } });
     expect(screen.getByText('The record date can’t be after the payment date.')).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
+    // A date input takes years of up to six digits.
+    const input = recordDate('2025-10-15');
+    input.type = 'text';
+    fireEvent.change(input, { target: { value: '20255-10-01' } });
+    expect(screen.getByText('Dates must be YYYY-MM-DD.')).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
   });
 
   it('says no record dates are needed when units never changed', async () => {
@@ -120,6 +126,23 @@ describe('what is waiting on a record date', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Enter record dates' }));
     await screen.findByText('Payments this statement covers');
     expect(recordDate('2025-10-15')).toBeTruthy();
+  });
+});
+
+describe('a cost base change with no statement entered', () => {
+  it('offers the payments, not a blank statement with nowhere to enter dates', async () => {
+    const change = act({
+      type: 'ADJUSTMENT',
+      subtype: 'NOTIONAL_DISTRIBUTION',
+      date: '2026-06-30',
+      amount: 30,
+    });
+    await renderWith([held, sell('2026-02-16', 100, 12), ...pays, change], (s) =>
+      s.saveAssetDefaults(etf),
+    );
+    await openView('Needs data');
+    expect(await screen.findByText(/^Trust distributions needing a record date/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Enter record dates' })).toBeNull();
   });
 });
 

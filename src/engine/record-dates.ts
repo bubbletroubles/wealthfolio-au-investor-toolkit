@@ -21,6 +21,9 @@ import type {
 /** Days after a year end a June-quarter record date can fall (design spec, "Missing period end"). */
 const EARLY_JULY_RECORD_DAYS = 15;
 
+/** A date being typed can be anything: a date input takes years of up to six digits. */
+const isIsoDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+
 /** One holding in one account: parcels, and so record dates, are per account. */
 export interface HoldingRef {
   accountId: string;
@@ -68,6 +71,7 @@ export function unitsChangedNear(
   holding: HoldingRef,
   recordDate: IsoDate,
 ): boolean {
+  if (!isIsoDate(recordDate)) return false;
   return moves(from, holding).some(
     (m) => m.date >= addDays(recordDate, -EX_DATE_WINDOW_DAYS) && m.date <= recordDate,
   );
@@ -137,6 +141,7 @@ export function distributionDatesProblem(
   paid: IsoDate,
   { recordDate, exDate }: { recordDate?: IsoDate; exDate?: IsoDate },
 ): string | null {
+  if ([recordDate, exDate].some((d) => d && !isIsoDate(d))) return 'Dates must be YYYY-MM-DD.';
   if (recordDate && recordDate > paid) return 'The record date can’t be after the payment date.';
   if (exDate && exDate > (recordDate || paid))
     return `The ex-date can’t be after the ${recordDate ? 'record' : 'payment'} date.`;
@@ -150,8 +155,8 @@ export function distributionDatesProblem(
 }
 
 /**
- * A payment's saved details with the dates entered beside its statement; everything else saved is
- * kept. Details whose activity changed keep their old fingerprint, so they stay Needs review until
+ * A payment's saved details with the dates changed beside its statement (blank clears one); a date
+ * not given, and everything else saved, is kept. Details whose activity changed keep their old fingerprint, so they stay Needs review until
  * they are checked on the payment itself (CLAUDE.md, "Core rules").
  */
 export function withDistributionDates(
@@ -172,9 +177,11 @@ export function withDistributionDates(
   };
   if (fingerprintMatches(activity, next.fingerprint))
     next.fingerprint = activityFingerprint(activity);
-  delete next.recordDate;
-  delete next.exDate;
-  if (dates.recordDate) next.recordDate = dates.recordDate;
-  if (dates.exDate) next.exDate = dates.exDate;
+  for (const key of ['recordDate', 'exDate'] as const) {
+    const date = dates[key];
+    if (date === undefined) continue;
+    if (date) next[key] = date;
+    else delete next[key];
+  }
   return next;
 }

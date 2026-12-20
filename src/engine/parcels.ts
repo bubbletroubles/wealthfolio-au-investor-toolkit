@@ -704,7 +704,9 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           activityId: sale.id,
           assetId: p.assetId,
           accountId: sale.accountId,
-          fy: x.w.fy,
+          // Its fix opens the statement, where every date is entered. With no statement, each
+          // payment's own item asks for its date.
+          ...(!x.w.yearEstimated && { fy: x.w.fy }),
           message:
             'Sold during a year with an AMIT cost base change. Enter the record date on each of that year’s distributions, so the sold units take their share of it.',
         });
