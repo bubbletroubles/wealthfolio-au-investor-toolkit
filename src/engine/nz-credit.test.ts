@@ -1,7 +1,7 @@
 // Which layout a statement prints its 20F in, when its figures disagree (ITAA 1997 s 220-25,
 // s 104-107E; ATO question 20 Parts E and G; design spec, "AMMA statements"). Synthetic figures only.
 import { describe, expect, it } from 'vitest';
-import { nzCreditInE, returnLabel20E } from './nz-credit';
+import { agrees, nzCreditInE, returnLabel20E } from './nz-credit';
 import { suspectFields, uncheckedStatement } from './statement-fields';
 import { checkStatement } from './statements';
 import { ammaStatement as statement } from './test-helpers';
@@ -119,6 +119,17 @@ describe('a layout read from the total foreign income alone', () => {
   });
 });
 
+describe('how closely amounts must agree', () => {
+  it('within 5 cents, however large they are', () => {
+    expect([agrees(10, 10.05), agrees(0.3, 0.1 + 0.2), agrees(10, 10.06)]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect([agrees(0, 1e20), agrees(0, 1e21), agrees(1e300, 0)]).toEqual([false, false, false]);
+  });
+});
+
 describe('a 20F within the few cents statements round by', () => {
   const cents = (f: number, foreignTotal: number, extra = {}) =>
     apart({ labels: { ...apart().labels, '20F': f }, foreignTotal, ...extra });
@@ -140,6 +151,15 @@ describe('a 20F within the few cents statements round by', () => {
     const s = (excess: number) => cents(0.04, 0, { foreignTotal: undefined, amit: { excess } });
     expect(nzCreditInE(s(15))).toBe('separate');
     expect(nzCreditInE(s(15.04))).toBe('included');
+  });
+
+  it('lets the total foreign income confirm 20E, since it adds up either way', () => {
+    // 13Q and the attribution total are mistyped; neither 20E nor its total can be.
+    const s = cents(0.04, 30.04, { attributionTotal: 700 });
+    const typo = { ...s, labels: { ...s.labels, '13Q': 105 } };
+    expect(red(typo)).toEqual(expect.arrayContaining(['13Q', 'attributionTotal']));
+    expect(red(typo)).not.toContain('foreignTotal');
+    expect(red(typo)).not.toContain('20E');
   });
 
   it('is a disagreement once the figures can show it', () => {

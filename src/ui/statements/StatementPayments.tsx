@@ -22,6 +22,10 @@ interface DateEntry {
   needed: boolean;
   /** Payments needing one: the ticked ones, and others that count in this year anyway. */
   payments: TaxActivity[];
+  /** Those with boxes: the same, and one a date typed here has moved to another year. */
+  shown: TaxActivity[];
+  /** The year a payment's own dates, as typed, put it in. */
+  yearOf: (a: TaxActivity) => number;
   activities: TaxActivity[];
   of: (activityId: string) => PaymentDates;
   set: (activityId: string, dates: PaymentDates) => void;
@@ -118,12 +122,13 @@ export function StatementPayments({
                   Paid {a.date} · <Money value={Math.abs(a.amount ?? 0)} />
                 </Label>
               </div>
-              {dates?.needed && dates.payments.includes(a) && (
+              {dates?.needed && dates.shown.includes(a) && (
                 <>
                   {!selected.has(a.id) && (
                     <p className="text-muted-foreground text-xs">
-                      Not ticked, but by its own dates it counts in {fyLabel(fy)}, so its record
-                      date is needed too.
+                      {dates.payments.includes(a)
+                        ? `Not ticked, but by its own dates it counts in ${fyLabel(fy)}, so its record date is needed too.`
+                        : `By these dates it counts in ${fyLabel(dates.yearOf(a))}, so this statement doesn’t use them. Tick it if the statement covers it.`}
                     </p>
                   )}
                   <Dates payment={a} entry={dates} />

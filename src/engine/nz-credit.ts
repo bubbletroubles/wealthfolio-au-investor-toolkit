@@ -6,8 +6,11 @@ import type { DistributionAnnotation } from './types';
 /** Statements round each line to the cent; allow a few cents across sums. */
 const TOLERANCE = 0.05;
 
-/** Whether two amounts agree, to the few cents statements round by. */
-export const agrees = (a: number, b: number) => roundCents(Math.abs(a - b)) <= TOLERANCE;
+/**
+ * Whether two amounts agree, to the few cents statements round by. The last part is for sums of
+ * cents that land a hair over; the difference isn't rounded, which would lose a huge one.
+ */
+export const agrees = (a: number, b: number) => Math.abs(a - b) <= TOLERANCE + 1e-6;
 
 const v = (n: number | undefined) => n ?? 0;
 
@@ -106,7 +109,8 @@ export function nzCreditLayout(s: DistributionAnnotation): NzCreditLayout {
   }
 
   const sure = readings.filter((r) => r.sure);
-  // Nothing tells the layouts apart beyond rounding: the nearer one, as the first sum has it.
+  // Nothing tells the layouts apart beyond rounding: the nearer one, as the first sum has it. A
+  // total foreign income read here adds up either way, so it does confirm 20E, and itself.
   if (sure.length === 0) return result(readings[0]?.layout ?? 'unknown');
   const included = sure.filter((r) => r.layout === 'included').length;
   const separate = sure.length - included;

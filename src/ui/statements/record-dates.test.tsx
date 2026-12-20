@@ -142,6 +142,62 @@ describe('the statement editor', () => {
     expect(screen.queryByLabelText(/^Record date/)).toBeNull();
   });
 
+  it('follows an unticked payment to the year its typed record date puts it in', async () => {
+    // Paid in July with no dates saved, it is taken as the June period's.
+    const july = act({ id: 'july', type: 'DIVIDEND', date: '2026-07-20', amount: 5 });
+    const { store } = await renderWith([held, bought, july], async (s) => {
+      await s.saveAssetDefaults(etf);
+      await s.save(amma([], { amit: { shortfall: 30 } }), 2026);
+    });
+    await openStatement();
+    const type = (value: string) =>
+      fireEvent.change(recordDate('2026-07-20'), { target: { value } });
+    expect(
+      screen.getByText(/Not ticked, but by its own dates it counts in FY 2025\/26/),
+    ).toBeTruthy();
+    type('2026-06-30');
+    expect(message()).toBe(USED);
+    type('2026-07-16');
+    expect(screen.getByText(/By these dates it counts in FY 2026\/27/)).toBeTruthy();
+    expect(message()).toBe(ASKS);
+    // Its boxes stay, and what was typed is saved.
+    expect(recordDate('2026-07-20').value).toBe('2026-07-16');
+    fireEvent.click(saveButton());
+    await screen.findByRole('button', { name: 'Open' });
+    expect((await store.loadAll()).find((a) => a.kind === 'dividend')).toMatchObject({
+      recordDate: '2026-07-16',
+    });
+  });
+
+  it('never stores an impossible pair when a payment’s other date changed meanwhile', async () => {
+    const details = (exDate: string) =>
+      divAnn('ui0', {
+        fingerprint: activityFingerprint(pays[0]!),
+        recordDate: '2025-10-02',
+        exDate,
+      });
+    const { store } = await renderWith([held, bought, ...pays], async (s) => {
+      await withStatement()(s);
+      await s.save(details('2025-09-20'), 2026);
+    });
+    const stored = async () => {
+      const { recordDate, exDate } = (await store.loadAll()).find((a) => a.kind === 'dividend')!;
+      return { recordDate, exDate };
+    };
+    await openStatement();
+    // On another device, the ex-date moves after the record date typed here.
+    await store.save(details('2025-10-01'), 2026);
+    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-09-25' } });
+    fireEvent.click(saveButton());
+    expect(await screen.findByText(/changed while this was open/)).toBeTruthy();
+    expect(await stored()).toEqual({ recordDate: '2025-10-02', exDate: '2025-10-01' });
+    // Saving again uses what the form shows.
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    fireEvent.click(saveButton());
+    await screen.findByRole('button', { name: 'Open' });
+    expect(await stored()).toEqual({ recordDate: '2025-09-25', exDate: '2025-09-20' });
+  });
+
   it('stops asking for record dates once the last one is entered, and asks again if one is cleared or can’t be right', async () => {
     await renderWith([held, bought, ...pays], withStatement());
     await openStatement();

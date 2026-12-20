@@ -64,6 +64,23 @@ interface Props {
 type Amounts = Record<FormField, string>;
 
 /**
+ * A payment's details as stored now, with the dates typed here. Another screen or device can have
+ * changed the other date since the form opened, and the two together might be impossible.
+ */
+function mergedDates(
+  saved: DividendAnnotation | undefined,
+  payment: TaxActivity,
+  dates: Partial<PaymentDates>,
+): DividendAnnotation {
+  const next = withDistributionDates(saved, payment, dates);
+  if (distributionDatesProblem(payment.date, next))
+    throw new Error(
+      `The dates saved for the payment of ${payment.date} changed while this was open, and don’t fit the ones typed here. Save again to use the dates shown here.`,
+    );
+  return next;
+}
+
+/**
  * Enter one AMMA (design spec, "Flows" 3), laid out like the fund's own statement
  * (statement-layouts.ts), with the payments it covers beside it.
  */
@@ -234,14 +251,6 @@ export function StatementEditor(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [amounts, statementDate, notes, selectedPayments, accountId, assetId, fy]);
 
-  // Every payment the year's cost base change is shared by: the ticked ones, and any other that
-  // counts in this year by its own dates (compute.ts, `yearDates`).
-  const datedPayments = candidates.filter(
-    (a) =>
-      selected.has(a.id) ||
-      attributeFy(a, 'etf_amit', dividendAnn.get(a.id), { fyStart }).fy === fy,
-  );
-
   const amitChange = hasAmitChange(draft.amit);
   const datesNeeded = amitChange && unitsChanged;
   const datesProblem = (a: TaxActivity) => {
@@ -251,7 +260,21 @@ export function StatementEditor(props: Props) {
       exDate: d.exDate || undefined,
     });
   };
-  const datesOk = !datesNeeded || datedPayments.every((a) => !datesProblem(a));
+  // The year a payment's own dates put it in, as typed here: a record date can move it. Dates that
+  // can't be right don't.
+  const ownFy = (a: TaxActivity) => {
+    const saved = dividendAnn.get(a.id);
+    const details = datesProblem(a) ? saved : withDistributionDates(saved, a, datesFor(a.id));
+    return attributeFy(a, 'etf_amit', details, { fyStart }).fy;
+  };
+  // Every payment the year's cost base change is shared by: the ticked ones, and any other that
+  // counts in this year by its own dates (compute.ts, `yearDates`).
+  const datedPayments = candidates.filter((a) => selected.has(a.id) || ownFy(a) === fy);
+  // One its typed date has just moved away keeps its boxes, to save or correct.
+  const editedPayments = candidates.filter(
+    (a) => datedPayments.includes(a) || typedDates[a.id] != null,
+  );
+  const datesOk = !datesNeeded || editedPayments.every((a) => !datesProblem(a));
 
   const checks = useMemo(() => checkStatement(draft, selectedPayments), [draft, selectedPayments]);
   const suspects = useMemo(() => suspectFields(checks), [checks]);
@@ -290,7 +313,7 @@ export function StatementEditor(props: Props) {
         ...(issuer && { issuer }),
       });
       // Dates first: if a write fails, the form stays open and Save tries again.
-      for (const a of datesNeeded ? datedPayments : []) {
+      for (const a of datesNeeded ? editedPayments : []) {
         const dates = datesFor(a.id);
         const before = writtenDates.current[a.id] ?? savedDates(a.id);
         const changed = (['recordDate', 'exDate'] as const).filter(
@@ -299,7 +322,7 @@ export function StatementEditor(props: Props) {
         if (changed.length === 0) continue;
         unsure.current[a.id] = new Set(changed);
         await adapter.store.updateDividend(a.id, fyOf(a.date, fyStart), (saved) =>
-          withDistributionDates(saved, a, Object.fromEntries(changed.map((k) => [k, dates[k]]))),
+          mergedDates(saved, a, Object.fromEntries(changed.map((k) => [k, dates[k]]))),
         );
         writtenDates.current[a.id] = dates;
         delete unsure.current[a.id];
@@ -310,6 +333,8 @@ export function StatementEditor(props: Props) {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setSaving(false);
+      // Some of it may be stored: the screens behind the form show what is.
+      onSaved();
     }
   };
 
@@ -471,6 +496,8 @@ export function StatementEditor(props: Props) {
                 ? {
                     needed: datesNeeded,
                     payments: datedPayments,
+                    shown: editedPayments,
+                    yearOf: ownFy,
                     activities: taxActivities,
                     of: datesFor,
                     set: (id, d) => setTypedDates((cur) => ({ ...cur, [id]: d })),
