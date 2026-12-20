@@ -17,7 +17,9 @@ export interface Props {
   assetDefaults: AssetDefaults[];
   years: number[];
   ack: Acknowledgement | undefined;
-  /** Today in the profile's time zone: a change of default matching method applies from it. */
+  /** Sales with a parcel choice of their own, which a change of default method doesn't reach. */
+  chosenSaleIds: Set<string>;
+  /** Today in the profile's time zone: the date a change of default matching method starts on, until changed. */
   today: string;
   onSaved: () => void;
 }

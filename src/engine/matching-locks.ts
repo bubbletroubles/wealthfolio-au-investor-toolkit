@@ -1,0 +1,214 @@
+// Locking past sales (design spec, "Locking past sales"). Which parcels a sale uses is the
+// taxpayer's choice for each sale: identified from records where possible, otherwise first in,
+// first out or the taxpayer's own selection, kept on record so the return can be supported
+// (TD 33 paras 3 and 4; ATO Guide to capital gains tax 2026, "Identifying shares or units
+// sold"). Once a year is lodged, a lock keeps its sales on the methods and parcels it was
+// lodged with: method changes and parcel choices up to the lock are refused, and an activity
+// edited or added in the locked period makes the holding's locked sales Needs review.
+import { activityFingerprint, fnv1a } from './fingerprint';
+import { defaultMethodFor } from './matching';
+import { becauseOf, reasonsOf, uniqueReasons } from './review';
+import type { Disposal, IsoDate, Issue, MatchingLock, Settings, TaxActivity } from './types';
+
+/** Locks kept per taxpayer, newest last: enough to show when the lock was last changed. */
+const LOCK_HISTORY = 20;
+
+type LockSettings = Partial<Pick<Settings, 'matchingLocks' | 'accounts' | 'taxpayers'>>;
+
+/** The taxpayer's lock in force, or null when they have none (or unlocked). */
+export function matchingLockFor(
+  settings: Partial<Pick<Settings, 'matchingLocks'>> | undefined,
+  taxpayerId: string,
+): (MatchingLock & { through: IsoDate }) | null {
+  const mine = (settings?.matchingLocks ?? []).filter((l) => l.taxpayerId === taxpayerId);
+  const last = mine[mine.length - 1];
+  return last?.through ? (last as MatchingLock & { through: IsoDate }) : null;
+}
+
+/** The last day locked for the taxpayer, or null. */
+export const lockedThrough = (
+  settings: Partial<Pick<Settings, 'matchingLocks'>> | undefined,
+  taxpayerId: string,
+): IsoDate | null => matchingLockFor(settings, taxpayerId)?.through ?? null;
+
+/** The taxpayer an account's sales belong to: as assigned, else the first taxpayer. */
+export function taxpayerOfAccount(settings: LockSettings | undefined, accountId: string) {
+  return (
+    settings?.accounts?.find((a) => a.accountId === accountId)?.taxpayerId ??
+    settings?.taxpayers?.[0]?.id ??
+    'default'
+  );
+}
+
+/** Whether a sale on `date` in the account is in a locked period. */
+export function isSaleLocked(
+  settings: LockSettings | undefined,
+  accountId: string,
+  date: IsoDate,
+): boolean {
+  const through = lockedThrough(settings, taxpayerOfAccount(settings, accountId));
+  return through != null && date <= through;
+}
+
+/**
+ * A fingerprint of each holding's activities up to `through` in the taxpayer's accounts, so
+ * a later edit, deletion or backfilled activity in the locked period changes it.
+ */
+export function lockedHoldings(
+  settings: LockSettings | undefined,
+  taxpayerId: string,
+  activities: TaxActivity[],
+  through: IsoDate,
+): MatchingLock['holdings'] {
+  const byAsset = new Map<string, string[]>();
+  for (const a of activities) {
+    if (!a.assetId || a.date > through) continue;
+    if (taxpayerOfAccount(settings, a.accountId) !== taxpayerId) continue;
+    const list = byAsset.get(a.assetId) ?? [];
+    list.push(`${a.id}:${activityFingerprint(a)}`);
+    byAsset.set(a.assetId, list);
+  }
+  return [...byAsset]
+    .map(([assetId, list]) => ({ assetId, hash: fnv1a(list.sort()) }))
+    .sort((a, b) => a.assetId.localeCompare(b.assetId));
+}
+
+const withLock = (settings: Settings, lock: MatchingLock): Settings => {
+  const others = (settings.matchingLocks ?? []).filter((l) => l.taxpayerId !== lock.taxpayerId);
+  const mine = (settings.matchingLocks ?? []).filter((l) => l.taxpayerId === lock.taxpayerId);
+  return { ...settings, matchingLocks: [...others, ...[...mine, lock].slice(-LOCK_HISTORY)] };
+};
+
+/**
+ * Lock the taxpayer's sales up to `through`. Locking again (at the same or another date) takes
+ * the activities as they are now, which is how a change in the locked period is accepted.
+ */
+export function lockMatching(
+  settings: Settings,
+  taxpayerId: string,
+  through: IsoDate,
+  at: string,
+  activities: TaxActivity[],
+): Settings {
+  if (!settings.taxpayers.some((t) => t.id === taxpayerId))
+    throw new Error('This taxpayer no longer exists. Choose a taxpayer and try again.');
+  return withLock(settings, {
+    taxpayerId,
+    through,
+    at,
+    holdings: lockedHoldings(settings, taxpayerId, activities, through),
+  });
+}
+
+/** Unlock the taxpayer's sales (asked for with a confirmation, to amend a return). */
+export function unlockMatching(settings: Settings, taxpayerId: string, at: string): Settings {
+  if (!matchingLockFor(settings, taxpayerId)) return settings;
+  return withLock(settings, { taxpayerId, through: null, at, holdings: [] });
+}
+
+/**
+ * Holdings whose activities in the locked period changed since the lock: edited, deleted or
+ * added (backfilled). Their sales up to the lock are Needs review until locked again.
+ */
+export function holdingsChangedSinceLock(
+  settings: LockSettings | undefined,
+  taxpayerId: string,
+  activities: TaxActivity[],
+): Set<string> {
+  const lock = matchingLockFor(settings, taxpayerId);
+  if (!lock) return new Set();
+  const now = new Map(
+    lockedHoldings(settings, taxpayerId, activities, lock.through).map((h) => [h.assetId, h.hash]),
+  );
+  const then = new Map(lock.holdings.map((h) => [h.assetId, h.hash]));
+  const changed = new Set<string>();
+  for (const id of new Set([...now.keys(), ...then.keys()]))
+    if (now.get(id) !== then.get(id)) changed.add(id);
+  return changed;
+}
+
+/** Refused while a change would reach a locked sale; the message says why. */
+export function assertNotLocked(
+  settings: Partial<Pick<Settings, 'matchingLocks'>>,
+  taxpayerId: string,
+  from: IsoDate,
+): void {
+  const through = lockedThrough(settings, taxpayerId);
+  if (through != null && from <= through)
+    throw new Error(
+      `Sales up to ${through} are locked. Unlock them first, or choose a date after ${through}.`,
+    );
+}
+
+/**
+ * Sales that would use other parcels after a change of default method, counted by financial
+ * year: those on the portfolio default (no choice of their own) whose method changes. Shown
+ * before the change is saved, since past sales may already be on a return.
+ */
+export function salesRematched(
+  before: Settings,
+  after: Settings,
+  taxpayerId: string,
+  activities: TaxActivity[],
+  chosen: Set<string>,
+  fyOf: (date: IsoDate) => number,
+): { fy: number; sales: number }[] {
+  const byFy = new Map<number, number>();
+  for (const a of activities) {
+    if (a.type !== 'SELL' || chosen.has(a.id)) continue;
+    if (taxpayerOfAccount(before, a.accountId) !== taxpayerId) continue;
+    if (
+      defaultMethodFor(before, a.accountId, a.date) === defaultMethodFor(after, a.accountId, a.date)
+    )
+      continue;
+    const fy = fyOf(a.date);
+    byFy.set(fy, (byFy.get(fy) ?? 0) + 1);
+  }
+  return [...byFy].map(([fy, sales]) => ({ fy, sales })).sort((a, b) => a.fy - b.fy);
+}
+
+/**
+ * Sales in a locked period whose holding's activities changed since the lock: Needs review,
+ * with one Needs data item per taxpayer and holding, until it is checked and locked again.
+ * `activities` are the activities as they are in Wealthfolio (the lock fingerprints those).
+ */
+export function reviewLockedSales(
+  disposals: Disposal[],
+  settings: LockSettings | undefined,
+  activities: TaxActivity[],
+  fyOf: (date: IsoDate) => number,
+): { disposals: Disposal[]; issues: Issue[] } {
+  const changed = new Map<string, Set<string>>();
+  const changedFor = (taxpayerId: string) => {
+    let set = changed.get(taxpayerId);
+    if (!set)
+      changed.set(taxpayerId, (set = holdingsChangedSinceLock(settings, taxpayerId, activities)));
+    return set;
+  };
+  const issues = new Map<string, Issue>();
+  const out = disposals.map((d): Disposal => {
+    const taxpayerId = taxpayerOfAccount(settings, d.accountId);
+    const through = lockedThrough(settings, taxpayerId);
+    if (through == null || d.disposed > through || !changedFor(taxpayerId).has(d.assetId)) return d;
+    const key = `${taxpayerId}|${d.assetId}`;
+    let issue = issues.get(key);
+    if (!issue) {
+      issue = {
+        code: 'locked_sales_changed',
+        activityId: d.atSale ?? d.activityId,
+        accountId: d.accountId,
+        assetId: d.assetId,
+        taxpayerId,
+        fy: fyOf(d.disposed),
+        message: `${d.symbol ?? 'A holding'}: sales up to ${through} are locked, but its transactions in that period changed in Wealthfolio since the lock. Check the sales, then lock again in Settings.`,
+      };
+      issues.set(key, issue);
+    }
+    return {
+      ...d,
+      status: 'needs_review',
+      reasons: uniqueReasons(reasonsOf(d), becauseOf(issue)),
+    };
+  });
+  return { disposals: out, issues: [...issues.values()] };
+}

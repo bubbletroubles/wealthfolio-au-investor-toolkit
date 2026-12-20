@@ -37,7 +37,8 @@ Every event that adds units creates a parcel; every event that removes units con
   - Saved parcels that still fit but that the saved method would no longer pick (an earlier activity or parcel choice changed) are kept, labelled as parcels chosen (`SPECIFIC`) rather than the method, and the sale is Needs review (`parcel_choice_changed`) until it is saved again.
 - **A method needs the units:** a method can be saved for a sale only if the account held at least the units sold before it; otherwise its picks couldn't add up to the sale.
 - **Unknown proceeds:** a sale with no price or amount can't rank parcels by gain, so the gain-based methods use oldest first until the proceeds are entered; the sale is Needs review anyway (`proceeds_unknown`), and the sheet says the proceeds are unknown.
-- **Portfolio default per taxpayer:** for sales with no selection, one of the five methods. Settings keeps each change with the date it was made (`matchingDefaults`), and a change applies from that day until the next, so sales already reported keep the parcels they were matched with. Before the first change, FIFO.
+- **Portfolio default per taxpayer:** for sales with no selection, one of the five methods. Settings keeps each change with the date it starts on (`matchingDefaults`), which can be any date that isn't locked (decided 21 Dec 2026), so the method used in past years can be recorded, such as when past transactions are added. A change applies from its date until the next; before the first, FIFO. Changes can be edited or removed while unlocked.
+  - **Confirmed first:** a change that would re-match past sales on the default (`salesRematched`) lists how many in each financial year and is saved only once confirmed, since they may already be on a return.
 - **Moving an account:** when an account moves to another taxpayer (Settings → Accounts, or removing a taxpayer), the method its sales used on every day before the move is kept for that account (`accountMatching`), with the CGT discount those sales were ranked with (s 115-100), so the new taxpayer's defaults and discount apply only from the move.
   - Changing a taxpayer's entity to one with a different discount keeps the same for that taxpayer's accounts, so Minimise CGT doesn't re-match sales already reported.
 - **Not affected:** the 45-day holding period rule always uses last in, first out across the taxpayer's accounts, whatever parcels are chosen for CGT.
@@ -58,7 +59,7 @@ Built (`src/engine/matching.ts`, `src/ui/capital-gains/ParcelPickerSheet.tsx`).
   - A discount-eligible gain counts at its discounted amount (s 102-5(1) step 3, s 115-100), so it can rank ahead of a smaller gain without the discount; a company, with no discount (s 115-10), ranks by the gain itself. Ties: highest cost base per unit.
   - Each parcel is ranked on its own: how the year's other gains and losses offset each other (s 102-5(1) steps 1 and 2) can change which choice is best overall.
   - No discount is assumed for a sale from 1 July 2027 until the post-2027 rules are applied.
-- **Records:** the picker says the ATO expects a record made at the time of the sale, and shows the date the choice was saved.
+- **Records:** the picker says that where the records can't show which units were sold, the ATO accepts first in, first out or the taxpayer's own choice, kept on record so the return can be supported (TD 33 paras 3 and 4), and shows the date the choice was saved.
 - **Effects:** a different choice changes which parcels remain (later sales, the cost base register, the 30 June 2027 values) and won't match Wealthfolio's own cost basis, which is FIFO; the picker says so. The reconciliation view (not built) should explain the difference rather than flag it.
 - **Needs data:** a selection that no longer fits, one whose method would now pick other parcels, or one whose sale changed in Wealthfolio, is listed with **Choose parcels**, which opens the same sheet.
 - **Parcel holdings:** the Parcels page lists each open parcel with its account, acquisition date, the first day a sale gets the discount (the day after the first anniversary, s 115-25(1); "New rules from 1 July 2027" when that day, or today, is on or after 1 July 2027, since those sales get no discount until the post-2027 rules are applied), units, cost base, cost per unit, the net of its cost base changes (returns of capital and AMIT cost base changes, explained on hover) and its status.
@@ -67,6 +68,16 @@ Built (`src/engine/matching.ts`, `src/ui/capital-gains/ParcelPickerSheet.tsx`).
   - Each part links to its activity in Wealthfolio (Activities, filtered to that one activity), and a cost base change matched to an annual tax statement also opens that statement.
   - A transfer in with no history, or an opening parcel, has a button to add or edit the opening parcels.
 - **Not built:** the post-2027 split of each gain (Subdiv 112-E) in the preview and helpers (Phase 2), and what-if sales that haven't happened.
+
+### Locking past sales
+
+Built (`src/engine/matching-locks.ts`, Settings → Locking past sales). Decided 21 Dec 2026.
+
+- **The rule:** which parcels a sale uses is chosen per sale, not per year or per holding. Where the units can't be told apart, the taxpayer decides which were sold and keeps records to support it; the ATO accepts first in, first out or the taxpayer's own selection (TD 33 paras 3 and 4; Guide to capital gains tax 2026, "Identifying shares or units sold"). Average cost only for shares bought the same day (TD 33 para 5), which the parcels already treat as one purchase. Nothing fixes a method for a year, so a method can change on any date, for as little as one sale.
+- **Why lock:** once a return is lodged, its sales should keep the parcels it used unless the return is amended. Each taxpayer has a lock up to a date (any date, usually the end of the last lodged year), kept in `matchingLocks` with when it was made; the newest entry is in force, and an unlock is an entry with `through: null`. The last 20 per taxpayer are kept.
+- **What it blocks:** a default method change (added, changed or removed) starting on or before the lock date, and choosing parcels for a sale on or before it (the picker says why and Save is off). An account's methods kept on a move (`accountMatching`) are unaffected.
+- **What it watches:** at locking, each holding's activities in the taxpayer's accounts up to the lock date are fingerprinted (`holdings`: one FNV-1a hash per holding of each activity's id and fingerprint). An activity edited, deleted or added (backfilled) in the locked period changes it: that holding's locked sales are Needs review (`locked_sales_changed`, one Needs data item per holding, opening Settings), and the card names the holdings. Locking again takes the activities as they are, which accepts the change. Figures are never frozen: they are still worked out from the activities ("Derived, not stored").
+- **Unlocking** (to amend a return) is confirmed first; so is locking to an earlier date, which unlocks the days after it.
 
 ### Gain calculation
 

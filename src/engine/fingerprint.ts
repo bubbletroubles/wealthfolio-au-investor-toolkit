@@ -29,7 +29,8 @@ function fieldsV1(a: TaxActivity): (string | number)[] {
   ];
 }
 
-function hash(fields: (string | number)[]): string {
+/** FNV-1a 32-bit of the fields joined: a change detector, not a security hash. */
+export function fnv1a(fields: (string | number)[]): string {
   const text = fields.join('|');
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
@@ -44,11 +45,11 @@ const V2 = 'v2:';
 
 /** The fingerprint to save with details: always the latest version. */
 export function activityFingerprint(a: TaxActivity): string {
-  return V2 + hash([...fieldsV1(a), a.fxRate ?? '']);
+  return V2 + fnv1a([...fieldsV1(a), a.fxRate ?? '']);
 }
 
 /** The fingerprint versions up to 0.5.0 saved, with no prefix. Only to compare with those. */
-export const fingerprintV1 = (a: TaxActivity): string => hash(fieldsV1(a));
+export const fingerprintV1 = (a: TaxActivity): string => fnv1a(fieldsV1(a));
 
 /**
  * Whether saved details still match the activity, by the version they were saved with. Details

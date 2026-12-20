@@ -179,6 +179,26 @@ describe('backup validation of nested fields', () => {
     ).toThrow(/damaged/);
   });
 
+  it('accepts locks and unlocks of past sales, and rejects a lock with a bad date', () => {
+    const lock = {
+      taxpayerId: 'me',
+      through: '2025-06-30',
+      at: '2026-12-21T00:00:00Z',
+      holdings: [{ assetId: 'VAS', hash: 'abc' }],
+    };
+    const unlock = { ...lock, through: null, holdings: [] };
+    expect(() =>
+      parseBackup(file({ [KEYS.settings]: { ...goodSettings, matchingLocks: [lock, unlock] } })),
+    ).not.toThrow();
+    expect(() =>
+      parseBackup(
+        file({
+          [KEYS.settings]: { ...goodSettings, matchingLocks: [{ ...lock, through: 'June' }] },
+        }),
+      ),
+    ).toThrow(/damaged/);
+  });
+
   it('accepts methods kept for a moved account, and rejects a range without an end date', () => {
     const kept = { accountId: 'a', method: 'lifo', from: '0001-01-01', until: '2026-12-02' };
     expect(() =>

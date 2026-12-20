@@ -17,6 +17,7 @@ import {
   SUBTYPE_NOTIONAL_DISTRIBUTION,
   SUBTYPE_RETURN_OF_CAPITAL,
 } from './activity-steps';
+import { reviewLockedSales } from './matching-locks';
 import { buildParcels, type AmitWeighting, type ParcelInput } from './parcels';
 import {
   hasAmitChange,
@@ -321,7 +322,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
   };
   // Every statement a sale depends on adds its own reason, so a sale after two years of
   // unposted changes names both.
-  const disposals = parcelResult.disposals.map((d): Disposal => {
+  const reviewed = parcelResult.disposals.map((d): Disposal => {
     const reasons: ReviewReason[] = [];
     const notes: string[] = [];
     for (const u of statements) {
@@ -393,6 +394,10 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const interest = activities.filter((a) => a.type === 'INTEREST');
   const interestIds = new Set(interest.map((a) => a.id));
 
+  // Locked sales whose activities changed since the lock (design spec, "Locking past sales").
+  const locked = reviewLockedSales(reviewed, settings, input.activities, (d) => fyOf(d, fyStart));
+  const { disposals } = locked;
+  const otherIssues = [...statementIssues, ...missing.values(), ...recordDateIssues];
   // Group everything by taxpayer and FY.
   type Bucket = {
     disposals: Disposal[];
@@ -418,9 +423,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
     bucket(taxpayerFor(i.accountId).id, fyOf(i.date, fyStart)).interest.push(i);
   for (const st of statements)
     bucket(taxpayerFor(st.statement.accountId).id, st.statement.fy).statements.push(st);
-  for (const iss of [...statementIssues, ...missing.values(), ...recordDateIssues]) {
+  for (const iss of [...otherIssues, ...locked.issues])
     bucket(taxpayerFor(iss.accountId ?? '').id, iss.fy!).issues.push(iss);
-  }
   // Carried losses entered for a year with no activity still need a result row.
   for (const cl of settings?.carriedLosses ?? []) bucket(cl.taxpayerId, cl.fy);
 
@@ -559,6 +563,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     ...statementIssues,
     ...missing.values(),
     ...recordDateIssues,
+    ...locked.issues,
     ...parcelResult.issues,
     ...income.flatMap((i) => i.issues),
     ...years.flatMap((y) => y.issues.filter((i) => YEAR_ISSUE_CODES.has(i.code))),

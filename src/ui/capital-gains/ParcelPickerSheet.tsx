@@ -39,6 +39,9 @@ import {
   type ParcelSelection,
   type SalePool,
   type TaxActivity,
+  isSaleLocked,
+  lockedThrough,
+  taxpayerOfAccount,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { formatUnits, Money, StatusChip } from '../shared/bits';
@@ -64,8 +67,9 @@ type Choice = 'default' | MatchingMethod | 'specific';
 /**
  * How one sale picks its parcels (design spec, "Parcel management"): the portfolio default
  * (Settings), a method for this sale, or the parcels themselves (specific identification),
- * which the ATO accepts when the records show which units were sold (Guide to capital gains
- * tax, "Identifying shares or units sold"). Saved as the sale's parcel selection;
+ * Where the records can't show which units were sold, the ATO accepts first in, first out or
+ * the taxpayer's own selection, kept on record (TD 33 paras 3 and 4; Guide to capital gains
+ * tax 2026, "Identifying shares or units sold"). Saved as the sale's parcel selection;
  * Wealthfolio's activity is not changed.
  */
 export function ParcelPickerSheet({
@@ -208,8 +212,14 @@ export function ParcelPickerSheet({
     });
 
   const held = pool.parcels.reduce((t, p) => t + p.units, 0);
+  // A locked sale keeps the parcels it has (design spec, "Locking past sales").
+  const locked = isSaleLocked(parcelInput.settings, sale.accountId, sale.date);
+  const lockedThroughDate = locked
+    ? lockedThrough(parcelInput.settings, taxpayerOfAccount(parcelInput.settings, sale.accountId))
+    : null;
   const canSave =
-    choice === 'default' || (method ? adds : allRowsOk && adds && preview?.applied === true);
+    !locked &&
+    (choice === 'default' || (method ? adds : allRowsOk && adds && preview?.applied === true));
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -232,6 +242,14 @@ export function ParcelPickerSheet({
         </SheetHeader>
 
         <div className="space-y-4 px-4">
+          {locked && (
+            <Alert variant="warning">
+              <AlertDescription>
+                Sales up to {lockedThroughDate} are locked in Settings, so this sale keeps its
+                parcels. Unlock them there to change it, for example to amend a lodged return.
+              </AlertDescription>
+            </Alert>
+          )}
           {stale && (
             <Alert variant="warning">
               <AlertDescription>
@@ -363,11 +381,12 @@ export function ParcelPickerSheet({
           </div>
 
           <p className="text-muted-foreground text-xs">
-            The ATO accepts your choice of parcels when your records show which units you sold: keep
-            a record made at the time of the sale, such as this saved choice
-            {existing ? ` (saved ${existing.updatedAt.slice(0, 10)})` : ''}. Any choice other than
-            first in, first out changes the parcels left for later sales, and won’t match
-            Wealthfolio’s own cost basis, which sells the oldest first.
+            When your records can’t show which units you sold, the ATO accepts first in, first out
+            or your own choice of parcels. Keep a record of the choice, such as this saved one
+            {existing ? ` (saved ${existing.updatedAt.slice(0, 10)})` : ''}, so your return can be
+            supported if it is checked. Any choice other than first in, first out changes the
+            parcels left for later sales, and won’t match Wealthfolio’s own cost basis, which sells
+            the oldest first.
           </p>
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
         </div>

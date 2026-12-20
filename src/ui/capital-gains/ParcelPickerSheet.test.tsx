@@ -6,10 +6,11 @@ import {
   activityFingerprint,
   convertTrades,
   buildParcels,
+  lockMatching,
   type ParcelInput,
   type ParcelSelection,
 } from '../../engine';
-import { buy, sell } from '../../engine/test-helpers';
+import { buy, sell, settings } from '../../engine/test-helpers';
 import type { DataAdapter } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { ParcelPickerSheet } from './ParcelPickerSheet';
@@ -344,5 +345,21 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
       updatedAt: '2026-06-01T10:00:00Z',
     });
     expect(screen.getByText(/This sale changed in Wealthfolio/)).toBeTruthy();
+  });
+});
+
+describe('a sale in a locked period (design spec, "Locking past sales")', () => {
+  it('keeps its parcels: Save is off and the sheet says why', () => {
+    const locks = lockMatching(
+      settings(),
+      'me',
+      '2026-06-30',
+      '2026-12-01T00:00:00Z',
+      input.activities,
+    );
+    setup(undefined, { ...input, settings: locks });
+    expect(screen.getByText(/Sales up to 2026-06-30 are locked in Settings/)).toBeTruthy();
+    choose('lifo');
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

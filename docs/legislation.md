@@ -1,6 +1,6 @@
 # Legislation and sources
 
-Status as at 28 November 2026. Links only; downloaded copies belong in `private/` (some, such as the Bills Digests, are licensed CC BY-NC-ND and should not be committed).
+Status as at 21 December 2026. Links only; downloaded copies belong in `private/` (some, such as the Bills Digests, are licensed CC BY-NC-ND and should not be committed).
 
 ## Enacted law
 
@@ -22,8 +22,10 @@ Status as at 28 November 2026. Links only; downloaded copies belong in `private/
 
 | Source | Use |
 | --- | --- |
-| Explanatory Memorandum, Tax Reform No. 1 Bills | Worked examples for golden tests (Jasper, Otis, XYZ trust, JTS Trust, Asher); indexation quarter rule |
-| Bills Digest No. 67, 2025-26 (Tax Reform No. 1) | Overview; super funds excluded from indexation |
+| Explanatory Memorandum, Treasury Laws Amendment (Tax Reform No. 1) Bill 2026 and Income Tax Rates Amendment (Tax Reform No. 1) Bill 2026 | Chapter 1, CGT adjustments: worked examples 1.1 to 1.19 for golden tests (indexing shares 1.7, the net capital gain 1.9, the deemed sale 1.10, cost base after the deemed sale 1.11 and 1.12, minimum tax 1.16 and 1.17, pre-CGT assets 1.18 and 1.19); indexation quarter rule |
+| Bills Digest No. 67, 2025-26 (Tax Reform No. 1, 17 June 2026) | Overview; super funds excluded from indexation |
+| Taxation Determination TD 33 (19 December 1991, consolidated 29 September 1994, with its addendum) | Identifying shares or units sold from a holding of identical ones: where they can't be told apart, the taxpayer decides which were sold and keeps records to support it; the ATO accepts first in, first out or the taxpayer's selection (paras 3 and 4); average cost only for shares bought on the same day with identical rights (para 5 as amended by the addendum). Used for the matching methods, choosing parcels for a sale and locking past sales |
+| ATO, Guide to capital gains tax 2026, "Identifying shares or units sold" (with Example 22) | The same rule as TD 33 in the ATO's guide: identify the units from records if you can; otherwise the ATO accepts your selection, or first in, first out; average cost only for same-day purchases |
 | Bills Digest No. 24, 2026-27 (Tax Reform No. 3) | Schedule 4 summary (AMITs, residency, exemptions) — [APH](https://www.aph.gov.au/Parliamentary_Business/Bills_Legislation/bd/bd2627/27bd024) |
 | Treasury explanatory material, apportioning method | Scope (listed shares excluded) and formula |
 | ATO, Individual supplementary tax return 2026 instructions, question 20 (updated 30 May 2026) | Part E: NZ franking company dividends, including through a trust, go at E, but not the Australian franking credits on them; Part G: those credits (direct or through a trust, less any you aren't entitled to under the holding period or related payments rules, reduced by a supplementary dividend) go at label F — [ato.gov.au](https://www.ato.gov.au/forms-and-instructions/individual-supplementary-tax-return-2026-instructions/income-questions-13-24-supplementary-tax-return-2026/20-foreign-source-income-and-foreign-assets-or-property-2026) |

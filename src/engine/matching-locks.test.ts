@@ -1,0 +1,124 @@
+// Locking past sales and changing the default method from a past date (design spec, "Locking
+// past sales"; TD 33 paras 3 and 4). Synthetic fixtures only (CLAUDE.md, "Data privacy").
+import { describe, expect, it } from 'vitest';
+import { computeTax } from './compute';
+import { fyOf } from './dates';
+import { defaultMethodFor } from './matching';
+import {
+  holdingsChangedSinceLock,
+  isSaleLocked,
+  lockedThrough,
+  lockMatching,
+  salesRematched,
+  unlockMatching,
+} from './matching-locks';
+import { removeMatchingDefault, removeTaxpayer, setMatchingDefault } from './settings';
+import { buy, sell, settings } from './test-helpers';
+
+const AT = '2026-12-21T00:00:00Z';
+const b1 = buy('2020-01-10', 100, 4, { id: 'b1' });
+const b2 = buy('2023-01-10', 100, 12, { id: 'b2' });
+const s1 = sell('2024-03-01', 50, 10, { id: 's1' });
+const s2 = sell('2025-09-01', 50, 10, { id: 's2' });
+const activities = [b1, b2, s1, s2];
+const fy = (d: string) => fyOf(d);
+const locked = (through = '2025-06-30') => lockMatching(settings(), 'me', through, AT, activities);
+
+describe('changing the default method from a past date (TD 33 para 4: the taxpayer selects)', () => {
+  it('a change can start on a past date, so history added later can be matched as it was', () => {
+    const s = setMatchingDefault(settings(), 'me', 'lifo', '2023-07-01');
+    expect(defaultMethodFor(s, 'acc1', '2024-03-01')).toBe('lifo');
+    expect(defaultMethodFor(s, 'acc1', '2023-06-30')).toBe('fifo');
+  });
+
+  it('removing a change puts back the method before it', () => {
+    const s = setMatchingDefault(settings(), 'me', 'lifo', '2023-07-01');
+    expect(
+      defaultMethodFor(removeMatchingDefault(s, 'me', '2023-07-01'), 'acc1', '2024-03-01'),
+    ).toBe('fifo');
+  });
+
+  it('counts the past sales on the default that a change would re-match, by financial year', () => {
+    const before = settings();
+    const after = setMatchingDefault(before, 'me', 'lifo', '2020-01-01');
+    expect(salesRematched(before, after, 'me', activities, new Set(), fy)).toEqual([
+      { fy: 2024, sales: 1 },
+      { fy: 2026, sales: 1 },
+    ]);
+    // A sale with its own choice of parcels isn't reached by the default.
+    expect(salesRematched(before, after, 'me', activities, new Set(['s1']), fy)).toEqual([
+      { fy: 2026, sales: 1 },
+    ]);
+  });
+});
+
+describe('locking past sales once a return is lodged (TD 33 para 3: records support the choice)', () => {
+  it('locks sales up to the date, and refuses method changes that reach them', () => {
+    const s = locked();
+    expect(lockedThrough(s, 'me')).toBe('2025-06-30');
+    expect(isSaleLocked(s, 'acc1', '2024-03-01')).toBe(true);
+    expect(isSaleLocked(s, 'acc1', '2025-09-01')).toBe(false);
+    expect(() => setMatchingDefault(s, 'me', 'lifo', '2025-06-30')).toThrow(/locked/);
+    expect(() => removeMatchingDefault(s, 'me', '2024-01-01')).toThrow(/locked/);
+    // After the lock a change is fine.
+    expect(
+      defaultMethodFor(setMatchingDefault(s, 'me', 'lifo', '2025-07-01'), 'acc1', '2025-09-01'),
+    ).toBe('lifo');
+  });
+
+  it('notices an edited, deleted or backfilled activity in the locked period, and not later ones', () => {
+    const s = locked();
+    expect(holdingsChangedSinceLock(s, 'me', activities).size).toBe(0);
+    const edited = [b1, { ...b2, unitPrice: 13 }, s1, s2];
+    expect([...holdingsChangedSinceLock(s, 'me', edited)]).toEqual(['VAS']);
+    expect([...holdingsChangedSinceLock(s, 'me', [b1, b2, s2])]).toEqual(['VAS']);
+    const backfilled = [
+      buy('2019-05-01', 10, 3, { id: 'old', assetId: 'IOZ', symbol: 'IOZ' }),
+      ...activities,
+    ];
+    expect([...holdingsChangedSinceLock(s, 'me', backfilled)]).toEqual(['IOZ']);
+    expect(holdingsChangedSinceLock(s, 'me', [...activities, sell('2025-10-01', 1, 10)]).size).toBe(
+      0,
+    );
+  });
+
+  it('locking again accepts the changes; unlocking frees the sales and is kept in the history', () => {
+    const edited = [b1, { ...b2, unitPrice: 13 }, s1, s2];
+    const again = lockMatching(locked(), 'me', '2025-06-30', AT, edited);
+    expect(holdingsChangedSinceLock(again, 'me', edited).size).toBe(0);
+    const open = unlockMatching(again, 'me', AT);
+    expect(lockedThrough(open, 'me')).toBeNull();
+    expect(open.matchingLocks).toHaveLength(3);
+    expect(() => setMatchingDefault(open, 'me', 'lifo', '2024-01-01')).not.toThrow();
+  });
+
+  it('a sale in a locked period whose activities changed is Needs review, with one item per holding', () => {
+    const s = locked();
+    const edited = [b1, { ...b2, unitPrice: 13 }, s1, s2];
+    const r = computeTax({ activities: edited, annotations: [], assetDefaults: [], settings: s });
+    const lockReason = (id: string) =>
+      r.years
+        .flatMap((y) => y.disposals)
+        .filter((d) => d.activityId === id)
+        .some((d) =>
+          d.reasons?.some((x) => x.kind === 'issue' && x.issue.code === 'locked_sales_changed'),
+        );
+    const lockedSale = r.years.flatMap((y) => y.disposals).filter((d) => d.activityId === 's1');
+    expect(lockedSale.every((d) => d.status === 'needs_review')).toBe(true);
+    expect(lockReason('s1')).toBe(true);
+    expect(lockReason('s2')).toBe(false);
+    expect(r.issues.filter((i) => i.code === 'locked_sales_changed')).toHaveLength(1);
+    // Unchanged since the lock: nothing to check.
+    const same = computeTax({ activities, annotations: [], assetDefaults: [], settings: s });
+    expect(same.issues.some((i) => i.code === 'locked_sales_changed')).toBe(false);
+  });
+
+  it('removing a taxpayer drops their locks', () => {
+    const s = locked();
+    const withTwo = {
+      ...s,
+      taxpayers: [...s.taxpayers, { id: 'sam', name: 'Sam', entity: 'individual' as const }],
+    };
+    expect(removeTaxpayer(withTwo, 'me', '2026-12-21').matchingLocks).toEqual([]);
+  });
+});

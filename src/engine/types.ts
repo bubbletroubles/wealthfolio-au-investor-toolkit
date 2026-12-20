@@ -272,6 +272,20 @@ export type MatchingLabel =
   | 'MINIMISE_CGT'
   | 'SPECIFIC';
 
+/**
+ * A lock on a taxpayer's sales up to a date (design spec, "Locking past sales"). `holdings`
+ * fingerprints each holding's activities up to `through` when it was locked, so a later
+ * edit or a backfilled activity in the locked period is noticed.
+ */
+export interface MatchingLock {
+  taxpayerId: string;
+  /** Last day locked; null records an unlock. */
+  through: IsoDate | null;
+  /** When the lock or unlock was made (ISO time). */
+  at: string;
+  holdings: { assetId: string; hash: string }[];
+}
+
 export interface Settings {
   schemaVersion: 1;
   taxpayers: Taxpayer[];
@@ -296,6 +310,12 @@ export interface Settings {
     /** The CGT discount those sales were ranked with (Minimise CGT), from the taxpayer then (s 115-100). */
     discountRate?: number;
   }[];
+  /**
+   * Locks on matching, newest last: sales on or before `through` keep the methods and parcels
+   * they have, for a year already lodged (design spec, "Locking past sales"). The latest entry
+   * for a taxpayer is in force; `through: null` records an unlock.
+   */
+  matchingLocks?: MatchingLock[];
   /**
    * Always record-date weighted. The old 'units_at_30_june' choice is gone: units at 30
    * June are used only when they give the same split (units steady all year).
@@ -378,7 +398,8 @@ export type IssueCode =
   | 'dividend_without_holding'
   | 'amit_record_dates_missing'
   | 'record_date_missing'
-  | 'transition_value_missing';
+  | 'transition_value_missing'
+  | 'locked_sales_changed';
 
 export interface ForeignTaxClaim {
   taxpayerId: string;

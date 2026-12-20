@@ -1,6 +1,7 @@
 // Default settings and small helpers for editing them (design spec, "Types").
 import { discountPercentage } from './cgt';
 import { defaultMethodFor, keptDiscountRate } from './matching';
+import { assertNotLocked } from './matching-locks';
 import type { ForeignTaxClaim, IsoDate, MatchingMethod, Settings, Taxpayer } from './types';
 
 export const DEFAULT_TAXPAYER_ID = 'default';
@@ -135,6 +136,9 @@ export function removeTaxpayer(settings: Settings, id: string, today: IsoDate): 
     ...(settings.matchingDefaults && {
       matchingDefaults: settings.matchingDefaults.filter((m) => m.taxpayerId !== id),
     }),
+    ...(settings.matchingLocks && {
+      matchingLocks: settings.matchingLocks.filter((l) => l.taxpayerId !== id),
+    }),
   };
 }
 
@@ -162,9 +166,10 @@ export function assignAccount(
 }
 
 /**
- * Change a taxpayer's default matching method from `from` (today) on. Earlier entries stay,
- * so sales before today keep the method they were matched with; a change made again the
- * same day replaces that day's entry.
+ * Change a taxpayer's default matching method from `from` on, which can be a past date (to
+ * record the method used, or when backfilling history). Earlier entries stay; a change from
+ * the same day replaces that day's entry. Refused when `from` is in a locked period (design
+ * spec, "Locking past sales").
  */
 export function setMatchingDefault(
   settings: Settings,
@@ -172,6 +177,7 @@ export function setMatchingDefault(
   method: MatchingMethod,
   from: IsoDate,
 ): Settings {
+  assertNotLocked(settings, taxpayerId, from);
   const rest = (settings.matchingDefaults ?? []).filter(
     (m) => !(m.taxpayerId === taxpayerId && m.from === from),
   );
@@ -179,6 +185,24 @@ export function setMatchingDefault(
     ...settings,
     matchingDefaults: [...rest, { taxpayerId, method, from }].sort((a, b) =>
       a.from.localeCompare(b.from),
+    ),
+  };
+}
+
+/**
+ * Remove the change of default method made from `from`: the method before it then applies
+ * until the next change. Refused when `from` is in a locked period.
+ */
+export function removeMatchingDefault(
+  settings: Settings,
+  taxpayerId: string,
+  from: IsoDate,
+): Settings {
+  assertNotLocked(settings, taxpayerId, from);
+  return {
+    ...settings,
+    matchingDefaults: (settings.matchingDefaults ?? []).filter(
+      (m) => !(m.taxpayerId === taxpayerId && m.from === from),
     ),
   };
 }

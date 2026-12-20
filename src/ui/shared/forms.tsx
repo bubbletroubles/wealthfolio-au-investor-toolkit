@@ -30,6 +30,7 @@ export function NativeSelect<T extends string>({
   options,
   placeholder,
   className = '',
+  disabled,
   'aria-label': ariaLabel,
 }: {
   id?: string;
@@ -38,11 +39,13 @@ export function NativeSelect<T extends string>({
   options: readonly { value: T; label: string }[];
   placeholder?: string;
   className?: string;
+  disabled?: boolean;
   'aria-label'?: string;
 }) {
   return (
     <select
       id={id}
+      disabled={disabled}
       aria-label={ariaLabel}
       className={`border-input bg-background h-9 w-full rounded-md border px-3 text-sm ${className}`}
       value={value}

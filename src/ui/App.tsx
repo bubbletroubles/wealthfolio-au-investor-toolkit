@@ -233,6 +233,16 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     const itemFy = issueFy(i);
     return itemFy == null || isTicked(inboxTicks, itemFy);
   });
+  // Sales with their own parcel choice: a change of default method doesn't reach them.
+  const chosenSaleIds = useMemo(
+    () =>
+      new Set(
+        (data?.annotations ?? []).flatMap((a) =>
+          a.kind === 'parcel_selection' ? [a.activityId] : [],
+        ),
+      ),
+    [data],
+  );
   const needsAck = data != null && (data.ack == null || data.ack.textVersion < DISCLAIMER_VERSION);
   const reporting = page === 'reports';
   // Whether this page is still open, for a step that waits: it must not pull the user back.
@@ -535,6 +545,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     onSelectTaxpayer={selection.selectTaxpayer}
                     accounts={data.portfolio.accounts}
                     activities={data.portfolio.activities}
+                    chosenSaleIds={chosenSaleIds}
                     assetDefaults={data.assetDefaults}
                     years={years}
                     ack={data.ack}

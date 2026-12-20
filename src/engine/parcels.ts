@@ -51,7 +51,10 @@ export interface ParcelInput {
   parcelSelections?: ParcelSelection[];
   openingParcels?: OpeningParcel[];
   settings?: Partial<
-    Pick<Settings, 'accounts' | 'taxpayers' | 'matchingDefaults' | 'accountMatching'>
+    Pick<
+      Settings,
+      'accounts' | 'taxpayers' | 'matchingDefaults' | 'accountMatching' | 'matchingLocks'
+    >
   >;
   /**
    * AMIT cost base adjustments (ADJUSTMENT activity id → fund year and record dates),
