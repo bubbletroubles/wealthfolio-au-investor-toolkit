@@ -249,6 +249,13 @@ export function computeTax(input: ComputeInput): ComputeResult {
           }))
         : null,
       ...(matchedFy == null && { yearEstimated: true }),
+      ...(checkedStatements.some(
+        ({ statement: s }) =>
+          s.accountId === a.accountId &&
+          s.assetId === a.assetId &&
+          s.fy === fy &&
+          hasAmitChange(s.amit),
+      ) && { statementTakesDates: true }),
       ...(staleDates.length > 0 && {
         datesStatus: 'needs_review' as const,
         datesReasons: staleDates,

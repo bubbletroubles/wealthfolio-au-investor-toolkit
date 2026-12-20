@@ -158,6 +158,8 @@ export function StatementEditor(props: Props) {
     recordDate: dividendAnn.get(activityId)?.recordDate ?? '',
     exDate: dividendAnn.get(activityId)?.exDate ?? '',
   });
+  // What an earlier Save wrote before it failed: the next compares with that, not the first values.
+  const writtenDates = useRef<Record<string, PaymentDates>>({});
   const [typedDates, setTypedDates] = useState<Record<string, PaymentDates>>({});
   const datesFor = (activityId: string) => typedDates[activityId] ?? savedDates(activityId);
   const unitsChanged = useMemo(
@@ -253,7 +255,7 @@ export function StatementEditor(props: Props) {
       // Dates first: if a write fails, the form stays open and Save tries again.
       for (const a of datesNeeded ? selectedPayments : []) {
         const { recordDate, exDate } = datesFor(a.id);
-        const before = savedDates(a.id);
+        const before = writtenDates.current[a.id] ?? savedDates(a.id);
         if (recordDate === before.recordDate && exDate === before.exDate) continue;
         await adapter.store.updateDividend(a.id, fyOf(a.date, fyStart), (saved) =>
           withDistributionDates(saved, a, {
@@ -261,6 +263,7 @@ export function StatementEditor(props: Props) {
             ...(exDate !== before.exDate && { exDate }),
           }),
         );
+        writtenDates.current[a.id] = { recordDate, exDate };
       }
       await adapter.store.save(draft, fy);
       onSaved();

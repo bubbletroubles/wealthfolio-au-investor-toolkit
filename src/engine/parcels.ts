@@ -77,6 +77,8 @@ export interface AmitWeighting {
   unitsSteady: boolean;
   /** Not matched to an annual tax statement: the fund year is taken from its date. */
   yearEstimated?: boolean;
+  /** The year has a statement with a cost base change, so its editor takes the record dates. */
+  statementTakesDates?: boolean;
   /** Status of the saved details the dates come from (stale details: needs_review). */
   datesStatus?: Status;
   /** Why those details need review. */
@@ -706,7 +708,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           accountId: sale.accountId,
           // Its fix opens the statement, where every date is entered. With no statement, each
           // payment's own item asks for its date.
-          ...(!x.w.yearEstimated && { fy: x.w.fy }),
+          ...(x.w.statementTakesDates && { fy: x.w.fy }),
           message:
             'Sold during a year with an AMIT cost base change. Enter the record date on each of that year’s distributions, so the sold units take their share of it.',
         });

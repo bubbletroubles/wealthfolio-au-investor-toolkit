@@ -48,6 +48,31 @@ describe('an annual tax statement that can’t have been issued yet (s 276-80)',
     }
   });
 
+  it('isn’t asked for when changed details say nothing about the year', () => {
+    const r = computeTax({
+      activities,
+      annotations: [divAnn(activities[1]!.id, { notes: 'A note', fingerprint: 'old' })],
+      assetDefaults: [etf],
+      fingerprint: activityFingerprint,
+      asOf: '2026-12-20',
+    });
+    expect(asks(r)).toBe(false);
+  });
+
+  it('asked for by one payment, the report doesn’t also call it not issued yet', () => {
+    const second = act({ type: 'DIVIDEND', date: '2026-11-20', amount: 50 });
+    const r = computeTax({
+      activities: [...activities, second],
+      annotations: [divAnn(second.id, { periodEnd: '2026-10-31', fingerprint: 'old' })],
+      assetDefaults: [etf],
+      fingerprint: activityFingerprint,
+      asOf: '2026-12-20',
+    });
+    const row = taxableIncomeReport(r.years.find((x) => x.fy === 2027)!).rows[0]!;
+    expect(row.status).toBe('needs_review');
+    expect(row.notes.join(' ')).not.toMatch(/issued after the year ends/);
+  });
+
   it('a payment that needs review for its own reason still makes the totals Needs review', () => {
     const usd = [
       activities[0]!,

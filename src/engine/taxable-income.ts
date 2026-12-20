@@ -170,7 +170,8 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
       );
     }
 
-  for (const assetId of notDue)
+  // One already asked for is missing, whatever the holding's other payments say.
+  for (const assetId of [...notDue].filter((id) => !missing.has(id)))
     rows
       .get(assetId)!
       .notes.push(

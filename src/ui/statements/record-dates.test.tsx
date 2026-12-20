@@ -72,6 +72,21 @@ describe('the statement editor', () => {
     expect(saveButton().disabled).toBe(true);
   });
 
+  it('saves what the form shows when an earlier Save failed partway', async () => {
+    const { store } = await renderWith([held, bought, ...pays], withStatement());
+    await openStatement();
+    const save = store.save.bind(store);
+    vi.spyOn(store, 'save').mockRejectedValueOnce(new Error('Disk full')).mockImplementation(save);
+    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-10-01' } });
+    fireEvent.click(saveButton());
+    expect(await screen.findByText(/Disk full/)).toBeTruthy();
+    fireEvent.change(recordDate('2025-10-15'), { target: { value: '' } });
+    fireEvent.click(saveButton());
+    await screen.findByRole('button', { name: 'Open' });
+    const saved = (await store.loadAll()).find((a) => a.kind === 'dividend')!;
+    expect(saved).not.toHaveProperty('recordDate');
+  });
+
   it('says no record dates are needed when units never changed', async () => {
     await renderWith([held, ...pays], withStatement());
     await openStatement();

@@ -85,6 +85,20 @@ describe('record dates are asked for from the statement (s 104-107B)', () => {
     expect(codes).toContain('record_date_missing');
   });
 
+  it('a sale’s item names the statement’s year when one takes the dates, even if the change doesn’t match it', () => {
+    const change = act({
+      type: 'ADJUSTMENT',
+      subtype: 'NOTIONAL_DISTRIBUTION',
+      date: '2026-06-30',
+      amount: 31,
+    });
+    const trades = [held, sell('2026-02-16', 100, 12), change];
+    const item = (r: ReturnType<typeof run>) =>
+      r.issues.find((i) => i.code === 'amit_record_dates_missing')!;
+    expect(item(run(trades)).fy).toBe(2026);
+    expect(item(run(trades, [], {})).fy).toBeUndefined();
+  });
+
   it('a trade just before a record date asks for the ex-date, on that payment, as an estimate', () => {
     const near = buy('2026-03-30', 10, 10);
     const r = run([held, near], recordDates);
