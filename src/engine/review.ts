@@ -16,16 +16,17 @@ export const issueKey = (i: Issue): string =>
     .map((x) => x ?? '')
     .join('|');
 
-const reasonKey = (r: ReviewReason): string => {
+/** The key a reason is listed once by: per holding, for a reason that names one. */
+export const reasonKey = (r: ReviewReason): string => {
   switch (r.kind) {
     case 'issue':
       return `issue:${issueKey(r.issue)}`;
     case 'no_price':
       return `price:${r.assetId}:${r.date}`;
     case 'no_rate':
-      return `rate:${r.currency}:${r.date}`;
+      return `rate:${r.assetId ?? ''}:${r.currency}:${r.date}`;
     case 'no_fix':
-      return `note:${r.message}`;
+      return `note:${r.assetId ?? ''}:${r.message}`;
   }
 };
 
@@ -46,8 +47,13 @@ export function uniqueReasons(...lists: (ReviewReason[] | undefined)[]): ReviewR
 export const becauseOf = (...issues: Issue[]): ReviewReason[] =>
   issues.map((issue) => ({ kind: 'issue', issue }));
 
-/** A reason with nothing for the user to fix: the add-on can't work it out, or doesn't yet. */
-export const noFix = (message: string): ReviewReason[] => [{ kind: 'no_fix', message }];
+/**
+ * A reason with nothing for the user to fix: the add-on can't work it out, or doesn't yet.
+ * `assetId`: the holding it is about, when it is about one.
+ */
+export const noFix = (message: string, assetId?: string): ReviewReason[] => [
+  { kind: 'no_fix', message, ...(assetId && { assetId }) },
+];
 
 /** The reasons of the figures that need review; the others have nothing to explain. */
 export const reasonsOf = (...figures: (Reviewed | undefined)[]): ReviewReason[] =>

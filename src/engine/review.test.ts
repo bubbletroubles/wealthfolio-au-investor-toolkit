@@ -54,7 +54,17 @@ describe('combining figures combines their reasons', () => {
 
   it('the check finds a Needs review figure without a reason', () => {
     const result = { rows: [{ status: 'needs_review' }, { status: 'confirmed' }] };
-    expect(unexplainedReviews(result)).toEqual(['.rows[0]']);
+    expect(unexplainedReviews(result)).toEqual(['.rows[0].status']);
+  });
+
+  it('the check wants each status explained by its own reasons field', () => {
+    const why = noFix('Checked.');
+    // A label reads amountsReasons and creditReasons on their own: general reasons don't do.
+    const line = { status: 'confirmed', amountsStatus: 'needs_review', reasons: why };
+    expect(unexplainedReviews(line)).toEqual(['(root).amountsStatus']);
+    expect(unexplainedReviews({ ...line, amountsReasons: why })).toEqual([]);
+    const year = { status: 'confirmed', trustCreditStatus: 'needs_review' };
+    expect(unexplainedReviews(year)).toEqual(['(root).trustCreditStatus']);
   });
 });
 

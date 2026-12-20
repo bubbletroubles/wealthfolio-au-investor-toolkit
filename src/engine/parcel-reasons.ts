@@ -29,14 +29,18 @@ export function datingReasons(
 
 /** How sure an AMIT cost base change spread by record dates is, and why it needs review. */
 export function weightedReview(a: TaxActivity, w: AmitWeighting, datesCertain: boolean): Reviewed {
-  const saved: Reviewed = { status: w.datesStatus ?? 'confirmed', reasons: w.datesReasons };
-  if (!isAudCode(a.currency))
-    return combine(
-      [saved],
-      noFix(
-        `Cost base change in ${a.currency}: foreign currency conversion is not supported yet for it, so the amount is used as entered.`,
-      ),
+  // A change in a foreign currency is Needs review for that too, beside whatever its dates say.
+  const currency =
+    !isAudCode(a.currency) &&
+    noFix(
+      `Cost base change in ${a.currency}: foreign currency conversion is not supported yet for it, so the amount is used as entered.`,
     );
+  return combine([datesReview(w, datesCertain)], currency);
+}
+
+/** How sure the record dates make the spread. */
+function datesReview(w: AmitWeighting, datesCertain: boolean): Reviewed {
+  const saved: Reviewed = { status: w.datesStatus ?? 'confirmed', reasons: w.datesReasons };
   if (w.recordDates)
     return combine([
       saved,

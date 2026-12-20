@@ -14,8 +14,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@wealthfolio/ui';
-import { useState } from 'react';
-import { issueKey, type ReviewReason } from '../../engine';
+import { type ReactNode, useState } from 'react';
+import { issueKey, reasonKey, type ReviewReason } from '../../engine';
 import {
   FixProvider,
   IssueActions,
@@ -26,7 +26,7 @@ import {
 import { fixesFor, groupFix, INBOX_TITLES, INLINE_CODES } from './fixes';
 import { useNarrow } from './narrow';
 
-/** The most reasons a panel lists; the rest are in Needs data. */
+/** The most reasons a panel lists at first; Show all lists the rest. */
 export const MAX_REASONS = 10;
 
 const TITLE = 'Why this needs review';
@@ -54,7 +54,7 @@ export function ReviewChip({ reasons, label }: { reasons?: ReviewReason[]; label
   const trigger = 'cursor-pointer rounded-full';
   if (narrow)
     return (
-      <>
+      <Contained>
         <button type="button" className={trigger} onClick={() => setOpen(true)}>
           {chip}
         </button>
@@ -66,24 +66,40 @@ export function ReviewChip({ reasons, label }: { reasons?: ReviewReason[]; label
             <div className="px-4 pb-6">{body}</div>
           </SheetContent>
         </Sheet>
-      </>
+      </Contained>
     );
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className={trigger}>{chip}</PopoverTrigger>
-      <PopoverContent align="start" className="max-h-96 w-96 overflow-y-auto">
-        <PopoverHeader>
-          <PopoverTitle>{TITLE}</PopoverTitle>
-        </PopoverHeader>
-        {body}
-      </PopoverContent>
-    </Popover>
+    <Contained>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger className={trigger}>{chip}</PopoverTrigger>
+        <PopoverContent align="start" className="max-h-96 w-96 overflow-y-auto">
+          <PopoverHeader>
+            <PopoverTitle>{TITLE}</PopoverTitle>
+          </PopoverHeader>
+          {body}
+        </PopoverContent>
+      </Popover>
+    </Contained>
+  );
+}
+
+/**
+ * Keeps the chip's clicks and keys, and its panel's (React passes events from a portal to the
+ * parents of the component that drew it), from reaching a row that opens on a click or a key,
+ * such as a parcel in the Parcels table. A key still presses the chip itself.
+ */
+function Contained({ children }: { children: ReactNode }) {
+  const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+  return (
+    <span className="inline-flex" onClick={stop} onKeyDown={stop}>
+      {children}
+    </span>
   );
 }
 
 /**
  * The reasons, each once, grouped by holding when they cover more than one (a total or a tax
- * return label), at most MAX_REASONS with the rest left to Needs data.
+ * return label), at most MAX_REASONS until the rest are asked for.
  */
 export function ReviewReasons({
   reasons,
@@ -94,16 +110,18 @@ export function ReviewReasons({
   onLeave: () => void;
 }) {
   const f = useOptionalFixes()!;
+  // Every reason the whole list holds, once asked for: the rest may not be in Needs data (a
+  // missing price isn't an item there).
+  const [all, setAll] = useState(false);
   const assetOf = (r: ReviewReason): string | null => {
-    if (r.kind === 'no_price') return r.assetId;
-    if (r.kind !== 'issue') return null;
+    if (r.kind !== 'issue') return r.assetId ?? null;
     const a = r.issue.activityId ? f.activities.get(r.issue.activityId) : undefined;
     return r.issue.assetId ?? a?.assetId ?? null;
   };
   const symbols = new Map<string, string>();
   for (const a of f.activities.values())
     if (a.assetId && a.symbol && !symbols.has(a.assetId)) symbols.set(a.assetId, a.symbol);
-  const shown = reasons.slice(0, MAX_REASONS);
+  const shown = all ? reasons : reasons.slice(0, MAX_REASONS);
   const groups = new Map<string | null, ReviewReason[]>();
   for (const r of shown) {
     const k = assetOf(r);
@@ -132,23 +150,14 @@ export function ReviewReasons({
       {more > 0 && (
         <p className="text-muted-foreground">
           And {more} more.{' '}
-          <Button variant="link" size="sm" onClick={() => f.open({ kind: 'inbox' })}>
-            Open Needs data
+          <Button variant="link" size="sm" onClick={() => setAll(true)}>
+            Show all {reasons.length}
           </Button>
         </p>
       )}
     </div>
   );
 }
-
-const reasonKey = (r: ReviewReason) =>
-  r.kind === 'issue'
-    ? `issue|${issueKey(r.issue)}`
-    : r.kind === 'no_price'
-      ? `price|${r.assetId}|${r.date}`
-      : r.kind === 'no_rate'
-        ? `rate|${r.currency}|${r.date}`
-        : `none|${r.message}`;
 
 function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => void }) {
   const f = useOptionalFixes()!;

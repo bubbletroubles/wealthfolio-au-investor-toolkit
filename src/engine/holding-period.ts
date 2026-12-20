@@ -324,8 +324,11 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
                   [
                     {
                       status: op.status,
+                      // Its own reasons when it has them (a stale one carries its changed item).
                       ...(op.status === 'needs_review' && {
-                        reasons: noFix('An opening parcel saved as Needs review.'),
+                        reasons: op.reasons?.length
+                          ? op.reasons
+                          : noFix('An opening parcel saved as Needs review.'),
                       }),
                     },
                   ],

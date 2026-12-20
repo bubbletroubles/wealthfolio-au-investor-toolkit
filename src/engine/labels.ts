@@ -76,17 +76,18 @@ export function buildLabels(
   const nzReasons = nzItems.length
     ? becauseOf(...nzItems)
     : noFix('A New Zealand franking credit on an annual tax statement needs checking.');
-  const nzReview = (extra = false): Reviewed | undefined =>
-    nzUnclear || nzUnconfirmed
-      ? { status: 'needs_review', reasons: nzReasons }
-      : extra
-        ? {
-            status: 'needs_review',
-            reasons: noFix(
-              "20M on an annual tax statement is less than its New Zealand franking credit: check the statement's 20M and 20F.",
-            ),
-          }
-        : undefined;
+  // Each cause on its own reasons: confirming 20F doesn't make a short 20M add up.
+  const nzReview = (extra = false): Reviewed | undefined => {
+    const reasons = [
+      ...(nzUnclear || nzUnconfirmed ? nzReasons : []),
+      ...(extra
+        ? noFix(
+            "20M on an annual tax statement is less than its New Zealand franking credit: check the statement's 20M and 20F.",
+          )
+        : []),
+    ];
+    return reasons.length ? { status: 'needs_review', reasons } : undefined;
+  };
   const hasTrusts = trustItems.length > 0 || statements.length > 0;
   const hasForeign = hasTrusts || foreignShares.length > 0;
 

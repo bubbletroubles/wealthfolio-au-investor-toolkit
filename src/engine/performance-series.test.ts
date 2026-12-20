@@ -219,6 +219,7 @@ describe('performanceSeries: missing prices', () => {
     expect(performanceSeries({ ...i, prices: {} })).toEqual({
       points: [],
       leftOut: ['VAS'],
+      leftOutIds: ['VAS'],
       // The latest missing price, for the note's Needs review (design spec, "Why a figure needs review").
       priceReasons: { VAS: expect.objectContaining({ kind: 'no_price', date: '2026-12-01' }) },
     });

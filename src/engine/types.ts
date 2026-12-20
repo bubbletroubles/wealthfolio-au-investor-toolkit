@@ -390,8 +390,9 @@ export interface ForeignTaxClaim {
 export type ReviewReason =
   | { kind: 'issue'; issue: Issue }
   | { kind: 'no_price'; assetId: string; date: IsoDate; message: string }
-  | { kind: 'no_rate'; currency: string; date: IsoDate; message: string }
-  | { kind: 'no_fix'; message: string };
+  // assetId: the holding it is about, so a total lists it once per holding, grouped by holding.
+  | { kind: 'no_rate'; currency: string; date: IsoDate; message: string; assetId?: string }
+  | { kind: 'no_fix'; message: string; assetId?: string };
 
 export interface Issue {
   code: IssueCode;

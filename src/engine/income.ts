@@ -233,6 +233,8 @@ export function incomeItem(
     ...item,
     amountsStatus: 'needs_review',
     reasons: uniqueReasons(item.reasons, becauseOf(foreign)),
+    // The currency is about the amounts: labels of amounts, and the credit, read these alone.
+    amountsReasons: uniqueReasons(item.amountsReasons, becauseOf(foreign)),
     issues: [...item.issues, foreign],
   };
 }

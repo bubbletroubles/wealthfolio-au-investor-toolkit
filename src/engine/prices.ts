@@ -135,6 +135,7 @@ export function missingPriceReason(
     const { currency } = majorCurrency(foreign.currency);
     return {
       kind: 'no_rate',
+      assetId,
       currency,
       date: foreign.date,
       message: `No ${currency} exchange rate in Wealthfolio on or within ${RATE_MAX_AGE_DAYS} days before ${foreign.date}, so the price can't be converted to Australian dollars.`,

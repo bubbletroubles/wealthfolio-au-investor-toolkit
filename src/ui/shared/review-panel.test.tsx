@@ -9,7 +9,7 @@ import { act as activity } from '../../engine/test-helpers';
 import type { AnnotationStore } from '../../store/annotations';
 import { MAX_REASONS, ReviewReasons } from './ReviewPanel';
 import { Inbox } from '../inbox/InboxTab';
-import { atPhoneWidth, renderApp, renderWith, withFixes } from './test-utils';
+import { atPhoneWidth, openView, renderApp, renderWith, withFixes } from './test-utils';
 
 const dividend = activity({
   type: 'DIVIDEND',
@@ -136,6 +136,24 @@ describe('what each panel opens from', () => {
     expect(
       await screen.findByText('Annual tax statements whose figures don’t add up'),
     ).toBeTruthy();
+    // Its fix opens the statement with the dividend editor closed, not left over it.
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    expect(await screen.findByText(/annual tax statement · year ended 30 June 2026/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^ETF · paid/ })).toBeNull());
+  });
+
+  it('in a row that opens on a click or a key, the chip opens only the panel', async () => {
+    const moved = activity({ type: 'TRANSFER_IN', date: '2025-01-10', quantity: 10 });
+    await renderWith([moved]);
+    await openView('Parcels');
+    const chip = await screen.findByRole('button', { name: 'Needs review' });
+    const parcelSheet = () => screen.queryByRole('dialog', { name: /parcel bought/ });
+    fireEvent.click(chip);
+    expect(await screen.findByText(PANEL)).toBeTruthy();
+    expect(parcelSheet()).toBeNull();
+    // Enter on the chip doesn't reach the row, which would open the parcel instead.
+    fireEvent.keyDown(chip, { key: 'Enter' });
+    expect(parcelSheet()).toBeNull();
   });
 
   it('Needs data scrolls to the item a panel opened once, not on every redraw', () => {
@@ -173,13 +191,20 @@ describe('what each panel opens from', () => {
 describe('what the panel lists', () => {
   const note = (n: number): ReviewReason => ({ kind: 'no_fix', message: `Note ${n}.` });
 
-  it(`shows at most ${MAX_REASONS}, and leaves the rest to Needs data`, () => {
-    const reasons = Array.from({ length: MAX_REASONS + 2 }, (_, n) => note(n));
+  it(`shows ${MAX_REASONS} at first, and the rest in the panel when asked, missing prices included`, () => {
+    // The rest may not be Needs data items (a missing price isn't), so they stay in the panel.
+    const reasons = [
+      ...Array.from({ length: MAX_REASONS }, (_, n) => note(n)),
+      { kind: 'no_price' as const, assetId: 'VAS', date: '2026-06-30', message: 'No price.' },
+      note(99),
+    ];
     const opened = withFixes(<ReviewReasons reasons={reasons} onLeave={() => undefined} />);
     expect(screen.getAllByRole('listitem')).toHaveLength(MAX_REASONS);
     expect(screen.getByText(/And 2 more/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Open Needs data' }));
-    expect(opened).toEqual([{ kind: 'inbox' }]);
+    fireEvent.click(screen.getByRole('button', { name: `Show all ${MAX_REASONS + 2}` }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(MAX_REASONS + 2);
+    expect(screen.getByText('No price in Wealthfolio')).toBeTruthy();
+    expect(opened).toEqual([]);
   });
 
   it('something the add-on can’t work out says so, with nothing to press', () => {

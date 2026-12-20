@@ -44,6 +44,8 @@ export interface PerformancePoint {
   reasons?: ReviewReason[];
   /** Holdings with no price for the date: valued at $0, so the chart leaves the date out. */
   unpriced: string[];
+  /** Their asset ids, in the same order: two holdings can share a symbol. */
+  unpricedIds: string[];
 }
 
 /** The same calendar day a number of months earlier, or the month's last day if it is shorter. */
@@ -108,9 +110,11 @@ export interface PerformanceSeries {
   points: PerformancePoint[];
   /** Holdings left out of every point, since they have too few prices to draw. */
   leftOut: string[];
+  /** Their asset ids, in the same order: two holdings can share a symbol. */
+  leftOutIds: string[];
   /**
-   * The latest missing price or exchange rate of each holding left out or with gaps, by the
-   * name the notes use (design spec, "Why a figure needs review").
+   * The latest missing price or exchange rate of each holding left out or with gaps, by asset
+   * id (design spec, "Why a figure needs review").
    */
   priceReasons: Record<string, ReviewReason>;
 }
@@ -138,7 +142,7 @@ export function performanceSeries(
   const { start, end } = input;
   const { first, reportTo } = preparePerformance(input);
   const holdings = reportTo(end).rows;
-  if (holdings.length === 0) return { points: [], leftOut: [], priceReasons: {} };
+  if (holdings.length === 0) return { points: [], leftOut: [], leftOutIds: [], priceReasons: {} };
   const from = start != null ? addDays(start, -1) : first === end ? addDays(end, -1) : null;
   const reports = chartDates(from, end, first, max).map(reportTo);
   const leftOut = holdingsToLeaveOut(reports, start != null);
@@ -159,11 +163,12 @@ export function performanceSeries(
         const missing = (r.reasons ?? [])
           .filter((x) => x.kind === 'no_price' || x.kind === 'no_rate')
           .at(-1);
-        if (missing) priceReasons[name(r)] = missing;
+        if (missing) priceReasons[r.assetId] = missing;
       }
   return {
     points,
     leftOut: holdings.filter((r) => leftOut.has(r.assetId)).map(name),
+    leftOutIds: holdings.filter((r) => leftOut.has(r.assetId)).map((r) => r.assetId),
     priceReasons,
   };
 }
@@ -219,5 +224,6 @@ function pointOf(date: IsoDate, rows: PerformanceRow[]): PerformancePoint {
     returnPercent: base > 0 ? totalReturn / base : null,
     ...withReasons(combine(rows)),
     unpriced: rows.filter((r) => !r.endPriced).map((r) => r.symbol ?? r.assetId),
+    unpricedIds: rows.filter((r) => !r.endPriced).map((r) => r.assetId),
   };
 }

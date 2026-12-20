@@ -25,6 +25,7 @@ import type {
   Issue,
   OpeningParcel,
   ParcelSelection,
+  ReviewReason,
   TaxActivity,
   Taxpayer,
   TransitionSnapshot,
@@ -272,7 +273,11 @@ export function computeTax(input: ComputeInput): ComputeResult {
           `The AMIT cost base change from the ${fyLabel(u.statement.fy)} annual tax statement is not posted in Wealthfolio.`,
         );
   };
+  // Every statement a sale depends on adds its own reason, so a sale after two years of
+  // unposted changes names both.
   const disposals = parcelResult.disposals.map((d): Disposal => {
+    const reasons: ReviewReason[] = [];
+    const notes: string[] = [];
     for (const u of statements) {
       if (u.statement.accountId !== d.accountId || u.statement.assetId !== d.assetId) continue;
       const year = fyRange(u.statement.fy, fyStart);
@@ -280,17 +285,13 @@ export function computeTax(input: ComputeInput): ComputeResult {
       const posted = u.amitPosted.excess && u.amitPosted.shortfall;
       if (d.disposed <= year.end) {
         if (posted) continue;
-        return {
-          ...d,
-          status: 'needs_review',
-          reasons: uniqueReasons(reasonsOf(d), notPostedReasons(u)),
-          notes: [
-            ...d.notes,
-            'Sold during the year of the ' +
-              fyLabel(u.statement.fy) +
-              ' statement, whose AMIT cost base change is not posted in Wealthfolio: its share is missing.',
-          ],
-        };
+        reasons.push(...notPostedReasons(u));
+        notes.push(
+          'Sold during the year of the ' +
+            fyLabel(u.statement.fy) +
+            ' statement, whose AMIT cost base change is not posted in Wealthfolio: its share is missing.',
+        );
+        continue;
       }
       const before =
         posted && u.amitPosted.latestDate != null && d.disposed < u.amitPosted.latestDate;
@@ -308,15 +309,16 @@ export function computeTax(input: ComputeInput): ComputeResult {
         : 'AMIT cost base change from the ' +
           fyLabel(u.statement.fy) +
           ' statement is not posted in Wealthfolio.';
-      const reasons = posted ? noFix(note) : notPostedReasons(u);
-      return {
-        ...d,
-        status: 'needs_review',
-        reasons: uniqueReasons(reasonsOf(d), reasons),
-        notes: [...d.notes, note],
-      };
+      reasons.push(...(posted ? noFix(note) : notPostedReasons(u)));
+      notes.push(note);
     }
-    return d;
+    if (!notes.length) return d;
+    return {
+      ...d,
+      status: 'needs_review',
+      reasons: uniqueReasons(reasonsOf(d), reasons),
+      notes: [...d.notes, ...notes],
+    };
   });
 
   // Trust payments not on any statement: one issue per account, holding and year.

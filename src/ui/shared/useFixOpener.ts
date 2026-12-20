@@ -29,9 +29,11 @@ export function useFixOpener(p: {
   resetFilters: () => void;
   openInvestorAt: (view: View, fix?: Fix) => unknown;
   sheets: {
-    setEditing: (activityId: string) => void;
-    setOpeningFor: (activityId: string) => void;
+    setEditing: (activityId: string | null) => void;
+    setOpeningFor: (activityId: string | null) => void;
     openPicker: (saleId: string) => void;
+    setPicking: (picking: null) => void;
+    setViewingParcel: (parcelId: string | null) => void;
   };
   setStatementTarget: (t: StatementTarget) => void;
 }): { fixes: FixContextValue | null; inboxFocus: string | null } {
@@ -50,6 +52,12 @@ export function useFixOpener(p: {
       void p.openInvestorAt(FIX_VIEW[fix.kind], fix);
       return;
     }
+    // A fix opened from a sheet (the dividend editor's panel, say) closes that sheet first, so
+    // the fix isn't left behind it.
+    p.sheets.setEditing(null);
+    p.sheets.setOpeningFor(null);
+    p.sheets.setPicking(null);
+    p.sheets.setViewingParcel(null);
     switch (fix.kind) {
       case 'dividend':
         p.sheets.setEditing(fix.activityId);

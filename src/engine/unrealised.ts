@@ -169,12 +169,15 @@ function row(
     const item = options.issues?.find(
       (i) => i.code === 'transition_value_missing' && i.assetId === p.assetId,
     );
-    flag(note, item ? becauseOf(item) : noFix(note));
+    flag(note, item ? becauseOf(item) : noFix(note, p.assetId));
   };
   const savedReview = (saved: { status: Status }) => {
     status = worstStatus(status, saved.status);
     if (saved.status === 'needs_review')
-      reasons = uniqueReasons(reasons, noFix('The saved 30 June 2027 value needs checking.'));
+      reasons = uniqueReasons(
+        reasons,
+        noFix('The saved 30 June 2027 value needs checking.', p.assetId),
+      );
   };
   if (price == null)
     flag(NOTE_NO_PRICE(asOf), [missingPriceReason(prices[p.assetId], p.assetId, asOf)]);
@@ -186,7 +189,7 @@ function row(
     heldTwelveMonths &&
     gain > 0
   )
-    flag(NOTE_FOREIGN_RESIDENT, noFix(NOTE_FOREIGN_RESIDENT));
+    flag(NOTE_FOREIGN_RESIDENT, noFix(NOTE_FOREIGN_RESIDENT, p.assetId));
   const base = {
     parcelId: p.id,
     accountId: p.accountId,
@@ -251,7 +254,7 @@ function row(
     // (s 115-100(b)); companies get neither.
     const discountNow = !rules.post2027Regime && rules.discountRate > 0 && twelveMonths;
     if (rules.indexation && twelveMonths && post2027Gain > 0)
-      flag(NOTE_INDEXATION, noFix(NOTE_INDEXATION));
+      flag(NOTE_INDEXATION, noFix(NOTE_INDEXATION, p.assetId));
     return {
       ...base,
       // Reacquired on 1 July 2027 (s 112-175(2)(b), note 4).
@@ -284,7 +287,7 @@ function row(
   // months from the quarter of purchase (s 110-36(1A), s 114-10).
   if (requiresPost2027Rules(p.acquired)) {
     if (rules.indexation && heldTwelveMonths && gain > 0)
-      flag(NOTE_INDEXATION, noFix(NOTE_INDEXATION));
+      flag(NOTE_INDEXATION, noFix(NOTE_INDEXATION, p.assetId));
     return {
       ...base,
       discountEligibleNow: false,
@@ -332,7 +335,7 @@ function row(
   if (saved) savedReview(saved);
   const split = splitPost2027Gain(p, valuePerUnit, marketValue, rules.discountRate);
   if (rules.indexation && split.post2027Gain > 0 && split.indexationNeeded(asOf))
-    flag(NOTE_INDEXATION, noFix(NOTE_INDEXATION));
+    flag(NOTE_INDEXATION, noFix(NOTE_INDEXATION, p.assetId));
   return {
     ...base,
     discountEligibleNow: split.deferredGain > 0 && rules.discountRate > 0,

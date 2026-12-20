@@ -202,8 +202,24 @@ export const holdingTest = (
     ...extra,
   });
 
-/** Field names that hold a status (status, amountsStatus, fyStatus ...). */
-const isStatusKey = (k: string) => k === 'status' || /^[a-z]+Status$/.test(k);
+/** Field names that hold a status (status, amountsStatus, trustCreditStatus ...). */
+const isStatusKey = (k: string) => k === 'status' || /^[a-z][A-Za-z]*Status$/.test(k);
+
+/**
+ * Statuses with a reasons field of their own (amountsStatus: amountsReasons ...), read on its
+ * own by a label or report; every other status is explained by `reasons`.
+ */
+const OWN_REASONS = new Set([
+  'amountsReasons',
+  'creditReasons',
+  'trustCreditReasons',
+  'acquisitionReasons',
+  'datesReasons',
+]);
+const reasonsKeyOf = (statusKey: string) => {
+  const own = statusKey.replace(/Status$/, 'Reasons');
+  return OWN_REASONS.has(own) ? own : 'reasons';
+};
 
 /**
  * The paths of figures that are Needs review without a reason (design spec, "Why a figure needs
@@ -215,11 +231,14 @@ export function unexplainedReviews(value: unknown, path = '', seen = new Set<obj
   if (Array.isArray(value))
     return value.flatMap((v, i) => unexplainedReviews(v, `${path}[${i}]`, seen));
   const o = value as Record<string, unknown>;
-  const here =
-    Object.entries(o).some(([k, v]) => isStatusKey(k) && v === 'needs_review') &&
-    !(Array.isArray(o.reasons) && o.reasons.length > 0)
-      ? [path || '(root)']
-      : [];
+  // Each Needs review status needs its own reasons field, not just some reasons.
+  const here = Object.entries(o)
+    .filter(([k, v]) => isStatusKey(k) && v === 'needs_review')
+    .filter(([k]) => {
+      const reasons = o[reasonsKeyOf(k)];
+      return !(Array.isArray(reasons) && reasons.length > 0);
+    })
+    .map(([k]) => `${path || '(root)'}.${k}`);
   return [
     ...here,
     ...Object.entries(o)
@@ -235,7 +254,6 @@ const INPUT_KEYS = new Set([
   'issues',
   'reasons',
   'converted',
-  'holdingPeriod',
   'annotation',
   'annotations',
   'statement',

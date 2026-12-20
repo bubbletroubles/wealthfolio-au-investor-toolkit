@@ -352,7 +352,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         sourceActivityId: a.id,
         via: [],
         ...(a.converted && { converted: a.converted }),
-        ...withReasons(unknown ? combine([], unknown) : base),
+        // A new cause joins the reasons the activity already had (design spec, "Why a figure needs review").
+        ...withReasons(combine([base], unknown)),
       });
       continue;
     }
@@ -442,7 +443,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
             accountId: a.accountId,
             adjustments: [...p.adjustments],
             via: [...p.via, pair.outId, a.id],
-            ...withReasons(crossing ? combine([], crossing) : p),
+            ...withReasons(combine([p], crossing)),
           });
           // The units keep the AMIT weight they earned on the source account's record dates.
           for (const m of movedWeights) {
@@ -604,8 +605,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       adjustments: [],
       sourceActivityId: a.id,
       via: [],
-      status: 'needs_review',
-      reasons: missing,
+      ...withReasons(combine([base], missing)),
     });
   }
 
@@ -841,7 +841,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         message:
           'This sale has no price or amount in Wealthfolio, so its proceeds are unknown: add them to the activity.',
       });
-    const base = unknownProceeds ? combine([], unknownProceeds) : activity;
+    const base = combine([activity], unknownProceeds);
     // Capital proceeds net of brokerage: brokerage on sale is a cost base element
     // (s 110-25(2)); netting it off proceeds gives the same gain, as the ATO shows it.
     const proceedsTotal = (unitsValue(a) ?? 0) - feeOutsideValue(a);
@@ -1120,8 +1120,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         heldDays: 0,
         discountEligible: false,
         matching,
-        status: 'needs_review',
-        reasons: oversold,
+        ...withReasons(combine([base], oversold)),
         notes: ['No parcel found for these units'],
       });
     }

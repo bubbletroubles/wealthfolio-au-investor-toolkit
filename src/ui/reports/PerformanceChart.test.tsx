@@ -205,6 +205,7 @@ describe('the value axis', () => {
     returnPercent: 0,
     status: 'confirmed',
     unpriced: [],
+    unpricedIds: [],
     ...over,
   });
 

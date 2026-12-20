@@ -291,7 +291,11 @@ function reportTo(
         : undefined;
     a.reasons = uniqueReasons(
       a.reasons,
-      found?.length ? becauseOf(...found) : item && 'kind' in item ? [item] : noFix(note),
+      found?.length
+        ? becauseOf(...found)
+        : item && 'kind' in item
+          ? [item]
+          : noFix(note, a.assetId),
     );
   };
   const about = (codes: Issue['code'][], a: TaxActivity) => ({ codes, activityId: a.id });
@@ -393,7 +397,10 @@ function reportTo(
     h.frankingCredits += c.franking;
     h.foreignTaxCredits += c.foreign;
     if (c.status === 'needs_review')
-      h.reasons = uniqueReasons(h.reasons, c.reasons ?? noFix(c.note ?? 'A payment needs review.'));
+      h.reasons = uniqueReasons(
+        h.reasons,
+        c.reasons ?? noFix(c.note ?? 'A payment needs review.', h.assetId),
+      );
     h.status = worstStatus(h.status, c.status);
     if (c.note) h.notes.add(c.note);
   }
