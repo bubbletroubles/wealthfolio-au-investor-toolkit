@@ -134,6 +134,14 @@ describe('unrealisedReport: from 1 July 2027 (Treasury Laws Amendment (Tax Refor
     expect(row.discountEligibleNow).toBe(false);
   });
 
+  it('gives a foreign-resident trust no discount from 1 July 2027 either (s 115-100(ab))', () => {
+    const opts = as('trust', { residency: 'foreign_resident' });
+    const row = unrealisedReport(held, prices(16, '2027-08-15'), '2027-08-15', opts).rows[0]!;
+    expect(row.rule).toBe('foreign_resident');
+    expect(row.estimatedTaxableGain).toBe(590);
+    expect(row.discountEligibleNow).toBe(false);
+  });
+
   it('uses the 30 June 2027 value saved in the Parcels tab before the price history (s 112-155)', () => {
     const row = unrealisedReport(held, prices(16, '2027-08-15'), '2027-08-15', {
       ...individual,

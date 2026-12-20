@@ -6,6 +6,7 @@ import {
   activityFingerprint,
   convertTrades,
   buildParcels,
+  cgtRulesFor,
   lockMatching,
   type ParcelInput,
   type ParcelSelection,
@@ -361,5 +362,35 @@ describe('a sale in a locked period (design spec, "Locking past sales")', () => 
     expect(screen.getByText(/Sales up to 2026-06-30 are locked in Settings/)).toBeTruthy();
     choose('lifo');
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
+  it('counts the deferred gain to 30 June 2027 as discount-eligible and the gain after it as not', () => {
+    const later = sell('2028-01-10', 100, 10, { id: 's2' });
+    const parcelInput: ParcelInput = { activities: [old, later] };
+    const pool = buildParcels(parcelInput).salePools['s2']!;
+    render(
+      <ParcelPickerSheet
+        adapter={{ store: new AnnotationStore(new MemoryStore()) } as unknown as DataAdapter}
+        sale={later}
+        pool={pool}
+        existing={undefined}
+        parcelInput={parcelInput}
+        post2027={{
+          rulesFor: () => cgtRulesFor({ entity: 'individual' }),
+          transitionValues: new Map([['VAS', { valuePerUnitAud: 6, status: 'confirmed' }]]),
+          issues: [],
+        }}
+        accountName="Broker"
+        fyStart="07-01"
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+    // $400 cost, $600 on 30 June 2027, $1,000 proceeds.
+    expect(screen.getByText(/Discount-eligible gains/).textContent).toMatch(
+      /Discount-eligible gains \$200\.00 · other gains \$400\.00/,
+    );
   });
 });

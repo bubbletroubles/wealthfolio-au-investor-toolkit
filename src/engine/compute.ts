@@ -349,11 +349,12 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const transition = transitionHoldings(parcelResult.heldAtTransition, snapshots);
   const transitionItems = transitionIssues(transition, asOf);
   // CGT events from 1 July 2027, by each taxpayer's rules (design spec, "CGT changes from 1 July 2027").
-  const disposals = applyPost2027Rules(locked.disposals, {
-    rulesFor: (accountId) => cgtRulesFor(taxpayerFor(accountId)),
+  const post2027 = {
+    rulesFor: (accountId: string) => cgtRulesFor(taxpayerFor(accountId)),
     transitionValues: new Map(snapshots.map((x) => [x.assetId, x])),
     issues: transitionItems,
-  });
+  };
+  const disposals = applyPost2027Rules(locked.disposals, post2027);
   const otherIssues = [...statementIssues, ...missing.values(), ...recordDateIssues];
   // Group everything by taxpayer and FY.
   type Bucket = {
@@ -536,6 +537,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     transition,
     salePools: parcelResult.salePools,
     parcelInput,
+    post2027,
   };
 }
 

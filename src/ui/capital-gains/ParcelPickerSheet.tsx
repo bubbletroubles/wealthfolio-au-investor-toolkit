@@ -31,6 +31,9 @@ import {
   METHOD_TEXT,
   parcelOutcome,
   previewSale,
+  applyPost2027Rules,
+  gainParts,
+  type Post2027Context,
   requiresPost2027Rules,
   suggestPicks,
   combine,
@@ -54,6 +57,8 @@ interface Props {
   pool: SalePool;
   existing: ParcelSelection | undefined;
   parcelInput: ParcelInput;
+  /** The rules for sales from 1 July 2027, so the preview splits the gain as the saved sale will. */
+  post2027?: Post2027Context;
   accountName: string;
   fyStart: string;
   onClose: () => void;
@@ -78,6 +83,7 @@ export function ParcelPickerSheet({
   pool,
   existing,
   parcelInput,
+  post2027,
   accountName,
   fyStart,
   onClose,
@@ -155,15 +161,21 @@ export function ParcelPickerSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [choice, JSON.stringify(picks), allRowsOk, adds, parcelInput, sale.id],
   );
-  const lines = preview?.applied ? preview.disposals : [];
+  const lines = preview?.applied
+    ? post2027
+      ? applyPost2027Rules(preview.disposals, post2027)
+      : preview.disposals
+    : [];
   const total = lines.reduce((t, d) => t + d.gainOrLoss, 0);
-  const discountGains = lines
-    .filter((d) => d.gainOrLoss > 0 && d.discountEligible)
-    .reduce((t, d) => t + d.gainOrLoss, 0);
-  const otherGains = lines
-    .filter((d) => d.gainOrLoss > 0 && !d.discountEligible)
-    .reduce((t, d) => t + d.gainOrLoss, 0);
-  const losses = lines.filter((d) => d.gainOrLoss < 0).reduce((t, d) => t + d.gainOrLoss, 0);
+  // From 1 July 2027 the deferred gain and the gain after it count apart (s 112-160).
+  const parts = lines.flatMap(gainParts);
+  const discountGains = parts
+    .filter((x) => x.amount > 0 && x.discountable)
+    .reduce((t, x) => t + x.amount, 0);
+  const otherGains = parts
+    .filter((x) => x.amount > 0 && !x.discountable)
+    .reduce((t, x) => t + x.amount, 0);
+  const losses = parts.filter((x) => x.amount < 0).reduce((t, x) => t + x.amount, 0);
   const stale = existing != null && !fingerprintMatches(sale, existing.fingerprint);
   // `sale` is as entered in Wealthfolio; the parcels were built from it in Australian dollars.
   const converted = parcelInput.activities.find((a) => a.id === sale.id)?.converted;

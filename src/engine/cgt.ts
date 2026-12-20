@@ -2,6 +2,7 @@
 // ITAA 1997 s 102-5(1) as amended by the Treasury Laws Amendment (Tax Reform No. 1) Act 2026:
 // losses reduce deferred gains first (s 102-6), then the discount applies (step 5). Shares and
 // units are never residential dwellings, so steps 3 and 4 (quarantined amounts) never apply.
+import { gainParts } from './cgt-2027-sales';
 import { roundCents } from './money';
 import { combine } from './review';
 import type { Disposal, EntityType, ReviewReason, Status } from './types';
@@ -111,36 +112,16 @@ export function netCapitalGain(input: NetCapitalGainInput): NetCapitalGainResult
     figures.push(d);
     // From 1 July 2027 a sale can make two gains or losses: the deferred one from the deemed
     // sale at 30 June 2027 (s 112-160(3), (4)) and the one after it.
-    const parts = d.post2027;
-    if (parts && parts.deferred != null) {
-      if (parts.deferred > 0)
+    for (const p of gainParts(d)) {
+      if (p.amount > 0)
         gains.push({
-          amount: parts.deferred,
-          discountable: parts.deferredDiscountable,
-          deferred: true,
+          amount: p.amount,
+          discountable: p.discountable,
+          ...(p.deferred && { deferred: true }),
           status: d.status,
           ref: d.activityId,
         });
-      else currentYearLosses += -parts.deferred;
-      if (parts.gain > 0)
-        gains.push({
-          amount: parts.gain,
-          discountable: d.discountEligible,
-          status: d.status,
-          ref: d.activityId,
-        });
-      else currentYearLosses += -parts.gain;
-      continue;
-    }
-    if (d.gainOrLoss > 0) {
-      gains.push({
-        amount: d.gainOrLoss,
-        discountable: d.discountEligible,
-        status: d.status,
-        ref: d.activityId,
-      });
-    } else if (d.gainOrLoss < 0) {
-      currentYearLosses += -d.gainOrLoss;
+      else if (p.amount < 0) currentYearLosses += -p.amount;
     }
   }
   for (const g of input.trustGains ?? []) {

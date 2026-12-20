@@ -2,6 +2,7 @@
 // events per sale, built from the same disposals as the CGT
 // schedule (one line per parcel there, one per sale here).
 import type { TaxYearResult } from './compute';
+import { gainParts } from './cgt-2027-sales';
 import { roundCents } from './money';
 import { combine, withReasons } from './review';
 import type { DisposalKind, IsoDate, MatchingLabel, ReviewReason, Status } from './types';
@@ -80,21 +81,13 @@ export function soldSecuritiesReport(year: TaxYearResult): SoldSecuritiesReport 
     r.proceeds += d.proceeds;
     r.costBase += d.costBase;
     // From 1 July 2027 a sale can make a deferred gain or loss and another after it.
-    const parts =
-      d.post2027?.deferred != null
-        ? [
-            { amount: d.post2027.deferred, discountable: d.post2027.deferredDiscountable },
-            { amount: d.post2027.gain, discountable: d.discountEligible },
-          ]
-        : [{ amount: d.gainOrLoss, discountable: d.discountEligible }];
-    for (const p of parts) {
+    for (const p of gainParts(d)) {
       if (p.amount > 0) {
         if (p.discountable) r.discountableGain += p.amount;
         else r.otherGain += p.amount;
+        if (p.deferred) r.deferredGain += p.amount;
       } else r.loss += -p.amount;
     }
-    if (d.post2027?.deferred != null && d.post2027.deferred > 0)
-      r.deferredGain += d.post2027.deferred;
     Object.assign(r, withReasons(combine([r, d])));
   }
   const keys: (keyof SoldSecuritiesFigures)[] = [

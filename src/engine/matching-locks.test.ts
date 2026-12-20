@@ -50,6 +50,17 @@ describe('changing the default method from a past date (TD 33 para 4: the taxpay
       { fy: 2026, sales: 1 },
     ]);
   });
+
+  it('counts the later sales of a holding too, which draw from what the re-matched sale left', () => {
+    // LIFO from 2025-07-01 already; adding minimise gain from 2024-01-01 re-matches s1, and s2,
+    // still on LIFO, then takes from different parcels.
+    const before = setMatchingDefault(settings(), 'me', 'lifo', '2025-07-01');
+    const after = setMatchingDefault(before, 'me', 'minimise_gain', '2024-01-01');
+    expect(salesRematched(before, after, 'me', activities, new Set(), fy)).toEqual([
+      { fy: 2024, sales: 1 },
+      { fy: 2026, sales: 1 },
+    ]);
+  });
 });
 
 describe('locking past sales once a return is lodged (TD 33 para 3: records support the choice)', () => {
@@ -111,6 +122,18 @@ describe('locking past sales once a return is lodged (TD 33 para 3: records supp
     // Unchanged since the lock: nothing to check.
     const same = computeTax({ activities, annotations: [], assetDefaults: [], settings: s });
     expect(same.issues.some((i) => i.code === 'locked_sales_changed')).toBe(false);
+  });
+
+  it('lists the item in each year with an affected sale, not only the first', () => {
+    const s3 = sell('2025-03-01', 10, 10, { id: 's3' });
+    const all = [...activities, s3];
+    const s = lockMatching(settings(), 'me', '2025-06-30', AT, all);
+    const edited = [b1, { ...b2, unitPrice: 13 }, s1, s2, s3];
+    const r = computeTax({ activities: edited, annotations: [], assetDefaults: [], settings: s });
+    const items = (fy: number) =>
+      r.years.find((y) => y.fy === fy)!.issues.filter((i) => i.code === 'locked_sales_changed');
+    expect(items(2024)).toHaveLength(1);
+    expect(items(2025)).toHaveLength(1);
   });
 
   it('removing a taxpayer drops their locks', () => {

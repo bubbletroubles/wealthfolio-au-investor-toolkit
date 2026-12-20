@@ -565,8 +565,10 @@ export interface SalePool {
   units: number;
   /** Capital proceeds per unit, net of brokerage. Null when the sale has no price or amount. */
   proceedsPerUnit: number | null;
-  /** The taxpayer's CGT discount for this sale (s 115-100); 0 from 1 July 2027 until the post-2027 rules are applied. */
+  /** The taxpayer's CGT discount for this sale (s 115-100); 0 from 1 July 2027 for individuals and trusts. */
   discountRate: number;
+  /** Whether the sale can get the discount (SaleContext.keepsDiscount). */
+  keepsDiscount: boolean;
   /** The account's open parcels just before the sale, oldest first, each cost base including its share of any AMIT change applied just before the sale. */
   parcels: Parcel[];
   /** How the parcels were chosen this time. */

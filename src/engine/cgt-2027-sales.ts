@@ -50,6 +50,22 @@ export function applyPost2027Rules(disposals: Disposal[], ctx: Post2027Context):
   return disposals.map((d) => (d.disposed < POST_2027_START ? d : post2027Line(d, ctx)));
 }
 
+/**
+ * A line's gains and losses as the method statement takes them: from 1 July 2027 the deferred
+ * gain or loss to 30 June 2027 and the one after it (s 112-160(3), (4)), else the line's own.
+ */
+export function gainParts(
+  d: Pick<Disposal, 'gainOrLoss' | 'discountEligible' | 'post2027'>,
+): { amount: number; discountable: boolean; deferred: boolean }[] {
+  const p = d.post2027;
+  if (p?.deferred == null)
+    return [{ amount: d.gainOrLoss, discountable: d.discountEligible, deferred: false }];
+  return [
+    { amount: p.deferred, discountable: p.deferredDiscountable, deferred: true },
+    { amount: p.gain, discountable: d.discountEligible, deferred: false },
+  ];
+}
+
 function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
   const rules = ctx.rulesFor(d.accountId);
   const cpi = ctx.cpi ?? CPI_INDEX;

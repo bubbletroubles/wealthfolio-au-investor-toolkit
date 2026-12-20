@@ -108,6 +108,13 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     const tp = tps.find((t) => t.id === taxpayerOf.get(accountId)) ?? tps[0];
     return discountPercentage(tp?.entity ?? 'individual');
   };
+  // Individuals and trusts lose the discount for CGT events from 1 July 2027 (s 115-100(aa),
+  // (ab)); super funds and companies keep their rules.
+  const newRulesReach = (accountId: string) => {
+    const tps = input.settings?.taxpayers ?? [];
+    const tp = tps.find((t) => t.id === taxpayerOf.get(accountId)) ?? tps[0];
+    return tp == null || tp.entity === 'individual' || tp.entity === 'trust';
+  };
   const salePools: Record<string, SalePool> = {};
   const pairs = pairTransfers(activities);
 
@@ -897,10 +904,12 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     let picks: { parcel: Parcel; units: number }[] | null = null;
     // No selection: the taxpayer's default method from the date it was chosen, else FIFO
     // (design spec, "Parcel management").
+    const keepsDiscount = !post2027 || !newRulesReach(a.accountId);
     const saleContext = {
       date: a.date,
       proceedsPerUnit: proceedsKnown ? proceedsTotal / units : null,
-      discountRate: post2027 ? 0 : taxpayerRate,
+      discountRate: keepsDiscount ? taxpayerRate : 0,
+      keepsDiscount,
       excess,
     };
     // A gain-based method needs the proceeds; without them, oldest first (effectiveMethod).
@@ -918,6 +927,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       units,
       proceedsPerUnit: saleContext.proceedsPerUnit,
       discountRate: saleContext.discountRate,
+      keepsDiscount,
       parcels: atSale,
       matching,
       excess,
@@ -1000,6 +1010,11 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     }
 
     pool.matching = matching;
+    // From 1 July 2027 Minimise CGT ranks on the gain from the purchase cost with no discount,
+    // not the deferred gain (discounted) and the indexed gain after it, so the parcels it picks
+    // may not give the least CGT (design spec, "Parcel management").
+    const roughRanking =
+      !keepsDiscount && matching === 'MINIMISE_CGT' ? { status: 'estimated' as const } : undefined;
     // The portfolio default within the account (design spec, "Matching sales to parcels").
     if (!picks) picks = pick(method);
 
@@ -1012,9 +1027,20 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       // It happens just before the sale, or at the end of the fund year if that was earlier.
       let costBase = p.costBase * fraction;
       let reducedCostBase = p.reducedCostBase * fraction;
+      // Each share as applied, the cost base stopping at nil, for the line's adjustments.
+      const amitApplied: CostAdjustment[] = [];
       for (const sh of amit.shares) {
+        const was = costBase;
         costBase += sh.amount;
         reducedCostBase = Math.max(0, reducedCostBase + sh.amount);
+        const applied = Math.max(costBase, 0) - was;
+        amitApplied.push({
+          activityId: sh.x.activity.id,
+          ...adjustmentDates(sh.x.activity.date, a.date < sh.x.w.fyEnd ? a.date : sh.x.w.fyEnd),
+          amountAud: applied,
+          ...(isZeroAmount(applied - sh.amount) ? {} : { requestedAud: sh.amount }),
+          ...withReasons(sh.x.review),
+        });
         if (costBase >= 0) continue;
         const gain = -costBase;
         costBase = 0;
@@ -1047,6 +1073,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       const proceeds = (proceedsTotal * take) / units;
       const dt = discountTest(p.acquired, a.date);
       const notes: string[] = [...amit.notes];
+      if (roughRanking) notes.push(NOTE_ROUGH_RANKING);
       if (p.converted) notes.push(`Cost: ${conversionText(p.converted)}`);
       if (a.converted) notes.push(`Proceeds: ${conversionText(a.converted)}`);
       if (dt.leapDayAmbiguous)
@@ -1071,17 +1098,15 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         ...(post2027 && {
           adjustments: [
             ...p.adjustments.map((adj) => scaleAdjustment(adj, fraction)),
-            ...amit.shares.map((sh) => ({
-              activityId: sh.x.activity.id,
-              ...adjustmentDates(sh.x.activity.date, a.date < sh.x.w.fyEnd ? a.date : sh.x.w.fyEnd),
-              amountAud: sh.amount,
-              ...withReasons(sh.x.review),
-            })),
+            ...amitApplied,
           ],
           ...(p.splits && { splits: p.splits }),
         }),
         ...withReasons(
-          combine([base, p, selection, amit.review, ...p.adjustments], datingReasons(dt, assetId)),
+          combine(
+            [base, p, selection, amit.review, roughRanking, ...p.adjustments],
+            datingReasons(dt, assetId),
+          ),
         ),
         notes,
       });
@@ -1237,6 +1262,9 @@ export function previewSale(
     applied: !r.issues.some((i) => i.code === 'bad_parcel_selection' && i.activityId === saleId),
   };
 }
+
+const NOTE_ROUGH_RANKING =
+  'Minimise CGT ranked these parcels on the gain from the purchase cost, without the deferred gain at 30 June 2027 or indexation: other parcels may give less CGT.';
 
 /** An adjustment's dates: `effective` only when it takes effect on another day. */
 function adjustmentDates(

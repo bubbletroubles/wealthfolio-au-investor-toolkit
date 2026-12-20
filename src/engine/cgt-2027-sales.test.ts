@@ -6,7 +6,7 @@ import { cgtRulesFor } from './cgt-2027';
 import { applyPost2027Rules, type Post2027Context } from './cgt-2027-sales';
 import { computeTax } from './compute';
 import { buildParcels } from './parcels';
-import { act, buy, label, sell, settings } from './test-helpers';
+import { act, amma, buy, divAnn, etf, label, sell, settings } from './test-helpers';
 import type { Disposal, EntityType, TaxActivity, TransitionSnapshot } from './types';
 
 /** The sale lines for these activities, with the 2027 rules applied for `entity`. */
@@ -241,5 +241,63 @@ describe('the net capital gain from 1 July 2027 (s 102-5 as amended)', () => {
       settings: settings({ taxpayers: [{ id: 'me', name: 'Fund', entity: 'smsf' }] }),
     });
     expect(label(r, 2028, '18A')!.amountAud).toBeCloseTo(200);
+  });
+});
+
+describe('an AMIT excess applied just before a sale from 1 July 2027 (s 104-107B(4)(b), s 104-107E)', () => {
+  it('counts on the sale line only as far as the cost base went, the rest being an E10 gain', () => {
+    // 10 units costing $10, the only units at the first two record dates, take the whole
+    // $100 excess before their sale: $10 lowers the cost base to nil, $90 is an E10 gain.
+    const recordDates = ['2028-10-01', '2029-01-02', '2029-04-01', '2029-07-01'];
+    const pays = ['2028-10-15', '2029-01-16', '2029-04-16', '2029-07-16'].map((date) =>
+      act({ type: 'DIVIDEND', date, amount: 5 }),
+    );
+    const r = computeTax({
+      activities: [
+        buy('2028-07-01', 10, 1),
+        sell('2029-02-16', 10, 2),
+        ...pays,
+        act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2029-06-30', amount: 100 }),
+      ],
+      annotations: [
+        amma(pays, { fy: 2029, amit: { excess: 100 } }),
+        ...pays.map((p, i) => divAnn(p.id, { recordDate: recordDates[i] })),
+      ],
+      assetDefaults: [etf],
+    });
+    const year = r.years.find((y) => y.fy === 2029)!;
+    const sale = year.disposals.find((d) => d.kind === 'sale')!;
+    expect(sale.adjustments!.map((a) => [a.amountAud, a.requestedAud])).toEqual([[-10, -100]]);
+    expect(sale.post2027!.costBase).toBe(0);
+    expect(sale.post2027!.gain).toBeCloseTo(20);
+    expect(year.disposals.find((d) => d.kind === 'capital_return_excess')!.gainOrLoss).toBeCloseTo(
+      90,
+    );
+  });
+});
+
+describe('choosing parcels by gain for a sale from 1 July 2027', () => {
+  const activities = [
+    buy('2020-01-10', 100, 10),
+    buy('2027-09-01', 100, 14),
+    sell('2029-01-10', 50, 15),
+  ];
+  const withDefault = (entity: EntityType) =>
+    settings({
+      taxpayers: [{ id: 'me', name: 'Me', entity }],
+      matchingDefaults: [{ taxpayerId: 'me', method: 'minimise_cgt', from: '2020-01-01' }],
+    });
+
+  it('a super fund ranks with its discount, which it keeps (s 115-100(b))', () => {
+    const r = buildParcels({ activities, settings: withDefault('smsf') });
+    expect(r.salePools[activities[2]!.id]!.keepsDiscount).toBe(true);
+    expect(r.disposals[0]!.notes.join(' ')).not.toMatch(/Minimise CGT ranked/);
+  });
+
+  it('an individual on Minimise CGT is Estimated, as the ranking leaves out the deferred gain and indexation', () => {
+    const r = buildParcels({ activities, settings: withDefault('individual') });
+    const d = r.disposals[0]!;
+    expect(d.status).toBe('estimated');
+    expect(d.notes.join(' ')).toMatch(/Minimise CGT ranked/);
   });
 });

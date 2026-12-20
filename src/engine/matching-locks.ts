@@ -141,9 +141,10 @@ export function assertNotLocked(
 }
 
 /**
- * Sales that would use other parcels after a change of default method, counted by financial
- * year: those on the portfolio default (no choice of their own) whose method changes. Shown
- * before the change is saved, since past sales may already be on a return.
+ * Sales that may use other parcels after a change of default method, counted by financial
+ * year: each sale on the portfolio default (no choice of its own) whose method changes, and
+ * every later sale of that holding in that account, which draws from what the earlier ones
+ * left. Shown before the change is saved, since past sales may already be on a return.
  */
 export function salesRematched(
   before: Settings,
@@ -153,14 +154,20 @@ export function salesRematched(
   chosen: Set<string>,
   fyOf: (date: IsoDate) => number,
 ): { fy: number; sales: number }[] {
+  const sales = activities
+    .filter((a) => a.type === 'SELL' && taxpayerOfAccount(before, a.accountId) === taxpayerId)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  // Per account and holding, the first sale the change reaches: it and every later one count.
+  const reached = new Set<string>();
   const byFy = new Map<number, number>();
-  for (const a of activities) {
-    if (a.type !== 'SELL' || chosen.has(a.id)) continue;
-    if (taxpayerOfAccount(before, a.accountId) !== taxpayerId) continue;
-    if (
-      defaultMethodFor(before, a.accountId, a.date) === defaultMethodFor(after, a.accountId, a.date)
-    )
-      continue;
+  for (const a of sales) {
+    const holding = `${a.accountId}|${a.assetId ?? ''}`;
+    if (!reached.has(holding)) {
+      if (chosen.has(a.id)) continue;
+      const was = defaultMethodFor(before, a.accountId, a.date);
+      if (was === defaultMethodFor(after, a.accountId, a.date)) continue;
+      reached.add(holding);
+    }
     const fy = fyOf(a.date);
     byFy.set(fy, (byFy.get(fy) ?? 0) + 1);
   }
@@ -169,7 +176,7 @@ export function salesRematched(
 
 /**
  * Sales in a locked period whose holding's activities changed since the lock: Needs review,
- * with one Needs data item per taxpayer and holding, until it is checked and locked again.
+ * with one Needs data item per taxpayer, holding and year, until it is checked and locked again.
  * `activities` are the activities as they are in Wealthfolio (the lock fingerprints those).
  */
 export function reviewLockedSales(
@@ -190,7 +197,9 @@ export function reviewLockedSales(
     const taxpayerId = taxpayerOfAccount(settings, d.accountId);
     const through = lockedThrough(settings, taxpayerId);
     if (through == null || d.disposed > through || !changedFor(taxpayerId).has(d.assetId)) return d;
-    const key = `${taxpayerId}|${d.assetId}`;
+    // One per year too, so each year with an affected sale lists it.
+    const fy = fyOf(d.disposed);
+    const key = `${taxpayerId}|${d.assetId}|${fy}`;
     let issue = issues.get(key);
     if (!issue) {
       issue = {
@@ -199,7 +208,7 @@ export function reviewLockedSales(
         accountId: d.accountId,
         assetId: d.assetId,
         taxpayerId,
-        fy: fyOf(d.disposed),
+        fy,
         message: `${d.symbol ?? 'A holding'}: sales up to ${through} are locked, but its transactions in that period changed in Wealthfolio since the lock. Check the sales, then lock again in Settings.`,
       };
       issues.set(key, issue);

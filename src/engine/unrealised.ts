@@ -294,13 +294,15 @@ function row(
   // A foreign resident has no deemed sale (s 112-155(1)(d)).
   const foreign = requiresPost2027Rules(asOf) && rules.post2027Regime && !rules.indexation;
   if (!requiresPost2027Rules(asOf) || !rules.post2027Regime || foreign) {
+    // A foreign resident, individual or trust, gets no discount from 1 July 2027 (s 115-100(aa), (ab)).
+    const discountNow = !foreign && heldTwelveMonths && rules.discountRate > 0;
     return {
       ...base,
-      discountEligibleNow: heldTwelveMonths && rules.discountRate > 0,
+      discountEligibleNow: discountNow,
       rule: foreign ? 'foreign_resident' : 'current',
       deferredGain: null,
       post2027Gain: null,
-      estimatedTaxableGain: roundCents(heldTwelveMonths ? discounted(gain) : gain),
+      estimatedTaxableGain: roundCents(discountNow ? discounted(gain) : gain),
       ...withReasons({ status, reasons }),
       notes,
     };

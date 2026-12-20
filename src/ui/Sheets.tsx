@@ -132,6 +132,7 @@ export function Sheets(p: {
               a.kind === 'parcel_selection' && a.activityId === pickingSale.id,
           )}
           parcelInput={data.result.parcelInput}
+          post2027={data.result.post2027}
           accountName={
             data.portfolio.accounts.find((a) => a.id === pickingSale.accountId)?.name ?? 'Account'
           }
