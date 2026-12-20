@@ -27,6 +27,13 @@ const openStatement = async () => {
 };
 const recordDate = (paid: string) =>
   screen.getByLabelText(`Record date - required, paid ${paid}`) as HTMLInputElement;
+/** What the form says about record dates, above the payments. */
+const message = () =>
+  screen.getByText(/^(Your units changed during|No record dates needed)/).textContent;
+const ASKS =
+  'Your units changed during FY 2025/26, so the cost base change is shared between your parcels by the units held at each record date. Enter the record date from each payment advice. You can save without them, but the cost base change stays Needs review until they are entered.';
+const USED =
+  'Your units changed during FY 2025/26, so these record dates are used to share the cost base change between your parcels.';
 const saveButton = () => screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
 
 describe('the statement editor', () => {
@@ -129,8 +136,41 @@ describe('the statement editor', () => {
   it('says no record dates are needed when units never changed', async () => {
     await renderWith([held, ...pays], withStatement());
     await openStatement();
-    expect(screen.getByText(/No record dates needed/)).toBeTruthy();
+    expect(message()).toBe(
+      'No record dates needed: you held the same units all through FY 2025/26, so the cost base change is shared the same way whatever the dates were.',
+    );
     expect(screen.queryByLabelText(/^Record date/)).toBeNull();
+  });
+
+  it('stops asking for record dates once the last one is entered, and asks again if one is cleared or can’t be right', async () => {
+    await renderWith([held, bought, ...pays], withStatement());
+    await openStatement();
+    const type = (paid: string, value: string) =>
+      fireEvent.change(recordDate(paid), { target: { value } });
+    expect(message()).toBe(ASKS);
+    type('2025-10-15', '2025-10-01');
+    expect(message()).toBe(ASKS);
+    type('2026-01-16', '2026-01-02');
+    expect(message()).toBe(USED);
+    type('2026-01-16', '');
+    expect(message()).toBe(ASKS);
+    // After the payment, so it can't be right.
+    type('2026-01-16', '2026-01-20');
+    expect(message()).toBe(ASKS);
+  });
+
+  it('counts an ex-date it needs as missing until it is entered', async () => {
+    await renderWith([held, bought, ...pays], withStatement());
+    await openStatement();
+    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-10-01' } });
+    // Units were bought two days before this record date.
+    fireEvent.change(recordDate('2026-01-16'), { target: { value: '2025-12-03' } });
+    expect(message()).toBe(ASKS);
+    const exDate = screen.getByLabelText('Ex-distribution date, paid 2026-01-16');
+    fireEvent.change(exDate, { target: { value: '2025-12-02' } });
+    expect(message()).toBe(USED);
+    fireEvent.change(exDate, { target: { value: '' } });
+    expect(message()).toBe(ASKS);
   });
 
   it('asks for the ex-date only when units changed just before the record date', async () => {

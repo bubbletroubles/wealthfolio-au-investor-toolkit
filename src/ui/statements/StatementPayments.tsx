@@ -30,6 +30,24 @@ interface DateEntry {
   annotations: Map<string, DividendAnnotation>;
 }
 
+/** Units changed just before a payment's record date, so its ex-date is needed too. */
+const needsExDate = (a: TaxActivity, entry: DateEntry) =>
+  unitsChangedNear(
+    { activities: entry.activities },
+    { accountId: a.accountId, assetId: a.assetId ?? '' },
+    entry.of(a.id).recordDate,
+  );
+
+/** Every date needed is entered and could be right. With no payments there are none to share by. */
+const allEntered = (entry: DateEntry) =>
+  entry.payments.length > 0 &&
+  entry.payments.every((a) => {
+    const d = entry.of(a.id);
+    return (
+      d.recordDate !== '' && entry.problem(a) == null && (d.exDate !== '' || !needsExDate(a, entry))
+    );
+  });
+
 export function StatementPayments({
   symbol,
   fy,
@@ -58,16 +76,22 @@ export function StatementPayments({
           count in {fyLabel(fy)}.
         </p>
         {dates &&
-          (dates.needed ? (
+          (!dates.needed ? (
+            <p className="text-muted-foreground text-xs">
+              No record dates needed: you held the same units all through {fyLabel(fy)}, so the cost
+              base change is shared the same way whatever the dates were.
+            </p>
+          ) : allEntered(dates) ? (
+            <p className="text-muted-foreground text-xs">
+              Your units changed during {fyLabel(fy)}, so these record dates are used to share the
+              cost base change between your parcels.
+            </p>
+          ) : (
             <p className="text-xs">
               Your units changed during {fyLabel(fy)}, so the cost base change is shared between
               your parcels by the units held at each record date. Enter the record date from each
               payment advice. You can save without them, but the cost base change stays{' '}
               <StatusChip status="needs_review" /> until they are entered.
-            </p>
-          ) : (
-            <p className="text-muted-foreground text-xs">
-              No record dates needed: your units didn’t change during {fyLabel(fy)}.
             </p>
           ))}
         {candidates.length === 0 ? (
@@ -118,13 +142,7 @@ function Dates({ payment: a, entry }: { payment: TaxActivity; entry: DateEntry }
   const d = entry.of(a.id);
   const problem = entry.problem(a);
   const saved = entry.annotations.get(a.id);
-  const near =
-    d.recordDate !== '' &&
-    unitsChangedNear(
-      { activities: entry.activities },
-      { accountId: a.accountId, assetId: a.assetId ?? '' },
-      d.recordDate,
-    );
+  const near = needsExDate(a, entry);
   const input = (key: keyof PaymentDates, label: string) => (
     <div className="space-y-1">
       <Label htmlFor={`au-st-${key}-${a.id}`} className="text-xs">
