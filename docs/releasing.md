@@ -25,13 +25,13 @@ The add-on's ID (`au-investor-toolkit` in `manifest.json`) never changes. Wealth
 
    ```sh
    git checkout main && git pull
-   git tag v1.1.0
-   git push origin v1.1.0
+   git tag vX.Y.Z   # the version from step 1
+   git push origin vX.Y.Z
    ```
 
 6. Watch the **Release** workflow under the repo's Actions tab. When it finishes, the release is on the Releases page with the zip attached and notes generated from the merged pull requests. Edit the notes to say what users will notice.
 
-If the workflow fails, fix the problem on a branch and merge it. Then delete the tag (`git push origin :refs/tags/v1.1.0` and `git tag -d v1.1.0`) and tag the new commit.
+If the workflow fails, fix the problem on a branch and merge it. Then delete the tag (`git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`) and tag the new commit.
 
 ## What users do
 
