@@ -260,7 +260,7 @@ describe('suggestPayments', () => {
   });
 });
 
-describe('trust capital gains from FY 2027/28 (rules from 1 July 2027 not applied yet)', () => {
+describe('trust capital gains from FY 2027/28 (s 115-235 gain categories not read from statements yet)', () => {
   it('are not discounted and need review', () => {
     const s = statement({
       fy: 2028,

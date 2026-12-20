@@ -20,10 +20,9 @@ Part of the [design spec](../design-spec.md).
 2. **Phase 1 — MVP (built 30 November 2026, version 0.2.0; complete in 1.0.0):**
    - 30 June 2027 snapshot capture (must ship before July 2027)
    - settings, dividend annotations with period ends, record dates and per-asset defaults, FY by distribution period, record-date-weighted AMIT apportionment, full AMMA annotations with cash reconciliation, DRAFT `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activities created when an AMMA is saved (after matching existing core adjustments, see below), parcels (FIFO per account), discount, losses, 45-day holding period rule with the small shareholder exemption, FY income and CGT reports, label summary, CSV export, backup/restore, disclaimer.
-3. **Phase 2:** split-gain calculation with CPI indexation and minimum tax estimate, AMMA PDF import if manual entry proves slow; reconciliation view. (Specific identification and the default matching methods are built: see "Parcel management".)
-   - Phase 1 does not apply the CGT rules that start on 1 July 2027.
-   - Any sale on or after that date, and every report for FY 2027/28 onward, stays Needs review with "requires post-2027 CGT rules" and cannot be confirmed or exported as final until Phase 2 ships; no discount is applied to such a sale in the meantime.
-   - Phase 2 must ship before FY 2027/28 returns are due.
+3. **Phase 2:** split-gain calculation with CPI indexation (built in 1.1.0: see "CGT changes from 1 July 2027"), minimum tax estimate, gain categories on trust statements, AMMA PDF import if manual entry proves slow; reconciliation view. (Specific identification and the default matching methods are built: see "Parcel management".)
+   - Each release from October 2027 adds the CPI quarters the ABS has published.
+   - Before FY 2027/28 returns are due: check 18H and 18A against the published return and raise `FIRST_UNPUBLISHED_RETURN_FY`, and read the trust statements' gain categories.
 4. **Phase 3:** foreign income in AUD (purchases, sales and prices are built: see "Foreign currency"), demergers, SMSF and company rates, joint ownership, tax-loss planning view, annualised returns in the performance report. (Unrealised gains and returns including franking credits are built: see "Portfolio reports".)
 
 ### Backlog

@@ -4,7 +4,8 @@
 import { discountEligibleFrom } from './discount';
 import type { TaxYearResult } from './compute';
 import { conversionText } from './foreign-currency';
-import type { Parcel, Status } from './types';
+import { FIRST_UNPUBLISHED_RETURN_FY, NOTE_RETURN_NOT_PUBLISHED } from './labels';
+import type { Disposal, Parcel, Status } from './types';
 import {
   csv,
   type Cell,
@@ -29,6 +30,12 @@ export function labelSummaryReport(year: TaxYearResult, ctx: ReportContext): Csv
     [],
     ['CGT method statement (ITAA 1997 s 102-5)'],
     ['total_current_year_gains', money(year.cgt.totalCurrentYearGains)],
+    ...(year.cgt.deferredGains > 0
+      ? [
+          ['deferred_gains', money(year.cgt.deferredGains)],
+          ['deferred_gains_after_losses', money(year.cgt.deferredAfterLosses)],
+        ]
+      : []),
     ['current_year_losses', money(year.cgt.currentYearLosses)],
     ['current_year_losses_applied', money(year.cgt.currentYearLossesApplied)],
     ['prior_year_losses_applied', money(year.cgt.priorYearLossesApplied)],
@@ -36,6 +43,7 @@ export function labelSummaryReport(year: TaxYearResult, ctx: ReportContext): Csv
     ['discount_amount', money(year.cgt.discountAmount)],
     ['net_capital_gain', money(year.cgt.netCapitalGain)],
     ['losses_carried_forward', money(year.cgt.lossesCarriedForward)],
+    ...(year.fy >= FIRST_UNPUBLISHED_RETURN_FY ? [[], [NOTE_RETURN_NOT_PUBLISHED]] : []),
     ...footer(ctx, year),
   ];
   return { fileName: fileName(year, 'label-summary'), csv: csv(rows) };
@@ -44,6 +52,21 @@ export function labelSummaryReport(year: TaxYearResult, ctx: ReportContext): Csv
 /** CGT schedule: one row per parcel consumed (design spec, "CGT schedule CSV columns"). */
 export function cgtScheduleReport(year: TaxYearResult, ctx: ReportContext): CsvReport {
   const unconfirmed = year.disposals.filter((d) => d.status !== 'confirmed').length;
+  // From 1 July 2027 each line's gains by category (s 102-6); earlier years keep their columns.
+  const post2027 = year.disposals.some((d) => d.post2027);
+  const parts = (d: Disposal): Cell[] => {
+    if (!post2027) return [];
+    const p = d.post2027;
+    if (!p) return ['', '', '', '', '', ''];
+    return [
+      p.deferred == null ? '' : money(p.deferred),
+      p.deferred == null ? '' : p.deferredDiscountable,
+      p.transitionValue == null ? '' : money(p.transitionValue),
+      money(p.gain),
+      money(p.costBase),
+      p.indexationFactor ?? '',
+    ];
+  };
   const rows: Cell[][] = [
     ...header('CGT schedule', year, unconfirmed),
     [
@@ -58,6 +81,16 @@ export function cgtScheduleReport(year: TaxYearResult, ctx: ReportContext): CsvR
       'reduced_cost_base_aud',
       'proceeds_aud',
       'gain_aud',
+      ...(post2027
+        ? [
+            'deferred_gain_aud',
+            'deferred_discountable',
+            'value_30_june_2027_aud',
+            'gain_from_1_july_2027_aud',
+            'cost_base_from_1_july_2027_aud',
+            'indexation_factor',
+          ]
+        : []),
       'held_days',
       'discount_eligible',
       'matching',
@@ -77,6 +110,7 @@ export function cgtScheduleReport(year: TaxYearResult, ctx: ReportContext): CsvR
       money(d.reducedCostBase),
       money(d.proceeds),
       money(d.gainOrLoss),
+      ...parts(d),
       d.heldDays,
       d.discountEligible,
       d.matching ?? '',

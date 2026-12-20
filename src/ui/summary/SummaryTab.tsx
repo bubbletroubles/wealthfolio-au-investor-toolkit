@@ -13,6 +13,7 @@ import {
   TableRow,
 } from '@wealthfolio/ui';
 import {
+  FIRST_UNPUBLISHED_RETURN_FY,
   FITO_DE_MINIMIS_AUD,
   foreignTaxPaid,
   fyLabel,
@@ -106,6 +107,14 @@ export function Summary({
           Items 13 and 20, and trust capital gains in 18H and 18A, come from the annual tax
           statements entered in Tax statements.
         </p>
+        {year.fy >= FIRST_UNPUBLISHED_RETURN_FY && (
+          <p className="text-muted-foreground mt-2 text-xs">
+            18H and 18A are <StatusChip status="estimated" /> for this year: the ATO has not
+            published its tax return yet. They follow the CGT rules from 1 July 2027 (deferred
+            gains, no discount after 30 June 2027, indexation), but the return may ask for them
+            differently.
+          </p>
+        )}
       </CardContent>
     </Card>
   );

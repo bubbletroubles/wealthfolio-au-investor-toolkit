@@ -312,11 +312,14 @@ export function ParcelPickerSheet({
                       {o ? <Money value={o.gainPerUnit * p.units} /> : '-'}
                     </TableCell>
                     <TableCell className="text-sm">
-                      {eligibleFrom <= pool.date && !requiresPost2027Rules(pool.date)
-                        ? 'Yes'
-                        : eligibleFrom > pool.date
-                          ? `From ${eligibleFrom}`
-                          : 'No'}
+                      {/* From 1 July 2027 only the deferred gain to 30 June 2027 (s 112-160(3)). */}
+                      {eligibleFrom > pool.date
+                        ? `From ${eligibleFrom}`
+                        : !requiresPost2027Rules(pool.date)
+                          ? 'Yes'
+                          : !requiresPost2027Rules(p.acquired)
+                            ? 'Deferred gain'
+                            : 'No'}
                     </TableCell>
                     <TableCell className="text-end">
                       {method ? (

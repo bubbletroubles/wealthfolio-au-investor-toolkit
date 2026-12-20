@@ -1,5 +1,7 @@
 // (activities, annotations, settings) → tax results per taxpayer and income year.
 import { netCapitalGain } from './cgt';
+import { cgtRulesFor } from './cgt-2027';
+import { applyPost2027Rules } from './cgt-2027-sales';
 import { fyLabel, fyOf, fyRange } from './dates';
 import { applyFrankingRules, isTrustStructure, trustFrankingStatus } from './franking';
 import { checkAnnotations, type IntegrityResult, reviewIfStale, staleReasons } from './integrity';
@@ -45,7 +47,7 @@ import type {
   TransitionSnapshot,
 } from './types';
 import { convertTrades, isAudCode } from './foreign-currency';
-import { buildLabels } from './labels';
+import { buildLabels, estimateUnpublishedLabels } from './labels';
 import {
   dedupeIssues,
   explainCredits,
@@ -340,7 +342,18 @@ export function computeTax(input: ComputeInput): ComputeResult {
 
   // Locked sales whose activities changed since the lock (design spec, "Locking past sales").
   const locked = reviewLockedSales(reviewed, settings, input.activities, (d) => fyOf(d, fyStart));
-  const { disposals } = locked;
+  // Every parcel held at 30 June 2027, and whether its value then is recorded.
+  const snapshots = annotations.filter(
+    (a): a is TransitionSnapshot => a.kind === 'transition_snapshot',
+  );
+  const transition = transitionHoldings(parcelResult.heldAtTransition, snapshots);
+  const transitionItems = transitionIssues(transition, asOf);
+  // CGT events from 1 July 2027, by each taxpayer's rules (design spec, "CGT changes from 1 July 2027").
+  const disposals = applyPost2027Rules(locked.disposals, {
+    rulesFor: (accountId) => cgtRulesFor(taxpayerFor(accountId)),
+    transitionValues: new Map(snapshots.map((x) => [x.assetId, x])),
+    issues: transitionItems,
+  });
   const otherIssues = [...statementIssues, ...missing.values(), ...recordDateIssues];
   // Group everything by taxpayer and FY.
   type Bucket = {
@@ -457,14 +470,17 @@ export function computeTax(input: ComputeInput): ComputeResult {
       const yearItems = [...franking.issues, ...yearIssues];
       const lines = explainCredits(incomeLines, yearItems);
       const trustCredit = trustCreditReasons(trustCreditStatus, yearItems);
-      const labels = buildLabels(
-        cgt,
-        lines,
-        interestLines,
-        b.statements,
-        trustCredit,
-        (paid) => claimForForeignTax(settings, tpId, fy, paid).current?.claimAud,
-        yearItems,
+      const labels = estimateUnpublishedLabels(
+        buildLabels(
+          cgt,
+          lines,
+          interestLines,
+          b.statements,
+          trustCredit,
+          (paid) => claimForForeignTax(settings, tpId, fy, paid).current?.claimAud,
+          yearItems,
+        ),
+        fy,
       );
       const issues = [
         ...b.issues,
@@ -497,12 +513,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
     a.fy === b.fy ? a.taxpayer.name.localeCompare(b.taxpayer.name) : b.fy - a.fy,
   );
 
-  const transition = transitionHoldings(
-    parcelResult.heldAtTransition,
-    annotations.filter((a): a is TransitionSnapshot => a.kind === 'transition_snapshot'),
-  );
   const allIssues = [
-    ...transitionIssues(transition, asOf),
+    ...transitionItems,
     ...integrity.issues,
     ...statementIssues,
     ...missing.values(),

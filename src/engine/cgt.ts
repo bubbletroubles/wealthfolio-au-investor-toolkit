@@ -1,5 +1,7 @@
-// Net capital gain for one taxpayer and one income year, following the method
-// statement in ITAA 1997 s 102-5(1) as it applies to CGT events before 1 July 2027.
+// Net capital gain for one taxpayer and one income year, following the method statement in
+// ITAA 1997 s 102-5(1) as amended by the Treasury Laws Amendment (Tax Reform No. 1) Act 2026:
+// losses reduce deferred gains first (s 102-6), then the discount applies (step 5). Shares and
+// units are never residential dwellings, so steps 3 and 4 (quarantined amounts) never apply.
 import { roundCents } from './money';
 import { combine } from './review';
 import type { Disposal, EntityType, ReviewReason, Status } from './types';
@@ -8,6 +10,8 @@ import type { Disposal, EntityType, ReviewReason, Status } from './types';
 export interface GainItem {
   amount: number;
   discountable: boolean;
+  /** A deferred non-residential capital gain from the deemed sale at 30 June 2027 (s 102-6(3)). */
+  deferred?: boolean;
   status: Status;
   reasons?: ReviewReason[];
   /** Where it came from, for the audit trail. */
@@ -32,6 +36,10 @@ export interface NetCapitalGainInput {
 export interface NetCapitalGainResult {
   /** 18H: total current year capital gains, before losses and discount. */
   totalCurrentYearGains: number;
+  /** Of those, deferred gains from the deemed sale at 30 June 2027 (s 102-6(3)). */
+  deferredGains: number;
+  /** What is left of the deferred gains after losses, before the discount. */
+  deferredAfterLosses: number;
   currentYearLosses: number;
   currentYearLossesApplied: number;
   priorYearLossesApplied: number;
@@ -66,15 +74,24 @@ export function discountPercentage(entity: EntityType): number {
 }
 
 /**
- * Apply `losses` to the gains, mutating their amounts. Order: gains that cannot be
- * discounted first, then discountable gains, largest first within each. s 102-5(1)
- * step 1 lets the taxpayer choose the order; this order leaves the most gain to be
- * discounted (ATO Guide to capital gains tax, "Applying capital losses").
+ * Apply `losses` to the gains, mutating their amounts. Deferred gains first, then the others:
+ * s 102-5(1) step 1 fixes the order of the categories, and step 2 applies earlier years' losses
+ * in the same order. Within a category the taxpayer chooses (step 1 note 3): gains that cannot
+ * be discounted first, then discountable gains, largest first within each, which leaves the
+ * most gain to be discounted (ATO Guide to capital gains tax, "Applying capital losses").
  */
 function applyLosses(gains: GainItem[], losses: number): number {
   let remaining = losses;
   const order = [...gains].sort((a, b) =>
-    a.discountable === b.discountable ? b.amount - a.amount : a.discountable ? 1 : -1,
+    !!a.deferred !== !!b.deferred
+      ? a.deferred
+        ? -1
+        : 1
+      : a.discountable === b.discountable
+        ? b.amount - a.amount
+        : a.discountable
+          ? 1
+          : -1,
   );
   for (const g of order) {
     if (remaining <= 0) break;
@@ -92,6 +109,29 @@ export function netCapitalGain(input: NetCapitalGainInput): NetCapitalGainResult
 
   for (const d of input.disposals) {
     figures.push(d);
+    // From 1 July 2027 a sale can make two gains or losses: the deferred one from the deemed
+    // sale at 30 June 2027 (s 112-160(3), (4)) and the one after it.
+    const parts = d.post2027;
+    if (parts && parts.deferred != null) {
+      if (parts.deferred > 0)
+        gains.push({
+          amount: parts.deferred,
+          discountable: parts.deferredDiscountable,
+          deferred: true,
+          status: d.status,
+          ref: d.activityId,
+        });
+      else currentYearLosses += -parts.deferred;
+      if (parts.gain > 0)
+        gains.push({
+          amount: parts.gain,
+          discountable: d.discountEligible,
+          status: d.status,
+          ref: d.activityId,
+        });
+      else currentYearLosses += -parts.gain;
+      continue;
+    }
     if (d.gainOrLoss > 0) {
       gains.push({
         amount: d.gainOrLoss,
@@ -109,6 +149,9 @@ export function netCapitalGain(input: NetCapitalGainInput): NetCapitalGainResult
   }
 
   const totalCurrentYearGains = gains.reduce((t, g) => t + g.amount, 0);
+  const deferredTotal = (xs: GainItem[]) =>
+    xs.filter((g) => g.deferred).reduce((t, g) => t + g.amount, 0);
+  const deferredGains = deferredTotal(gains);
 
   // Step 1: current year capital losses.
   const currentYearLossesApplied = applyLosses(gains, currentYearLosses);
@@ -139,6 +182,8 @@ export function netCapitalGain(input: NetCapitalGainInput): NetCapitalGainResult
 
   return {
     totalCurrentYearGains: roundCents(totalCurrentYearGains),
+    deferredGains: roundCents(deferredGains),
+    deferredAfterLosses: roundCents(deferredTotal(gains)),
     currentYearLosses: roundCents(currentYearLosses),
     currentYearLossesApplied: roundCents(currentYearLossesApplied),
     priorYearLossesApplied: roundCents(priorYearLossesApplied),

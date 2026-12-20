@@ -1,9 +1,8 @@
 // The CGT changes from 1 July 2027 (Treasury Laws Amendment (Tax Reform No. 1) Act 2026;
 // design spec, "CGT changes from 1 July 2027"): who they reach, and the split of a gain on
-// an asset held at 30 June 2027 into a deferred gain and a post-2027 gain. CPI indexation
-// itself is Phase 2: callers learn when it would change the figure.
+// an asset held at 30 June 2027 into a deferred gain and a post-2027 gain. The CPI index
+// numbers are in cpi.ts.
 import { discountPercentage } from './cgt';
-import { parseIsoDate, POST_2027_START } from './dates';
 import { TRANSITION_DATE } from './transition';
 import type { IsoDate, Parcel, Taxpayer } from './types';
 
@@ -43,12 +42,6 @@ export function isForeignResidentIndividual(
 /** Last day a foreign resident's gain could still get the discount (s 115-115, item 1: 8 May 2012). */
 export const FOREIGN_RESIDENT_DISCOUNT_END = '2012-05-08';
 
-/** Calendar quarter number, for the indexation factor (s 960-275(1B): quarter of sale ÷ quarter incurred). */
-export function quarterOf(date: IsoDate): number {
-  const { y, m } = parseIsoDate(date);
-  return y * 4 + Math.floor((m - 1) / 3);
-}
-
 export interface Post2027Split {
   /** 30 June 2027 value less the cost base at that date (s 112-160); not indexed. */
   deferredGain: number;
@@ -60,12 +53,6 @@ export interface Post2027Split {
    * (s 112-160(3), s 102-5 step 5). Negative when the losses are bigger.
    */
   taxable: number;
-  /**
-   * Whether CPI indexation would change the post-2027 gain for a sale on this date: the
-   * factor is 1 while the sale is in the quarter the reset cost base was incurred, the one
-   * starting 1 July 2027 (s 960-270(2), s 960-275).
-   */
-  indexationNeeded: (saleDate: IsoDate) => boolean;
 }
 
 /**
@@ -73,7 +60,7 @@ export interface Post2027Split {
  * (a split changes units, not cost base: s 112-25, ATO "Share splits and consolidations"),
  * so they match the 30 June 2027 price per unit.
  */
-export function unitsAtTransition(parcel: Parcel): number {
+export function unitsAtTransition(parcel: Pick<Parcel, 'units' | 'splits'>): number {
   const later = (parcel.splits ?? [])
     .filter((s) => s.date > TRANSITION_DATE)
     .reduce((r, s) => r * s.ratio, 1);
@@ -86,7 +73,7 @@ export function unitsAtTransition(parcel: Parcel): number {
  * whenever it is posted: a shortfall for the year ending 30 June 2027 posted in August is
  * part of the cost base at 30 June 2027.
  */
-export function adjustmentsAfterTransition(parcel: Parcel): number {
+export function adjustmentsAfterTransition(parcel: Pick<Parcel, 'adjustments'>): number {
   return later(parcel).reduce((s, a) => s + a.amountAud, 0);
 }
 
@@ -97,7 +84,10 @@ export function adjustmentsAfterTransition(parcel: Parcel): number {
  * E10 s 104-107A(3), G1 s 104-135) and the cost base stays at nil, so a later increase starts
  * from nil, as the parcels apply them.
  */
-export function resetCostBase(parcel: Parcel, transitionValue: number): number {
+export function resetCostBase(
+  parcel: Pick<Parcel, 'adjustments'>,
+  transitionValue: number,
+): number {
   const dated = later(parcel)
     .map((a, i) => ({ a, i, on: a.effective ?? a.date }))
     .sort((x, y) => (x.on < y.on ? -1 : x.on > y.on ? 1 : x.i - y.i));
@@ -107,7 +97,7 @@ export function resetCostBase(parcel: Parcel, transitionValue: number): number {
   );
 }
 
-const later = (parcel: Parcel) =>
+const later = (parcel: Pick<Parcel, 'adjustments'>) =>
   parcel.adjustments.filter((a) => (a.effective ?? a.date) > TRANSITION_DATE);
 
 /**
@@ -121,11 +111,20 @@ export function splitPost2027Gain(
   valuePerUnit: number,
   saleValue: number,
   discountRate: number,
+  /** The indexation factor for the reset cost base (s 960-275(1B)); 1 when not indexed. */
+  indexation = 1,
 ): Post2027Split {
   const laterAdjustments = adjustmentsAfterTransition(parcel);
   const transitionValue = unitsAtTransition(parcel) * valuePerUnit;
   const deferredGain = transitionValue - (parcel.costBase - laterAdjustments);
-  const post2027Gain = saleValue - resetCostBase(parcel, transitionValue);
+  const reset = resetCostBase(parcel, transitionValue);
+  // Indexing makes a gain smaller, never a loss (s 110-36(1A) is for working out a gain).
+  const post2027Gain =
+    saleValue > reset * indexation
+      ? saleValue - reset * indexation
+      : saleValue < reset
+        ? saleValue - reset
+        : 0;
 
   // Losses are never indexed (s 100-40(2)); they go to deferred gains first.
   let deferredLeft = Math.max(deferredGain, 0);
@@ -139,11 +138,5 @@ export function splitPost2027Gain(
   losses -= fromPost;
   const taxable = deferredLeft * (1 - discountRate) + postLeft - losses;
 
-  const baseQuarter = quarterOf(POST_2027_START);
-  return {
-    deferredGain,
-    post2027Gain,
-    taxable,
-    indexationNeeded: (saleDate) => quarterOf(saleDate) > baseQuarter,
-  };
+  return { deferredGain, post2027Gain, taxable };
 }

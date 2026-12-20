@@ -58,16 +58,16 @@ Built (`src/engine/matching.ts`, `src/ui/capital-gains/ParcelPickerSheet.tsx`).
 - **Minimise CGT:** ranks parcels by gain per unit after the discount, so losses come first, then the gains that add least to the net capital gain.
   - A discount-eligible gain counts at its discounted amount (s 102-5(1) step 3, s 115-100), so it can rank ahead of a smaller gain without the discount; a company, with no discount (s 115-10), ranks by the gain itself. Ties: highest cost base per unit.
   - Each parcel is ranked on its own: how the year's other gains and losses offset each other (s 102-5(1) steps 1 and 2) can change which choice is best overall.
-  - No discount is assumed for a sale from 1 July 2027 until the post-2027 rules are applied.
+  - For a sale from 1 July 2027 no discount is assumed when ranking, a simplification: only the deferred gain to 30 June 2027 keeps one ("CGT changes from 1 July 2027").
 - **Records:** the picker says that where the records can't show which units were sold, the ATO accepts first in, first out or the taxpayer's own choice, kept on record so the return can be supported (TD 33 paras 3 and 4), and shows the date the choice was saved.
 - **Effects:** a different choice changes which parcels remain (later sales, the cost base register, the 30 June 2027 values) and won't match Wealthfolio's own cost basis, which is FIFO; the picker says so. The reconciliation view (not built) should explain the difference rather than flag it.
 - **Needs data:** a selection that no longer fits, one whose method would now pick other parcels, or one whose sale changed in Wealthfolio, is listed with **Choose parcels**, which opens the same sheet.
-- **Parcel holdings:** the Parcels page lists each open parcel with its account, acquisition date, the first day a sale gets the discount (the day after the first anniversary, s 115-25(1); "New rules from 1 July 2027" when that day, or today, is on or after 1 July 2027, since those sales get no discount until the post-2027 rules are applied), units, cost base, cost per unit, the net of its cost base changes (returns of capital and AMIT cost base changes, explained on hover) and its status.
+- **Parcel holdings:** the Parcels page lists each open parcel with its account, acquisition date, the first day a sale gets the discount (the day after the first anniversary, s 115-25(1); "Gain to 30 June 2027" when that day, or today, is on or after 1 July 2027, since from then only the deferred gain gets the discount; "Indexed instead" for a parcel bought from 1 July 2027), units, cost base, cost per unit, the net of its cost base changes (returns of capital and AMIT cost base changes, explained on hover) and its status.
   - The cost base register CSV has the same date in `discount_eligible_from`.
 - **Why a parcel has its status:** selecting a parcel opens a sheet that splits its status into its parts: the purchase (with any transfers it came through to this account, kept on the parcel as `via`) and each cost base change, each with its own status and the Needs data messages raised on its activity. A parcel's status is the least certain of these.
   - Each part links to its activity in Wealthfolio (Activities, filtered to that one activity), and a cost base change matched to an annual tax statement also opens that statement.
   - A transfer in with no history, or an opening parcel, has a button to add or edit the opening parcels.
-- **Not built:** the post-2027 split of each gain (Subdiv 112-E) in the preview and helpers (Phase 2), and what-if sales that haven't happened.
+- **Not built:** the post-2027 split of each gain (Subdiv 112-E) in the picker's preview (the saved sale shows it in Capital gains), and what-if sales that haven't happened.
 
 ### Locking past sales
 

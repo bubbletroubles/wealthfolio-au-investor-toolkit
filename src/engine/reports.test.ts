@@ -205,3 +205,40 @@ describe('cost base register after units move (design spec, "Other reports")', (
     ).toBe(true);
   });
 });
+
+describe('reports from 1 July 2027 (s 102-6; design spec, "CGT schedule CSV columns")', () => {
+  const later = () =>
+    computeTax({
+      activities: [
+        buy('2020-01-10', 100, 10),
+        sell('2026-03-01', 50, 11),
+        sell('2027-08-01', 50, 15),
+      ],
+      annotations: [
+        {
+          kind: 'transition_snapshot',
+          assetId: 'VAS',
+          valuePerUnitAud: 12,
+          valuationSource: 'quote',
+          priceDate: '2027-06-30',
+          status: 'confirmed',
+          updatedAt: '2027-07-01T00:00:00Z',
+        },
+      ],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+    });
+  const year = (fy: number) => later().years.find((y) => y.fy === fy)!;
+
+  it('the CGT schedule shows the deferred gain and the gain after it, only in years that have them', () => {
+    const csv = cgtScheduleReport(year(2028), ctx).csv;
+    expect(csv).toContain('deferred_gain_aud,deferred_discountable,value_30_june_2027_aud');
+    expect(csv).toContain(',250,100,true,600,150,600,,');
+    expect(cgtScheduleReport(year(2026), ctx).csv).not.toContain('deferred_gain_aud');
+  });
+
+  it('the label summary lists the deferred gains and says the return is not published', () => {
+    const csv = labelSummaryReport(year(2028), ctx).csv;
+    expect(csv).toContain('deferred_gains,100');
+    expect(csv).toContain('has not published the tax return for this year');
+  });
+});

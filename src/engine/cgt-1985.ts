@@ -24,23 +24,17 @@ const NOTE_PRE_CGT_DISREGARDED =
   'Bought before 20 September 1985 (pre-CGT): the gain or loss is disregarded (s 104-10(5)).';
 const NOTE_PRE_CGT_RETURN =
   'Bought before 20 September 1985 (pre-CGT): the gain from a return of capital larger than the cost base is disregarded (s 104-71(7), s 104-107A(4), s 104-135(5)).';
-const NOTE_PRE_CGT_RESET =
-  'Bought before 20 September 1985 (pre-CGT): from 1 July 2027 the cost base is the market value just before then (s 112-175), so the gain shown, worked from the purchase cost, needs the 30 June 2027 value.';
-
 /**
  * A disposal of a pre-CGT parcel. Before 1 July 2027 its gain or loss is disregarded: a sale
  * (CGT event A1, s 104-10(5)(a)), and the gain from a return of capital larger than the cost
  * base (E4 s 104-71(7), E10 s 104-107A(4), G1 s 104-135(5)). From 1 July 2027 the asset
  * stopped being pre-CGT at the deemed sale on 30 June 2027 (s 112-175(2), s 149-10 note 2),
- * so the gain counts, from the 30 June 2027 market value.
+ * so the gain counts, from the 30 June 2027 market value: applyPost2027Rules works it out.
  */
 export function applyPreCgt(d: Disposal): Disposal {
   if (!isPreCgt(d.acquired)) return d;
-  if (d.disposed >= POST_2027_START) {
-    // The parcel engine works the gain from the purchase cost; the reset cost base is the
-    // 30 June 2027 value (Transition snapshot), which only the reports read yet.
-    return { ...d, status: 'needs_review', notes: [...d.notes, NOTE_PRE_CGT_RESET] };
-  }
+  // Its gain from 1 July 2027 is worked from the 30 June 2027 value (applyPost2027Rules).
+  if (d.disposed >= POST_2027_START) return d;
   return {
     ...d,
     gainOrLoss: 0,

@@ -161,4 +161,42 @@ describe('one row per CGT event (design spec, "Parcel management")', () => {
     expect(screen.getAllByText(/^Yes \(/)).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Parcels sold' })).toBeTruthy();
   });
+
+  it('from 1 July 2027 shows the deferred gain and the indexed gain after it, and which gets the discount (s 112-160)', () => {
+    const sale: Disposal = {
+      ...e10('', '2028-02-01'),
+      atSale: undefined,
+      activityId: 'sale1',
+      kind: 'sale',
+      units: 10,
+      proceeds: 150,
+      costBase: 100,
+      gainOrLoss: 46,
+      heldDays: 1000,
+      discountEligible: false,
+      post2027: {
+        deferred: 20,
+        deferredDiscountable: true,
+        transitionValue: 120,
+        gain: 26,
+        costBase: 124,
+        indexationFactor: 1.033,
+      },
+    };
+    render(
+      <CapitalGains
+        year={{ cgt: { netCapitalGain: 36 } } as TaxYearResult}
+        disposals={[sale]}
+        filtered={false}
+        choosable={new Set()}
+        chosenForSale={new Set()}
+        onChooseParcels={() => undefined}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Deferred gain' })).toBeTruthy();
+    expect(screen.getByText('$20.00')).toBeTruthy();
+    expect(screen.getByText('$26.00')).toBeTruthy();
+    expect(screen.getByText('Indexed by 1.033')).toBeTruthy();
+    expect(screen.getByText('Deferred gain (1000 days)')).toBeTruthy();
+  });
 });

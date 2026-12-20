@@ -23,7 +23,7 @@ import {
 } from './matching';
 import { isZeroAmount, isZeroUnits } from './money';
 import { datingReasons, weightedReview } from './parcel-reasons';
-import { becauseOf, combine, type Reviewed, uniqueReasons, withReasons } from './review';
+import { becauseOf, combine, type Reviewed, withReasons } from './review';
 import { effectiveDate, orderActivities } from './activity-order';
 import { unitsChangedNear } from './record-dates';
 import { applyPreCgt } from './cgt-1985';
@@ -766,7 +766,6 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     });
     if (!isZeroAmount(excess)) {
       const dt = discountTest(p.acquired, eventDate);
-      const post2027 = requiresPost2027Rules(eventDate);
       disposals.push({
         activityId: a.id,
         kind: 'capital_return_excess',
@@ -782,12 +781,11 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         reducedCostBase: 0,
         gainOrLoss: excess,
         heldDays: dt.heldDays,
-        discountEligible: dt.eligible && !post2027,
+        // From 1 July 2027 the taxpayer's rules decide (applyPost2027Rules).
+        discountEligible: dt.eligible,
         // Not part of a sale: no parcels were matched.
         matching: null,
-        ...withReasons(
-          combine([review, p, ...p.adjustments], datingReasons(post2027, dt, p.assetId)),
-        ),
+        ...withReasons(combine([review, p, ...p.adjustments], datingReasons(dt, p.assetId))),
         notes: ['Return of capital exceeded the cost base'],
       });
     }
@@ -848,15 +846,6 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     // (s 110-25(2)); netting it off proceeds gives the same gain, as the ATO shows it.
     const proceedsTotal = (unitsValue(a) ?? 0) - feeOutsideValue(a);
     const post2027 = requiresPost2027Rules(a.date);
-    const post2027Rules =
-      post2027 &&
-      flag({
-        code: 'post_2027_rules_required',
-        activityId: a.id,
-        assetId,
-        message:
-          'Sale on or after 1 July 2027 requires the post-2027 CGT rules, which are not applied yet.',
-      });
 
     const list = holding(a.accountId, assetId);
     // The parcels as the sale sees them: each with its share of any AMIT cost base change
@@ -1032,7 +1021,6 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         if (isZeroAmount(gain)) continue;
         const when = a.date < sh.x.w.fyEnd ? a.date : sh.x.w.fyEnd;
         const dt = discountTest(p.acquired, when);
-        const post2027 = requiresPost2027Rules(when);
         disposals.push({
           activityId: sh.x.activity.id,
           kind: 'capital_return_excess',
@@ -1048,11 +1036,11 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           reducedCostBase: 0,
           gainOrLoss: gain,
           heldDays: dt.heldDays,
-          discountEligible: dt.eligible && !post2027,
+          discountEligible: dt.eligible,
           // Part of this sale, so its parcels were chosen the same way.
           matching,
           atSale: a.id,
-          ...withReasons(combine([sh.x.review, p], datingReasons(post2027, dt, assetId))),
+          ...withReasons(combine([sh.x.review, p], datingReasons(dt, assetId))),
           notes: ['AMIT excess exceeded the cost base of the units sold'],
         });
       }
@@ -1078,13 +1066,22 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         reducedCostBase,
         gainOrLoss: gainOrLoss(proceeds, costBase, reducedCostBase),
         heldDays: dt.heldDays,
-        discountEligible: dt.eligible && !post2027,
+        discountEligible: dt.eligible,
         matching,
+        ...(post2027 && {
+          adjustments: [
+            ...p.adjustments.map((adj) => scaleAdjustment(adj, fraction)),
+            ...amit.shares.map((sh) => ({
+              activityId: sh.x.activity.id,
+              ...adjustmentDates(sh.x.activity.date, a.date < sh.x.w.fyEnd ? a.date : sh.x.w.fyEnd),
+              amountAud: sh.amount,
+              ...withReasons(sh.x.review),
+            })),
+          ],
+          ...(p.splits && { splits: p.splits }),
+        }),
         ...withReasons(
-          combine(
-            [base, p, selection, amit.review, ...p.adjustments],
-            post2027Rules || datingReasons(false, dt, assetId),
-          ),
+          combine([base, p, selection, amit.review, ...p.adjustments], datingReasons(dt, assetId)),
         ),
         notes,
       });
@@ -1122,8 +1119,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         heldDays: 0,
         discountEligible: false,
         matching,
-        // The new rules apply to these units too, as to the matched ones.
-        ...withReasons(combine([base], uniqueReasons(oversold, post2027Rules || undefined))),
+        ...withReasons(combine([base], oversold)),
         notes: ['No parcel found for these units'],
       });
     }

@@ -28,22 +28,29 @@ import { formatUnits, Money, StatusChip } from '../shared/bits';
 import type { StatementTarget } from '../shared/navigation';
 
 /**
- * Whether a sale of the parcel today gets the CGT discount: the 12-month test (s 115-25(1)),
- * and none from 1 July 2027, when sales fall under the new rules (indexation, s 110-36(1A),
- * and the 30 June 2027 value), which aren't applied yet (design spec, Phasing). A parcel that
- * reaches 12 months only from that day never gets it under the current rules.
+ * Whether a sale of the parcel today gets the CGT discount: the 12-month test (s 115-25(1)).
+ * From 1 July 2027 an individual or trust gets it only on the deferred gain to 30 June 2027,
+ * for a parcel held that day and 12 months to the sale (s 112-160(3)); the gain after it is
+ * indexed instead (s 110-36(1A)). Super funds keep the discount (s 115-100(b)).
  */
 export function discountToday(
   acquired: string,
   today: string,
 ): { short: string; sentence: string } {
   const from = discountEligibleFrom(acquired);
-  if (requiresPost2027Rules(today) || requiresPost2027Rules(from)) {
+  const SUPER = ' Super funds keep the discount.';
+  if (requiresPost2027Rules(acquired))
     return {
-      short: 'New rules from 1 July 2027',
-      sentence: requiresPost2027Rules(today)
-        ? 'Sales from 1 July 2027 fall under the new CGT rules (indexation instead of the discount), which aren’t applied yet.'
-        : `It reaches 12 months on ${from}, after the CGT discount ends: sales from 1 July 2027 fall under the new rules (indexation instead), which aren’t applied yet.`,
+      short: 'Indexed instead',
+      sentence: `Bought from 1 July 2027: no discount, and the cost base is indexed once held 12 months (s 110-36(1A)).${SUPER}`,
+    };
+  if (requiresPost2027Rules(today) || requiresPost2027Rules(from)) {
+    const short = from <= today ? 'Gain to 30 June 2027' : `Gain to 30 June 2027, from ${from}`;
+    return {
+      short,
+      sentence:
+        (from <= today ? '' : `It reaches 12 months on ${from}. `) +
+        `From 1 July 2027 only the gain to 30 June 2027 (the deferred gain) gets the discount, once held 12 months; the gain after it is indexed instead (s 112-160, s 110-36(1A)).${SUPER}`,
     };
   }
   return from <= today

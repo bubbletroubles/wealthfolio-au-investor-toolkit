@@ -166,10 +166,10 @@ describe('a new cause joins the reasons already there', () => {
     expect(credits.flatMap((l) => codes(l.reasons))).toContain('non_aud_currency');
   });
 
-  it('a sale after 1 July 2027 with units it has no parcel for keeps the new rules reason', () => {
+  it('a sale after 1 July 2027 with units it has no parcel for gives the oversold reason', () => {
     const r = compute([sell('2027-08-01', 10, 12)]);
     const sale = r.years.find((y) => y.fy === 2028)!.disposals[0]!;
-    expect(codes(sale.reasons).sort()).toEqual(['oversold', 'post_2027_rules_required']);
+    expect(codes(sale.reasons)).toEqual(['oversold']);
   });
 });
 
@@ -250,6 +250,6 @@ describe('a reason about one holding says which', () => {
     const named = (reasons: ReviewReason[] | undefined) =>
       (reasons ?? []).map((x) => x.kind === 'no_fix' && x.assetId);
     expect(named(review.reasons)).toEqual(['VAS', 'VAS']);
-    expect(named(datingReasons(true, { leapDayAmbiguous: true }, 'VAS'))).toEqual(['VAS', 'VAS']);
+    expect(named(datingReasons({ leapDayAmbiguous: true }, 'VAS'))).toEqual(['VAS']);
   });
 });

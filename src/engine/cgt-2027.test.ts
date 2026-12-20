@@ -1,12 +1,6 @@
 // The CGT changes from 1 July 2027 (design spec, "CGT changes from 1 July 2027"). Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
-import {
-  cgtRulesFor,
-  quarterOf,
-  resetCostBase,
-  splitPost2027Gain,
-  unitsAtTransition,
-} from './cgt-2027';
+import { cgtRulesFor, resetCostBase, splitPost2027Gain, unitsAtTransition } from './cgt-2027';
 import { computeTax } from './compute';
 import { act, amma, buy, etf, sell } from './test-helpers';
 import type { Parcel } from './types';
@@ -58,14 +52,6 @@ describe('cgtRulesFor: who the 2027 changes reach', () => {
   });
 });
 
-describe('quarterOf (s 960-275(1B))', () => {
-  it('numbers calendar quarters in order', () => {
-    expect(quarterOf('2027-07-01')).toBe(quarterOf('2027-09-30'));
-    expect(quarterOf('2027-10-01')).toBe(quarterOf('2027-09-30') + 1);
-    expect(quarterOf('2028-01-01')).toBe(quarterOf('2027-12-31') + 1);
-  });
-});
-
 describe('splitPost2027Gain (Subdiv 112-E; design spec, "Calculating the two gains")', () => {
   it('puts cost base adjustments after 30 June 2027 in the reset cost base, not the deferred gain', () => {
     // An AMIT shortfall of 10 on 1 December 2027 is part of the cost base of 1020.
@@ -99,10 +85,9 @@ describe('splitPost2027Gain (Subdiv 112-E; design spec, "Calculating the two gai
     expect(s.taxable).toBe(-210);
   });
 
-  it('needs indexation only for a sale after the quarter starting 1 July 2027 (s 960-270(2))', () => {
-    const s = splitPost2027Gain(parcel(), 15, 1600, 0.5);
-    expect(s.indexationNeeded('2027-09-30')).toBe(false);
-    expect(s.indexationNeeded('2027-10-01')).toBe(true);
+  it('indexes the reset cost base by the factor given, without turning a gain into a loss (s 110-36(1A))', () => {
+    expect(splitPost2027Gain(parcel(), 15, 1600, 0.5, 1.02).post2027Gain).toBeCloseTo(70);
+    expect(splitPost2027Gain(parcel(), 15, 1520, 0.5, 1.02).post2027Gain).toBe(0);
   });
 
   it('counts an AMIT adjustment for the year ending 30 June 2027 in the deferred gain, though posted in August (s 104-107B(4))', () => {

@@ -314,12 +314,20 @@ describe('cost base adjustments', () => {
   });
 });
 
-describe('post-1 July 2027 sales (design spec Phasing: gated until Phase 2)', () => {
-  it('are Needs review with no discount applied', () => {
-    const r = buildParcels({ activities: [buy('2020-01-10', 10, 10), sell('2027-07-01', 10, 20)] });
-    expect(r.disposals[0]!.discountEligible).toBe(false);
-    expect(r.disposals[0]!.status).toBe('needs_review');
-    expect(r.issues.map((i) => i.code)).toContain('post_2027_rules_required');
+describe('post-1 July 2027 sales (design spec, "CGT changes from 1 July 2027")', () => {
+  it('keep the gain from the purchase cost, for applyPost2027Rules to split by the taxpayer rules', () => {
+    const r = buildParcels({
+      activities: [
+        buy('2020-01-10', 10, 10),
+        act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2027-09-01', amount: 5 }),
+        sell('2027-12-01', 10, 20),
+      ],
+    });
+    const d = r.disposals[0]!;
+    expect(d.gainOrLoss).toBeCloseTo(105);
+    expect(d.discountEligible).toBe(true);
+    expect(d.adjustments!.map((a) => a.amountAud)).toEqual([-5]);
+    expect(r.issues.map((i) => i.code)).toEqual(['cost_adjustment_by_units']);
   });
 });
 

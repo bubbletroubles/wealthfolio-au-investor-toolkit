@@ -99,24 +99,25 @@ The summary shows one column per holding plus a total. ETF distributions are ent
   - Trusts and ETFs: cash plus the statement's 13U, 13C, 13Q, 13R, 18H, 20E (without a NZ franking credit it included), 20O and the AMIT excess and shortfall. 20F is added to the franking credits, and like 13Q makes the row no more certain than the trust credit status.
   - Statements are checked per account and holding: a trust paid in the year in an account with no statement for it is Needs review, and the tax taken from those payments is shown as TFN withheld (with a note) until the statement gives 13R.
 - **Sold securities report** (`soldSecuritiesReport`): one row per CGT event (a sale, or an E10 line made at a sale, kept apart per sale and date) (the CGT schedule has one per parcel): date, holding, account, units, parcels, proceeds, cost base, gain that gets the discount, gain that doesn't, loss, matching method.
-  - The columns follow the discount, not the holding period: from 1 July 2027 a parcel held 12 months gets none on the sale line (the deemed sale decides it).
+  - The columns follow the discount, not the holding period: from 1 July 2027 only a deferred gain to 30 June 2027 is discountable, and the gain after it is in the other column. A deferred loss counts as a loss.
+  - When the year has deferred gains, an **Of which deferred** column (`deferred_gain` in the CSV) shows how much of the gains they are.
   - Its totals agree with the CGT method statement before losses and the discount; trust capital gains are in the taxable income report.
 - **Unrealised CGT report** (`unrealisedReport`): each parcel held now at today's price: cost base (AMIT changes applied), market value, gain, the first day a sale gets the discount, and the estimated taxable gain if sold on the date, before capital losses from other parcels.
   - Every figure is at least Estimated, and no more certain than the parcel's cost base adjustments.
   - Which rules apply (`cgt-2027.ts`, following "CGT changes from 1 July 2027"):
   - **Before 1 July 2027, and always for super funds and companies:** the taxpayer's discount (50% individuals and trusts, 33⅓% super funds, none for companies) on a gain held 12 months or more.
     - A foreign-resident individual gets none (s 115-105); a parcel they bought by 8 May 2012 is Needs review, since part of its discount survives (s 115-115) and needs the 8 May 2012 value. Parcels with units below `UNIT_EPSILON` count as sold.
-  - **From 1 July 2027, individual or trust, bought before then and held 12 months or more:** the deemed sale at 30 June 2027 (Subdiv 112-E).
+  - **From 1 July 2027, individual or trust (not a foreign resident), bought before then:** the deemed sale at 30 June 2027 (Subdiv 112-E), whatever the time held. Held under 12 months, the deferred gain gets no discount and nothing is indexed.
     - The 30 June 2027 value is the one saved in Capital gains → Parcels, else the last close on or before 30 June 2027 (at most 7 days old); without either the row is Needs review with no discount.
     - Deferred gain = 30 June 2027 value - cost base at that date; post-2027 gain = value now - (30 June 2027 value + later cost base adjustments).
     - Losses go to the deferred gain first, then the post-2027 gain (s 102-5 step 1); the discount applies to what is left of the deferred gain.
-  - **Bought before 1 July 2027, held under 12 months:** no deemed sale; the whole gain, with no discount and no indexation.
-  - **Bought from 1 July 2027:** no discount.
+  - **Foreign-resident individual from 1 July 2027:** no deemed sale (s 112-155(1)(d)), no discount, no indexation; the rule reads "Foreign resident: no deemed sale".
+  - **Bought from 1 July 2027:** no discount; indexed after 12 months.
   - **Pre-CGT (bought before 20 September 1985), any taxpayer:** before 1 July 2027 the estimated taxable gain is $0; from then it is value now - (30 June 2027 value + later cost base adjustments), with the discount (super funds only) and indexation counted from 1 July 2027 (s 112-175; see "Pre-CGT assets").
     - Without a 30 June 2027 value the row is Needs review, and its discount column says it needs that value. Every pre-CGT row notes when CGT event K6 could apply.
-  - The discount column says "None" for a deemed sale when the taxpayer gets no discount (a foreign resident).
-  - **Indexation (Phase 2):** a post-2027 gain that indexation would reduce (individuals and trusts that are not foreign residents, after the quarter starting 1 July 2027 for a deemed sale, or after 12 months for a purchase from 1 July 2027) is shown unindexed and marked Needs review. Losses are never indexed.
-  - The CSV adds the rules applied, the deferred gain and the post-2027 gain. Its footer says the 2027 rules are applied except indexation, in place of the tax files' line that they are not.
+  - The discount column says "None" when the taxpayer gets no discount (a foreign resident).
+  - **Indexation:** the cost base the post-2027 gain is worked from is indexed by the bundled CPI (`cpi.ts`; "Calculating the two gains"), for individuals and trusts that are not foreign residents, held 12 months. Where the quarter's index number isn't in the add-on yet the gain is shown unindexed, with a note. Losses are never indexed.
+  - The CSV adds the rules applied, the deferred gain and the post-2027 gain. Its footer says the 2027 rules are applied, indexing by the CPI quarters the add-on has.
 - **CSV:** taxable income and sold securities use the tax files' header (DRAFT while unconfirmed) and footer, and file names `au-tax-<taxpayer>-fy<year>-taxable-income.csv` and `-sold-securities.csv`.
   - With an Account or Holding filter on, the header names the filter, a FILTERED row says the file is not the whole year and must not be lodged from, and the file name ends `-filtered-<filter>`. "Today" for every report is the date in the portfolio's time zone.
   - Price history is read again when Wealthfolio reports a portfolio update (a market data refresh included).
@@ -147,3 +148,5 @@ Each AMMA statement is checked by adding its attributed components back to the n
 fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,gain_aud,held_days,discount_eligible,matching,status
 2026,CommSec,VAS.AX,p_0193,2023-08-14,2025-11-03,120,10876.40,12455.20,1578.80,812,true,FIFO,Confirmed
 ```
+
+From FY 2027/28, in a year with sales from 1 July 2027, six columns follow `gain_aud` ("CGT changes from 1 July 2027"): `deferred_gain_aud`, `deferred_discountable`, `value_30_june_2027_aud`, `gain_from_1_july_2027_aud`, `cost_base_from_1_july_2027_aud` (indexed) and `indexation_factor`. Earlier years keep the columns above.

@@ -34,6 +34,8 @@ export * from './performance';
 export * from './performance-changes';
 export * from './performance-series';
 export * from './cgt-2027';
+export * from './cgt-2027-sales';
+export * from './cpi';
 export * from './cgt-1985';
 export * from './unrealised';
 export * from './taxable-income';

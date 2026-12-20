@@ -370,7 +370,6 @@ export type IssueCode =
   | 'amit_adjustment_unmatched'
   | 'amit_share_unapplied'
   | 'amit_ex_date_estimated'
-  | 'post_2027_rules_required'
   | 'leap_day_anniversary'
   | 'non_aud_currency'
   | 'fx_rate_check'
@@ -485,6 +484,30 @@ export interface Parcel {
   reasons?: ReviewReason[];
 }
 
+/**
+ * A CGT event from 1 July 2027, split into the categories of s 102-6. Shares and units are never
+ * residential dwellings, so each part is non-residential. The line's gainOrLoss is the two
+ * added together.
+ */
+export interface Post2027Parts {
+  /**
+   * The deferred gain (positive) or loss (negative) from the deemed sale at 30 June 2027
+   * (s 112-155, s 112-160): a deferred non-residential capital gain (s 102-6(3)). Null when
+   * there was no deemed sale, or the 30 June 2027 value isn't recorded.
+   */
+  deferred: number | null;
+  /** The deferred gain is a discount capital gain: 12 months from purchase to the sale (s 112-160(3)(a)(ii), (c)). */
+  deferredDiscountable: boolean;
+  /** The 30 June 2027 value of the units sold, when it was used. */
+  transitionValue: number | null;
+  /** The gain or loss from 1 July 2027 (or from purchase, if bought later): a non-residential capital gain (s 102-6(1)). */
+  gain: number;
+  /** The cost base that gain is worked from: the 30 June 2027 value, or the purchase cost, with later changes, indexed. */
+  costBase: number;
+  /** The indexation factor for the first amount of that cost base (s 960-275(1B)); null when not indexed. */
+  indexationFactor: number | null;
+}
+
 export type DisposalKind = 'sale' | 'capital_return_excess';
 
 /** One parcel's part in a CGT event: one CGT schedule line. */
@@ -509,6 +532,15 @@ export interface Disposal {
   matching: MatchingLabel | null;
   /** An E10 line made just before a sale (its activityId is the adjustment's): that sale's activity. */
   atSale?: string;
+  /**
+   * A sale line's cost base changes for the units sold, as the parcel had them at the sale
+   * (AMIT shares applied just before it included), and the parcel's splits: what the split of
+   * a gain at 30 June 2027 reads (design spec, "CGT changes from 1 July 2027").
+   */
+  adjustments?: CostAdjustment[];
+  splits?: { date: IsoDate; ratio: number }[];
+  /** For a CGT event from 1 July 2027: its gains by category (design spec, "CGT changes from 1 July 2027"). */
+  post2027?: Post2027Parts;
   status: Status;
   reasons?: ReviewReason[];
   notes: string[];

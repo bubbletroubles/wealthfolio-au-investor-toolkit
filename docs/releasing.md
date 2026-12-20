@@ -25,7 +25,7 @@ The add-on's ID (`au-investor-toolkit` in `manifest.json`) never changes. Wealth
 
    ```sh
    git checkout main && git pull
-   git tag vX.Y.Z   # the version from step 1
+   git tag -a vX.Y.Z -m vX.Y.Z   # the version from step 1, as an annotated tag
    git push origin vX.Y.Z
    ```
 

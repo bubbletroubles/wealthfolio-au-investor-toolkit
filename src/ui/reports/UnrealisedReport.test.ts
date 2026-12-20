@@ -22,10 +22,10 @@ describe('when the parcel gets the discount, as the report words it', () => {
     );
   });
 
-  it('a foreign resident gets none, even on the deemed sale (s 115-105)', () => {
+  it('a foreign resident gets none, and has no deemed sale (s 115-105, s 112-155(1)(d))', () => {
     expect(
       textFor('2025-01-10', { taxpayer: { entity: 'individual', residency: 'foreign_resident' } }),
-    ).toBe('None (deemed sale at 30 June 2027)');
+    ).toBe('None (foreign resident: no deemed sale)');
   });
 
   it('a pre-CGT parcel needs none before 1 July 2027, since its gain is disregarded (s 104-10(5))', () => {
