@@ -3,7 +3,13 @@
 // Each tab's own rows are tested beside it.
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { atPhoneWidth, openView, PHONE_ACTIVITIES as activities, renderWith } from './test-utils';
+import {
+  atPhoneWidth,
+  openView,
+  PHONE_ACTIVITIES as activities,
+  renderWith,
+  tickYears,
+} from './test-utils';
 
 describe('on a phone (design spec, "Narrow screens")', () => {
   atPhoneWidth();
@@ -34,7 +40,7 @@ describe('on a phone (design spec, "Narrow screens")', () => {
   it('shows Reset filters without opening Filters when only the years differ from the default', async () => {
     await renderWith(activities);
     await openView('Tax statements');
-    fireEvent.change(await screen.findByLabelText('Financial year'), { target: { value: 'all' } });
+    await tickYears('All years');
     expect(screen.getByRole('button', { name: 'Reset filters' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Filters' }).getAttribute('aria-expanded')).toBe(
       'false',

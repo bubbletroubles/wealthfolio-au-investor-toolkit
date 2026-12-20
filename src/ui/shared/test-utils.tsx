@@ -2,7 +2,7 @@
 // Importing this also sets up what Wealthfolio provides at run time (a translation instance) and
 // what jsdom lacks (matchMedia, scrollBy), and cleans up after each test.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import i18next from 'i18next';
 import type { ReactNode } from 'react';
 import { initReactI18next } from 'react-i18next';
@@ -170,6 +170,19 @@ export function atPhoneWidth() {
   });
   afterEach(() => {
     window.innerWidth = desktopWidth;
+  });
+}
+
+/** The Year control with a tick box per year (Tax statements, Needs data). */
+export const yearTicks = () => screen.getByRole('button', { name: /^Financial years:/ });
+
+/** Tick or untick years in it by name, then close it. */
+export async function tickYears(...names: string[]) {
+  fireEvent.click(yearTicks());
+  for (const name of names) fireEvent.click(await screen.findByRole('menuitemcheckbox', { name }));
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  await waitFor(() => {
+    if (screen.queryByRole('menu')) throw new Error('The year menu is still open');
   });
 }
 

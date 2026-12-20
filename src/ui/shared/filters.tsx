@@ -2,6 +2,8 @@ import type { Account } from '@wealthfolio/addon-sdk';
 import { Badge, Button, Icons } from '@wealthfolio/ui';
 import { type ReactNode, useState } from 'react';
 import { fyLabel, type Taxpayer } from '../../engine';
+import { YearTicksMenu } from './YearTicksMenu';
+import type { YearTicks } from './year-ticks';
 
 export interface RegisterFilter {
   accountId: string;
@@ -18,11 +20,44 @@ export const matchesFilter = (
 
 export const isFiltered = (f: RegisterFilter) => f.accountId !== '' || f.assetId !== '';
 
-/** Whether a list shows one year or every year. */
-export type YearScope = 'one' | 'all';
+export interface Holding {
+  assetId: string;
+  symbol: string;
+}
 
-/** What the Year slot does on a tab. */
-export type YearMode = 'required' | 'optional' | 'now' | 'none';
+/** The holdings with activity in any of the accounts, sold ones included, by name. */
+export function holdingsIn(
+  activities: { accountId: string; assetId?: string | null; symbol?: string | null }[],
+  hasAccount: (accountId: string) => boolean,
+): Holding[] {
+  const m = new Map<string, string>();
+  for (const a of activities)
+    if (a.assetId && hasAccount(a.accountId)) m.set(a.assetId, a.symbol ?? a.assetId);
+  return [...m]
+    .map(([assetId, symbol]) => ({ assetId, symbol }))
+    .sort((a, b) => a.symbol.localeCompare(b.symbol));
+}
+
+/**
+ * The filter without a holding the chosen account doesn't have, or an account that isn't the
+ * taxpayer's, so an impossible pair is never applied wherever it came from.
+ */
+export function possibleFilter(
+  f: RegisterFilter,
+  activities: Parameters<typeof holdingsIn>[0],
+  accountIds: Set<string>,
+): RegisterFilter {
+  const accountId = accountIds.has(f.accountId) ? f.accountId : '';
+  const held = activities.some(
+    (a) =>
+      a.assetId === f.assetId &&
+      (accountId ? a.accountId === accountId : accountIds.has(a.accountId)),
+  );
+  return { accountId, assetId: held ? f.assetId : '' };
+}
+
+/** What the Year slot does on a tab: one year, a tick box per year, "Held now", or nothing. */
+export type YearMode = 'required' | 'ticks' | 'now' | 'none';
 
 const selectClass =
   'border-input bg-background h-9 rounded-md border px-3 text-sm disabled:opacity-60';
@@ -50,8 +85,9 @@ export function ScopeBar({
   fy,
   onFy,
   yearMode,
-  yearScope,
-  onYearScope,
+  tickYears,
+  ticks,
+  onTicks,
   showListFilters,
   filter,
   onFilter,
@@ -70,14 +106,16 @@ export function ScopeBar({
   fy: number | null;
   onFy: (fy: number) => void;
   yearMode: YearMode;
-  yearScope: YearScope;
-  onYearScope: (s: YearScope) => void;
+  /** Where years are ticked: those on offer, and those chosen. */
+  tickYears: number[];
+  ticks: YearTicks;
+  onTicks: (t: YearTicks) => void;
   /** Account and Holding (list tabs only). */
   showListFilters: boolean;
   filter: RegisterFilter;
   onFilter: (f: RegisterFilter) => void;
   accounts: Account[];
-  holdings: { assetId: string; symbol: string }[];
+  holdings: Holding[];
   canReset: boolean;
   onReset: () => void;
   compact?: boolean;
@@ -87,8 +125,7 @@ export function ScopeBar({
   const tight = compact || dense;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const setCount = (filter.accountId ? 1 : 0) + (filter.assetId ? 1 : 0);
-  const yearValue =
-    yearMode === 'optional' && yearScope === 'all' ? 'all' : fy != null ? String(fy) : '';
+  const yearWidth = tight ? 'w-32' : 'w-40';
   return (
     <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="What to show">
       {leading}
@@ -107,39 +144,34 @@ export function ScopeBar({
         </select>
       )}
 
-      {yearMode !== 'none' &&
-        (yearMode === 'now' ? (
-          <select
-            aria-label="Financial year"
-            className={`${selectClass} ${tight ? 'w-32' : 'w-40'}`}
-            disabled
-            value="now"
-          >
-            <option value="now">Held now</option>
-          </select>
-        ) : (
-          <select
-            aria-label="Financial year"
-            className={`${selectClass} ${tight ? 'w-32' : 'w-40'}`}
-            value={yearValue}
-            disabled={years.length === 0}
-            onChange={(e) => {
-              if (e.target.value === 'all') onYearScope('all');
-              else {
-                onFy(Number(e.target.value));
-                onYearScope('one');
-              }
-            }}
-          >
-            {years.length === 0 && <option value="">No years yet</option>}
-            {yearMode === 'optional' && <option value="all">All years</option>}
-            {years.map((y) => (
-              <option key={y} value={y}>
-                {fyLabel(y)}
-              </option>
-            ))}
-          </select>
-        ))}
+      {/* Plain text in the same slot: there is nothing to choose. */}
+      {yearMode === 'now' && (
+        <span className={`flex h-9 items-center px-3 text-sm ${yearWidth}`}>Held now</span>
+      )}
+      {yearMode === 'ticks' && (
+        <YearTicksMenu
+          years={tickYears}
+          ticks={ticks}
+          onTicks={onTicks}
+          className={`${selectClass} ${yearWidth}`}
+        />
+      )}
+      {yearMode === 'required' && (
+        <select
+          aria-label="Financial year"
+          className={`${selectClass} ${yearWidth}`}
+          value={fy ?? ''}
+          disabled={years.length === 0}
+          onChange={(e) => onFy(Number(e.target.value))}
+        >
+          {years.length === 0 && <option value="">No years yet</option>}
+          {years.map((y) => (
+            <option key={y} value={y}>
+              {fyLabel(y)}
+            </option>
+          ))}
+        </select>
+      )}
 
       {compact && showListFilters && (
         <Button

@@ -122,8 +122,9 @@ describe('Reports tab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
     expect(options()).not.toContain('All years');
     fireEvent.click(screen.getByRole('button', { name: 'Unrealised CGT' }));
-    expect(year().value).toBe('now');
-    expect(year().disabled).toBe(true);
+    // Nothing to choose, so it is plain text rather than a control that can't be used.
+    expect(screen.getByText('Held now').tagName).toBe('SPAN');
+    expect(screen.queryByRole('combobox', { name: 'Financial year' })).toBeNull();
   });
 
   it('offers no Account or Holding filter on the files for a tax agent, which always cover the whole taxpayer', async () => {

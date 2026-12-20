@@ -17,7 +17,7 @@ export type ReportId = (typeof REPORTS)[number]['value'];
 /** The report AU Reports opens on. */
 export const FIRST_REPORT: ReportId = 'performance';
 
-/** Which report to show: first on the toolbar's row, with the filters at its far end. */
+/** Which report to show: first on the toolbar's row, with the filters straight after it. */
 export function ReportPicker({
   report,
   onReport,
@@ -28,7 +28,7 @@ export function ReportPicker({
   compact: boolean;
 }) {
   return (
-    <div className="scrollbar-hide me-auto max-w-full overflow-x-auto">
+    <div className="scrollbar-hide max-w-full overflow-x-auto">
       <AnimatedToggleGroup<ReportId>
         aria-label="Report"
         size={compact ? 'sm' : undefined}

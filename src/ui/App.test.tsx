@@ -9,7 +9,7 @@ import type { DataAdapter, PortfolioData } from '../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../store/annotations';
 import { DISCLAIMER_TITLE, DISCLAIMER_VERSION, DisclaimerParagraphs } from './shared/bits';
 import { App } from './App';
-import { renderApp, renderWith, openView } from './shared/test-utils';
+import { renderApp, renderWith, openView, tickYears, yearTicks } from './shared/test-utils';
 
 describe('disclaimer banner (design spec, "Disclaimer placement"; CLAUDE.md, "Not tax advice")', () => {
   it('reads "Not tax or financial advice" and links to the full notice', async () => {
@@ -302,10 +302,11 @@ describe('toolbar: taxpayer, year, account, holding', () => {
     );
     await openView('Tax statements');
     // One toolbar: taxpayer, year, account and holding together, even with one of each.
-    for (const name of ['Taxpayer', 'Financial year', 'Account', 'Holding'])
+    for (const name of ['Taxpayer', 'Account', 'Holding'])
       expect(screen.getByLabelText(name)).toBeTruthy();
+    expect(yearTicks().textContent).toBe('FY 2025/26');
     expect(await screen.findAllByRole('button', { name: 'Enter statement' })).toHaveLength(1); // FY 2025/26 only
-    fireEvent.change(screen.getByLabelText('Financial year'), { target: { value: 'all' } });
+    await tickYears('All years');
     expect(await screen.findAllByRole('button', { name: 'Enter statement' })).toHaveLength(2);
     // Reset filters goes back to the tab's default (the chosen year).
     fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
@@ -314,12 +315,13 @@ describe('toolbar: taxpayer, year, account, holding', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
     expect(screen.queryByLabelText('Account')).toBeNull();
     expect(screen.queryByRole('option', { name: 'All years' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Financial year' })).toBeTruthy();
     // Parcels: what is held now.
     await openView('Parcels');
-    expect((screen.getByLabelText('Financial year') as HTMLSelectElement).disabled).toBe(true);
+    expect(screen.getByText('Held now')).toBeTruthy();
     // Needs data lists every year by default.
     await openView('Needs data');
-    expect((screen.getByLabelText('Financial year') as HTMLSelectElement).value).toBe('all');
+    expect(yearTicks().textContent).toBe('All years');
     // Settings covers the whole profile: no toolbar.
     await openView('Settings');
     expect(screen.queryByRole('toolbar')).toBeNull();

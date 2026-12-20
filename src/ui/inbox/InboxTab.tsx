@@ -23,6 +23,7 @@ import { useEffect, useRef } from 'react';
 import { Money } from '../shared/bits';
 import { IssueActions, IssueQuestion, useFixes } from '../shared/FixActions';
 import { groupFix, INBOX_TITLES } from '../shared/fixes';
+import { NO_YEARS_TICKED } from '../shared/year-ticks';
 
 /** Needs data, grouped by kind; `focus` is the key of an item opened from elsewhere, shown in view. */
 export function Inbox({
@@ -30,8 +31,11 @@ export function Inbox({
   activities,
   settings,
   focus,
+  noYears = false,
 }: {
   issues: Issue[];
+  /** Every year is unticked in the toolbar. */
+  noYears?: boolean;
   activities: TaxActivity[];
   settings: Settings;
   focus?: string | null;
@@ -44,7 +48,11 @@ export function Inbox({
     if (focus != null) focusedRow.current?.scrollIntoView?.({ block: 'center' });
   }, [focus]);
   if (issues.length === 0)
-    return <p className="text-muted-foreground p-6 text-sm">Nothing needs attention.</p>;
+    return (
+      <p className="text-muted-foreground p-6 text-sm">
+        {noYears ? NO_YEARS_TICKED : 'Nothing needs attention.'}
+      </p>
+    );
   const byId = new Map(activities.map((a) => [a.id, a]));
   const groups = new Map<IssueCode, Issue[]>();
   for (const i of issues) groups.set(i.code, [...(groups.get(i.code) ?? []), i]);

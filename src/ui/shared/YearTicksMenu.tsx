@@ -1,0 +1,62 @@
+// The Year control on Tax statements and Needs data: a tick box per year (design spec,
+// "Taxpayers and filters").
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Icons,
+} from '@wealthfolio/ui';
+import { fyLabel } from '../../engine';
+import { allTicked, isTicked, ticksLabel, toggleYear, type YearTicks } from './year-ticks';
+
+export function YearTicksMenu({
+  years,
+  ticks,
+  onTicks,
+  className,
+}: {
+  /** The years on offer, latest first. */
+  years: number[];
+  ticks: YearTicks;
+  onTicks: (t: YearTicks) => void;
+  /** The look the toolbar's other controls share. */
+  className: string;
+}) {
+  const label = years.length === 0 ? 'No years yet' : ticksLabel(ticks, years);
+  const all = allTicked(ticks, years);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Financial years: ${label}`}
+        className={`${className} flex items-center justify-between gap-2`}
+        disabled={years.length === 0}
+      >
+        {label}
+        <Icons.ChevronDown className="size-4 opacity-50" />
+      </DropdownMenuTrigger>
+      {/* The menu stays open while years are ticked. */}
+      <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
+        <DropdownMenuCheckboxItem
+          checked={all}
+          closeOnClick={false}
+          onCheckedChange={() => onTicks(all ? [] : 'all')}
+        >
+          All years
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuSeparator />
+        {years.map((y) => (
+          <DropdownMenuCheckboxItem
+            key={y}
+            checked={isTicked(ticks, y)}
+            closeOnClick={false}
+            onCheckedChange={() => onTicks(toggleYear(ticks, years, y))}
+          >
+            {fyLabel(y)}
+          </DropdownMenuCheckboxItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

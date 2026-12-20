@@ -18,6 +18,7 @@ import type { DataAdapter } from '../../sdk/adapter';
 import { AmitDraftButton } from '../shared/AmitDraftButton';
 import { Money, StatusChip } from '../shared/bits';
 import type { StatementTarget } from '../shared/navigation';
+import { isTicked, NO_YEARS_TICKED, type YearTicks } from '../shared/year-ticks';
 
 interface Row {
   fy: number;
@@ -85,14 +86,11 @@ export function StatementsTab({
   result,
   accounts,
   include,
-  fy,
-  allYears,
+  ticks,
   onOpen,
 }: {
-  /** Year chosen at the top of the page; rows show only that year unless allYears. */
-  fy: number | null;
-  /** Filter bar's Years set to "All years". */
-  allYears: boolean;
+  /** The years ticked in the toolbar: rows show only those. */
+  ticks: YearTicks;
   adapter: DataAdapter;
   onRefresh: () => void;
   /** Settings → Adding to Wealthfolio is "straight in". */
@@ -140,9 +138,7 @@ export function StatementsTab({
   }
 
   const visibleRows = (g: { rows: Map<number, Row> }) =>
-    [...g.rows.values()]
-      .filter((r) => allYears || fy == null || r.fy === fy)
-      .sort((a, b) => b.fy - a.fy);
+    [...g.rows.values()].filter((r) => isTicked(ticks, r.fy)).sort((a, b) => b.fy - a.fy);
 
   if (groups.size === 0) {
     return (
@@ -162,7 +158,13 @@ export function StatementsTab({
         payments.
       </p>
       {[...groups.values()].every((g) => visibleRows(g).length === 0) && (
-        <p className="text-muted-foreground p-6 text-sm">No ETF or trust payments in this year.</p>
+        <p className="text-muted-foreground p-6 text-sm">
+          {ticks.length === 0
+            ? NO_YEARS_TICKED
+            : ticks === 'all' || ticks.length > 1
+              ? 'No ETF or trust payments in these years.'
+              : 'No ETF or trust payments in this year.'}
+        </p>
       )}
       {[...groups.values()]
         .filter((g) => visibleRows(g).length > 0)

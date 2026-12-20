@@ -75,8 +75,11 @@ export function Parcels({
   onEditOpening,
   onOpenParcel,
   today,
+  holding,
 }: {
   today: string;
+  /** The holding the list is narrowed to, if any: it may have been sold. */
+  holding?: string;
   parcels: Parcel[];
   openingSets: OpeningSet[];
   accounts: { id: string; name: string }[];
@@ -88,7 +91,9 @@ export function Parcels({
   return (
     <>
       {parcels.length === 0 ? (
-        <p className="text-muted-foreground p-6 text-sm">No open parcels.</p>
+        <p className="text-muted-foreground p-6 text-sm">
+          {holding ? `${holding} has no open parcels.` : 'No open parcels.'}
+        </p>
       ) : (
         <OpenParcels parcels={parcels} accounts={accounts} today={today} onOpen={onOpenParcel} />
       )}
