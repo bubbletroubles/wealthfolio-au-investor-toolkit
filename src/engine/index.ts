@@ -7,6 +7,7 @@ export * from './discount';
 export * from './parcels';
 export * from './activity-steps';
 export * from './ex-dates';
+export * from './record-dates';
 export * from './transfers';
 export * from './matching';
 export * from './cgt';

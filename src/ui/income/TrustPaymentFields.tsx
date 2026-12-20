@@ -2,10 +2,13 @@
 // spec, "AMIT apportionment across parcels").
 import { Button, Input } from '@wealthfolio/ui';
 import { fyLabel, type StatementResult } from '../../engine';
+import { StatusChip } from '../shared/bits';
 import { Field } from '../shared/forms';
 
 export function TrustPaymentFields({
   statement,
+  datesNeeded,
+  exDateNeeded,
   onOpenStatements,
   periodEnd,
   onPeriodEnd,
@@ -16,6 +19,10 @@ export function TrustPaymentFields({
 }: {
   /** The annual tax statement this payment is on, if any. */
   statement: StatementResult | undefined;
+  /** The year's AMIT cost base change needs this payment's record date. */
+  datesNeeded: boolean;
+  /** Units changed just before the record date, so the exact ex-date matters. */
+  exDateNeeded: boolean;
   onOpenStatements: () => void;
   periodEnd: string;
   onPeriodEnd: (v: string) => void;
@@ -55,21 +62,47 @@ export function TrustPaymentFields({
         </>
       )}
       <Field
-        label="Record date"
+        label={datesNeeded ? 'Record date - required' : 'Record date (not needed now)'}
         htmlFor="au-record-date"
-        help="From the payment advice. Spreads the year’s AMIT cost base change across your parcels by the units held at each record date."
+        help={
+          datesNeeded ? (
+            <>
+              From the payment advice. Your units changed during the year, so its AMIT cost base
+              change is shared between your parcels by the units held at each record date. Until it
+              is entered, that change is <StatusChip status="needs_review" />. The payment’s income
+              isn’t affected.
+            </>
+          ) : (
+            'Only matters when the year’s annual tax statement has an AMIT cost base change and your units changed during the year. Needs data asks for it then.'
+          )
+        }
       >
         <Input
           id="au-record-date"
           type="date"
+          className={datesNeeded && !recordDate ? 'border-warning' : undefined}
           value={recordDate}
           onChange={(e) => onRecordDate(e.target.value)}
         />
       </Field>
       <Field
-        label="Ex-distribution date (optional)"
+        label={
+          datesNeeded && exDateNeeded
+            ? 'Ex-distribution date - needed'
+            : 'Ex-distribution date (optional)'
+        }
         htmlFor="au-ex-date"
-        help="From the payment advice. Without it, the day before the record date is used, skipping weekends and ASX holidays."
+        help={
+          datesNeeded && exDateNeeded ? (
+            <>
+              From the payment advice. Your units changed in the days before the record date, so the
+              exact ex-date matters. Without it, the cost base change is{' '}
+              <StatusChip status="estimated" />.
+            </>
+          ) : (
+            'From the payment advice. Without it, the day before the record date is used, skipping weekends and ASX holidays.'
+          )
+        }
       >
         <Input
           id="au-ex-date"

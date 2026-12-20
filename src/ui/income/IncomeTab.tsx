@@ -10,12 +10,17 @@ import {
   TableHeader,
   TableRow,
 } from '@wealthfolio/ui';
-import { type TaxYearResult, worstStatus } from '../../engine';
+import type { ReactNode } from 'react';
+import { isTrustStructure, paymentReview, type TaxYearResult } from '../../engine';
 import { Empty, Money, PINNED_HEADER, PINNED_TABLE, StatusChip } from '../shared/bits';
 import { Details, ListRow, ListRows } from '../shared/ListRows';
 import { useNarrow } from '../shared/narrow';
 
 type Payment = TaxYearResult['income'][number];
+
+/** Where a trust payment's amounts are: never on the payment, so it shows no $0.00 for them. */
+const trustAmounts = (i: Payment) =>
+  i.onStatement ? 'On the annual tax statement' : 'Annual tax statement not entered';
 
 export function Income({
   income,
@@ -26,7 +31,6 @@ export function Income({
 }) {
   const narrow = useNarrow();
   if (income.length === 0) return <Empty />;
-  const status = (i: Payment) => worstStatus(i.amountsStatus, i.fyStatus, i.creditStatus);
   const credit = (i: Payment) => (
     <>
       <Money value={i.eligibleCreditAud} />
@@ -53,16 +57,19 @@ export function Income({
             title={i.symbol ?? i.assetId}
             amount={<Money value={i.cashAud} />}
             meta={`Paid ${i.paymentDate}${i.frankingCreditAud > 0 ? ' · Franked' : ''}`}
-            status={status(i)}
-            reasons={i.reasons}
+            {...paymentReview(i)}
             details={
               <>
                 <Details
                   items={[
                     ['Period end', i.periodEnd ?? '-'],
-                    ['Franked', <Money value={i.frankedAud} />],
-                    ['Unfranked', <Money value={i.unfrankedAud} />],
-                    ['Credit allowed', credit(i)],
+                    ...(isTrustStructure(i.structure)
+                      ? [['Franked, unfranked, credit', trustAmounts(i)] as [string, ReactNode]]
+                      : ([
+                          ['Franked', <Money value={i.frankedAud} />],
+                          ['Unfranked', <Money value={i.unfrankedAud} />],
+                          ['Credit allowed', credit(i)],
+                        ] as [string, ReactNode][])),
                     ['45-day rule', HOLDING_LABEL[i.holdingPeriod?.outcome ?? 'none']],
                   ]}
                 />
@@ -102,20 +109,28 @@ export function Income({
                 <TableCell className="text-right">
                   <Money value={i.cashAud} />
                 </TableCell>
-                <TableCell className="text-right">
-                  <Money value={i.frankedAud} />
-                </TableCell>
-                <TableCell className="text-right">
-                  <Money value={i.unfrankedAud} />
-                </TableCell>
-                <TableCell className="text-right" title={i.creditNote ?? undefined}>
-                  {credit(i)}
-                </TableCell>
+                {isTrustStructure(i.structure) ? (
+                  <TableCell colSpan={3} className="text-muted-foreground text-right text-sm">
+                    {trustAmounts(i)}
+                  </TableCell>
+                ) : (
+                  <>
+                    <TableCell className="text-right">
+                      <Money value={i.frankedAud} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Money value={i.unfrankedAud} />
+                    </TableCell>
+                    <TableCell className="text-right" title={i.creditNote ?? undefined}>
+                      {credit(i)}
+                    </TableCell>
+                  </>
+                )}
                 <TableCell className="text-sm" title={i.creditNote ?? undefined}>
                   {HOLDING_LABEL[i.holdingPeriod?.outcome ?? 'none']}
                 </TableCell>
                 <TableCell>
-                  <StatusChip status={status(i)} reasons={i.reasons} />
+                  <StatusChip {...paymentReview(i)} />
                 </TableCell>
                 <TableCell className="text-right">{edit(i)}</TableCell>
               </TableRow>

@@ -306,6 +306,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                 )}
                 allStatements={data.result.statements}
                 activities={data.portfolio.activities}
+                taxActivities={data.result.parcelInput.activities}
                 dividendAnnotations={data.annotations.filter(
                   (a): a is DividendAnnotation => a.kind === 'dividend',
                 )}

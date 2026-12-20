@@ -1,7 +1,7 @@
 // Annotation persistence (design spec, "Storage keys"). Works against a minimal
 // key-value interface, so it has no SDK import: src/sdk passes ctx.api.storage in.
 import { annotationKeyOf } from '../engine/keys';
-import type { Annotation, AssetDefaults, Settings } from '../engine/types';
+import type { Annotation, AssetDefaults, DividendAnnotation, Settings } from '../engine/types';
 import { BACKUP_FORMAT, type BackupFile, parseBackup } from './backup';
 import { isShardKeyFor, KEYS, type StorageIndex } from './storage-keys';
 
@@ -132,14 +132,34 @@ export class AnnotationStore {
    * to another year in Wealthfolio since it was last saved.
    */
   async save(annotation: Annotation, fy: number): Promise<void> {
+    return this.serial(() => this.saveNow(annotation, fy));
+  }
+
+  /**
+   * Change some of one payment's details, applied to the details as stored now (not to a copy a
+   * screen was drawn with), so nothing else saved for the payment is lost. `change` gets undefined
+   * when nothing is saved yet.
+   */
+  async updateDividend(
+    activityId: string,
+    fy: number,
+    change: (saved: DividendAnnotation | undefined) => DividendAnnotation,
+  ): Promise<void> {
     return this.serial(async () => {
-      const key = annotationKey(annotation);
-      // New copy first: if a write fails, the old copy is still there (loadAll keeps the newest).
-      const map = await this.loadFy(fy);
-      map[key] = annotation;
-      await this.writeFy(fy, map);
-      await this.removeKey(key, fy);
+      const saved = (await this.loadAll()).find(
+        (a): a is DividendAnnotation => a.kind === 'dividend' && a.activityId === activityId,
+      );
+      await this.saveNow(change(saved), fy);
     });
+  }
+
+  private async saveNow(annotation: Annotation, fy: number): Promise<void> {
+    const key = annotationKey(annotation);
+    // New copy first: if a write fails, the old copy is still there (loadAll keeps the newest).
+    const map = await this.loadFy(fy);
+    map[key] = annotation;
+    await this.writeFy(fy, map);
+    await this.removeKey(key, fy);
   }
 
   /**

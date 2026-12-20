@@ -6,7 +6,7 @@ import { frankingCreditFor } from './franking';
 import { isAudCode } from './foreign-currency';
 import { roundCents } from './money';
 import { SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
-import { becauseOf, combine, uniqueReasons } from './review';
+import { becauseOf, combine, type Reviewed, uniqueReasons } from './review';
 import { worstStatus } from './status';
 import type {
   AssetDefaults,
@@ -59,8 +59,23 @@ export interface IncomeItem {
   reasons?: ReviewReason[];
   /** Why the amounts alone need review, while they do: what a label made of amounts lists. */
   amountsReasons?: ReviewReason[];
+  /** On an annual tax statement, which has the figures that are zero here. */
+  onStatement?: boolean;
+  /**
+   * How sure its record date is, only when the year's AMIT cost base change needs one
+   * (record-dates.ts). It is about parcels' cost bases, so it is kept apart from `amountsStatus`
+   * and `reasons`: no income label reads it.
+   */
+  recordDates?: Reviewed;
   issues: Issue[];
 }
+
+/** How sure everything on a payment is, for its row and its editor. */
+export const paymentReview = (i: IncomeItem & { creditStatus?: Status }): Reviewed =>
+  combine([
+    { status: worstStatus(i.amountsStatus, i.fyStatus, i.creditStatus), reasons: i.reasons },
+    i.recordDates,
+  ]);
 
 export interface IncomeOptions {
   fyStart?: string;
@@ -308,7 +323,15 @@ function incomeItemAud(
               message: `No ${fyLabel(fy.fy)} annual tax statement (AMMA) entered for ${a.symbol ?? 'this holding'}: its income, gains and offsets are missing.`,
             }),
           );
-    return { ...base, frankedAud: 0, unfrankedAud: 0, frankingCreditAud: 0, ...amounts, issues };
+    return {
+      ...base,
+      frankedAud: 0,
+      unfrankedAud: 0,
+      frankingCreditAud: 0,
+      ...(opts.statementStatus != null && { onStatement: true }),
+      ...amounts,
+      issues,
+    };
   }
 
   // The gross dividend is the cash plus whatever tax was withheld from it; an

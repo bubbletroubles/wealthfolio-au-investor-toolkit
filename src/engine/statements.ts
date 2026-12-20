@@ -510,6 +510,11 @@ export interface StatementResult {
   amitDrafted: { excess: boolean; shortfall: boolean };
   /** Draft activities still to create for the AMIT cost base net amount. */
   amitDrafts: AmitDraft[];
+  /**
+   * How sure the record dates sharing its AMIT cost base change between parcels are, only when
+   * they are needed (record-dates.ts). Apart from `status`, which is about the statement's figures.
+   */
+  costBase?: Reviewed;
   status: Status;
   reasons?: ReviewReason[];
 }

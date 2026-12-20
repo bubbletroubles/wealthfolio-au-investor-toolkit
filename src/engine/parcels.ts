@@ -11,7 +11,7 @@ import {
 import { discountPercentage } from './cgt';
 import { addDays, POST_2027_START } from './dates';
 import { discountTest, requiresPost2027Rules } from './discount';
-import { EX_DATE_WINDOW_DAYS, exDateForRecordDate } from './ex-dates';
+import { exDateForRecordDate } from './ex-dates';
 import { conversionText, isUnconverted, RATE_MAX_AGE_DAYS } from './foreign-currency';
 import {
   defaultMethodFor,
@@ -25,6 +25,7 @@ import { isZeroAmount, isZeroUnits } from './money';
 import { datingReasons, weightedReview } from './parcel-reasons';
 import { becauseOf, combine, type Reviewed, uniqueReasons, withReasons } from './review';
 import { effectiveDate, orderActivities } from './activity-order';
+import { unitsChangedNear } from './record-dates';
 import { applyPreCgt } from './cgt-1985';
 import { pairTransfers } from './transfers';
 import type {
@@ -63,7 +64,8 @@ export interface ParcelInput {
 
 /** How one AMIT cost base adjustment is spread across parcels. */
 export interface AmitWeighting {
-  /** First and last day of the fund's income year the adjustment is for. */
+  /** The fund's income year the adjustment is for, with its first and last day. */
+  fy: number;
   fyStart: IsoDate;
   fyEnd: IsoDate;
   /**
@@ -219,13 +221,11 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     // no calendar rule knows. It only matters if units changed in the days just before the
     // record date; with none, every candidate day sees the same units.
     const changedNear = (recordDate: IsoDate) =>
-      holdingActs.some((x) => {
-        const step = stepOf(x);
-        const d = sortKey(x);
-        // A split counts: units at each record date are counted as they stood then, so a
-        // split on the wrong side of the ex-date changes the share.
-        return step !== 'cost' && d >= addDays(recordDate, -EX_DATE_WINDOW_DAYS) && d <= recordDate;
-      });
+      unitsChangedNear(
+        { activities: holdingActs, pairs },
+        { accountId: a.accountId, assetId: a.assetId! },
+        recordDate,
+      );
     const exDates = w.recordDates?.map((r) =>
       r.exDate
         ? { date: r.exDate, certain: true }
@@ -256,15 +256,6 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       review: weightedReview(a, w, datesCertain),
       lost: 0,
     });
-    if (exDates && !datesCertain) {
-      issues.push({
-        code: 'amit_ex_date_estimated',
-        activityId: a.id,
-        assetId: a.assetId,
-        message:
-          'Units changed in the days before a record date for this AMIT cost base change, so the exact ex-date decides who was on the register: enter the ex-date from the payment advice to confirm it.',
-      });
-    }
     if (w.yearEstimated) {
       issues.push({
         code: 'amit_adjustment_unmatched',
@@ -712,6 +703,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           code: 'amit_record_dates_missing',
           activityId: sale.id,
           assetId: p.assetId,
+          accountId: sale.accountId,
+          fy: x.w.fy,
           message:
             'Sold during a year with an AMIT cost base change. Enter the record date on each of that year’s distributions, so the sold units take their share of it.',
         });

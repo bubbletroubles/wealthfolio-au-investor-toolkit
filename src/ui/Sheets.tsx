@@ -149,6 +149,10 @@ export function Sheets(p: {
           statement={data.result.statements.find((st) =>
             st.statement.payments.some((p) => p.activityId === editingActivity.id),
           )}
+          datesNeeded={data.result.years.some((y) =>
+            y.income.some((i) => i.activityId === editingActivity.id && i.recordDates != null),
+          )}
+          activities={data.result.parcelInput.activities}
           resident={
             (
               data.settings.taxpayers.find(

@@ -19,7 +19,10 @@ import {
   fyOf,
   incomeItem,
   inferTaxField,
-  worstStatus,
+  distributionDatesProblem,
+  paymentReview,
+  recordDateReview,
+  unitsChangedNear,
   type AssetDefaults,
   type AssetStructure,
   type DividendAnnotation,
@@ -69,6 +72,10 @@ interface Props {
   defaults: AssetDefaults | undefined;
   /** The annual tax statement this payment is on, if any. */
   statement: StatementResult | undefined;
+  /** The year's AMIT cost base change needs this payment's record date (record-dates.ts). */
+  datesNeeded: boolean;
+  /** Every activity the calculations use, to see when units changed. */
+  activities: TaxActivity[];
   resident: boolean;
   fyStart: string;
   onOpenStatements: () => void;
@@ -87,6 +94,8 @@ export function DividendSheet(props: Props) {
     annotation: ann,
     defaults,
     statement,
+    datesNeeded,
+    activities,
     resident,
     fyStart,
     onOpenStatements,
@@ -194,6 +203,21 @@ export function DividendSheet(props: Props) {
     [activity, draft, defaults, structure, fyStart, resident, statement],
   );
 
+  const holding = { accountId: activity.accountId, assetId: activity.assetId ?? '' };
+  const recordDates =
+    trust && datesNeeded
+      ? recordDateReview(
+          { ...holding, activityId: activity.id, fy: preview.fy, recordDate, exDate },
+          { activities },
+        ).review
+      : undefined;
+  const datesProblem = trust
+    ? distributionDatesProblem(activity.date, {
+        recordDate: recordDate || undefined,
+        exDate: exDate || undefined,
+      })
+    : null;
+
   // Changed since the sheet opened: a fix from the preview's panel would close the sheet and lose
   // the changes, and its year could come from a period end not saved (design spec, "Why a figure
   // needs review").
@@ -225,10 +249,7 @@ export function DividendSheet(props: Props) {
   };
 
   const previewChip = (
-    <StatusChip
-      status={worstStatus(preview.amountsStatus, preview.fyStatus)}
-      reasons={preview.reasons}
-    />
+    <StatusChip {...paymentReview({ ...preview, ...(recordDates && { recordDates }) })} />
   );
 
   const sourceLabel = [
@@ -243,7 +264,7 @@ export function DividendSheet(props: Props) {
     isDate(periodEnd) && isDate(exDate) && isDate(recordDate) && isDate(statementDate);
   // Amounts: blank (work it out) or zero and up. Negative or garbled text can't be saved.
   const amountsValid = [franked, unfranked, credit].every(amountOk);
-  const canSave = datesValid && amountsValid && !saving && structure !== '';
+  const canSave = datesValid && !datesProblem && amountsValid && !saving && structure !== '';
 
   const save = async () => {
     setSaving(true);
@@ -340,6 +361,10 @@ export function DividendSheet(props: Props) {
           {trust && (
             <TrustPaymentFields
               statement={statement}
+              datesNeeded={datesNeeded}
+              exDateNeeded={
+                recordDate !== '' && unitsChangedNear({ activities }, holding, recordDate)
+              }
               onOpenStatements={onOpenStatements}
               periodEnd={periodEnd}
               onPeriodEnd={setPeriodEnd}
@@ -519,6 +544,7 @@ export function DividendSheet(props: Props) {
           )}
 
           {!datesValid && <p className="text-destructive text-sm">Dates must be YYYY-MM-DD.</p>}
+          {datesProblem && <p className="text-destructive text-sm">{datesProblem}</p>}
           {!amountsValid && (
             <p className="text-destructive text-sm">
               Amounts must be numbers of zero or more, or left blank.

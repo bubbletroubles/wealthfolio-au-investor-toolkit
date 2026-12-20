@@ -41,11 +41,10 @@ export const INBOX_TITLES: Partial<Record<IssueCode, string>> = {
   amit_share_unapplied:
     'AMIT cost base changes with a share on units transferred out with no transfer in',
   amit_ex_date_estimated:
-    'AMIT cost base changes with an estimated ex-date: enter the ex-date on the distribution (Income → Edit)',
+    'Trust distributions needing an ex-date (units changed just before the record date)',
   bad_parcel_selection: 'Sales whose chosen parcels no longer fit: choose them again',
   parcel_choice_changed: 'Sales whose method would now pick other parcels: check and save again',
-  amit_record_dates_missing:
-    'Sales in a year with an AMIT cost base change: enter record dates on that year’s distributions (Income → Edit)',
+  amit_record_dates_missing: 'Sales waiting on record dates for that year’s AMIT cost base change',
 };
 
 /** Codes fixed in the dividend editor. */
@@ -61,14 +60,16 @@ export const DIVIDEND_CODES = new Set<IssueCode>([
   'holding_period_no_units',
   'related_payment_unsure',
   'record_date_missing',
+  'amit_ex_date_estimated',
 ]);
 
-/** Codes fixed in the statement form. */
+/** Codes fixed in the statement form, which takes its payments' record dates too. */
 export const STATEMENT_CODES = new Set<IssueCode>([
   'trust_statement_missing',
   'statement_does_not_add_up',
   'statement_payments_changed',
   'statement_20f_unconfirmed',
+  'amit_record_dates_missing',
 ]);
 
 /** A fix that opens somewhere: a sheet, the statement editor, Settings, or Needs data on the item. */
@@ -105,7 +106,12 @@ export function fixesFor(i: Issue, a: TaxActivity | undefined): FixButton[] {
       : null;
   if (statement)
     buttons.push({
-      label: code === 'trust_statement_missing' ? 'Enter' : 'Open',
+      label:
+        code === 'trust_statement_missing'
+          ? 'Enter'
+          : code === 'amit_record_dates_missing'
+            ? 'Enter record dates'
+            : 'Open',
       fix: { kind: 'statement', target: statement },
     });
   if (a?.type === 'DIVIDEND' && DIVIDEND_CODES.has(code) && !statement)

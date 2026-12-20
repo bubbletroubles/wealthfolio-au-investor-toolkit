@@ -1,8 +1,32 @@
-// The payments an annual tax statement covers, ticked in its editor (design spec, "AMMA statements").
-import { Card, CardContent, CardHeader, CardTitle, Checkbox, Label } from '@wealthfolio/ui';
+// The payments an annual tax statement covers, ticked in its editor, with their record dates when
+// the statement's cost base change needs them (design spec, "AMMA statements").
+import { Card, CardContent, CardHeader, CardTitle, Checkbox, Input, Label } from '@wealthfolio/ui';
 import type { Dispatch, SetStateAction } from 'react';
-import { fyLabel, type TaxActivity } from '../../engine';
-import { Money } from '../shared/bits';
+import {
+  type DividendAnnotation,
+  fingerprintMatches,
+  fyLabel,
+  type TaxActivity,
+  unitsChangedNear,
+} from '../../engine';
+import { Money, StatusChip } from '../shared/bits';
+
+/** A payment's dates as typed: YYYY-MM-DD, or blank. */
+export interface PaymentDates {
+  recordDate: string;
+  exDate: string;
+}
+
+interface DateEntry {
+  /** Units changed during the year, so every payment needs its record date. */
+  needed: boolean;
+  activities: TaxActivity[];
+  of: (activityId: string) => PaymentDates;
+  set: (activityId: string, dates: PaymentDates) => void;
+  /** Why a payment's dates can't be right, or null. */
+  problem: (a: TaxActivity) => string | null;
+  annotations: Map<string, DividendAnnotation>;
+}
 
 export function StatementPayments({
   symbol,
@@ -10,6 +34,7 @@ export function StatementPayments({
   candidates,
   selected,
   onSelect,
+  dates,
 }: {
   symbol: string;
   fy: number;
@@ -17,6 +42,8 @@ export function StatementPayments({
   candidates: TaxActivity[];
   selected: Set<string>;
   onSelect: Dispatch<SetStateAction<Set<string>>>;
+  /** Only while the statement has a cost base change to share between parcels. */
+  dates?: DateEntry;
 }) {
   return (
     <Card>
@@ -28,32 +55,97 @@ export function StatementPayments({
           Usually four quarterly payments, the last paid in July after the year ends. Ticked ones
           count in {fyLabel(fy)}.
         </p>
+        {dates &&
+          (dates.needed ? (
+            <p className="text-xs">
+              Your units changed during {fyLabel(fy)}, so the cost base change is shared between
+              your parcels by the units held at each record date. Enter the record date from each
+              payment advice. You can save without them, but the cost base change stays{' '}
+              <StatusChip status="needs_review" /> until they are entered.
+            </p>
+          ) : (
+            <p className="text-muted-foreground text-xs">
+              No record dates needed: your units didn’t change during {fyLabel(fy)}.
+            </p>
+          ))}
         {candidates.length === 0 ? (
           <p className="text-muted-foreground text-sm">
             No payments from {symbol} in this account near this year.
           </p>
         ) : (
           candidates.map((a) => (
-            <div key={a.id} className="flex items-center gap-2 text-sm">
-              <Checkbox
-                id={`au-st-p-${a.id}`}
-                checked={selected.has(a.id)}
-                onCheckedChange={(v) =>
-                  onSelect((cur) => {
-                    const next = new Set(cur);
-                    if (v === true) next.add(a.id);
-                    else next.delete(a.id);
-                    return next;
-                  })
-                }
-              />
-              <Label htmlFor={`au-st-p-${a.id}`} className="font-normal">
-                Paid {a.date} · <Money value={Math.abs(a.amount ?? 0)} />
-              </Label>
+            <div key={a.id} className="space-y-2">
+              <div className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  id={`au-st-p-${a.id}`}
+                  checked={selected.has(a.id)}
+                  onCheckedChange={(v) =>
+                    onSelect((cur) => {
+                      const next = new Set(cur);
+                      if (v === true) next.add(a.id);
+                      else next.delete(a.id);
+                      return next;
+                    })
+                  }
+                />
+                <Label htmlFor={`au-st-p-${a.id}`} className="font-normal">
+                  Paid {a.date} · <Money value={Math.abs(a.amount ?? 0)} />
+                </Label>
+              </div>
+              {dates?.needed && selected.has(a.id) && <Dates payment={a} entry={dates} />}
             </div>
           ))
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** One payment's record date, and its ex-date when units changed just before it. */
+function Dates({ payment: a, entry }: { payment: TaxActivity; entry: DateEntry }) {
+  const d = entry.of(a.id);
+  const problem = entry.problem(a);
+  const saved = entry.annotations.get(a.id);
+  const near =
+    d.recordDate !== '' &&
+    unitsChangedNear(
+      { activities: entry.activities },
+      { accountId: a.accountId, assetId: a.assetId ?? '' },
+      d.recordDate,
+    );
+  const input = (key: keyof PaymentDates, label: string) => (
+    <div className="space-y-1">
+      <Label htmlFor={`au-st-${key}-${a.id}`} className="text-xs">
+        {label}
+      </Label>
+      <Input
+        id={`au-st-${key}-${a.id}`}
+        aria-label={`${label}, paid ${a.date}`}
+        type="date"
+        aria-invalid={problem != null || undefined}
+        className={problem ? 'border-destructive' : d[key] ? undefined : 'border-warning'}
+        value={d[key]}
+        onChange={(e) => entry.set(a.id, { ...d, [key]: e.target.value })}
+      />
+    </div>
+  );
+  return (
+    <div className="space-y-2 ps-6">
+      {input('recordDate', 'Record date - required')}
+      {(near || d.exDate !== '') && input('exDate', 'Ex-distribution date')}
+      {near && d.exDate === '' && (
+        <p className="text-muted-foreground text-xs">
+          Your units changed in the days before this record date, so the exact ex-date matters.
+          Without it, the cost base change is <StatusChip status="estimated" />.
+        </p>
+      )}
+      {problem && <p className="text-destructive text-xs">{problem}</p>}
+      {saved && !fingerprintMatches(a, saved.fingerprint) && (
+        <p className="text-warning text-xs">
+          This payment changed in Wealthfolio after its details were saved. Check them in Income,
+          Payments, too.
+        </p>
+      )}
+    </div>
   );
 }

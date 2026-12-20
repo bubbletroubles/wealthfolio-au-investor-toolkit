@@ -199,14 +199,21 @@ export function StatementsTab({
                       </TableCell>
                       <TableCell>
                         {r.statement ? (
-                          <CostBaseCell
-                            st={r.statement}
-                            adapter={adapter}
-                            accountName={accountName(g.accountId)}
-                            symbol={g.symbol}
-                            onRefresh={onRefresh}
-                            posted={postDirectly}
-                          />
+                          <div className="flex flex-wrap items-center gap-2">
+                            <CostBaseCell
+                              st={r.statement}
+                              adapter={adapter}
+                              accountName={accountName(g.accountId)}
+                              symbol={g.symbol}
+                              onRefresh={onRefresh}
+                              posted={postDirectly}
+                            />
+                            {/* Waiting on its payments' dates (design spec, "AMIT apportionment across parcels"). */}
+                            {r.statement.costBase &&
+                              r.statement.costBase.status !== 'confirmed' && (
+                                <StatusChip {...r.statement.costBase} />
+                              )}
+                          </div>
                         ) : (
                           <span className="text-muted-foreground text-sm">—</span>
                         )}

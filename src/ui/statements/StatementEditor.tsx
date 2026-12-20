@@ -5,6 +5,11 @@ import {
   attributeFy,
   checkStatement,
   discountStyleFrom,
+  distributionDatesProblem,
+  fyOf,
+  hasAmitChange,
+  unitsChangedInYear,
+  withDistributionDates,
   looksTransposed,
   suspectFields,
   uncheckedStatement,
@@ -25,7 +30,7 @@ import { Money, StatusChip } from '../shared/bits';
 import { amountText, Field, NativeSelect, parseAmount, amountOk } from '../shared/forms';
 import { ISSUER_OPTIONS, nameOf, PART_A } from '../shared/options';
 import { FIELD_ORDER, Line, scrollToTop, showField } from './statement-form';
-import { StatementPayments } from './StatementPayments';
+import { type PaymentDates, StatementPayments } from './StatementPayments';
 
 interface Props {
   adapter: DataAdapter;
@@ -38,6 +43,8 @@ interface Props {
   /** All statements, to skip payments already on another one. */
   allStatements: StatementResult[];
   activities: TaxActivity[];
+  /** The activities the calculations use, to see when units changed. */
+  taxActivities: TaxActivity[];
   dividendAnnotations: DividendAnnotation[];
   defaults: AssetDefaults | undefined;
   fyStart: string;
@@ -62,6 +69,7 @@ export function StatementEditor(props: Props) {
     existing,
     allStatements,
     activities,
+    taxActivities,
     defaults,
     fyStart,
     onClose,
@@ -144,6 +152,19 @@ export function StatementEditor(props: Props) {
   );
   const selectedPayments = candidates.filter((a) => selected.has(a.id));
 
+  // The payments' record dates, saved with each payment (design spec, "AMIT apportionment across
+  // parcels"): asked for here once the statement's cost base change needs them.
+  const savedDates = (activityId: string): PaymentDates => ({
+    recordDate: dividendAnn.get(activityId)?.recordDate ?? '',
+    exDate: dividendAnn.get(activityId)?.exDate ?? '',
+  });
+  const [typedDates, setTypedDates] = useState<Record<string, PaymentDates>>({});
+  const datesFor = (activityId: string) => typedDates[activityId] ?? savedDates(activityId);
+  const unitsChanged = useMemo(
+    () => unitsChangedInYear({ activities: taxActivities }, { accountId, assetId }, fy, fyStart),
+    [taxActivities, accountId, assetId, fy, fyStart],
+  );
+
   const draft = useMemo((): DistributionAnnotation => {
     const labels: Partial<Record<StatementLabel, number>> = {};
     for (const p of PART_A) {
@@ -180,6 +201,17 @@ export function StatementEditor(props: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [amounts, statementDate, notes, selectedPayments, accountId, assetId, fy]);
+
+  const amitChange = hasAmitChange(draft.amit);
+  const datesNeeded = amitChange && unitsChanged;
+  const datesProblem = (a: TaxActivity) => {
+    const d = datesFor(a.id);
+    return distributionDatesProblem(a.date, {
+      recordDate: d.recordDate || undefined,
+      exDate: d.exDate || undefined,
+    });
+  };
+  const datesOk = !datesNeeded || selectedPayments.every((a) => !datesProblem(a));
 
   const checks = useMemo(() => checkStatement(draft, selectedPayments), [draft, selectedPayments]);
   const allOk = checks.length > 0 && checks.every((c) => c.ok);
@@ -218,6 +250,15 @@ export function StatementEditor(props: Props) {
         structure: defaults?.structure ?? 'etf_amit',
         ...(issuer && { issuer }),
       });
+      // Dates first: if a write fails, the form stays open and Save tries again.
+      for (const a of datesNeeded ? selectedPayments : []) {
+        const { recordDate, exDate } = datesFor(a.id);
+        const before = savedDates(a.id);
+        if (recordDate === before.recordDate && exDate === before.exDate) continue;
+        await adapter.store.updateDividend(a.id, fyOf(a.date, fyStart), (saved) =>
+          withDistributionDates(saved, a, { recordDate, exDate }),
+        );
+      }
       await adapter.store.save(draft, fy);
       onSaved();
       onClose();
@@ -404,6 +445,18 @@ export function StatementEditor(props: Props) {
             candidates={candidates}
             selected={selected}
             onSelect={setSelected}
+            dates={
+              amitChange
+                ? {
+                    needed: datesNeeded,
+                    activities: taxActivities,
+                    of: datesFor,
+                    set: (id, d) => setTypedDates((cur) => ({ ...cur, [id]: d })),
+                    problem: datesProblem,
+                    annotations: dividendAnn,
+                  }
+                : undefined
+            }
           />
 
           <Card>
@@ -486,6 +539,9 @@ export function StatementEditor(props: Props) {
               Amounts must be numbers of zero or more. Fix the figures marked in red to save.
             </p>
           )}
+          {!datesOk && (
+            <p className="text-destructive text-sm">Fix the payment dates marked in red to save.</p>
+          )}
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
           {issuer && (
             <p className="text-muted-foreground text-xs">
@@ -504,7 +560,10 @@ export function StatementEditor(props: Props) {
               <Button variant="outline" onClick={onClose}>
                 Cancel
               </Button>
-              <Button onClick={save} disabled={saving || !hasFigures || invalid.length > 0}>
+              <Button
+                onClick={save}
+                disabled={saving || !hasFigures || invalid.length > 0 || !datesOk}
+              >
                 Save
               </Button>
             </div>
