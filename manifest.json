@@ -1,7 +1,7 @@
 {
   "id": "au-investor-toolkit",
   "name": "Australian Investor Toolkit",
-  "version": "0.8.0",
+  "version": "1.0.0",
   "description": "A toolkit for Australian investors, built on your Wealthfolio transactions: CGT parcels and cost bases, capital gains, dividends and franking credits, ETF annual tax statements, and tax return figures for each financial year. A calculation aid, not tax or financial advice. Check every figure before you lodge.",
   "author": "bubbletroubles",
   "main": "dist/addon.js",
@@ -51,7 +51,7 @@
     {
       "category": "activities",
       "functions": ["getAll", "create"],
-      "purpose": "Read transactions for CGT and income, and create draft cost base adjustments from your annual tax statements for you to review and post"
+      "purpose": "Read transactions for CGT and income, and add cost base adjustments from your annual tax statements after you confirm them: as drafts to approve in Wealthfolio, or posted immediately if you choose that in Settings"
     },
     {
       "category": "settings",

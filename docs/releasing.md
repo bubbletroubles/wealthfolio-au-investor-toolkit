@@ -6,14 +6,12 @@ Users install the add-on from a zip, so each version is a **GitHub release with 
 
 `MAJOR.MINOR.PATCH` ([semantic versioning](https://semver.org)), kept the same in `package.json` and `manifest.json`. Wealthfolio reads the version from `manifest.json`; `pnpm bundle` refuses to package when the two differ, and the release workflow refuses when the tag doesn't match them.
 
-- **0.x while the add-on isn't ready to rely on for a return.** Releases starting `0.` are published as pre-releases.
-  - New feature, or a change to saved data: bump the minor (`0.1.0` → `0.2.0`).
-  - Fixes only: bump the patch (`0.2.0` → `0.2.1`).
-- **1.0.0 when Phase 1 is complete** (design spec, "Testing, phasing and risks"), and then:
+- **From 1.0.0** (Phase 1 complete: design spec, "Testing, phasing and risks"), published as full releases:
   - Bump the major for a change that needs anything from users beyond installing the new zip, such as a storage change that can't convert their saved details automatically.
   - Bump the minor for a new feature.
   - Bump the patch for fixes only.
-- **Release candidates:** a tag like `v0.2.0-rc.1` publishes a pre-release for testing.
+- **0.x** versions came before Phase 1 was complete, and were published as pre-releases.
+- **Release candidates:** a tag like `v1.1.0-rc.1` publishes a pre-release for testing.
 
 The add-on's ID (`au-investor-toolkit` in `manifest.json`) never changes. Wealthfolio files saved details under it, so a new ID would leave them behind. (It was `au-tax` in 0.1.0, before the rename from Australian Tax Tracker.)
 
@@ -27,13 +25,13 @@ The add-on's ID (`au-investor-toolkit` in `manifest.json`) never changes. Wealth
 
    ```sh
    git checkout main && git pull
-   git tag v0.2.0
-   git push origin v0.2.0
+   git tag v1.1.0
+   git push origin v1.1.0
    ```
 
 6. Watch the **Release** workflow under the repo's Actions tab. When it finishes, the release is on the Releases page with the zip attached and notes generated from the merged pull requests. Edit the notes to say what users will notice.
 
-If the workflow fails, fix the problem on a branch and merge it. Then delete the tag (`git push origin :refs/tags/v0.2.0` and `git tag -d v0.2.0`) and tag the new commit.
+If the workflow fails, fix the problem on a branch and merge it. Then delete the tag (`git push origin :refs/tags/v1.1.0` and `git tag -d v1.1.0`) and tag the new commit.
 
 ## What users do
 

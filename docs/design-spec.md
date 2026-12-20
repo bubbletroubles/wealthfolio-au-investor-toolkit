@@ -1,6 +1,6 @@
 # Australian Investor Toolkit for Wealthfolio — Design Spec
 
-_Last updated 30 November 2026 · Status: Phase 1 built (see Phasing); not yet checked against a real year_
+_Last updated 20 December 2026 · Status: Phase 1 complete and checked against a real year, released as 1.0.0 (see Phasing)_
 
 ## Overview
 
@@ -18,7 +18,7 @@ The name changed from Australian Tax Tracker to reflect that scope (December 202
 
 **Principles**
 
-- **Wealthfolio core is the only source of transactions.** The add-on reads activities and keeps its own tax annotations alongside. It never edits or deletes activities; the only thing it writes to core is DRAFT adjustment activities from an AMMA entry, which the user reviews and posts.
+- **Wealthfolio core is the only source of transactions.** The add-on reads activities and keeps its own tax annotations alongside. It never edits or deletes activities; the only thing it writes to core is adjustment activities from an AMMA entry, after the user confirms them: as drafts the user approves, or posted immediately if they choose that in Settings.
 - **Derived, not stored.** Parcels, gains and income totals are recalculated from activities plus annotations every time. Only user inputs are persisted.
 - **Every figure shows where it came from.** Each number is Confirmed (from a statement), Estimated (from a default) or Needs review.
 - **A guide, not advice.** Results are estimates to check with source statements and a registered tax agent.
@@ -143,17 +143,17 @@ flowchart LR
   S --> T
   T --> U
   U -->|edits| S
-  U -.->|DRAFT adjustments, user posts| A
+  U -.->|adjustments the user confirms, DRAFT or POSTED| A
 ```
 
-Only the dashed path writes to core, and only as drafts the user posts. Recalculation runs on `events.portfolio.onUpdateComplete` and when an annotation is saved.
+Only the dashed path writes to core, after the user confirms: as drafts the user posts, or posted immediately if Settings → Adding to Wealthfolio says so. Recalculation runs on `events.portfolio.onUpdateComplete` and when an annotation is saved.
 
 ### Permissions
 
 | Category | Functions | Purpose shown to the user |
 | --- | --- | --- |
 | accounts | `getAll` | Map accounts to taxpayers |
-| activities | `getAll`, `create` (DRAFT adjustments from AMMA entries) | Read transactions for CGT and income, and create draft cost base adjustments from your annual tax statements for you to review and post |
+| activities | `getAll`, `create` (adjustments from AMMA entries: DRAFT, or POSTED if the user chooses) | Read transactions for CGT and income, and add cost base adjustments from your annual tax statements after you confirm them: as drafts to approve in Wealthfolio, or posted immediately if you choose that in Settings |
 | settings | `get` | Read your timezone so transaction dates fall on the right day |
 | files | `openSaveDialog` | Save a backup of what you've entered, and CSV reports |
 | quotes | `getHistory` | Read price history for the reports and for 30 June 2027 values, which the CGT rules from 1 July 2027 use, and exchange rate history |
@@ -172,7 +172,7 @@ These are the permissions the code calls today, matching `manifest.json`.
 {
   "id": "au-investor-toolkit",
   "name": "Australian Investor Toolkit",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "main": "dist/addon.js",
   "sdkVersion": "3.13.1",
   "minWealthfolioVersion": "3.13.0",
@@ -1115,7 +1115,7 @@ fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,g
 ### Phasing
 
 1. **Phase 0 — Spike (2 days):** scaffold, read all activities, confirm field shapes on real data, test whether UI edits keep `metadata.addons`.
-2. **Phase 1 — MVP (built 30 November 2026, version 0.2.0):**
+2. **Phase 1 — MVP (built 30 November 2026, version 0.2.0; complete in 1.0.0):**
    - 30 June 2027 snapshot capture (must ship before July 2027)
    - settings, dividend annotations with period ends, record dates and per-asset defaults, FY by distribution period, record-date-weighted AMIT apportionment, full AMMA annotations with cash reconciliation, DRAFT `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activities created when an AMMA is saved (after matching existing core adjustments, see below), parcels (FIFO per account), discount, losses, 45-day holding period rule with the small shareholder exemption, FY income and CGT reports, label summary, CSV export, backup/restore, disclaimer.
 3. **Phase 2:** split-gain calculation with CPI indexation and minimum tax estimate, AMMA PDF import if manual entry proves slow; reconciliation view. (Specific identification and the default matching methods are built: see "Parcel management".)
