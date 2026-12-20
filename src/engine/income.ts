@@ -333,7 +333,11 @@ function incomeItemAud(
 
   if (isTrust(structure)) {
     // Taxable components, 13R and 13A come from the AMMA statement, not the cash.
-    const notDue = opts.statementStatus == null && statementNotDue(fy.fy, opts.today, opts.fyStart);
+    // A year read from details whose activity changed may be wrong, so it excuses nothing.
+    const notDue =
+      opts.statementStatus == null &&
+      annotation?.status !== 'needs_review' &&
+      statementNotDue(fy.fy, opts.today, opts.fyStart);
     const amounts =
       opts.statementStatus != null
         ? explained(opts.statementStatus, opts.statementReasons)

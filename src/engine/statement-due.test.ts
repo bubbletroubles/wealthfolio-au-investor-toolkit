@@ -2,9 +2,10 @@
 // for the whole income year), so nothing asks for it until the year ends. Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
+import { activityFingerprint } from './fingerprint';
 import { performanceReport } from './performance';
 import { taxableIncomeReport } from './taxable-income';
-import { act, buy, etf, label } from './test-helpers';
+import { act, buy, divAnn, etf, label } from './test-helpers';
 
 const activities = [
   buy('2025-01-10', 100, 10),
@@ -31,6 +32,20 @@ describe('an annual tax statement that can’t have been issued yet (s 276-80)',
     expect(label(r, 2027, '13U').status).toBe('estimated');
     expect(label(r, 2027, '18A').status).toBe('estimated');
     expect(y.status).toBe('estimated');
+  });
+
+  it('is still asked for when the year comes from details whose activity changed (CLAUDE.md: fingerprints)', () => {
+    for (const dates of [{ periodEnd: '2026-09-30' }, { recordDate: '2026-10-01' }]) {
+      const r = computeTax({
+        activities,
+        annotations: [divAnn(activities[1]!.id, { ...dates, fingerprint: 'old' })],
+        assetDefaults: [etf],
+        fingerprint: activityFingerprint,
+        asOf: '2026-12-20',
+      });
+      expect(asks(r)).toBe(true);
+      expect(label(r, 2027, '13U').status).toBe('needs_review');
+    }
   });
 
   it('a payment that needs review for its own reason still makes the totals Needs review', () => {
