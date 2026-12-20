@@ -300,10 +300,10 @@ export function StatementEditor(props: Props) {
       aria-invalid={suspect(k) || invalid.includes(k) || undefined}
       className={
         suspect(k) || invalid.includes(k)
-          ? 'border-destructive text-right tabular-nums'
+          ? 'border-destructive text-end tabular-nums'
           : missing(k)
-            ? 'border-warning text-right tabular-nums'
-            : 'text-right tabular-nums'
+            ? 'border-warning text-end tabular-nums'
+            : 'text-end tabular-nums'
       }
       value={amounts[k] ?? ''}
       onChange={set(k)}

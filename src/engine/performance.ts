@@ -463,6 +463,11 @@ function reportTo(
   }
   rows.sort((a, b) => (a.symbol ?? a.assetId).localeCompare(b.symbol ?? b.assetId));
 
+  return { start, end, rows, totals: performanceTotals(rows) };
+}
+
+/** The total of some of a report's rows: all of them, or those a filter leaves on screen. */
+export function performanceTotals(rows: PerformanceRow[]): PerformanceReport['totals'] {
   const total = (k: keyof PerformanceFigures) => roundCents(rows.reduce((s, r) => s + r[k], 0));
   const totals: PerformanceFigures = {
     startValue: total('startValue'),
@@ -477,14 +482,5 @@ function reportTo(
     foreignTaxCredits: total('foreignTaxCredits'),
     totalReturn: total('totalReturn'),
   };
-  return {
-    start,
-    end,
-    rows,
-    totals: {
-      ...totals,
-      percent: percentOf(totals),
-      ...withReasons(combine(rows)),
-    },
-  };
+  return { ...totals, percent: percentOf(totals), ...withReasons(combine(rows)) };
 }

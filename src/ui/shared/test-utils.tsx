@@ -186,6 +186,68 @@ export async function tickYears(...names: string[]) {
   });
 }
 
+// The filter pickers and lists measure themselves and scroll, which jsdom can't.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+Element.prototype.scrollIntoView ??= () => undefined;
+
+/** What a one-choice control (Taxpayer, Financial year) shows. */
+export const selected = (label: string) =>
+  screen.getByRole('combobox', { name: label }).textContent;
+
+/** Open a one-choice control, list its options, and choose one when named. */
+export async function select(label: string, option?: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: label }));
+  const options = await screen.findAllByRole('option');
+  const names = options.map((o) => o.textContent);
+  if (option) {
+    // As with a mouse: the list ignores a click on an option the pointer never moved over.
+    const el = options[names.indexOf(option)]!;
+    fireEvent.mouseMove(el);
+    fireEvent.pointerDown(el);
+    fireEvent.click(el);
+  }
+  if (!option) fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+  await waitFor(() => {
+    if (screen.queryByRole('listbox')) throw new Error(`The ${label} list is still open`);
+  });
+  return names;
+}
+
+/** The Account, Holding or Status filter picker, not the table heading of the same name. */
+export const filterPicker = (label: string) =>
+  screen
+    .getAllByRole('button', { name: new RegExp(`^${label}`) })
+    .find((b) => b.closest('table') == null)!;
+
+/** What is picked in it, by name; none is all of them. (Its first badge is the count.) */
+export const pickedIn = (label: string) =>
+  [...filterPicker(label).querySelectorAll('[data-slot="badge"]')]
+    .slice(1)
+    .map((b) => b.textContent);
+
+/** Open a filter picker, pick or unpick options by name, close it, and say what it offered. */
+export async function pickFilter(label: string, ...names: string[]) {
+  fireEvent.click(filterPicker(label));
+  const offered = (await screen.findAllByRole('option'))
+    .map((o) => o.textContent)
+    .filter((name) => name !== 'Clear filters');
+  // Status has a count after each name.
+  for (const name of names)
+    fireEvent.click(
+      screen.getAllByRole('option').find((o) => o.textContent!.replace(/\d+$/, '') === name) ??
+        screen.getByRole('option', { name }),
+    );
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  await waitFor(() => {
+    if (screen.queryByRole('dialog')) throw new Error(`The ${label} filter is still open`);
+  });
+  return offered;
+}
+
 /** VAS bought twice, half sold in FY 2025/26, and a dividend that year: a row on every list. */
 export const PHONE_ACTIVITIES = (() => {
   const holding = { assetId: 'VAS', symbol: 'VAS', fee: 0 };

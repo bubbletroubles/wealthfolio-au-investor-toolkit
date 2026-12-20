@@ -151,7 +151,7 @@ export function TaxpayerRow({
           options={RESIDENCY_OPTIONS}
         />
       </TableCell>
-      <TableCell className="w-24 text-right">
+      <TableCell className="w-24 text-end">
         {canRemove && (
           <Button variant="ghost" size="sm" onClick={onRemove}>
             Remove

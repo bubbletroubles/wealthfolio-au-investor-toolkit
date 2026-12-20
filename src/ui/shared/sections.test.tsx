@@ -118,7 +118,7 @@ describe('the AU Reports page, its own sidebar entry (design spec, "UI and scree
     // One row holds both: which report, then what it covers.
     const toolbar = screen.getByRole('toolbar');
     expect(within(toolbar).getByRole('button', { name: 'Performance' })).toBeTruthy();
-    expect(within(toolbar).getByLabelText('Account')).toBeTruthy();
+    expect(within(toolbar).getByRole('button', { name: 'Account' })).toBeTruthy();
     // A single taxpayer is not a choice, so it takes no room here.
     expect(screen.queryByLabelText('Taxpayer')).toBeNull();
   });

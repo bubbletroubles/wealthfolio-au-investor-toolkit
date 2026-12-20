@@ -9,7 +9,16 @@ import type { DataAdapter, PortfolioData } from '../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../store/annotations';
 import { DISCLAIMER_TITLE, DISCLAIMER_VERSION, DisclaimerParagraphs } from './shared/bits';
 import { App } from './App';
-import { renderApp, renderWith, openView, tickYears, yearTicks } from './shared/test-utils';
+import {
+  filterPicker,
+  openView,
+  renderApp,
+  renderWith,
+  select,
+  selected,
+  tickYears,
+  yearTicks,
+} from './shared/test-utils';
 
 describe('disclaimer banner (design spec, "Disclaimer placement"; CLAUDE.md, "Not tax advice")', () => {
   it('reads "Not tax or financial advice" and links to the full notice', async () => {
@@ -106,9 +115,7 @@ describe('Taxpayers and register filters (design spec, "Taxpayers and filters")'
     expect((await screen.findAllByText('$10.00')).length).toBeGreaterThan(0);
     expect(screen.queryAllByText('$20.00')).toHaveLength(0); // Kid's
     expect(screen.queryAllByText('$30.00')).toHaveLength(0); // excluded account
-    fireEvent.change(screen.getByLabelText('Taxpayer'), {
-      target: { value: screen.getByRole('option', { name: 'Kid' }).getAttribute('value') },
-    });
+    await select('Taxpayer', 'Kid');
     expect((await screen.findAllByText('$20.00')).length).toBeGreaterThan(0);
     expect(screen.queryAllByText('$10.00')).toHaveLength(0);
   });
@@ -265,9 +272,10 @@ describe('Settings saves, statement payments and switching taxpayer', () => {
       },
     );
     fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
-    fireEvent.change(await screen.findByLabelText('Financial year'), { target: { value: '2025' } });
+    await screen.findByLabelText('Financial year');
+    await select('Financial year', 'FY 2024/25');
     expect((await screen.findAllByText('$11.00')).length).toBeGreaterThan(0);
-    fireEvent.change(screen.getByLabelText('Taxpayer'), { target: { value: kid } });
+    await select('Taxpayer', 'Kid');
     expect((await screen.findAllByText('$13.00')).length).toBeGreaterThan(0);
   });
 });
@@ -302,8 +310,8 @@ describe('toolbar: taxpayer, year, account, holding', () => {
     );
     await openView('Tax statements');
     // One toolbar: taxpayer, year, account and holding together, even with one of each.
-    for (const name of ['Taxpayer', 'Account', 'Holding'])
-      expect(screen.getByLabelText(name)).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Taxpayer' })).toBeTruthy();
+    for (const name of ['Account', 'Holding']) expect(filterPicker(name)).toBeTruthy();
     expect(yearTicks().textContent).toBe('FY 2025/26');
     expect(await screen.findAllByRole('button', { name: 'Enter statement' })).toHaveLength(1); // FY 2025/26 only
     await tickYears('All years');
@@ -313,9 +321,8 @@ describe('toolbar: taxpayer, year, account, holding', () => {
     expect(await screen.findAllByRole('button', { name: 'Enter statement' })).toHaveLength(1);
     // Summary has no list filters and no All years.
     fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
-    expect(screen.queryByLabelText('Account')).toBeNull();
-    expect(screen.queryByRole('option', { name: 'All years' })).toBeNull();
-    expect(screen.getByRole('combobox', { name: 'Financial year' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Account' })).toBeNull();
+    expect(await select('Financial year')).not.toContain('All years');
     // Parcels: what is held now.
     await openView('Parcels');
     expect(screen.getByText('Held now')).toBeTruthy();

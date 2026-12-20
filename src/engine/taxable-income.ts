@@ -184,14 +184,16 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
       return r;
     })
     .sort((a, b) => (a.symbol ?? a.assetId).localeCompare(b.symbol ?? b.assetId));
-  const totals = zero();
-  for (const k of KEYS) totals[k] = roundCents(list.reduce((s, r) => s + r[k], 0));
   return {
     fy: year.fy,
     rows: list,
-    totals: {
-      ...totals,
-      ...withReasons(combine(list)),
-    },
+    totals: taxableIncomeTotals(list),
   };
+}
+
+/** The total of some of the report's rows: all of them, or those a filter leaves on screen. */
+export function taxableIncomeTotals(rows: TaxableIncomeRow[]): TaxableIncomeReport['totals'] {
+  const totals = zero();
+  for (const k of KEYS) totals[k] = roundCents(rows.reduce((s, r) => s + r[k], 0));
+  return { ...totals, ...withReasons(combine(rows)) };
 }

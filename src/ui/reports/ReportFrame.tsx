@@ -1,10 +1,10 @@
 // What every report screen shares: the card with its CSV button, saving through the host's
 // save dialog, the export footer and small table cells.
-import { Button, Card, CardContent, CardHeader, CardTitle, TableCell } from '@wealthfolio/ui';
+import { Button, Card, CardContent, CardHeader, CardTitle } from '@wealthfolio/ui';
 import { type ReactNode, useState } from 'react';
 import type { CsvReport, ReportContext } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
-import { Money, RULES_REVIEWED } from '../shared/bits';
+import { RULES_REVIEWED } from '../shared/bits';
 
 const DISCLAIMER =
   'Not tax or financial advice. Australian Investor Toolkit is a free calculation aid that gives general information only. It is provided as is, with no guarantee that it is complete or correct, and it may contain errors. Check every figure against your statements and get advice from a registered tax agent before you lodge.';
@@ -90,18 +90,6 @@ export function ReportCard({
         {children}
       </CardContent>
     </Card>
-  );
-}
-
-/** A right-aligned money cell, with an optional percentage under it. */
-export function MoneyCell({ value, pct }: { value: number; pct?: number | null }) {
-  return (
-    <TableCell className="text-right">
-      <Money value={value} />
-      {pct != null && (
-        <div className="text-muted-foreground text-xs tabular-nums">{(pct * 100).toFixed(2)}%</div>
-      )}
-    </TableCell>
   );
 }
 

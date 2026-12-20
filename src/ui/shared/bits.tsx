@@ -16,7 +16,7 @@ import type { Acknowledgement } from '../../store/annotations';
 import { useNarrow } from './narrow';
 import { ReviewChip } from './ReviewPanel';
 
-const STATUS_LABEL: Record<Status, string> = {
+export const STATUS_LABEL: Record<Status, string> = {
   confirmed: 'Confirmed',
   estimated: 'Estimated',
   needs_review: 'Needs review',
@@ -45,16 +45,6 @@ export function Money({ value }: { value: number }) {
 }
 
 export const formatUnits = (u: number) => u.toLocaleString('en-AU', { maximumFractionDigits: 6 });
-
-/**
- * A long table's header row stays in view while the page scrolls, just under the page
- * header (Wealthfolio's own activity table does the same). Use
- * `<Table containerClassName={PINNED_TABLE}>` with `<TableHeader className={PINNED_HEADER}>`:
- * otherwise the table's own sideways scroller is what the header sticks to.
- */
-export const PINNED_TABLE = 'overflow-visible';
-export const PINNED_HEADER =
-  'bg-card sticky top-0 z-10 [&_th]:shadow-[inset_0_-1px_0_var(--color-border)] [&_tr]:border-b-0 supports-[overflow:clip]:top-[var(--page-header-height,0px)] [@media(width>1024px)]:top-[var(--page-header-height,0px)]';
 
 /**
  * Shown on every page that reports figures (CLAUDE.md, "Not tax advice"). "Full
@@ -119,7 +109,7 @@ function DisclaimerNoticeDialog({
       <AlertDialogContent className="sm:max-w-2xl lg:max-w-3xl">
         <AlertDialogHeader>
           <AlertDialogTitle>{DISCLAIMER_TITLE}</AlertDialogTitle>
-          <AlertDialogDescription render={<div className="space-y-2 text-left" />}>
+          <AlertDialogDescription render={<div className="space-y-2 text-start" />}>
             <DisclaimerParagraphs />
             <p className="text-muted-foreground pt-2 text-xs">
               {ack

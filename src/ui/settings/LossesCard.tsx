@@ -64,10 +64,10 @@ export function LossesCard({
               {losses.map((l) => (
                 <TableRow key={l.fy}>
                   <TableCell>Into {fyLabel(l.fy)}</TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-end">
                     <Money value={l.amountAud} />
                   </TableCell>
-                  <TableCell className="w-24 text-right">
+                  <TableCell className="w-24 text-end">
                     <Button
                       variant="ghost"
                       size="sm"

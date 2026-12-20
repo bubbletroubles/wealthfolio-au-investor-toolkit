@@ -769,6 +769,16 @@ Two sidebar entries (decided 6 Dec 2026; the SDK takes a list of routes and side
 
 One toolbar, below the tabs, holds every control that decides what a tab shows, broad to narrow: Taxpayer, Year, Account, Holding (see Taxpayers and filters). The year defaults to the latest completed year.
 
+### Looks and works like Wealthfolio
+
+Decided 20 Dec 2026. The add-on should feel like part of Wealthfolio, not a separate app inside it.
+
+- **Use a `@wealthfolio/ui` component wherever one exists,** and copy the layout of the closest Wealthfolio page: Holdings for tables and phone lists, Activity for filters, the dashboard for charts.
+- **Only classes in Wealthfolio's stylesheet do anything** (the add-on ships no CSS). It has the direction-neutral ones (`text-end`, `ms-auto`, `end-3`), not `text-right`, `ml-auto` or `right-3`.
+- **Exceptions are listed here, with the reason:**
+  - The year tick boxes (`YearTicksMenu.tsx`) use Wealthfolio's dropdown menu, not its filter picker: in the picker nothing ticked means everything, and here it means no years.
+  - Column choices in a table last only while its screen is open: Wealthfolio's table saves them in browser storage, which it blocks in add-ons.
+
 ### Navigation
 
 Laid out so it fits a phone without hiding anything, following common practice for tabs: a handful of main sections, one level of tabs, setup kept out of the main sections, and warnings in sight on every screen.
@@ -786,20 +796,27 @@ Laid out so it fits a phone without hiding anything, following common practice f
   - With more than one taxpayer, a taxpayer picker sits beside the year picker; every tab, the Needs data count, carried losses and the related payments answer follow it.
   - Issues not tied to an account (a holding without a type) show for every taxpayer.
 - **A Wealthfolio profile per person** needs nothing: each profile is its own database with its own add-on storage.
-- **One toolbar, below the tabs,** holds Taxpayer, Year, Account and Holding, in that order, in fixed slots. A tab's toggle (Gains | Parcels, Payments | Tax statements) goes first on the same row.
+- **One toolbar, below the tabs,** holds Taxpayer, Year, Account and Holding, in that order. A tab's toggle (Gains | Parcels, Payments | Tax statements) goes first on the same row.
   - **Layout:** a control that does not apply on a tab is dropped from the right end, so nothing to its left moves. It always shows (even with one taxpayer, account or holding) so the layout never changes, except on a phone (see Narrow screens) and on AU Reports, where the taxpayer shows only when there is more than one, to fit one row. The page header holds only Needs data and Settings (see Navigation), never a filter.
   - **Year per tab:** one year required on Summary, Capital gains, Income and Reports (except Performance, which has range buttons instead, and Unrealised CGT, held now); a tick box per year on Tax statements (default the chosen year) and Needs data (default All years); "Held now" on Parcels, as plain text in the same slot since there is nothing to choose.
   - **Ticking years** (decided 20 Dec 2026; `YearTicksMenu.tsx`, `year-ticks.ts`): an "All years" box ticks or unticks every year, and the closed control reads "All years", "FY 2025/26", "3 years" or "No years".
     - All years is kept as such, not as a list, so a year that appears later is included. With nothing ticked the list is empty and says no years are chosen.
     - Ticks belong to their tab: they never change the year the other tabs use. Tax statements follow that year until years are ticked there. Reset filters and a change of taxpayer go back to the defaults, as does a tab whose ticked years are all gone from the data. "Go to Tax statements" on a payment opens the payment's year.
     - A Needs data item with no year shows whatever is ticked, and a year that only an item is in can be ticked too.
+  - **Controls:** Taxpayer and a single Year are Wealthfolio's `Select`; Account and Holding its `FacetedFilter`, as on its Activity page.
   - **Account and Holding** show on the list tabs (Capital gains, Income, Tax statements, Parcels, Needs data).
-    - Holding lists what the chosen account has activity in, holdings since sold included, as Gains and Income still list them. The list is the same on Parcels, so moving there keeps the chosen holding; one that has been sold says it has no open parcels.
-    - Changing the account keeps the holding if the new account has it, else goes back to All holdings. The pair is also checked wherever it is used (`possibleFilter`), so an impossible one is never applied on another tab or on AU Reports.
+    - Any number can be picked, and none picked is all of them (decided 20 Dec 2026). Report headings and file names list up to three of each, then "and 2 more".
+    - Holding lists what any of the chosen accounts has activity in, holdings since sold included, as Gains and Income still list them. The list is the same on Parcels, so moving there keeps the chosen holdings; ones that have been sold say they have no open parcels.
+    - Changing the accounts keeps the holdings any of them has and drops the rest. The choice is also checked wherever it is used (`possibleFilter`), so an impossible one is never applied on another tab or on AU Reports.
   - **Reset filters** appears when anything differs from the tab's default and restores it, years included.
   - **Kept for the session** (decided 13 Dec 2026): the taxpayer, year, Account and Holding filters and the Performance period are held outside the screens (`src/ui/shared/selection.ts`), because each sidebar entry mounts its own app. Moving between AU Investor and AU Reports keeps them, so a file saved in AU Reports is for the taxpayer and year just checked. They are not saved: restarting Wealthfolio or turning the add-on off goes back to the defaults. Changing taxpayer clears the Account and Holding filters.
   - **No toolbar:** Settings and Diagnostics. Settings covers the whole profile, and its per-taxpayer card (carried-forward losses) has its own taxpayer picker when there is more than one taxpayer.
-- **Long tables:** the Capital gains, Income and Parcels tables keep their column headings in view while the page scrolls, just under the page header, as Wealthfolio's own activity table does.
+- **Long tables** (decided 20 Dec 2026): Capital gains, Income, Parcels, Performance, Taxable income, Sold securities and Unrealised CGT all use Wealthfolio's `DataTable`, as its Holdings page does, through one wrapper (`src/ui/shared/RecordTable.tsx`).
+  - **The page never scrolls sideways.** The table sits in a box no taller than the window; what doesn't fit scrolls inside the box, with the headings staying at its top.
+  - **Columns** menu: every figure can be shown or hidden, except the name and the status. Performance starts with Capital returns and Foreign tax credits hidden while every amount in them is $0, so a hidden column never hides an amount by default.
+  - **Status** filter, and headings that sort. The total is the first row and stays there. While the filter is on it adds up the rows shown and says so ("Total of 3 shown"); its status is theirs too.
+  - Neither changes the CSV, which always has every row and column, nor the toolbar's filters, which also decide what the chart and the CSV cover.
+  - A trust payment on Income has "-" for its franked, unfranked and credit amounts, with where they are under its name.
 
 ### Why a figure needs review
 
@@ -839,10 +856,11 @@ Decided 19 Dec 2026. Every **Needs review** on every screen is a button. It open
 
 On a screen under 768px wide (Wealthfolio's own phone breakpoint, `useIsMobile`), the first screen shows content, not controls; wide screens are unchanged. Code: `src/ui/shared/narrow.ts` (the one check every phone layout uses), `ListRows.tsx`, and a `compact` toolbar in `filters.tsx`.
 
-- **Lists instead of tables:** Capital gains, Income and Parcels (open parcels and opening parcels) show one two-line row per item: the holding and the amount (gain, cash, cost base, units) first, then what else to scan (units, dates, account, discount) and the status.
+- **Lists instead of tables:** Capital gains, Income, Parcels (open parcels and opening parcels) and the four reports show one small card per item, as Wealthfolio's Holdings page does: the holding and the amount (gain, cash, cost base, units) first, then what else to scan (units, dates, account, discount) and the status.
   - A capital gain or payment opens in place to show the other columns and its button (Parcels sold, Edit); a parcel opens the parcel sheet, and an opening parcel set its editor, as selecting them does on a wide screen.
+  - A report's card opens to every figure, including those hidden in its table, and the total is the first card.
 - **No card frame or heading row:** the Capital gains total is a line above the list.
-- **Toolbar:** the year stays in view; Account and Holding sit behind a **Filters** button that counts the filters set. Reset filters stays in view whenever anything differs from the tab's default, years included, so a changed toolbar is always visible. The taxpayer picker shows only with more than one taxpayer.
+- **Toolbar:** the year stays in view; Account and Holding sit behind a **Filters** button that counts what is picked and opens a sheet from the bottom (`FilterSheet.tsx`), as on Wealthfolio's Holdings page. Reset filters stays in view whenever anything differs from the tab's default, years included, so a changed toolbar is always visible. The taxpayer picker shows only with more than one taxpayer.
 - **Disclaimer:** one line, "Not tax or financial advice · Full notice", once the notice has been accepted (the first-run dialog, the full notice and the export footer are unchanged).
 - **Page header:** the subtitle is left out, since it would be cut off.
 - **Filters narrow lists, never totals.**

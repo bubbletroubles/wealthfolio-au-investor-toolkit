@@ -57,6 +57,10 @@ async function openPerformance(
   return waitFor();
 }
 
+/** A view of the chart; the table below has headings of the same names. */
+const viewButton = (name: string) =>
+  within(screen.getByRole('region', { name: 'Performance chart' })).getByRole('button', { name });
+
 const figure = (panel: HTMLElement, name: string) =>
   within(panel).getByText(name).parentElement!.querySelector('dd')!.textContent;
 
@@ -91,8 +95,8 @@ describe('the Performance chart', () => {
 
   it('switches to the value view and back', async () => {
     await openPerformance();
-    fireEvent.click(screen.getByRole('button', { name: 'Value' }));
-    expect(screen.getByRole('button', { name: 'Value' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(viewButton('Value'));
+    expect(viewButton('Value').getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Return' }));
     expect(screen.getByRole('button', { name: 'Return' }).getAttribute('aria-pressed')).toBe(
       'true',
@@ -104,7 +108,7 @@ describe('the Performance chart', () => {
     expect(screen.getByText(/Total return · past year/)).toBeTruthy();
     expect(screen.getByLabelText('Total return figure').textContent).toBe('$20.00');
     expect(screen.getByText('+20.00%')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Value' }));
+    fireEvent.click(viewButton('Value'));
     expect(screen.getByText(/Market value · past year/)).toBeTruthy();
     expect(screen.getByLabelText('Market value figure').textContent).toBe('$120.00');
     expect(screen.getByText('+$20.00 total return')).toBeTruthy();
@@ -121,7 +125,7 @@ describe('the Performance chart', () => {
       });
     expect(keys()).toEqual([['Total return', 'var(--gain)', false]]);
     expect(screen.queryByText(/The gap between them/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Value' }));
+    fireEvent.click(viewButton('Value'));
     expect(keys()).toEqual([
       ['Market value', 'var(--investments, var(--gain))', false],
       ['Value plus income', 'var(--chart-7)', false],

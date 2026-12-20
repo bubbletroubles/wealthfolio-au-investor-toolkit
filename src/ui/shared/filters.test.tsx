@@ -4,7 +4,17 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { describe, expect, it } from 'vitest';
 import { act as activity, divAnn } from '../../engine/test-helpers';
 import type { PortfolioData } from '../../sdk/adapter';
-import { openView, renderWith, tickYears, yearTicks } from './test-utils';
+import {
+  filterPicker,
+  openView,
+  pickedIn,
+  pickFilter,
+  renderWith,
+  select,
+  selected,
+  tickYears,
+  yearTicks,
+} from './test-utils';
 
 const etf = (date: string, over = {}) =>
   activity({ type: 'DIVIDEND', date, assetId: 'ETF', symbol: 'ETF', amount: 10, ...over });
@@ -62,8 +72,7 @@ describe('ticking years on Tax statements and Needs data', () => {
     await tickYears('FY 2025/26', 'FY 2023/24');
     expect(years()).toEqual(['FY 2023/24']);
     fireEvent.click(screen.getByRole('tab', { name: 'Payments' }));
-    const single = () => screen.getByLabelText('Financial year') as HTMLSelectElement;
-    expect(single().value).toBe('2026');
+    expect(selected('Financial year')).toBe('FY 2025/26');
     await openView('Needs data');
     expect(yearTicks().textContent).toBe('All years');
     await openView('Tax statements');
@@ -72,7 +81,7 @@ describe('ticking years on Tax statements and Needs data', () => {
     expect(screen.queryByRole('button', { name: 'Reset filters' })).toBeNull();
     // Until years are ticked again, it follows the year chosen on the other tabs.
     fireEvent.click(screen.getByRole('tab', { name: 'Payments' }));
-    fireEvent.change(single(), { target: { value: '2025' } });
+    await select('Financial year', 'FY 2024/25');
     await openView('Tax statements');
     expect(yearTicks().textContent).toBe('FY 2024/25');
   });
@@ -188,48 +197,56 @@ describe('the Holding filter', () => {
     buy('shares', 'SOLD', 'SELL'),
   ];
   const open = () => renderWith(activities, undefined, {}, 'main', { accounts });
-  const choose = (label: string, value: string) =>
-    fireEvent.change(screen.getByLabelText(label), { target: { value } });
-  const select = (label: string) => screen.getByLabelText(label) as HTMLSelectElement;
-  const offered = () => [...select('Holding').options].map((o) => o.text);
 
-  it('lists only the holdings the chosen account has, sold ones included', async () => {
+  it('lists only the holdings the chosen accounts have, sold ones included', async () => {
     await open();
     await openView('Parcels');
-    expect(offered()).toEqual(['All holdings', 'A200', 'SOLD', 'XAU']);
-    choose('Account', 'gold');
-    expect(offered()).toEqual(['All holdings', 'XAU']);
-    choose('Account', 'shares');
-    expect(offered()).toEqual(['All holdings', 'A200', 'SOLD', 'XAU']);
-    choose('Holding', 'SOLD');
+    expect(await pickFilter('Holding')).toEqual(['A200', 'SOLD', 'XAU']);
+    await pickFilter('Account', 'Gold');
+    expect(await pickFilter('Holding')).toEqual(['XAU']);
+    // Both accounts: what either has.
+    await pickFilter('Account', 'Shares');
+    expect(await pickFilter('Holding', 'SOLD')).toEqual(['A200', 'SOLD', 'XAU']);
     expect(screen.getByText('SOLD has no open parcels.')).toBeTruthy();
   });
 
-  it('keeps the holding when the new account has it, else goes back to All holdings', async () => {
+  it('shows every account and holding picked, and all of them when none is', async () => {
     await open();
     await openView('Parcels');
-    choose('Account', 'shares');
-    choose('Holding', 'XAU');
-    choose('Account', 'gold');
-    expect(select('Holding').value).toBe('XAU');
-    choose('Account', '');
-    choose('Holding', 'A200');
-    choose('Account', 'gold');
-    expect(select('Holding').value).toBe('');
+    const symbols = () =>
+      screen.getAllByRole('button', { name: /: details$/ }).map((b) => b.textContent);
+    expect(symbols()).toEqual(['A200', 'XAU', 'XAU']);
+    await pickFilter('Holding', 'A200', 'SOLD');
+    expect(pickedIn('Holding')).toEqual(['A200', 'SOLD']);
+    expect(symbols()).toEqual(['A200']);
+    await pickFilter('Holding', 'A200', 'SOLD', 'XAU');
+    expect(symbols()).toEqual(['XAU', 'XAU']);
+    await pickFilter('Account', 'Gold');
+    expect(symbols()).toEqual(['XAU']);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(symbols()).toEqual(['A200', 'XAU', 'XAU']);
+  });
+
+  it('keeps the holdings the new accounts have, and drops the rest', async () => {
+    await open();
+    await openView('Parcels');
+    await pickFilter('Holding', 'XAU', 'A200');
+    await pickFilter('Account', 'Gold');
+    expect(pickedIn('Holding')).toEqual(['XAU']);
     expect(within(screen.getByRole('table')).getByText('XAU')).toBeTruthy();
-    // It was cleared, not hidden: it doesn't come back with the old account.
-    choose('Account', 'shares');
-    expect(select('Holding').value).toBe('');
+    // A200 was cleared, not hidden: it doesn't come back with the other account.
+    await pickFilter('Account', 'Shares');
+    expect(pickedIn('Holding')).toEqual(['XAU']);
   });
 
   it('can’t show an impossible pair on another tab or AU Reports, whose file names still name the holding', async () => {
     await open();
     await openView('Parcels');
-    choose('Holding', 'A200');
-    choose('Account', 'gold');
+    await pickFilter('Holding', 'A200');
+    await pickFilter('Account', 'Gold');
     fireEvent.click(screen.getByRole('tab', { name: 'Gains' }));
-    expect([select('Account').value, select('Holding').value]).toEqual(['gold', '']);
-    choose('Holding', 'XAU');
+    expect([pickedIn('Account'), pickedIn('Holding')]).toEqual([['Gold'], []]);
+    await pickFilter('Holding', 'XAU');
     cleanup();
     const { saved } = await renderWith(
       activities,
@@ -239,20 +256,35 @@ describe('the Holding filter', () => {
       { accounts },
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
-    expect([select('Account').value, select('Holding').value]).toEqual(['gold', 'XAU']);
+    expect([pickedIn('Account'), pickedIn('Holding')]).toEqual([['Gold'], ['XAU']]);
     fireEvent.click(await screen.findByRole('button', { name: 'Save as CSV' }));
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]!.fileName).toContain('gold-xau');
   });
 
+  it('names up to three picks in a report’s file name, then how many more', async () => {
+    const { saved } = await renderWith(
+      [...activities, buy('shares', 'IOZ'), buy('shares', 'VAS')],
+      undefined,
+      { quoteHistory: async () => [] },
+      'reports',
+      { accounts },
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
+    await pickFilter('Holding', 'A200', 'IOZ', 'SOLD', 'VAS', 'XAU');
+    fireEvent.click(await screen.findByRole('button', { name: 'Save as CSV' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]!.fileName).toContain('a200-ioz-sold-and-2-more');
+  });
+
   it('drops a chosen holding that is no longer in the data', async () => {
     await open();
     await openView('Parcels');
-    choose('Holding', 'A200');
+    await pickFilter('Holding', 'A200');
     cleanup();
     await renderWith([buy('gold', 'XAU')], undefined, {}, 'main', { accounts });
     await openView('Parcels');
-    expect(select('Holding').value).toBe('');
+    expect(pickedIn('Holding')).toEqual([]);
     expect(screen.queryByText(/no open parcels/i)).toBeNull();
   });
 });
@@ -274,6 +306,6 @@ describe('the toolbar’s layout', () => {
     )!;
     // An auto margin would push what follows to the far edge.
     expect(picker.className).not.toMatch(/\bm[ex]-auto\b/);
-    expect(picker.nextElementSibling).toBe(screen.getByLabelText('Account'));
+    expect(picker.nextElementSibling).toBe(filterPicker('Account'));
   });
 });

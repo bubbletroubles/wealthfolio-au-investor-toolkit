@@ -1,11 +1,13 @@
 // Lists for narrow screens (design spec, "Narrow screens"): a table too wide for a phone
-// becomes one two-line row per item, with what you scan for on it and the rest a tap away.
+// becomes one small card per item, as on Wealthfolio's Holdings page, with what you scan for on
+// it and the rest a tap away.
+import { Card } from '@wealthfolio/ui';
 import { Fragment, type ReactNode, useState } from 'react';
 import type { ReviewReason, Status } from '../../engine';
 import { StatusChip } from './bits';
 
 export function ListRows({ children }: { children: ReactNode }) {
-  return <ul className="divide-y">{children}</ul>;
+  return <ul className="space-y-2">{children}</ul>;
 }
 
 /**
@@ -35,38 +37,41 @@ export function ListRow({
   return (
     <li>
       {/* Relative: a Needs review chip, a button itself, sits over the row's button, not inside it. */}
-      <div className="relative">
-        <button
-          type="button"
-          className="hover:bg-muted/50 flex w-full items-start justify-between gap-3 py-3 text-start"
-          aria-expanded={expands ? open : undefined}
-          onClick={onSelect ?? (() => setOpen((o) => !o))}
-        >
-          <span className="min-w-0 flex-1 space-y-0.5">
-            <span className="block font-medium">{title}</span>
-            <span className="text-muted-foreground block text-xs">{meta}</span>
-          </span>
-          <span className="shrink-0 space-y-0.5 text-right">
-            <span className="block">{amount}</span>
-            <span className="block">
-              {opensPanel ? (
-                // Keeps the chip's space in the row; the chip itself is drawn over it below.
-                <span className="invisible" aria-hidden="true">
-                  <StatusChip status={status} />
-                </span>
-              ) : (
-                <StatusChip status={status} />
-              )}
+      <Card className="overflow-hidden">
+        <div className="relative">
+          <button
+            type="button"
+            className="hover:bg-muted/50 flex w-full items-stretch justify-between gap-3 p-3 text-start"
+            aria-expanded={expands ? open : undefined}
+            onClick={onSelect ?? (() => setOpen((o) => !o))}
+          >
+            <span className="min-w-0 flex-1 space-y-0.5">
+              <span className="block font-medium">{title}</span>
+              <span className="text-muted-foreground block text-xs">{meta}</span>
             </span>
-          </span>
-        </button>
-        {opensPanel && (
-          <span className="absolute right-0 bottom-3">
-            <StatusChip status={status} reasons={reasons} />
-          </span>
-        )}
-      </div>
-      {expands && open && <div className="space-y-3 pb-3">{details}</div>}
+            {/* The status sits at the bottom however tall the card, where the chip is drawn over it. */}
+            <span className="flex shrink-0 flex-col items-end justify-between gap-0.5 text-end">
+              <span className="block">{amount}</span>
+              <span className="block">
+                {opensPanel ? (
+                  // Keeps the chip's space in the row; the chip itself is drawn over it below.
+                  <span className="invisible" aria-hidden="true">
+                    <StatusChip status={status} />
+                  </span>
+                ) : (
+                  <StatusChip status={status} />
+                )}
+              </span>
+            </span>
+          </button>
+          {opensPanel && (
+            <span className="absolute end-3 bottom-3">
+              <StatusChip status={status} reasons={reasons} />
+            </span>
+          )}
+        </div>
+        {expands && open && <div className="space-y-3 p-3">{details}</div>}
+      </Card>
     </li>
   );
 }
@@ -78,7 +83,7 @@ export function Details({ items }: { items: [string, ReactNode][] }) {
       {items.map(([label, value]) => (
         <Fragment key={label}>
           <dt className="text-muted-foreground">{label}</dt>
-          <dd className="text-right">{value}</dd>
+          <dd className="text-end">{value}</dd>
         </Fragment>
       ))}
     </dl>

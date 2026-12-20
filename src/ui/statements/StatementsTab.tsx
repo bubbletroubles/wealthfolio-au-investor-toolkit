@@ -180,8 +180,8 @@ export function StatementsTab({
                 <TableHeader>
                   <TableRow>
                     <TableHead>Year</TableHead>
-                    <TableHead className="text-right">Payments</TableHead>
-                    <TableHead className="text-right">Cash received</TableHead>
+                    <TableHead className="text-end">Payments</TableHead>
+                    <TableHead className="text-end">Cash received</TableHead>
                     <TableHead>Statement</TableHead>
                     <TableHead>Cost base change</TableHead>
                     <TableHead />
@@ -191,8 +191,8 @@ export function StatementsTab({
                   {visibleRows(g).map((r) => (
                     <TableRow key={r.fy}>
                       <TableCell>{fyLabel(r.fy)}</TableCell>
-                      <TableCell className="text-right">{r.payments}</TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-end">{r.payments}</TableCell>
+                      <TableCell className="text-end">
                         <Money value={r.cash} />
                       </TableCell>
                       <TableCell>
@@ -225,7 +225,7 @@ export function StatementsTab({
                           <span className="text-muted-foreground text-sm">—</span>
                         )}
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-end">
                         <Button
                           variant={r.statement || !r.due ? 'ghost' : 'outline'}
                           size="sm"

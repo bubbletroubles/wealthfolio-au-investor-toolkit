@@ -28,6 +28,7 @@ import { FIRST_REPORT, ReportPicker, type ReportId, ReportsNotice } from './repo
 import { ReportsTab } from './reports/ReportsTab';
 import { LIST_TABS, NO_TOOLBAR_TABS, REPORT_YEAR_MODE, TAB_YEAR_MODE } from './shared/tab-scope';
 import { Sheets, useSheets } from './Sheets';
+import { nameList } from './shared/names';
 import { useNarrow } from './shared/narrow';
 import { useSelection } from './shared/selection';
 import { isTicked, ticksOnOffer, type YearTicks } from './shared/year-ticks';
@@ -111,13 +112,16 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   );
   const filter = useMemo(() => possible(chosenFilter), [possible, chosenFilter]);
   const setFilter = (f: RegisterFilter) => selection.selectFilter(taxpayerId, possible(f));
-  // Only those the chosen account has, sold ones included: Gains and Income still list them.
+  // Only those the chosen accounts have, sold ones included: Gains and Income still list them.
   const holdings = useMemo(
     () =>
-      holdingsIn(data?.portfolio.activities ?? [], (id) =>
-        filter.accountId ? id === filter.accountId : taxpayerAccountIds.has(id),
+      holdingsIn(
+        data?.portfolio.activities ?? [],
+        (id) =>
+          taxpayerAccountIds.has(id) &&
+          matchesFilter({ ...NO_FILTER, accountIds: filter.accountIds }, id, null),
       ),
-    [data, taxpayerAccountIds, filter.accountId],
+    [data, taxpayerAccountIds, filter.accountIds],
   );
   const shown = useCallback(
     (accountId: string, assetId: string | null | undefined) =>
@@ -125,12 +129,16 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     [taxpayerAccountIds, filter],
   );
   // Who and what the reports cover, for their headings and file names.
+  const chosenHoldings = holdings
+    .filter((h) => filter.assetIds.includes(h.assetId))
+    .map((h) => h.symbol);
   const reportFilter =
     [
-      taxpayerAccounts.find((a) => a.id === filter.accountId)?.name,
-      holdings.find((h) => h.assetId === filter.assetId)?.symbol,
+      taxpayerAccounts.filter((a) => filter.accountIds.includes(a.id)).map((a) => a.name),
+      chosenHoldings,
     ]
-      .filter(Boolean)
+      .filter((names) => names.length > 0)
+      .map(nameList)
       .join(', ') || null;
 
   // Memoised: the performance report is worked out again whenever these change.
@@ -209,8 +217,10 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     const a = i.activityId ? byActivity.get(i.activityId) : undefined;
     const accountId = i.accountId ?? a?.accountId;
     const assetId = i.assetId ?? a?.assetId;
-    if (filter.accountId && accountId != null && accountId !== filter.accountId) return false;
-    if (filter.assetId && assetId != null && assetId !== filter.assetId) return false;
+    if (accountId != null && !matchesFilter({ ...filter, assetIds: [] }, accountId, null))
+      return false;
+    if (assetId != null && filter.assetIds.length > 0 && !filter.assetIds.includes(assetId))
+      return false;
     const itemFy = issueFy(i);
     return itemFy == null || isTicked(inboxTicks, itemFy);
   });
@@ -465,7 +475,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     onEditOpening={setOpeningFor}
                     onOpenParcel={setViewingParcel}
                     today={localToday(data.portfolio.timeZone)}
-                    holding={holdings.find((h) => h.assetId === filter.assetId)?.symbol}
+                    holdings={chosenHoldings}
                   />
                   <TransitionCard
                     key={data.result.transition.map((h) => h.assetId).join('|')}

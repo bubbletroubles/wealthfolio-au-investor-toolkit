@@ -8,7 +8,7 @@ import { act as activity } from '../../engine/test-helpers';
 import type { PortfolioData } from '../../sdk/adapter';
 import type { AnnotationStore } from '../../store/annotations';
 import type { AddonPage } from './sections';
-import { renderWith } from './test-utils';
+import { pickedIn, pickFilter, renderWith, select, selected } from './test-utils';
 
 const dividend = (accountId: string, assetId: string, date: string) =>
   activity({ type: 'DIVIDEND', date, accountId, assetId, symbol: assetId, amount: 10 });
@@ -46,19 +46,16 @@ async function open(page: AddonPage) {
   await screen.findByLabelText('Taxpayer');
   return result;
 }
-const value = (label: string) => (screen.getByLabelText(label) as HTMLSelectElement).value;
-const choose = (label: string, to: string) =>
-  fireEvent.change(screen.getByLabelText(label), { target: { value: to } });
 
 describe('the toolbar selection', () => {
   it('carries the taxpayer and year from AU Investor to the files saved in AU Reports', async () => {
     await open('main');
-    choose('Taxpayer', kid);
-    choose('Financial year', '2024');
+    await select('Taxpayer', 'Kid');
+    await select('Financial year', 'FY 2023/24');
     const { saved } = await open('reports');
     fireEvent.click(screen.getByRole('button', { name: 'Tax agent files' }));
-    expect(value('Taxpayer')).toBe(kid);
-    expect(value('Financial year')).toBe('2024');
+    expect(selected('Taxpayer')).toBe('Kid');
+    expect(selected('Financial year')).toBe('FY 2023/24');
     fireEvent.click(screen.getByRole('button', { name: 'CGT schedule' }));
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]!.fileName).toBe('au-tax-kid-fy2024-cgt-schedule.csv');
@@ -67,12 +64,12 @@ describe('the toolbar selection', () => {
   it('carries the Account and Holding filters, and clears them for another taxpayer', async () => {
     await open('main');
     fireEvent.click(screen.getByRole('tab', { name: 'Income' }));
-    choose('Holding', 'CO');
-    choose('Account', 'acc1');
+    await pickFilter('Holding', 'CO');
+    await pickFilter('Account', 'acc1');
     await open('reports');
     fireEvent.click(screen.getByRole('button', { name: 'Taxable income' }));
-    expect([value('Account'), value('Holding')]).toEqual(['acc1', 'CO']);
-    choose('Taxpayer', kid);
-    expect([value('Account'), value('Holding')]).toEqual(['', '']);
+    expect([pickedIn('Account'), pickedIn('Holding')]).toEqual([['acc1'], ['CO']]);
+    await select('Taxpayer', 'Kid');
+    expect([pickedIn('Account'), pickedIn('Holding')]).toEqual([[], []]);
   });
 });

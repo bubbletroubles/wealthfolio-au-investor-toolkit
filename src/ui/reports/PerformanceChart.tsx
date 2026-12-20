@@ -17,6 +17,7 @@ import {
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { Money, StatusChip } from '../shared/bits';
+import { nameList } from '../shared/names';
 import { useNarrow } from '../shared/narrow';
 import { usePrices } from '../shared/usePrices';
 import { BarsLegend, PerformanceBars } from './PerformanceBars';
@@ -237,9 +238,3 @@ function Note({ children, reasons }: { children: ReactNode; reasons: ReviewReaso
     </p>
   );
 }
-
-/** Up to three names, then how many more. */
-const nameList = (names: string[]) =>
-  names.length <= 3
-    ? names.join(', ')
-    : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`;

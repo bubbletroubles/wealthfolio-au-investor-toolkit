@@ -96,7 +96,7 @@ export function AmitDraftButton({
                   ? 'Add an activity to Wealthfolio?'
                   : 'Add a draft activity to Wealthfolio?'}
               </AlertDialogTitle>
-              <AlertDialogDescription render={<div className="space-y-3 text-left" />}>
+              <AlertDialogDescription render={<div className="space-y-3 text-start" />}>
                 <p>
                   Your annual tax statement changes the cost base of {symbol} in {accountName}. This
                   adds it to Wealthfolio

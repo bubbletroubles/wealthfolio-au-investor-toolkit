@@ -1,21 +1,10 @@
 // Capital gains: the CGT register for the year (design spec, "UI and screens").
-import {
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@wealthfolio/ui';
+import { Button, Card, CardContent, CardHeader, CardTitle } from '@wealthfolio/ui';
 import { type Disposal, METHOD_TEXT, type TaxYearResult } from '../../engine';
-import { Empty, formatUnits, Money, PINNED_HEADER, PINNED_TABLE, StatusChip } from '../shared/bits';
+import { Empty, formatUnits, Money } from '../shared/bits';
 import { Details, ListRow, ListRows } from '../shared/ListRows';
 import { useNarrow } from '../shared/narrow';
+import { RecordTable } from '../shared/RecordTable';
 
 /**
  * A row's key: an E10 line made at a sale carries the adjustment's activityId, so one
@@ -52,7 +41,7 @@ export function CapitalGains({
   if (disposals.length === 0) return <Empty />;
   const title = filtered ? (
     <>
-      CGT events shown · gains less losses{' '}
+      Chosen accounts and holdings · gains less losses{' '}
       <Money value={disposals.reduce((t, d) => t + d.gainOrLoss, 0)} />
     </>
   ) : (
@@ -126,48 +115,69 @@ export function CapitalGains({
         {filteredNote}
       </CardHeader>
       <CardContent>
-        <Table containerClassName={PINNED_TABLE}>
-          <TableHeader className={PINNED_HEADER}>
-            <TableRow>
-              <TableHead>Asset</TableHead>
-              <TableHead>Acquired</TableHead>
-              <TableHead>Disposed</TableHead>
-              <TableHead className="text-right">Units</TableHead>
-              <TableHead className="text-right">Cost base</TableHead>
-              <TableHead className="text-right">Proceeds</TableHead>
-              <TableHead className="text-right">Gain / loss</TableHead>
-              <TableHead>Discount</TableHead>
-              <TableHead>Parcels</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {disposals.map((d) => (
-              <TableRow key={eventKey(d)}>
-                <TableCell>{d.symbol}</TableCell>
-                <TableCell>{d.acquired}</TableCell>
-                <TableCell>{d.disposed}</TableCell>
-                <TableCell className="text-right">{formatUnits(d.units)}</TableCell>
-                <TableCell className="text-right">
-                  <Money value={d.costBase} />
-                </TableCell>
-                <TableCell className="text-right">
-                  <Money value={d.proceeds} />
-                </TableCell>
-                <TableCell className="text-right">
-                  <Money value={d.gainOrLoss} />
-                </TableCell>
-                <TableCell>{discount(d)}</TableCell>
-                <TableCell className="text-sm">{method(d)}</TableCell>
-                <TableCell>
-                  <StatusChip status={d.status} reasons={d.reasons} />
-                </TableCell>
-                <TableCell className="text-right">{parcelsSold(d)}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        <RecordTable
+          rows={disposals}
+          rowKey={eventKey}
+          review={(d) => d}
+          columns={[
+            {
+              id: 'asset',
+              label: 'Asset',
+              sort: (d) => d.symbol ?? d.assetId,
+              cell: (d) => d.symbol ?? d.assetId,
+            },
+            {
+              id: 'acquired',
+              label: 'Acquired',
+              nowrap: true,
+              sort: (d) => d.acquired,
+              cell: (d) => d.acquired,
+            },
+            {
+              id: 'disposed',
+              label: 'Disposed',
+              nowrap: true,
+              sort: (d) => d.disposed,
+              cell: (d) => d.disposed,
+            },
+            {
+              id: 'units',
+              label: 'Units',
+              right: true,
+              sort: (d) => d.units,
+              cell: (d) => formatUnits(d.units),
+            },
+            {
+              id: 'costBase',
+              label: 'Cost base',
+              right: true,
+              sort: (r) => r.costBase,
+              cell: (r) => <Money value={r.costBase} />,
+            },
+            {
+              id: 'proceeds',
+              label: 'Proceeds',
+              right: true,
+              sort: (r) => r.proceeds,
+              cell: (r) => <Money value={r.proceeds} />,
+            },
+            {
+              id: 'gain',
+              label: 'Gain / loss',
+              right: true,
+              sort: (r) => r.gainOrLoss,
+              cell: (r) => <Money value={r.gainOrLoss} />,
+            },
+            { id: 'discount', label: 'Discount', sort: discount, cell: discount },
+            {
+              id: 'parcels',
+              label: 'Parcels',
+              sort: (d) => (d.kind === 'sale' && d.matching ? METHOD_TEXT[d.matching] : ''),
+              cell: method,
+            },
+            { id: 'choose', label: 'Parcels sold', actions: true, right: true, cell: parcelsSold },
+          ]}
+        />
       </CardContent>
     </Card>
   );

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // The phone layout shared by every tab (design spec, "Narrow screens"). Synthetic fixtures only.
 // Each tab's own rows are tested beside it.
-import { fireEvent, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   atPhoneWidth,
   openView,
@@ -13,6 +13,9 @@ import {
 
 describe('on a phone (design spec, "Narrow screens")', () => {
   atPhoneWidth();
+  afterEach(() => {
+    delete (Element.prototype as Partial<Element>).getAnimations;
+  });
 
   it('keeps the disclaimer to one line, with the full notice a tap away, and leaves out the subtitle', async () => {
     await renderWith(activities);
@@ -30,9 +33,22 @@ describe('on a phone (design spec, "Narrow screens")', () => {
     // One taxpayer: nothing to choose, so no picker.
     expect(screen.queryByLabelText('Taxpayer')).toBeNull();
     expect(screen.getByLabelText('Financial year')).toBeTruthy();
-    expect(screen.queryByLabelText('Account')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Account/ })).toBeNull();
+    // The sheet's scroll area asks for its animations, which jsdom hasn't got. Only for this test:
+    // with them, tabs wait for a fade before the last one leaves the page.
+    Element.prototype.getAnimations = () => [];
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
-    fireEvent.change(screen.getByLabelText('Holding'), { target: { value: 'VAS' } });
+    // A sheet from the bottom, as on Wealthfolio's Holdings page: pick any number, then Done.
+    const sheet = await screen.findByRole('dialog', { name: 'Filters' });
+    const holdings = within(within(sheet).getByRole('group', { name: 'Holding' }));
+    const ticked = (name: string) =>
+      holdings.getByRole('checkbox', { name }).getAttribute('aria-checked');
+    expect(ticked('All holdings')).toBe('true');
+    fireEvent.click(holdings.getByRole('checkbox', { name: 'VAS' }));
+    expect([ticked('All holdings'), ticked('VAS')]).toEqual(['false', 'true']);
+    expect(within(sheet).getByRole('group', { name: 'Account' })).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('button', { name: /^Filters\s*1$/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reset filters' })).toBeTruthy();
   });

@@ -1,6 +1,7 @@
 // The Year control on Tax statements and Needs data: a tick box per year (design spec,
 // "Taxpayers and filters").
 import {
+  Button,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -21,7 +22,7 @@ export function YearTicksMenu({
   years: number[];
   ticks: YearTicks;
   onTicks: (t: YearTicks) => void;
-  /** The look the toolbar's other controls share. */
+  /** The Year slot's width. */
   className: string;
 }) {
   const label = years.length === 0 ? 'No years yet' : ticksLabel(ticks, years);
@@ -30,8 +31,10 @@ export function YearTicksMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`Financial years: ${label}`}
-        className={`${className} flex items-center justify-between gap-2`}
         disabled={years.length === 0}
+        render={
+          <Button variant="outline" size="sm" className={`h-8 justify-between ${className}`} />
+        }
       >
         {label}
         <Icons.ChevronDown className="size-4 opacity-50" />

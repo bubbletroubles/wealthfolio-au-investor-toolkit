@@ -82,7 +82,7 @@ export function Line({
               : 'flex-1 text-sm'
         }
       >
-        {code && <span className="mr-2 inline-block w-9 font-mono font-medium">{code}</span>}
+        {code && <span className="me-2 inline-block w-9 font-mono font-medium">{code}</span>}
         {text}
         {help && <span className="text-muted-foreground block text-xs">{help}</span>}
       </label>

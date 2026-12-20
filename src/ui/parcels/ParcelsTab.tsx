@@ -11,9 +11,6 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
 } from '@wealthfolio/ui';
 import {
   type Annotation,
@@ -25,9 +22,11 @@ import {
   type Status,
   type TaxActivity,
 } from '../../engine';
-import { formatUnits, Money, PINNED_HEADER, PINNED_TABLE, StatusChip } from '../shared/bits';
+import { formatUnits, Money, StatusChip } from '../shared/bits';
 import { ListRow, ListRows } from '../shared/ListRows';
+import { nameList } from '../shared/names';
 import { useNarrow } from '../shared/narrow';
+import { RecordTable } from '../shared/RecordTable';
 import { COST_BASE_CHANGES_HELP, discountToday, parcelReview } from './ParcelDetailSheet';
 
 /** A transfer in's saved opening parcels. */
@@ -75,11 +74,11 @@ export function Parcels({
   onEditOpening,
   onOpenParcel,
   today,
-  holding,
+  holdings,
 }: {
   today: string;
-  /** The holding the list is narrowed to, if any: it may have been sold. */
-  holding?: string;
+  /** The holdings the list is narrowed to, if any: they may have been sold. */
+  holdings: string[];
   parcels: Parcel[];
   openingSets: OpeningSet[];
   accounts: { id: string; name: string }[];
@@ -92,7 +91,9 @@ export function Parcels({
     <>
       {parcels.length === 0 ? (
         <p className="text-muted-foreground p-6 text-sm">
-          {holding ? `${holding} has no open parcels.` : 'No open parcels.'}
+          {holdings.length === 0
+            ? 'No open parcels.'
+            : `${nameList(holdings)} ${holdings.length === 1 ? 'has' : 'have'} no open parcels.`}
         </p>
       ) : (
         <OpenParcels parcels={parcels} accounts={accounts} today={today} onOpen={onOpenParcel} />
@@ -127,8 +128,8 @@ export function Parcels({
                     <TableHead>Asset</TableHead>
                     <TableHead>Account</TableHead>
                     <TableHead>Transferred in</TableHead>
-                    <TableHead className="text-right">Parcels</TableHead>
-                    <TableHead className="text-right">Units</TableHead>
+                    <TableHead className="text-end">Parcels</TableHead>
+                    <TableHead className="text-end">Units</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead />
                   </TableRow>
@@ -141,14 +142,14 @@ export function Parcels({
                         {accounts.find((x) => x.id === o.activity.accountId)?.name ?? 'Account'}
                       </TableCell>
                       <TableCell>{o.activity.date}</TableCell>
-                      <TableCell className="text-right">{o.parcels.length}</TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-end">{o.parcels.length}</TableCell>
+                      <TableCell className="text-end">
                         {formatUnits(o.parcels.reduce((t, p) => t + p.units, 0))}
                       </TableCell>
                       <TableCell>
                         <StatusChip status={o.status} reasons={o.reasons} />
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-end">
                         <Button
                           variant="ghost"
                           size="sm"
@@ -192,6 +193,8 @@ export function OpenParcels({
       a.acquired.localeCompare(b.acquired),
   );
   const accountName = (id: string) => accounts.find((x) => x.id === id)?.name ?? 'Account';
+  const perUnit = (p: Parcel) => (p.units > 0 ? p.costBase / p.units : 0);
+  const changes = (p: Parcel) => p.adjustments.reduce((t, a) => t + a.amountAud, 0);
   const hint = (
     <p className="text-muted-foreground text-sm">
       Select a parcel to see where its cost base and status come from.
@@ -220,89 +223,78 @@ export function OpenParcels({
     <Card>
       <CardContent className="space-y-2 pt-6">
         {hint}
-        <Table containerClassName={PINNED_TABLE}>
-          <TableHeader className={PINNED_HEADER}>
-            <TableRow>
-              <TableHead>Asset</TableHead>
-              <TableHead>Account</TableHead>
-              <TableHead>Acquired</TableHead>
-              <TableHead>Discount</TableHead>
-              <TableHead className="text-right">Units</TableHead>
-              <TableHead className="text-right">Cost base</TableHead>
-              <TableHead className="text-right">Per unit</TableHead>
-              <TableHead className="text-right">
-                <HeaderHelp label="Cost base changes" help={COST_BASE_CHANGES_HELP} />
-              </TableHead>
-              <TableHead>
-                <HeaderHelp
-                  label="Status"
-                  help="The least certain of the parcel's purchase and its cost base changes. Select a parcel to see why."
-                />
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {sorted.map((p) => (
-              <TableRow
-                key={p.id}
-                className="cursor-pointer"
-                tabIndex={0}
-                aria-label={`${p.symbol ?? 'Parcel'} bought ${p.acquired}: details`}
-                onClick={() => onOpen(p.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onOpen(p.id);
-                  }
-                }}
-              >
-                <TableCell>{p.symbol}</TableCell>
-                <TableCell>
-                  {accounts.find((x) => x.id === p.accountId)?.name ?? 'Account'}
-                </TableCell>
-                <TableCell>{p.acquired}</TableCell>
-                <TableCell className="text-sm">{discountToday(p.acquired, today).short}</TableCell>
-                <TableCell className="text-right">{formatUnits(p.units)}</TableCell>
-                <TableCell className="text-right">
-                  <Money value={p.costBase} />
-                </TableCell>
-                <TableCell className="text-right">
-                  <Money value={p.units > 0 ? p.costBase / p.units : 0} />
-                </TableCell>
-                <TableCell className="text-right">
-                  {p.adjustments.length === 0 ? (
-                    '-'
-                  ) : (
-                    <Money value={p.adjustments.reduce((t, a) => t + a.amountAud, 0)} />
-                  )}
-                </TableCell>
-                <TableCell>
-                  <StatusChip {...parcelReview(p)} />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        <RecordTable
+          rows={sorted}
+          rowKey={(p) => p.id}
+          review={parcelReview}
+          statusHelp="The least certain of the parcel's purchase and its cost base changes. Select a parcel to see why."
+          columns={[
+            {
+              id: 'asset',
+              label: 'Asset',
+              sort: (p) => p.symbol ?? p.assetId,
+              cell: (p) => (
+                <Button
+                  variant="link"
+                  className="h-auto p-0"
+                  aria-label={`${p.symbol ?? 'Parcel'} bought ${p.acquired}: details`}
+                  onClick={() => onOpen(p.id)}
+                >
+                  {p.symbol ?? p.assetId}
+                </Button>
+              ),
+            },
+            {
+              id: 'account',
+              label: 'Account',
+              sort: (p) => accountName(p.accountId),
+              cell: (p) => accountName(p.accountId),
+            },
+            {
+              id: 'acquired',
+              label: 'Acquired',
+              nowrap: true,
+              sort: (p) => p.acquired,
+              cell: (p) => p.acquired,
+            },
+            {
+              id: 'discount',
+              label: 'Discount',
+              sort: (p) => discountToday(p.acquired, today).short,
+              cell: (p) => discountToday(p.acquired, today).short,
+            },
+            {
+              id: 'units',
+              label: 'Units',
+              right: true,
+              sort: (p) => p.units,
+              cell: (p) => formatUnits(p.units),
+            },
+            {
+              id: 'costBase',
+              label: 'Cost base',
+              right: true,
+              sort: (p) => p.costBase,
+              cell: (p) => <Money value={p.costBase} />,
+            },
+            {
+              id: 'perUnit',
+              label: 'Per unit',
+              right: true,
+              sort: perUnit,
+              cell: (p) => <Money value={perUnit(p)} />,
+            },
+            {
+              id: 'changes',
+              label: 'Cost base changes',
+              right: true,
+              help: COST_BASE_CHANGES_HELP,
+              sort: changes,
+              cell: (p) => (p.adjustments.length === 0 ? '-' : <Money value={changes(p)} />),
+            },
+          ]}
+        />
       </CardContent>
     </Card>
-  );
-}
-
-/** A column heading with an explanation on hover or focus. */
-export function HeaderHelp({ label, help }: { label: string; help: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            tabIndex={0}
-            className="cursor-help underline decoration-dotted underline-offset-4"
-          />
-        }
-      >
-        {label}
-      </TooltipTrigger>
-      <TooltipContent className="max-w-xs text-xs">{help}</TooltipContent>
-    </Tooltip>
   );
 }

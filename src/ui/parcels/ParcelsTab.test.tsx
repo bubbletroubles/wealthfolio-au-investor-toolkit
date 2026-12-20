@@ -26,10 +26,11 @@ describe('Parcels page explains each parcel (design spec, "Parcel management")',
       },
     });
     await openView('Parcels');
-    const row = await screen.findByRole('row', { name: 'VAS bought 2024-03-20: details' });
+    const parcel = await screen.findByRole('button', { name: 'VAS bought 2024-03-20: details' });
+    const row = parcel.closest('tr')!;
     expect(row.textContent).toContain('1,500.00');
     expect(row.textContent).toContain('Confirmed');
-    fireEvent.click(row);
+    fireEvent.click(parcel);
     expect(
       await screen.findByText(
         'Converted from USD at 1.5 Australian dollars, the rate saved on the trade.',
@@ -58,10 +59,11 @@ describe('Parcels page explains each parcel (design spec, "Parcel management")',
     ]);
     await openView('Parcels');
     expect(screen.getByText('Cost base changes')).toBeTruthy();
-    const row = await screen.findByRole('row', { name: 'VAS bought 2024-03-20: details' });
+    const parcel = await screen.findByRole('button', { name: 'VAS bought 2024-03-20: details' });
+    const row = parcel.closest('tr')!;
     expect(row.textContent).toContain('-$50.00');
     expect(row.textContent).toContain('Estimated');
-    fireEvent.click(row);
+    fireEvent.click(parcel);
     expect(await screen.findByText(/Bought on 2024-03-20 in Broker/)).toBeTruthy();
     expect(
       screen.getByText(/From Wealthfolio, in Australian dollars, with nothing missing/),
@@ -129,7 +131,7 @@ describe('Parcels page explains each parcel (design spec, "Parcel management")',
       { openActivity: async (id: string) => void opened.push(id) } as Partial<DataAdapter>,
     );
     await openView('Parcels');
-    fireEvent.click(await screen.findByRole('row', { name: 'ETF bought 2025-01-10: details' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'ETF bought 2025-01-10: details' }));
     expect(
       await screen.findByText(/AMIT cost base decrease, from the adjustment of 2026-06-30/),
     ).toBeTruthy();
@@ -169,7 +171,7 @@ describe('Parcels page explains each parcel (design spec, "Parcel management")',
       }),
     ]);
     await openView('Parcels');
-    fireEvent.click(await screen.findByRole('row', { name: 'VAS bought 2024-03-20: details' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'VAS bought 2024-03-20: details' }));
     expect(await screen.findByText('2025-09-15: lowered by')).toBeTruthy();
     expect(screen.queryByText(/raised by/)).toBeNull();
     expect(screen.queryByText(/AMIT cost base increase/)).toBeNull();
@@ -183,9 +185,10 @@ describe('Parcels page explains each parcel (design spec, "Parcel management")',
       activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'tin' }),
     ]);
     await openView('Parcels');
-    const row = await screen.findByRole('row', { name: 'VAS bought 2025-08-01: details' });
+    const parcel = await screen.findByRole('button', { name: 'VAS bought 2025-08-01: details' });
+    const row = parcel.closest('tr')!;
     expect(row.textContent).toContain('Needs review');
-    fireEvent.keyDown(row, { key: 'Enter' });
+    fireEvent.click(parcel);
     expect(
       await screen.findByText(/Transferred in on 2025-08-01 with no purchase history/),
     ).toBeTruthy();

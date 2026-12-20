@@ -268,11 +268,11 @@ export function ParcelPickerSheet({
             <TableHeader>
               <TableRow>
                 <TableHead>Bought</TableHead>
-                <TableHead className="text-right">Units held</TableHead>
-                <TableHead className="text-right">Cost base</TableHead>
-                <TableHead className="text-right">Gain if all sold</TableHead>
+                <TableHead className="text-end">Units held</TableHead>
+                <TableHead className="text-end">Cost base</TableHead>
+                <TableHead className="text-end">Gain if all sold</TableHead>
                 <TableHead>Discount</TableHead>
-                <TableHead className="text-right">Units sold</TableHead>
+                <TableHead className="text-end">Units sold</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -286,11 +286,11 @@ export function ParcelPickerSheet({
                 return (
                   <TableRow key={p.id}>
                     <TableCell>{p.acquired}</TableCell>
-                    <TableCell className="text-right">{formatUnits(p.units)}</TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-end">{formatUnits(p.units)}</TableCell>
+                    <TableCell className="text-end">
                       <Money value={p.costBase} />
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-end">
                       {o ? <Money value={o.gainPerUnit * p.units} /> : '-'}
                     </TableCell>
                     <TableCell className="text-sm">
@@ -300,7 +300,7 @@ export function ParcelPickerSheet({
                           ? `From ${eligibleFrom}`
                           : 'No'}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-end">
                       {method ? (
                         <span aria-label={`Units sold from the parcel bought ${p.acquired}`}>
                           {shownUnits[p.id] ? formatUnits(Number(shownUnits[p.id])) : '-'}
@@ -308,7 +308,7 @@ export function ParcelPickerSheet({
                       ) : (
                         <Input
                           aria-label={`Units sold from the parcel bought ${p.acquired}`}
-                          className="ml-auto w-28 text-right"
+                          className="ms-auto w-28 text-end"
                           inputMode="decimal"
                           autoComplete="off"
                           value={units[p.id] ?? ''}

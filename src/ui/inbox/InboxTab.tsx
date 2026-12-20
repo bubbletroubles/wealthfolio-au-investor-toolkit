@@ -110,7 +110,7 @@ export function Inbox({
                         <div className="text-xs">{i.message}</div>
                         <IssueQuestion issue={i} />
                       </TableCell>
-                      <TableCell className="w-28 text-right">
+                      <TableCell className="w-28 text-end">
                         <IssueActions issue={i} activity={a} />
                       </TableCell>
                     </TableRow>
