@@ -71,6 +71,23 @@ describe('record dates are asked for from the statement (s 104-107B)', () => {
     expect(year(r).income.every((i) => paymentReview(i).status === 'confirmed')).toBe(true);
   });
 
+  it('with no distributions to share the change by, it needs review before it is in Wealthfolio', () => {
+    const alone = (trades: TaxActivity[]) =>
+      computeTax({
+        activities: trades,
+        annotations: [amma([], { amit: { shortfall: 30 } })],
+        assetDefaults: [etf],
+      });
+    const r = alone([held, bought]);
+    const { costBase } = r.statements[0]!;
+    expect(costBase?.status).toBe('needs_review');
+    const found = r.issues.filter((i) => i.code === 'amit_apportionment_estimated');
+    expect(found).toHaveLength(1);
+    expect(costBase?.reasons).toEqual([{ kind: 'issue', issue: found[0] }]);
+    // Units that never changed need no record dates, so nothing is missing.
+    expect(alone([held]).statements[0]!.costBase).toBeUndefined();
+  });
+
   it('never makes the year’s income need review: that comes from the statement (s 276-80)', () => {
     const r = run([held, bought]);
     expect(r.statements[0]!.status).toBe('confirmed');

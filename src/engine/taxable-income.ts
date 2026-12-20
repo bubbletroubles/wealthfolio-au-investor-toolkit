@@ -25,8 +25,10 @@ export interface TaxableIncomeFigures {
   trustFranked: number;
   /** Trusts: 18H, total current year capital gains. */
   capitalGains: number;
-  /** 20E: foreign source income, with any CFC income from trusts (19K). */
+  /** 20E: foreign source income. */
   foreignIncome: number;
+  /** Trusts: 19K, CFC income, which is not part of 20E. */
+  cfcIncome: number;
   /** Foreign tax paid, towards 20O. Over $1,000 for the year, 20O is the amount claimed instead. */
   foreignTaxOffset: number;
   amitExcess: number;
@@ -59,6 +61,7 @@ const KEYS: (keyof TaxableIncomeFigures)[] = [
   'trustFranked',
   'capitalGains',
   'foreignIncome',
+  'cfcIncome',
   'foreignTaxOffset',
   'amitExcess',
   'amitShortfall',
@@ -144,12 +147,7 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
     r.capitalGains += s.labels['18H'] ?? 0;
     // Without the NZ franking credit, as at label 20E (ATO question 20 Part E).
     r.foreignIncome += returnLabel20E(s, '20E');
-    if ((s.labels['19K'] ?? 0) !== 0) {
-      r.foreignIncome += s.labels['19K']!;
-      r.notes.push(
-        `Foreign income includes $${s.labels['19K']!.toFixed(2)} of CFC income, which goes at 19K, not 20E.`,
-      );
-    }
+    r.cfcIncome += s.labels['19K'] ?? 0;
     r.foreignTaxOffset += s.labels['20O'] ?? 0;
     r.amitExcess += s.amit.excess ?? 0;
     r.amitShortfall += s.amit.shortfall ?? 0;

@@ -23,6 +23,7 @@ import {
   type HoldingRef,
   recordDateReview,
   unitsChangedInYear,
+  noDistributionsIssue,
 } from './record-dates';
 import { pairTransfers } from './transfers';
 import { claimForForeignTax, EXCLUDED_TAXPAYER_ID, includedActivities } from './settings';
@@ -223,14 +224,9 @@ export function computeTax(input: ComputeInput): ComputeResult {
       ? dated.flatMap((d) => (d.issue?.code === 'record_date_missing' ? d.issue : []))
       : [];
     if (needed && dated.length === 0) {
-      const none: Issue = {
-        code: 'amit_apportionment_estimated',
+      const none = noDistributionsIssue({ accountId: a.accountId, assetId: a.assetId }, fy, {
         activityId: a.id,
-        assetId: a.assetId,
-        accountId: a.accountId,
-        fy,
-        message: `AMIT cost base change for ${fyLabel(fy)}, but no distributions from this holding in this account that year, and your units changed during it: it can't be shared by record dates. Check the year and the payments in Wealthfolio.`,
-      };
+      });
       datesMissing.push(none);
       recordDateIssues.push(none);
     }
@@ -271,10 +267,15 @@ export function computeTax(input: ComputeInput): ComputeResult {
     if (!hasAmitChange(amit) || !isTrustHolding(assetId)) return st;
     const { needed, dated } = yearDates({ accountId, assetId }, fy);
     if (!needed) return st;
-    const noPayments =
+    const noPayments: Issue[] =
       dated.length === 0
         ? (st.amitPosted.ids ?? []).flatMap((id) => amitWeighting.get(id)?.datesMissing ?? [])
         : [];
+    // Nothing posted yet to have said so above: the statement says it.
+    if (dated.length === 0 && noPayments.length === 0) {
+      noPayments.push(noDistributionsIssue({ accountId, assetId }, fy, { annotationKey: st.key }));
+      recordDateIssues.push(...noPayments);
+    }
     return {
       ...st,
       costBase: combine(

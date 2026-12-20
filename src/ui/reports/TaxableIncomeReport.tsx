@@ -126,6 +126,15 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
                 total: (t) => <Figure value={t.foreignIncome} />,
               },
               {
+                id: 'cfcIncome',
+                label: 'CFC income (19K)',
+                right: true,
+                hidden: report.totals.cfcIncome === 0,
+                sort: (r) => r.cfcIncome,
+                cell: (r) => <Figure value={r.cfcIncome} />,
+                total: (t) => <Figure value={t.cfcIncome} />,
+              },
+              {
                 id: 'foreignTaxOffset',
                 label: 'Foreign tax paid',
                 right: true,

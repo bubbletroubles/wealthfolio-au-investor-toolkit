@@ -45,10 +45,10 @@ describe('CFC income on a trust statement (tax return item 19, label K)', () => 
       expect(year(run(labels)).labels.some((l) => l.label === '19K')).toBe(false);
   });
 
-  it('is in the taxable income report’s foreign income, with a note saying so', () => {
-    const row = taxableIncomeReport(year(run({ '19K': 7 }))).rows[0]!;
-    expect(row.foreignIncome).toBe(47);
-    expect(row.notes.join(' ')).toContain('$7.00 of CFC income, which goes at 19K');
+  it('has its own figure in the taxable income report, never added to 20E', () => {
+    const report = taxableIncomeReport(year(run({ '19K': 7 })));
+    for (const figures of [report.rows[0], report.totals])
+      expect(figures).toMatchObject({ foreignIncome: 40, cfcIncome: 7 });
   });
 });
 

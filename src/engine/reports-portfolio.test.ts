@@ -115,6 +115,8 @@ describe('taxableIncomeCsv', () => {
     expect(out[0]).toMatch(/^Taxable income - Me - /);
     expect(out.some((l) => l.startsWith('VAS,Company,70,70,0,'))).toBe(true);
     expect(out.some((l) => l.startsWith('Total,,70,70,0,'))).toBe(true);
+    // Apart, so neither label is declared twice.
+    expect(out.some((l) => l.includes(',foreign_income_20E,cfc_income_19K,'))).toBe(true);
     expect(out).toContain('Not tax or financial advice.');
   });
 });

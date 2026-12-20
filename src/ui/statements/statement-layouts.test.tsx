@@ -22,6 +22,13 @@ describe('the layouts', () => {
     expect(new Set(fields).size).toBe(fields.length);
   });
 
+  it.each(['ishares', 'betashares', 'vanguard', 'other'])(
+    '%s has a box for every tax return label, so none on the statement is left out',
+    (issuer) => {
+      for (const label of STATEMENT_LABELS) expect(fieldsOf(layoutFor(issuer))).toContain(label);
+    },
+  );
+
   it('the general layout has every box, and is used for a fund with none of its own', () => {
     expect(layoutFor('')).toBe(layoutFor('vaneck'));
     const all = ALL_FIELDS.map((l) => l.field);
@@ -41,7 +48,7 @@ describe('choosing who issued the statement', () => {
     expect(screen.queryByLabelText(/Attribution column/)).toBeNull();
     expect(screen.getByText(/“Other non-attributable amounts” and the total/)).toBeTruthy();
     issuedBy('ishares');
-    expect(codes()).toEqual('13U 13C 13Q 13R 13A 18A 18H 20E 20M 20O 20F'.split(' '));
+    expect(codes()).toEqual('13U 13C 13Q 13R 13A 18A 18H 20E 20M 20O 20F 19K'.split(' '));
     expect(box(/^Gross amount - Cash Distribution column/)).toBeTruthy();
     issuedBy('vanguard');
     // Not on every Vanguard statement, but some funds may have it.
@@ -84,21 +91,21 @@ describe('choosing who issued the statement', () => {
     await renderApp();
     issuedBy('betashares');
     type(/^13U/, '5');
-    type(/^19K/, '7');
+    type(/^Net exempt income/, '7');
     expect(screen.queryByText('Other figures entered')).toBeNull();
     issuedBy('vanguard');
     expect(screen.getByText('Other figures entered')).toBeTruthy();
-    expect(box(/^19K/).value).toBe('7');
+    expect(box(/^Net exempt income/).value).toBe('7');
     expect(box(/^13U/).value).toBe('5');
     // Clearing it doesn't take the box away while it is being retyped.
-    type(/^19K/, '');
-    type(/^19K/, '8');
+    type(/^Net exempt income/, '');
+    type(/^Net exempt income/, '8');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
     await screen.findByText('Other figures entered');
     // Remembered for the holding.
     expect((screen.getByLabelText(/^Issued by/) as HTMLSelectElement).value).toBe('vanguard');
-    expect(box(/^19K/).value).toBe('8');
+    expect(box(/^Net exempt income/).value).toBe('8');
   });
 });
 

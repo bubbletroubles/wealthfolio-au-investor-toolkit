@@ -30,6 +30,23 @@ export interface HoldingRef {
   assetId: string;
 }
 
+/**
+ * A year's cost base change with no distributions to share it by, though units changed (ITAA 1997
+ * s 104-107B). `from`: the adjustment, or the statement while its change isn't in Wealthfolio.
+ */
+export const noDistributionsIssue = (
+  { accountId, assetId }: HoldingRef,
+  fy: number,
+  from: Pick<Issue, 'activityId' | 'annotationKey'>,
+): Issue => ({
+  code: 'amit_apportionment_estimated',
+  ...from,
+  assetId,
+  accountId,
+  fy,
+  message: `AMIT cost base change for ${fyLabel(fy)}, but no distributions from this holding in this account that year, and your units changed during it: it can't be shared by record dates. Check the year and the payments in Wealthfolio.`,
+});
+
 /** The activities to look in, with their transfers paired (worked out when not given). */
 export interface UnitMoves {
   activities: TaxActivity[];

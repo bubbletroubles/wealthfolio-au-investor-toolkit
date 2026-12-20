@@ -597,7 +597,7 @@ When a check fails, the figures it uses that no passing check confirms are marke
 
 In the year's results:
 
-- **CFC income (19K)** is shown on the Summary only when it isn't $0, and is in the taxable income report's foreign income with a note.
+- **CFC income (19K)** is shown on the Summary only when it isn't $0, and has its own column in the taxable income report (CSV `cfc_income_19K`), never added to 20E. Every fund's form has its box, since a fund can start to have some.
 - **Labels:** 13U, 13C, 13Q, 13R, 13A, 19K, 20E, 20M, 20O and 20F (shown only when non-zero) are summed from the statements. 20E, 20M, 20O and 20F also take directly held foreign shares (see "Franking credits and dividends", `foreign`), and item 20 shows whenever there is a trust or a foreign share.
 - **NZ franking credit:** 20E and 20M are always **without** the NZ franking credit, which goes at 20F only (ATO question 20 instructions, Part E: "Don't include any Australian franking credits from a New Zealand franking company … Show these amounts at Part G").
   - A statement whose 20E includes the credit has it taken off 20E and 20M, never below 0 (20M is net of foreign deductions and can be smaller than the credit; then 20M is Needs review, since how much of the credit it carries isn't on the statement).

@@ -101,7 +101,12 @@ export function fixesFor(i: Issue, a: TaxActivity | undefined): FixButton[] {
   const code = i.code;
   const buttons: FixButton[] = [];
   const statement =
-    STATEMENT_CODES.has(code) && i.accountId && i.assetId && i.fy != null
+    (STATEMENT_CODES.has(code) ||
+      // Said by the statement itself while its change isn't in Wealthfolio.
+      (code === 'amit_apportionment_estimated' && i.annotationKey != null)) &&
+    i.accountId &&
+    i.assetId &&
+    i.fy != null
       ? { accountId: i.accountId, assetId: i.assetId, fy: i.fy }
       : null;
   if (statement)

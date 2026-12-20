@@ -91,7 +91,11 @@ const WITHHELD_AND_NET: FieldLine[] = [
 const ISHARES: StatementLayout = [
   {
     title: PART_A,
-    lines: [...partA('Share of non-primary production income'), { field: '20F', text: NZ_CREDIT }],
+    lines: [
+      ...partA('Share of non-primary production income'),
+      { field: '20F', text: NZ_CREDIT },
+      CFC_IF_SHOWN,
+    ],
   },
   gains(),
   {
@@ -116,7 +120,7 @@ const ISHARES: StatementLayout = [
 ];
 
 const VANGUARD: StatementLayout = [
-  { title: PART_A, lines: [...partA(NET_INCOME), NZ_CREDIT_IF_SHOWN] },
+  { title: PART_A, lines: [...partA(NET_INCOME), NZ_CREDIT_IF_SHOWN, CFC_IF_SHOWN] },
   gains(),
   {
     title: 'Part B: cash and cost base',
