@@ -10,7 +10,7 @@ A [Wealthfolio](https://wealthfolio.app) add-on for Australian investors in shar
 - **Parcels and cost bases:** built from your transactions, including splits, dividend reinvestment and transfers between accounts. You can add opening parcels for holdings transferred in without a purchase history
 - **Capital gains:** sales matched first in, first out, or by the method you choose (last in, first out, maximise gain, minimise gain or minimise CGT), or pick the exact parcels for a sale. Covers the 50% discount and carried-forward losses
 - **Dividends and franking credits:** with the 45-day holding period rule and the small shareholder exemption
-- **ETF and managed fund annual tax statements (AMMA):** forms that follow the iShares, Betashares and Vanguard statements, and a general form for other funds. Your entries are checked against the payments you received, and the add-on works out any change to your cost base
+- **ETF and managed fund annual tax statements (AMMA):** forms that follow the iShares, Betashares and Vanguard statements, and a general form for other funds. Your entries are checked against the payments you received, and the add-on can apply the statement's AMIT cost base change to your parcels
 - **Foreign currency purchases and sales:** converted to Australian dollars, with the exchange rate and where it came from shown
 - **More reports:** taxable income, sold securities and unrealised CGT, on screen or as CSV files
 - **Tax return figures:** a summary by myTax label for each person and year, and CSV files for your tax agent
@@ -64,7 +64,9 @@ Also not covered:
 - returns for SMSFs, companies, trusts and super funds (only individuals are calculated)
 - splitting joint accounts between their owners
 - the special tax rates for children under 18
-- converting dividends and interest paid in a foreign currency, and gains or losses on foreign cash itself
+- converting dividends and interest paid in a foreign currency
+- gains and losses on foreign cash itself, including a rate change between a trade and its payment
+- cost base changes from funds that aren't AMITs (tax-deferred amounts and returns of capital): add these in Wealthfolio yourself, as a return of capital
 - the 45-day rule for ETF and managed fund franking credits once your franking credits for the year are over $5,000 (these stay Needs review)
 
 ## Help
