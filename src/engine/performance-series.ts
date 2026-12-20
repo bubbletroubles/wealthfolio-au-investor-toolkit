@@ -137,6 +137,7 @@ const MAX_UNPRICED_SHARE = 0.2;
  *
  * A holding without enough prices is left out whole, its purchases and income too, so one
  * such holding neither hides the rest of the portfolio nor shows as a false gain or loss.
+ * Nor does it set where a range since first purchase starts.
  */
 export function performanceSeries(
   input: PerformanceInput,
@@ -151,18 +152,35 @@ export function performanceSeries(
   const from = start != null ? addDays(start, -1) : first === end ? addDays(end, -1) : null;
   const reports = chartDates(from, end, first, max).map(reportTo);
   const leftOut = holdingsToLeaveOut(reports, start != null);
+  // Since first purchase means the first of the holdings drawn: a holding left out would
+  // otherwise start the chart with years of nothing.
+  const drawn =
+    start == null && leftOut.size > 0 && holdings.some((r) => !leftOut.has(r.assetId))
+      ? performanceSeries(
+          {
+            ...input,
+            activities: input.activities.filter((a) => !a.assetId || !leftOut.has(a.assetId)),
+            income: input.income.filter((i) => !i.assetId || !leftOut.has(i.assetId)),
+          },
+          max,
+          fyStart,
+        )
+      : null;
+  for (const id of drawn?.leftOutIds ?? []) leftOut.add(id);
   const name = (r: PerformanceRow) => r.symbol ?? r.assetId;
   const toPoint = (report: PerformanceReport) =>
     pointOf(
       report.end,
       report.rows.filter((r) => !leftOut.has(r.assetId)),
     );
-  const points = holdings.every((r) => leftOut.has(r.assetId)) ? [] : reports.map(toPoint);
+  const points =
+    drawn?.points ?? (holdings.every((r) => leftOut.has(r.assetId)) ? [] : reports.map(toPoint));
   const firstDay = start ?? first;
   const changes =
-    points.length > 0 && firstDay
+    drawn?.changes ??
+    (points.length > 0 && firstDay
       ? performanceChanges(firstDay, end, fyStart, (date) => toPoint(reportTo(date)))
-      : [];
+      : []);
   // Reports run in date order, so each holding keeps its latest.
   const priceReasons: Record<string, ReviewReason> = {};
   for (const { rows } of reports)
@@ -173,6 +191,7 @@ export function performanceSeries(
           .at(-1);
         if (missing) priceReasons[r.assetId] = missing;
       }
+  Object.assign(priceReasons, drawn?.priceReasons);
   return {
     points,
     changes,

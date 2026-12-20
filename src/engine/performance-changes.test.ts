@@ -142,6 +142,20 @@ describe('performanceChanges', () => {
     expect(paid!.reasons!.length).toBeGreaterThan(0);
   });
 
+  it('starts at the first holding drawn, not an older one left out for having no prices', () => {
+    const activities = [
+      buy('2008-03-03', 50, 5, { assetId: 'OLD', symbol: 'OLD' }),
+      buy('2026-04-10', 100, 10),
+    ];
+    const s = changes(null, '2026-12-01', wavy, activities);
+    expect(s.leftOut).toEqual(['OLD']);
+    expect(s.priceReasons.OLD).toBeTruthy();
+    expect(s.points[0]!.date).toBe('2026-04-10');
+    expect(s.changes[0]).toMatchObject({ by: 'month', start: '2026-04-10' });
+    expect(s.changes).toHaveLength(9);
+    expectAddsUp(s);
+  });
+
   it('is empty when there is nothing to draw', () => {
     expect(changes('2025-07-01', '2026-06-30', () => null).changes).toEqual([]);
     expect(changes('2025-07-01', '2026-06-30', () => 10, []).changes).toEqual([]);

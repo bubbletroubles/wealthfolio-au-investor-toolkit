@@ -99,8 +99,20 @@ describe('ticking years on Tax statements and Needs data', () => {
     expect(screen.getByText(/No years are chosen/)).toBeTruthy();
   });
 
-  it('includes a year that appears later while All years is ticked', async () => {
-    const activities = [...THREE_YEARS];
+  it('opens Tax statements on a payment’s own year, whatever was ticked there', async () => {
+    await openTicks();
+    await openView('Tax statements');
+    await tickYears('FY 2025/26', 'FY 2023/24');
+    expect(years()).toEqual(['FY 2023/24']);
+    fireEvent.click(screen.getByRole('tab', { name: 'Payments' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Go to Tax statements' }));
+    await waitFor(() => expect(years()).toEqual(['FY 2025/26']));
+  });
+
+  /** The app with transactions that can change while it is open. */
+  async function openChanging() {
+    let activities = THREE_YEARS;
     let updated = () => {};
     await renderWith(
       activities,
@@ -109,7 +121,7 @@ describe('ticking years on Tax statements and Needs data', () => {
         load: async () =>
           ({
             accounts: [{ id: 'acc1', name: 'Broker' }],
-            activities: [...activities],
+            activities,
             drafts: [],
             shapes: {},
             timeZone: 'Australia/Sydney',
@@ -121,12 +133,33 @@ describe('ticking years on Tax statements and Needs data', () => {
         },
       },
     );
+    return (next: typeof activities) => {
+      activities = next;
+      updated();
+    };
+  }
+
+  it('includes a year that appears later while All years is ticked', async () => {
+    const change = await openChanging();
     await openView('Tax statements');
     await tickYears('All years');
-    activities.push(etf('2022-10-15'));
-    updated();
+    change([...THREE_YEARS, etf('2022-10-15')]);
     await waitFor(() => expect(years()).toContain('FY 2022/23'));
     expect(yearTicks().textContent).toBe('All years');
+  });
+
+  it('goes back to the default when the only year ticked is no longer in the data, so nothing is hidden', async () => {
+    const change = await openChanging();
+    await openView('Tax statements');
+    await tickYears('FY 2025/26', 'FY 2023/24');
+    await openView('Needs data');
+    await tickYears('All years', 'FY 2023/24');
+    expect(yearTicks().textContent).toBe('FY 2023/24');
+    change(THREE_YEARS.slice(1));
+    await waitFor(() => expect(yearTicks().textContent).toBe('All years'));
+    expect(screen.queryByText('Nothing needs attention.')).toBeNull();
+    await openView('Tax statements');
+    expect(years()).toEqual(['FY 2025/26']);
   });
 });
 

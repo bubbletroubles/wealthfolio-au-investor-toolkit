@@ -15,6 +15,16 @@ export function toggleYear(ticks: YearTicks, years: number[], fy: number): YearT
   return next.length === years.length ? 'all' : next;
 }
 
+/**
+ * The ticks without years no longer on offer (a year whose last item was fixed, say), or
+ * undefined, for the tab's default, when that leaves none. Every year unticked stays so.
+ */
+export function ticksOnOffer(ticks: YearTicks | undefined, years: number[]) {
+  if (ticks == null || ticks === 'all' || ticks.length === 0) return ticks;
+  const left = ticks.filter((y) => years.includes(y));
+  return left.length > 0 ? left : undefined;
+}
+
 /** What the closed control reads: "All years", "FY 2025/26", "3 years" or "No years". */
 export function ticksLabel(ticks: YearTicks, years: number[]): string {
   if (ticks === 'all') return 'All years';

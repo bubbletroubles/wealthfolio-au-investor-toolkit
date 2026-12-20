@@ -30,7 +30,7 @@ import { LIST_TABS, NO_TOOLBAR_TABS, REPORT_YEAR_MODE, TAB_YEAR_MODE } from './s
 import { Sheets, useSheets } from './Sheets';
 import { useNarrow } from './shared/narrow';
 import { useSelection } from './shared/selection';
-import { isTicked, type YearTicks } from './shared/year-ticks';
+import { isTicked, ticksOnOffer, type YearTicks } from './shared/year-ticks';
 import {
   HeaderActions,
   MainTabs,
@@ -182,10 +182,6 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   const showListFilters = LIST_TABS.has(tab) && !(tab === 'reports' && report === 'files');
   // Tax statements show the toolbar's year until years are ticked there; Needs data, all years.
   const ticks = ticked?.taxpayerId === taxpayerId ? ticked : null;
-  const statementTicks: YearTicks = ticks?.statements ?? (fy == null ? 'all' : [fy]);
-  const inboxTicks: YearTicks = ticks?.inbox ?? 'all';
-  const setTicks = (t: YearTicks) =>
-    setTicked({ ...ticks, taxpayerId, [tab === 'statements' ? 'statements' : 'inbox']: t });
   const issueFy = (i: (typeof issues)[number]) => {
     const a = i.activityId ? byActivity.get(i.activityId) : undefined;
     return i.fy ?? (a ? fyOf(a.date, fyStart) : undefined);
@@ -194,10 +190,15 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   const inboxYears = [...new Set([...years, ...issues.map(issueFy).filter((y) => y != null)])].sort(
     (a, b) => b - a,
   );
+  const chosenStatementYears = ticksOnOffer(ticks?.statements, years);
+  const statementTicks: YearTicks = chosenStatementYears ?? (fy == null ? 'all' : [fy]);
+  const inboxTicks: YearTicks = ticksOnOffer(ticks?.inbox, inboxYears) ?? 'all';
+  const setTicks = (t: YearTicks) =>
+    setTicked({ ...ticks, taxpayerId, [tab === 'statements' ? 'statements' : 'inbox']: t });
   const canReset =
     showListFilters &&
     (isFiltered(filter) ||
-      (tab === 'statements' && ticks?.statements != null) ||
+      (tab === 'statements' && chosenStatementYears != null) ||
       (tab === 'inbox' && inboxTicks !== 'all'));
   const resetFilters = () => {
     setFilter(NO_FILTER);
@@ -541,7 +542,15 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                 fyStart={fyStart}
                 onSaved={refresh}
                 onOpenStatement={setStatementTarget}
-                onOpenStatements={() => setTab('statements')}
+                onOpenStatements={(year) => {
+                  // On the payment's year, whatever was ticked there before.
+                  setTicked({
+                    ...ticks,
+                    taxpayerId,
+                    statements: year == null || year === fy ? undefined : [year],
+                  });
+                  setTab('statements');
+                }}
               />
             )}
           </div>
