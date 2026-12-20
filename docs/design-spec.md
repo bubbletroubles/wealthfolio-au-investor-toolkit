@@ -809,6 +809,7 @@ Laid out so it fits a phone without hiding anything, following common practice f
 - **One tax return per taxpayer.**
   - Settings → Taxpayers lists the people (or later, entities) whose accounts are in this Wealthfolio profile
     - Settings → Accounts assigns each account to one of them or to "Not included in any tax return" (`taxpayerId: "excluded"`), whose activities are left out of every calculation (integrity checks still see them, so their saved details are not reported as orphaned).
+    - Settings → Holdings lists only holdings in included accounts, and counts only their payments. When that leaves some out, the card says so. Their saved defaults are kept, and come back when one of their accounts is included again.
   - With more than one taxpayer, a taxpayer picker sits beside the year picker; every tab, the Needs data count, carried losses and the related payments answer follow it.
   - Issues not tied to an account (a holding without a type) show for every taxpayer.
 - **A Wealthfolio profile per person** needs nothing: each profile is its own database with its own add-on storage.
