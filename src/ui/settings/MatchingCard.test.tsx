@@ -82,6 +82,9 @@ describe('default method from a past date (TD 33 para 4)', () => {
     const matching = card('Portfolio default: which parcels a sale uses');
     fireEvent.change(within(matching).getByLabelText('Taxpayer'), { target: { value: 'sam' } });
     expect(screen.queryByRole('button', { name: 'Change them' })).toBeNull();
+    // Gone, not kept for coming back to.
+    fireEvent.change(within(matching).getByLabelText('Taxpayer'), { target: { value: 'default' } });
+    expect(screen.queryByRole('button', { name: 'Change them' })).toBeNull();
     expect((await store.loadSettings())?.matchingDefaults ?? []).toEqual([]);
   });
 
@@ -164,6 +167,8 @@ describe('locking past sales', () => {
     fireEvent.click(within(locks).getByRole('button', { name: 'Unlock' }));
     expect(within(locks).getByText(/Unlock Me's sales/)).toBeTruthy();
     fireEvent.change(within(locks).getByLabelText('Taxpayer'), { target: { value: 'sam' } });
+    expect(within(locks).queryByText(/Unlock .*sales/)).toBeNull();
+    fireEvent.change(within(locks).getByLabelText('Taxpayer'), { target: { value: 'default' } });
     expect(within(locks).queryByText(/Unlock .*sales/)).toBeNull();
     expect((await store.loadSettings())?.matchingLocks?.at(-1)?.through).toBe('2024-06-30');
   });

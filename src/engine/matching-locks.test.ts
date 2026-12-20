@@ -175,6 +175,32 @@ describe('locking past sales once a return is lodged (TD 33 para 3: records supp
     expect([...holdingsChangedSinceLock(s, 'me', edited)]).toEqual(['VAS']);
   });
 
+  it('notices a transfer in moved so its pair leaves at another date, though both are recorded after the lock', () => {
+    // Out on 2 July, in on 28 June: the units leave on 28 June. Moving the arrival to 26 June
+    // takes them away before a 27 June sale, with neither leg dated in the locked period.
+    const tin = act({
+      type: 'TRANSFER_IN',
+      date: '2025-06-28',
+      quantity: 50,
+      id: 'tin2',
+      accountId: 'acc2',
+      sourceGroupId: 'g2',
+    });
+    const tout = act({
+      type: 'TRANSFER_OUT',
+      date: '2025-07-02',
+      quantity: 50,
+      id: 'tout2',
+      sourceGroupId: 'g2',
+    });
+    const sale = sell('2025-06-27', 10, 10, { id: 's27' });
+    const all = [...activities, sale, tin, tout];
+    const s = lockMatching(settings(), 'me', '2025-06-30', AT, all);
+    expect(holdingsChangedSinceLock(s, 'me', all).size).toBe(0);
+    const moved = [...activities, sale, { ...tin, date: '2025-06-26' }, tout];
+    expect([...holdingsChangedSinceLock(s, 'me', moved)]).toEqual(['VAS']);
+  });
+
   it('notices an opening parcel edited for an activity in the locked period', () => {
     const tin = act({ type: 'TRANSFER_IN', date: '2021-01-01', quantity: 10, id: 'tin' });
     const op: OpeningParcel = {
@@ -196,8 +222,9 @@ describe('locking past sales once a return is lodged (TD 33 para 3: records supp
     ]).toEqual(['VAS']);
   });
 
-  it('refuses a lock without a valid date', () => {
+  it('refuses a lock without a real calendar date', () => {
     expect(() => lockMatching(settings(), 'me', '', AT, activities)).toThrow(/date/);
+    expect(() => lockMatching(settings(), 'me', '2023-02-30', AT, activities)).toThrow(/date/);
   });
 
   it('refuses to remove a taxpayer, or move their account away, while their sales are locked', () => {

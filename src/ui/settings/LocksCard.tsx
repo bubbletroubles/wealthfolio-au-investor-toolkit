@@ -10,10 +10,11 @@ import {
   CardTitle,
   Input,
 } from '@wealthfolio/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   fyOf,
   fyRange,
+  isCalendarDate,
   holdingsChangedSinceLock,
   lockMatching,
   matchingLockFor,
@@ -22,8 +23,6 @@ import {
 import { Field } from '../shared/forms';
 import { type Props, useCardTaxpayer } from './shared';
 import { useSaveSettings } from '../shared/useSaveSettings';
-
-const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 
 /** "21 Dec 2026", in the user's local time. */
 const day = (iso: string) =>
@@ -57,6 +56,7 @@ export function LocksCard({
     lockAt: string;
     through: string;
   } | null>(null);
+  useEffect(() => setConfirm(null), [taxpayerId]);
   const confirm =
     asked && lock && asked.taxpayerId === taxpayerId && asked.lockAt === lock.at ? asked : null;
   const ask = (kind: 'unlock' | 'shorten') =>
@@ -65,7 +65,7 @@ export function LocksCard({
   const changedNames = [
     ...holdingsChangedSinceLock(settings, taxpayerId, activities, openingParcels),
   ].map((id) => symbols.get(id) ?? id);
-  const validDate = (d: string) => isDate(d) && d <= today;
+  const validDate = (d: string) => isCalendarDate(d) && d <= today;
   const name = settings.taxpayers.find((t) => t.id === taxpayerId)?.name ?? 'this taxpayer';
 
   const doLock = async (to: string, who: string) => {

@@ -16,7 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from '@wealthfolio/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   fyLabel,
   fyOf,
@@ -71,6 +71,8 @@ export function MatchingCard({
   const [from, setFrom] = useState(today);
   const [method, setMethod] = useState<MatchingMethod>('fifo');
   const [asked, setPending] = useState<Pending | null>(null);
+  // Dropped when another taxpayer is chosen, not kept for coming back to.
+  useEffect(() => setPending(null), [taxpayerId]);
   const pending = asked?.taxpayerId === taxpayerId ? asked : null;
   const history = (settings.matchingDefaults ?? []).filter((m) => m.taxpayerId === taxpayerId);
   const through = lockedThrough(settings, taxpayerId);

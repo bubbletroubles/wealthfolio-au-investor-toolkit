@@ -6,6 +6,7 @@
 // lodged with: method changes and parcel choices up to the lock are refused, and an activity
 // edited or added in the locked period makes the holding's locked sales Needs review.
 import { effectiveDate } from './activity-order';
+import { isCalendarDate } from './dates';
 import { activityFingerprint, fnv1a } from './fingerprint';
 import { defaultMethodFor } from './matching';
 import { becauseOf, reasonsOf, uniqueReasons } from './review';
@@ -64,7 +65,9 @@ export function isSaleLocked(
  * A fingerprint of each holding's activities that take effect up to `through` in the
  * taxpayer's accounts, with the opening parcels saved for them, so a later edit, deletion or
  * backfilled activity in the locked period changes it. A paired transfer counts from the date
- * the parcels apply it (its departure is the earlier of its two dates: pairTransfers).
+ * the parcels apply it (its departure is the earlier of its two dates: pairTransfers): both legs
+ * count when either takes effect in the locked period, with that date, so a change to the other
+ * leg that moves it is noticed too.
  */
 export function lockedHoldings(
   settings: LockSettings | undefined,
@@ -80,12 +83,19 @@ export function lockedHoldings(
       ...(opened.get(o.activityId) ?? []),
       `${o.parcelId}:${o.acquired}:${o.units}:${o.costBaseAud}`,
     ]);
+  const byId = new Map(activities.map((a) => [a.id, a]));
+  const partnerOf = (a: TaxActivity) => {
+    const pair = pairs.get(a.id);
+    return pair && byId.get(a.id === pair.outId ? pair.inId : pair.outId);
+  };
+  const inLock = (a: TaxActivity) => effectiveDate(a, pairs) <= through;
   const byAsset = new Map<string, string[]>();
   for (const a of activities) {
-    if (!a.assetId || effectiveDate(a, pairs) > through) continue;
+    const partner = partnerOf(a);
+    if (!a.assetId || !(inLock(a) || (partner && inLock(partner)))) continue;
     if (taxpayerOfAccount(settings, a.accountId) !== taxpayerId) continue;
     const list = byAsset.get(a.assetId) ?? [];
-    list.push(`${a.id}:${activityFingerprint(a)}`);
+    list.push(`${a.id}:${activityFingerprint(a)}${partner ? `@${effectiveDate(a, pairs)}` : ''}`);
     for (const o of opened.get(a.id) ?? []) list.push(`${a.id}:opening:${o}`);
     byAsset.set(a.assetId, list);
   }
@@ -114,7 +124,7 @@ export function lockMatching(
 ): Settings {
   if (!settings.taxpayers.some((t) => t.id === taxpayerId))
     throw new Error('This taxpayer no longer exists. Choose a taxpayer and try again.');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(through)) throw new Error('Enter the date to lock sales up to.');
+  if (!isCalendarDate(through)) throw new Error('Enter the date to lock sales up to.');
   return withLock(settings, {
     taxpayerId,
     through,
