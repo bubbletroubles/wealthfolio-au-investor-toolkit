@@ -19,7 +19,11 @@ import type { DataAdapter } from '../../sdk/adapter';
 import { Money, StatusChip } from '../shared/bits';
 import { useNarrow } from '../shared/narrow';
 import { usePrices } from '../shared/usePrices';
-import { Legend, PerformancePlot, type ChartView } from './PerformancePlot';
+import { BarsLegend, PerformanceBars } from './PerformanceBars';
+import { Legend, PerformancePlot, type ChartView as PlotView } from './PerformancePlot';
+
+/** Total return, what it was made of in each period, or market value. */
+type ChartView = PlotView | 'breakdown';
 
 interface Props {
   adapter: DataAdapter;
@@ -58,17 +62,21 @@ export function PerformanceChart(p: Props) {
   const series = useMemo(
     () =>
       prices.data
-        ? performanceSeries({
-            activities: p.activities,
-            income: p.income,
-            statements: p.statements,
-            issues: p.issues,
-            prices: prices.data,
-            start,
-            end: p.today,
-          })
+        ? performanceSeries(
+            {
+              activities: p.activities,
+              income: p.income,
+              statements: p.statements,
+              issues: p.issues,
+              prices: prices.data,
+              start,
+              end: p.today,
+            },
+            undefined,
+            p.fyStart,
+          )
         : null,
-    [prices.data, p.activities, p.income, p.statements, p.issues, start, p.today],
+    [prices.data, p.activities, p.income, p.statements, p.issues, start, p.today, p.fyStart],
   );
   const points = series?.points;
   const leftOut = series?.leftOut ?? [];
@@ -92,6 +100,7 @@ export function PerformanceChart(p: Props) {
           onValueChange={setView}
           items={[
             { value: 'return', label: 'Return' },
+            { value: 'breakdown', label: 'Where it came from' },
             { value: 'value', label: 'Value' },
           ]}
         />
@@ -99,7 +108,11 @@ export function PerformanceChart(p: Props) {
       {!points ? (
         <p className="text-muted-foreground text-sm">Loading prices...</p>
       ) : last ? (
-        <PerformancePlot points={points} view={view} range={range} />
+        view === 'breakdown' ? (
+          <PerformanceBars changes={series.changes} />
+        ) : (
+          <PerformancePlot points={points} view={view} range={range} />
+        )
       ) : (
         leftOut.length === 0 && (
           <p className="text-muted-foreground text-sm">No holdings in this range.</p>
@@ -116,7 +129,7 @@ export function PerformanceChart(p: Props) {
       </div>
       {last && (
         <>
-          <Legend view={view} />
+          {view === 'breakdown' ? <BarsLegend /> : <Legend view={view} />}
           <Figures last={last} />
         </>
       )}
@@ -155,8 +168,8 @@ function Headline({
   range: ChartRange;
   last: PerformancePoint | undefined;
 }) {
-  const name = view === 'return' ? 'Total return' : 'Market value';
-  const value = last && (view === 'return' ? last.totalReturn : last.marketValue);
+  const name = view === 'value' ? 'Market value' : 'Total return';
+  const value = last && (view === 'value' ? last.marketValue : last.totalReturn);
   // Cents are quieter than dollars, as on Wealthfolio's dashboard.
   const [dollars, cents] = value == null ? [] : AUD.format(value).split('.');
   const tone = (last?.totalReturn ?? 0) < 0 ? 'text-loss' : 'text-gain';

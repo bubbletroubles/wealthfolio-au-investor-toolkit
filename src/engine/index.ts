@@ -29,6 +29,7 @@ export * from './reports';
 export * from './transition';
 export * from './prices';
 export * from './performance';
+export * from './performance-changes';
 export * from './performance-series';
 export * from './cgt-2027';
 export * from './cgt-1985';

@@ -8,7 +8,7 @@ export function valueTicks(low: number, high: number, count = 6): number[] {
   const power = 10 ** Math.floor(Math.log10(rough));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((s) => s >= rough)!;
   const ticks: number[] = [];
-  for (let n = Math.ceil(low / step); n * step <= high; n += 1) ticks.push(n * step);
+  for (let n = Math.ceil(low / step); n * step <= high; n += 1) ticks.push(n * step + 0); // -0 + 0 is 0, so zero is never labelled "-$0"
   return ticks;
 }
 

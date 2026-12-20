@@ -8,6 +8,7 @@ import {
   type PerformanceRow,
 } from './performance';
 import { isZeroUnits, roundCents } from './money';
+import { performanceChanges, type PerformanceChange } from './performance-changes';
 import { combine, withReasons } from './review';
 import type { IsoDate, ReviewReason, Status } from './types';
 
@@ -108,6 +109,8 @@ export function chartDates(
 
 export interface PerformanceSeries {
   points: PerformancePoint[];
+  /** The change in each month or financial year; they add up to the last point. */
+  changes: PerformanceChange[];
   /** Holdings left out of every point, since they have too few prices to draw. */
   leftOut: string[];
   /** Their asset ids, in the same order: two holdings can share a symbol. */
@@ -138,23 +141,28 @@ const MAX_UNPRICED_SHARE = 0.2;
 export function performanceSeries(
   input: PerformanceInput,
   max = MAX_CHART_POINTS,
+  fyStart = '07-01',
 ): PerformanceSeries {
   const { start, end } = input;
   const { first, reportTo } = preparePerformance(input);
   const holdings = reportTo(end).rows;
-  if (holdings.length === 0) return { points: [], leftOut: [], leftOutIds: [], priceReasons: {} };
+  if (holdings.length === 0)
+    return { points: [], changes: [], leftOut: [], leftOutIds: [], priceReasons: {} };
   const from = start != null ? addDays(start, -1) : first === end ? addDays(end, -1) : null;
   const reports = chartDates(from, end, first, max).map(reportTo);
   const leftOut = holdingsToLeaveOut(reports, start != null);
   const name = (r: PerformanceRow) => r.symbol ?? r.assetId;
-  const points = holdings.every((r) => leftOut.has(r.assetId))
-    ? []
-    : reports.map((report) =>
-        pointOf(
-          report.end,
-          report.rows.filter((r) => !leftOut.has(r.assetId)),
-        ),
-      );
+  const toPoint = (report: PerformanceReport) =>
+    pointOf(
+      report.end,
+      report.rows.filter((r) => !leftOut.has(r.assetId)),
+    );
+  const points = holdings.every((r) => leftOut.has(r.assetId)) ? [] : reports.map(toPoint);
+  const firstDay = start ?? first;
+  const changes =
+    points.length > 0 && firstDay
+      ? performanceChanges(firstDay, end, fyStart, (date) => toPoint(reportTo(date)))
+      : [];
   // Reports run in date order, so each holding keeps its latest.
   const priceReasons: Record<string, ReviewReason> = {};
   for (const { rows } of reports)
@@ -167,6 +175,7 @@ export function performanceSeries(
       }
   return {
     points,
+    changes,
     leftOut: holdings.filter((r) => leftOut.has(r.assetId)).map(name),
     leftOutIds: holdings.filter((r) => leftOut.has(r.assetId)).map((r) => r.assetId),
     priceReasons,
