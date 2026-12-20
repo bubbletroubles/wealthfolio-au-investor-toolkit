@@ -1,0 +1,52 @@
+// A running year's annual tax statement isn't issued yet (ITAA 1997 s 276-80: amounts are attributed
+// for the whole income year), so nothing asks for it until the year ends. Synthetic fixtures only.
+import { describe, expect, it } from 'vitest';
+import { computeTax } from './compute';
+import { performanceReport } from './performance';
+import { taxableIncomeReport } from './taxable-income';
+import { act, buy, etf, label } from './test-helpers';
+
+const activities = [
+  buy('2025-01-10', 100, 10),
+  act({ type: 'DIVIDEND', date: '2026-10-20', amount: 50 }),
+];
+const run = (asOf?: string) =>
+  computeTax({ activities, annotations: [], assetDefaults: [etf], ...(asOf && { asOf }) });
+const asks = (r: ReturnType<typeof run>) =>
+  r.issues.some((i) => i.code === 'trust_statement_missing');
+
+describe('an annual tax statement that can’t have been issued yet (s 276-80)', () => {
+  it('is not asked for until the year has ended', () => {
+    expect(asks(run('2026-12-20'))).toBe(false);
+    expect(asks(run('2027-06-30'))).toBe(false);
+    expect(asks(run('2027-07-01'))).toBe(true);
+    // With no date given, a missing statement is never excused.
+    expect(asks(run())).toBe(true);
+  });
+
+  it('leaves the year’s figures Estimated, never Confirmed', () => {
+    const r = run('2026-12-20');
+    const y = r.years.find((x) => x.fy === 2027)!;
+    expect(y.income[0]!.amountsStatus).toBe('estimated');
+    expect(label(r, 2027, '13U').status).toBe('estimated');
+    expect(label(r, 2027, '18A').status).toBe('estimated');
+    expect(y.status).toBe('estimated');
+  });
+
+  it('the reports say why its credits and components are not counted', () => {
+    const y = run('2026-12-20').years.find((x) => x.fy === 2027)!;
+    const row = taxableIncomeReport(y).rows[0]!;
+    expect(row.status).toBe('estimated');
+    expect(row.notes.join(' ')).toMatch(/issued after the year ends/);
+    const perf = performanceReport({
+      activities,
+      income: y.income,
+      statements: [],
+      prices: { VAS: [{ date: '2026-12-18', close: 11, currency: 'AUD' }] },
+      start: null,
+      end: '2026-12-20',
+    });
+    expect(perf.rows[0]!.status).toBe('estimated');
+    expect(perf.rows[0]!.notes.join(' ')).toMatch(/until after the year ends/);
+  });
+});

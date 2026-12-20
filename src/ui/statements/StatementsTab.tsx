@@ -24,6 +24,8 @@ interface Row {
   payments: number;
   cash: number;
   statement: StatementResult | undefined;
+  /** The year hasn't ended, so its statement isn't issued yet. */
+  notDue: boolean;
 }
 
 /**
@@ -113,7 +115,7 @@ export function StatementsTab({
   };
   const row = (g: ReturnType<typeof group>, fy: number) => {
     let r = g.rows.get(fy);
-    if (!r) g.rows.set(fy, (r = { fy, payments: 0, cash: 0, statement: undefined }));
+    if (!r) g.rows.set(fy, (r = { fy, payments: 0, cash: 0, statement: undefined, notDue: false }));
     return r;
   };
   for (const y of result.years) {
@@ -127,6 +129,7 @@ export function StatementsTab({
       const r = row(group(i.accountId, i.assetId, i.symbol ?? i.assetId), i.fy);
       r.payments += 1;
       r.cash += i.cashAud;
+      if (i.statementNotDue) r.notDue = true;
     }
   }
   for (const st of result.statements) {
@@ -194,7 +197,9 @@ export function StatementsTab({
                         {r.statement ? (
                           <StatusChip status={r.statement.status} reasons={r.statement.reasons} />
                         ) : (
-                          <span className="text-muted-foreground text-sm">Not entered</span>
+                          <span className="text-muted-foreground text-sm">
+                            {r.notDue ? `Issued after 30 June ${r.fy}` : 'Not entered'}
+                          </span>
                         )}
                       </TableCell>
                       <TableCell>
@@ -220,7 +225,7 @@ export function StatementsTab({
                       </TableCell>
                       <TableCell className="text-right">
                         <Button
-                          variant={r.statement ? 'ghost' : 'outline'}
+                          variant={r.statement || r.notDue ? 'ghost' : 'outline'}
                           size="sm"
                           onClick={() =>
                             onOpen({ accountId: g.accountId, assetId: g.assetId, fy: r.fy })

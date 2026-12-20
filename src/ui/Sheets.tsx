@@ -163,6 +163,7 @@ export function Sheets(p: {
               ) ?? data.settings.taxpayers[0]
             )?.residency !== 'foreign_resident'
           }
+          today={localToday(data.portfolio.timeZone)}
           fyStart={fyStart}
           onOpenStatements={() => {
             setEditing(null);

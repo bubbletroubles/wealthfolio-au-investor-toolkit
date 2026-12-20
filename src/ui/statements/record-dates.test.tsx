@@ -1,0 +1,139 @@
+// @vitest-environment jsdom
+// Record dates asked for where they are needed: the statement editor, the payment, the sale (design
+// spec, "AMIT apportionment across parcels"), and statements not issued yet. Synthetic fixtures only.
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { activityFingerprint } from '../../engine';
+import { act, amma, buy, divAnn, etf, sell } from '../../engine/test-helpers';
+import type { AnnotationStore } from '../../store/annotations';
+import { openView, renderWith } from '../shared/test-utils';
+
+const pays = [
+  act({ id: 'ui0', type: 'DIVIDEND', date: '2025-10-15', amount: 5 }),
+  act({ id: 'ui1', type: 'DIVIDEND', date: '2026-01-16', amount: 5 }),
+];
+const held = buy('2025-01-10', 100, 10);
+const bought = buy('2025-12-01', 100, 10);
+const withStatement =
+  (amit: { shortfall?: number } = { shortfall: 30 }) =>
+  async (s: AnnotationStore) => {
+    await s.saveAssetDefaults(etf);
+    await s.save(amma(pays, { amit }), 2026);
+  };
+const openStatement = async () => {
+  await openView('Tax statements');
+  fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+  await screen.findByText('Payments this statement covers');
+};
+const recordDate = (paid: string) =>
+  screen.getByLabelText(`Record date - required, paid ${paid}`) as HTMLInputElement;
+const saveButton = () => screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+
+describe('the statement editor', () => {
+  it('asks for every ticked payment’s record date, and saves them without losing its other details', async () => {
+    const { store } = await renderWith([held, bought, ...pays], async (s) => {
+      await withStatement()(s);
+      await s.save(
+        divAnn('ui0', { fingerprint: activityFingerprint(pays[0]!), notes: 'Keep me' }),
+        2026,
+      );
+    });
+    await openStatement();
+    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-10-01' } });
+    fireEvent.change(recordDate('2026-01-16'), { target: { value: '2026-01-02' } });
+    fireEvent.click(saveButton());
+    await waitFor(async () => {
+      const saved = (await store.loadAll()).filter((a) => a.kind === 'dividend');
+      expect(saved).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            activityId: 'ui0',
+            recordDate: '2025-10-01',
+            notes: 'Keep me',
+          }),
+          expect.objectContaining({ activityId: 'ui1', recordDate: '2026-01-02' }),
+        ]),
+      );
+    });
+  });
+
+  it('can be saved without them, but not with a date that can’t be right', async () => {
+    await renderWith([held, bought, ...pays], withStatement());
+    await openStatement();
+    expect(saveButton().disabled).toBe(false);
+    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-10-20' } });
+    expect(screen.getByText('The record date can’t be after the payment date.')).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it('says no record dates are needed when units never changed', async () => {
+    await renderWith([held, ...pays], withStatement());
+    await openStatement();
+    expect(screen.getByText(/No record dates needed/)).toBeTruthy();
+    expect(screen.queryByLabelText(/^Record date/)).toBeNull();
+  });
+
+  it('asks for the ex-date only when units changed just before the record date', async () => {
+    await renderWith([held, bought, ...pays], withStatement());
+    await openStatement();
+    fireEvent.change(recordDate('2026-01-16'), { target: { value: '2026-01-02' } });
+    expect(screen.queryByLabelText(/^Ex-distribution date/)).toBeNull();
+    fireEvent.change(recordDate('2026-01-16'), { target: { value: '2025-12-03' } });
+    expect(screen.getByLabelText('Ex-distribution date, paid 2026-01-16')).toBeTruthy();
+  });
+});
+
+describe('what is waiting on a record date', () => {
+  it('a payment is Needs review, and its fix opens it with the record date required', async () => {
+    await renderWith([held, bought, ...pays], withStatement());
+    fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+    const row = (await screen.findByText('2025-10-15')).closest('tr')!;
+    expect(within(row).getByText('On the annual tax statement')).toBeTruthy();
+    expect(within(row).queryByText('$0.00')).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: 'Needs review' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fix' }));
+    const sheet = await screen.findByRole('dialog', { name: /paid 15 Oct 2025/ });
+    const input = within(sheet).getByLabelText('Record date - required');
+    expect(within(sheet).queryByText('Confirmed')).toBeNull();
+    fireEvent.change(input, { target: { value: '2025-10-01' } });
+    expect(within(sheet).getByText('Confirmed')).toBeTruthy();
+  });
+
+  it('the statement stays Confirmed while its cost base change is Needs review', async () => {
+    await renderWith([held, bought, ...pays], withStatement());
+    await openView('Tax statements');
+    const row = (await screen.findByRole('button', { name: 'Open' })).closest('tr')!;
+    expect(within(row).getByText('Confirmed')).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Needs review' })).toBeTruthy();
+  });
+
+  it('a sale’s item in Needs data opens the statement, where every date is entered', async () => {
+    const change = act({
+      type: 'ADJUSTMENT',
+      subtype: 'NOTIONAL_DISTRIBUTION',
+      date: '2026-06-30',
+      amount: 30,
+    });
+    // Sold within the year, all of it: no units are left at 30 June to take a share.
+    await renderWith([held, sell('2026-02-16', 100, 12), ...pays, change], withStatement());
+    await openView('Needs data');
+    fireEvent.click(await screen.findByRole('button', { name: 'Enter record dates' }));
+    await screen.findByText('Payments this statement covers');
+    expect(recordDate('2025-10-15')).toBeTruthy();
+  });
+});
+
+describe('an annual tax statement not issued yet (s 276-80)', () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it('is shown as issued after 30 June, with nothing in Needs data asking for it', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-20T02:00:00Z'), toFake: ['Date'] });
+    await renderWith([held, act({ type: 'DIVIDEND', date: '2026-10-20', amount: 5 })], (s) =>
+      s.saveAssetDefaults(etf),
+    );
+    await openView('Tax statements');
+    expect(await screen.findByText('Issued after 30 June 2027')).toBeTruthy();
+    await openView('Needs data');
+    expect(screen.queryByText('Annual tax statements (AMMA) not entered')).toBeNull();
+  });
+});

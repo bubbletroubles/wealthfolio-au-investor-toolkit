@@ -59,7 +59,7 @@ describe('Reports tab', () => {
     expect(screen.queryByRole('button', { name: 'CGT schedule' })).toBeNull();
   });
 
-  it('shows performance since first purchase with a total row, and a distribution no statement covers as Needs review', async () => {
+  it('shows performance since first purchase with a total row, and a distribution whose statement isn’t issued yet as Estimated', async () => {
     await openReports();
     fireEvent.click(screen.getByRole('button', { name: 'Performance' }));
     // The period is the range buttons above the chart: All is since first purchase.
@@ -70,8 +70,9 @@ describe('Reports tab', () => {
     const total = rowOf('Total');
     expect(within(total).getAllByText('$32.00').length).toBeGreaterThan(0);
     expect(within(total).getByText('$12.00')).toBeTruthy();
-    expect(within(total).getByText('Needs review')).toBeTruthy();
-    expect(screen.getByText(/no annual tax statement yet/)).toBeTruthy();
+    // Today is in March, so the year's statement can't have been issued (s 276-80).
+    expect(within(total).getByText('Estimated')).toBeTruthy();
+    expect(screen.getByText(/no annual tax statement until after the year ends/)).toBeTruthy();
   });
 
   it('saves the sold securities report as CSV with the disclaimer footer', async () => {

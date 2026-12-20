@@ -197,9 +197,12 @@ function creditsByPayment(income: IncomeLine[], statements: StatementResult[]) {
       return {
         franking: 0,
         foreign: 0,
-        status: 'needs_review',
-        reasons: line.reasons,
-        note: 'A distribution has no annual tax statement yet, so its franking and foreign tax credits are not counted.',
+        ...(line.statementNotDue
+          ? { status: 'estimated' as const }
+          : { status: 'needs_review' as const, reasons: line.reasons }),
+        note: line.statementNotDue
+          ? 'Distributions since the last 30 June have no annual tax statement until after the year ends, so their franking and foreign tax credits are not counted yet.'
+          : 'A distribution has no annual tax statement yet, so its franking and foreign tax credits are not counted.',
       };
     }
     return {

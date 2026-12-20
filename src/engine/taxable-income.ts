@@ -85,6 +85,8 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
     year.statements.map((st) => key(st.statement.accountId, st.statement.assetId)),
   );
   const missing = new Map<string, ReviewReason[]>();
+  // Payments of a year still running: their statements aren't issued yet.
+  const notDue = new Set<string>();
   /** The row as sure as the least sure figure in it, with their reasons. */
   const take = (r: TaxableIncomeRow, ...figures: (Reviewed | undefined)[]) =>
     Object.assign(r, withReasons(combine([r, ...figures])));
@@ -102,7 +104,8 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
       // With no statement for this account, the TFN withheld from the payments is the only
       // figure there is (13R comes from the statement once it is entered; design spec, 13R).
       if (!covered.has(key(i.accountId, i.assetId))) {
-        missing.set(i.assetId, uniqueReasons(missing.get(i.assetId), i.reasons));
+        if (i.statementNotDue) notDue.add(i.assetId);
+        else missing.set(i.assetId, uniqueReasons(missing.get(i.assetId), i.reasons));
         // Trust payments leave the tax field's meaning open; with no statement it is most
         // likely TFN withholding (TAA 1953 Sch 1 s 12-140), as for a company dividend.
         const withheld = i.taxFieldMeans == null ? i.taxWithheldAud : i.tfnWithheldAud;
@@ -166,6 +169,13 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
           : 'No annual tax statement entered for this year, so its taxable components are missing.',
       );
     }
+
+  for (const assetId of notDue)
+    rows
+      .get(assetId)!
+      .notes.push(
+        'The annual tax statement for this year is issued after the year ends, so its taxable components are not included yet.',
+      );
 
   const list = [...rows.values()]
     .map((r) => {

@@ -50,12 +50,12 @@ export function buildLabels(
     statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)),
   );
   const unlinked = trustItems.filter((i) => !linked.has(i.activityId));
+  // A year still running has no statements to enter yet: Estimated, not Needs review.
+  const overdue = unlinked.filter((i) => !i.statementNotDue);
   const trustStatus = combine(
-    statements,
-    unlinked.length > 0 &&
-      uniqueReasons(
-        ...unlinked.map((i) => i.reasons ?? noFix('Annual tax statement not entered.')),
-      ),
+    [...statements, unlinked.length > 0 ? { status: 'estimated' } : undefined],
+    overdue.length > 0 &&
+      uniqueReasons(...overdue.map((i) => i.reasons ?? noFix('Annual tax statement not entered.'))),
   );
   const fromStatements = (label: StatementLabel) =>
     statements.reduce((t, st) => t + (st.statement.labels[label] ?? 0), 0);

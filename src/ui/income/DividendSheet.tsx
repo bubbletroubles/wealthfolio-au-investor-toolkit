@@ -77,6 +77,7 @@ interface Props {
   /** Every activity the calculations use, to see when units changed. */
   activities: TaxActivity[];
   resident: boolean;
+  today: string;
   fyStart: string;
   onOpenStatements: () => void;
   onClose: () => void;
@@ -97,6 +98,7 @@ export function DividendSheet(props: Props) {
     datesNeeded,
     activities,
     resident,
+    today,
     fyStart,
     onOpenStatements,
     onClose,
@@ -193,6 +195,7 @@ export function DividendSheet(props: Props) {
         {
           fyStart,
           resident,
+          today,
           ...(statement && {
             statementFy: statement.statement.fy,
             statementStatus: statement.status,
@@ -200,7 +203,7 @@ export function DividendSheet(props: Props) {
           }),
         },
       ),
-    [activity, draft, defaults, structure, fyStart, resident, statement],
+    [activity, draft, defaults, structure, fyStart, resident, today, statement],
   );
 
   const holding = { accountId: activity.accountId, assetId: activity.assetId ?? '' };
@@ -361,6 +364,7 @@ export function DividendSheet(props: Props) {
           {trust && (
             <TrustPaymentFields
               statement={statement}
+              notIssuedFy={preview.statementNotDue ? preview.fy : undefined}
               datesNeeded={datesNeeded}
               exDateNeeded={
                 recordDate !== '' && unitsChangedNear({ activities }, holding, recordDate)

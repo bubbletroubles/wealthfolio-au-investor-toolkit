@@ -20,7 +20,11 @@ type Payment = TaxYearResult['income'][number];
 
 /** Where a trust payment's amounts are: never on the payment, so it shows no $0.00 for them. */
 const trustAmounts = (i: Payment) =>
-  i.onStatement ? 'On the annual tax statement' : 'Annual tax statement not entered';
+  i.onStatement
+    ? 'On the annual tax statement'
+    : i.statementNotDue
+      ? 'Annual tax statement not issued yet'
+      : 'Annual tax statement not entered';
 
 export function Income({
   income,

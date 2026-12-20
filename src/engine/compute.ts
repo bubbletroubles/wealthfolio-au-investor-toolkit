@@ -138,6 +138,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     const opts: IncomeOptions = {
       fyStart,
       resident: taxpayerFor(a.accountId).residency !== 'foreign_resident',
+      ...(input.asOf && { today: input.asOf }),
       ...(st && {
         statementFy: st.statement.fy,
         statementStatus: st.status,
@@ -354,6 +355,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const missing = new Map<string, Issue>();
   for (const i of income) {
     if (!isTrustStructure(i.structure) || statementByPayment.has(i.activityId)) continue;
+    // Nothing to enter until the year has ended.
+    if (i.statementNotDue) continue;
     const key = `${i.accountId}|${i.assetId}|${i.fy}`;
     if (missing.has(key)) continue;
     missing.set(key, {
@@ -433,12 +436,13 @@ export function computeTax(input: ComputeInput): ComputeResult {
       const linkedHere = new Set(
         b.statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)),
       );
-      const trustGainsMissing = b.income.some(
+      const withoutStatement = b.income.filter(
         (i) => isTrustStructure(i.structure) && !linkedHere.has(i.activityId),
       );
+      const trustGainsMissing = withoutStatement.some((i) => !i.statementNotDue);
       // Likewise a statement in review (figures that don't add up, say): its gains may be wrong.
       carriedReview = combine(
-        [cgt, ...b.statements],
+        [cgt, ...b.statements, withoutStatement.length > 0 ? { status: 'estimated' } : undefined],
         trustGainsMissing &&
           becauseOf(...b.issues.filter((i) => i.code === 'trust_statement_missing')),
       );

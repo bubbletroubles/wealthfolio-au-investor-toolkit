@@ -7,6 +7,7 @@ import { Field } from '../shared/forms';
 
 export function TrustPaymentFields({
   statement,
+  notIssuedFy,
   datesNeeded,
   exDateNeeded,
   onOpenStatements,
@@ -19,6 +20,8 @@ export function TrustPaymentFields({
 }: {
   /** The annual tax statement this payment is on, if any. */
   statement: StatementResult | undefined;
+  /** The payment's year, while it hasn't ended and so has no statement yet. */
+  notIssuedFy?: number;
   /** The year's AMIT cost base change needs this payment's record date. */
   datesNeeded: boolean;
   /** Units changed just before the record date, so the exact ex-date matters. */
@@ -42,7 +45,10 @@ export function TrustPaymentFields({
         <>
           <p>
             Trust income is taxed from the <strong>annual tax statement</strong> (AMMA), not the
-            payment. Enter it in Tax statements and this payment will be matched to it.
+            payment.{' '}
+            {notIssuedFy
+              ? `The fund issues it after 30 June ${notIssuedFy}: enter it in Tax statements then.`
+              : 'Enter it in Tax statements and this payment will be matched to it.'}
           </p>
           <Button variant="outline" size="sm" onClick={onOpenStatements}>
             Go to Tax statements
