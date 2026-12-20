@@ -18,6 +18,7 @@ import {
   SUBTYPE_RETURN_OF_CAPITAL,
 } from './activity-steps';
 import { reviewLockedSales } from './matching-locks';
+import { reviewSalesAgainstStatements } from './statement-sales';
 import { buildParcels, type AmitWeighting, type ParcelInput } from './parcels';
 import {
   hasAmitChange,
@@ -31,7 +32,7 @@ import { claimForForeignTax, EXCLUDED_TAXPAYER_ID, includedActivities } from './
 import { AMIT_MATCH_MONTHS_AFTER } from './amit-adjustments';
 import { evaluateStatements, type StatementResult, trustGainItems } from './statements';
 import type { ComputeInput, ComputeResult, TaxYearResult } from './compute-types';
-import { becauseOf, combine, noFix, reasonsOf, type Reviewed, uniqueReasons } from './review';
+import { becauseOf, combine, type Reviewed, uniqueReasons } from './review';
 import type {
   Annotation,
   Disposal,
@@ -39,7 +40,6 @@ import type {
   Issue,
   OpeningParcel,
   ParcelSelection,
-  ReviewReason,
   TaxActivity,
   Taxpayer,
   TransitionSnapshot,
@@ -304,69 +304,13 @@ export function computeTax(input: ComputeInput): ComputeResult {
   };
   const parcelResult = buildParcels(parcelInput);
 
-  // A sale after a statement's year uses the wrong cost base until its AMIT
-  // adjustment is posted in Wealthfolio (design spec, "States").
-  // A sale dated before the posted adjustment's own date also used the old cost base.
-  // Why such a sale needs review: the statement's not-posted item, which drafts the change.
-  const notPostedReasons = (u: StatementResult) => {
-    const item = statementIssues.find(
-      (i) => i.code === 'amit_adjustment_not_posted' && i.annotationKey === u.key,
-    );
-    const notPosted = item
-      ? becauseOf(item)
-      : noFix(
-          `The AMIT cost base change from the ${fyLabel(u.statement.fy)} annual tax statement is not posted in Wealthfolio.`,
-        );
-    // Its share needs the record dates too, so both are asked for at once.
-    return [...notPosted, ...reasonsOf(u.costBase)];
-  };
-  // Every statement a sale depends on adds its own reason, so a sale after two years of
-  // unposted changes names both.
-  const reviewed = parcelResult.disposals.map((d): Disposal => {
-    const reasons: ReviewReason[] = [];
-    const notes: string[] = [];
-    for (const u of statements) {
-      if (u.statement.accountId !== d.accountId || u.statement.assetId !== d.assetId) continue;
-      const year = fyRange(u.statement.fy, fyStart);
-      if (d.disposed < year.start) continue;
-      const posted = u.amitPosted.excess && u.amitPosted.shortfall;
-      if (d.disposed <= year.end) {
-        if (posted) continue;
-        reasons.push(...notPostedReasons(u));
-        notes.push(
-          'Sold during the year of the ' +
-            fyLabel(u.statement.fy) +
-            ' statement, whose AMIT cost base change is not posted in Wealthfolio: its share is missing.',
-        );
-        continue;
-      }
-      const before =
-        posted && u.amitPosted.latestDate != null && d.disposed < u.amitPosted.latestDate;
-      if (posted && !before) continue;
-      // Spread by record dates (or units at 30 June), the sold units already took their
-      // share just before the sale (s 104-107B(4)(b)), whatever date the adjustment carries.
-      const ids = u.amitPosted.ids ?? [];
-      if (posted && ids.length > 0 && ids.every((id) => amitWeighting.has(id))) continue;
-      const note = posted
-        ? 'Sold before the AMIT cost base change from the ' +
-          fyLabel(u.statement.fy) +
-          ' statement, which is dated ' +
-          u.amitPosted.latestDate +
-          ' in Wealthfolio: date it on or before the sale.'
-        : 'AMIT cost base change from the ' +
-          fyLabel(u.statement.fy) +
-          ' statement is not posted in Wealthfolio.';
-      reasons.push(...(posted ? noFix(note) : notPostedReasons(u)));
-      notes.push(note);
-    }
-    if (!notes.length) return d;
-    return {
-      ...d,
-      status: 'needs_review',
-      reasons: uniqueReasons(reasonsOf(d), reasons),
-      notes: [...d.notes, ...notes],
-    };
-  });
+  const reviewed = reviewSalesAgainstStatements(
+    parcelResult.disposals,
+    statements,
+    statementIssues,
+    amitWeighting,
+    fyStart,
+  );
 
   // Trust payments not on any statement: one issue per account, holding and year.
   const missing = new Map<string, Issue>();
