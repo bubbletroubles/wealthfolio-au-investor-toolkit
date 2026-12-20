@@ -1,0 +1,83 @@
+// What computeTax takes and returns (moved out of compute.ts to keep it under 600 lines).
+import type { NetCapitalGainResult } from './cgt';
+import type { IncomeLine } from './franking';
+import type { ForeignExchange } from './foreign-currency';
+import type { IntegrityResult } from './integrity';
+import type { LabelLine } from './labels';
+import type { ParcelInput } from './parcels';
+import type { StatementResult } from './statements';
+import type { TransitionHolding } from './transition';
+import type {
+  Annotation,
+  AssetDefaults,
+  Disposal,
+  Issue,
+  Parcel,
+  ReviewReason,
+  SalePool,
+  Settings,
+  Status,
+  TaxActivity,
+  Taxpayer,
+} from './types';
+
+export interface ComputeInput {
+  activities: TaxActivity[];
+  annotations: Annotation[];
+  assetDefaults: AssetDefaults[];
+  settings?: Settings;
+  fyStart?: string;
+  /**
+   * Activity fingerprint used at save time. When given, annotations are checked
+   * for stale and orphaned entries (design spec, "Integrity").
+   */
+  fingerprint?: (a: TaxActivity) => string;
+  /** DRAFT activities in Wealthfolio (never counted), to tell whether an AMIT adjustment is already drafted. */
+  draftActivities?: TaxActivity[];
+  /** Exchange rates for foreign currency trades; without them amounts stay as entered, Needs review. */
+  fx?: ForeignExchange;
+  /** Today (YYYY-MM-DD): a 45-day window that hasn't closed can still change. Default: the latest activity date. */
+  asOf?: string;
+}
+
+export interface TaxYearResult {
+  taxpayer: Taxpayer;
+  fy: number;
+  disposals: Disposal[];
+  cgt: NetCapitalGainResult;
+  income: IncomeLine[];
+  interest: {
+    activityId: string;
+    accountId: string;
+    date: string;
+    amountAud: number;
+    tfnWithheldAud: number;
+    status: Status;
+    reasons?: ReviewReason[];
+  }[];
+  labels: LabelLine[];
+  statements: StatementResult[];
+  /**
+   * Status of the trust franking credits (13Q, 20F) after the holding period and related
+   * payments rules (trustFrankingStatus); undefined when there are none.
+   */
+  trustCreditStatus?: Status;
+  /** Why the trust franking credits need review, while they do. */
+  trustCreditReasons?: ReviewReason[];
+  issues: Issue[];
+  status: Status;
+}
+
+export interface ComputeResult {
+  parcels: Parcel[];
+  years: TaxYearResult[];
+  statements: StatementResult[];
+  issues: Issue[];
+  integrity: IntegrityResult;
+  /** Holdings that need (or have) a 30 June 2027 value. */
+  transition: TransitionHolding[];
+  /** Each sale's parcels to choose from (design spec, "Parcel management"). */
+  salePools: Record<string, SalePool>;
+  /** What the parcels were built from, so a parcel choice can be previewed (previewSale). */
+  parcelInput: ParcelInput;
+}

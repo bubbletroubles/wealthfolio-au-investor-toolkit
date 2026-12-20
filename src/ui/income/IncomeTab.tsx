@@ -54,6 +54,7 @@ export function Income({
             amount={<Money value={i.cashAud} />}
             meta={`Paid ${i.paymentDate}${i.frankingCreditAud > 0 ? ' · Franked' : ''}`}
             status={status(i)}
+            reasons={i.reasons}
             details={
               <>
                 <Details
@@ -114,7 +115,7 @@ export function Income({
                   {HOLDING_LABEL[i.holdingPeriod?.outcome ?? 'none']}
                 </TableCell>
                 <TableCell>
-                  <StatusChip status={status(i)} />
+                  <StatusChip status={status(i)} reasons={i.reasons} />
                 </TableCell>
                 <TableCell className="text-right">{edit(i)}</TableCell>
               </TableRow>

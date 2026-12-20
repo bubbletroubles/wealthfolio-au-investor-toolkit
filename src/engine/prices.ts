@@ -9,7 +9,7 @@ import {
   rateText,
   type AudRate,
 } from './foreign-currency';
-import type { IsoDate } from './types';
+import type { IsoDate, ReviewReason } from './types';
 
 export interface PriceQuote {
   date: IsoDate;
@@ -116,6 +116,37 @@ export function convertPrices(
       [...quotes.filter(isAud), ...quotes.filter((q) => !isAud(q)).map(convert)],
     ]),
   );
+}
+
+/**
+ * Why a holding has no usable close on a date: a price there is in another currency with no
+ * exchange rate, or there is no price at all (design spec, "Why a figure needs review").
+ */
+export function missingPriceReason(
+  quotes: PriceQuote[] | undefined,
+  assetId: string,
+  date: IsoDate,
+): ReviewReason {
+  const earliest = addDays(date, -PRICE_MAX_AGE_DAYS);
+  const foreign = (quotes ?? []).find(
+    (q) => !isAudCode(q.currency) && q.date <= date && q.date >= earliest && q.close > 0,
+  );
+  if (foreign) {
+    const { currency } = majorCurrency(foreign.currency);
+    return {
+      kind: 'no_rate',
+      assetId,
+      currency,
+      date: foreign.date,
+      message: `No ${currency} exchange rate in Wealthfolio on or within ${RATE_MAX_AGE_DAYS} days before ${foreign.date}, so the price can't be converted to Australian dollars.`,
+    };
+  }
+  return {
+    kind: 'no_price',
+    assetId,
+    date,
+    message: `No price in Wealthfolio on or within ${PRICE_MAX_AGE_DAYS} days before ${date}.`,
+  };
 }
 
 /** The rate a converted price used, for the report's notes. */

@@ -13,11 +13,18 @@ import { addDays } from './dates';
 import { conversionText, isUnconverted } from './foreign-currency';
 import type { IncomeLine } from './franking';
 import { isZeroUnits, roundCents, UNIT_EPSILON } from './money';
-import { closeLookup, PRICE_MAX_AGE_DAYS, priceText, type PriceQuote } from './prices';
+import {
+  closeLookup,
+  missingPriceReason,
+  PRICE_MAX_AGE_DAYS,
+  priceText,
+  type PriceQuote,
+} from './prices';
+import { becauseOf, combine, noFix, uniqueReasons, withReasons } from './review';
 import type { StatementResult } from './statements';
 import { worstStatus } from './status';
 import { pairTransfers } from './transfers';
-import type { IsoDate, Status, TaxActivity } from './types';
+import type { IsoDate, Issue, ReviewReason, Status, TaxActivity } from './types';
 
 export interface PerformanceInput {
   /** POSTED activities in the accounts the report covers. */
@@ -32,6 +39,8 @@ export interface PerformanceInput {
   start: IsoDate | null;
   /** Last day of the period (today for a period still running). */
   end: IsoDate;
+  /** Needs data items, so a row in review links to the ones for its activities. */
+  issues?: Issue[];
 }
 
 export interface PerformanceFigures {
@@ -73,6 +82,8 @@ export interface PerformanceRow extends PerformanceFigures {
     totalReturn: number;
   } | null;
   status: Status;
+  /** Why it needs review, while it does (design spec, "Why a figure needs review"). */
+  reasons?: ReviewReason[];
   notes: string[];
 }
 
@@ -80,7 +91,11 @@ export interface PerformanceReport {
   start: IsoDate | null;
   end: IsoDate;
   rows: PerformanceRow[];
-  totals: PerformanceFigures & { percent: PerformanceRow['percent']; status: Status };
+  totals: PerformanceFigures & {
+    percent: PerformanceRow['percent'];
+    status: Status;
+    reasons?: ReviewReason[];
+  };
 }
 
 interface Acc {
@@ -97,6 +112,7 @@ interface Acc {
   foreignTaxCredits: number;
   touched: boolean;
   status: Status;
+  reasons: ReviewReason[];
   notes: Set<string>;
 }
 
@@ -147,7 +163,10 @@ function unitDelta(a: TaxActivity, held: number): number | null {
  * spread over the statement's payments by their cash.
  */
 function creditsByPayment(income: IncomeLine[], statements: StatementResult[]) {
-  const trust = new Map<string, { franking: number; foreign: number; status: Status }>();
+  const trust = new Map<
+    string,
+    { franking: number; foreign: number; status: Status; reasons?: ReviewReason[] }
+  >();
   for (const st of statements) {
     const labels = st.statement.labels;
     const franking = (labels['13Q'] ?? 0) + (labels['20F'] ?? 0);
@@ -155,12 +174,23 @@ function creditsByPayment(income: IncomeLine[], statements: StatementResult[]) {
     const cash = st.payments.reduce((s, p) => s + Math.abs(p.amount ?? 0), 0);
     for (const p of st.payments) {
       const share = cash > 0 ? Math.abs(p.amount ?? 0) / cash : 1 / st.payments.length;
-      trust.set(p.id, { franking: franking * share, foreign: foreign * share, status: st.status });
+      trust.set(p.id, {
+        franking: franking * share,
+        foreign: foreign * share,
+        status: st.status,
+        reasons: st.reasons,
+      });
     }
   }
   return (
     line: IncomeLine,
-  ): { franking: number; foreign: number; status: Status; note?: string } => {
+  ): {
+    franking: number;
+    foreign: number;
+    status: Status;
+    reasons?: ReviewReason[];
+    note?: string;
+  } => {
     if (line.structure === 'etf_amit' || line.structure === 'managed_fund') {
       const t = trust.get(line.activityId);
       if (t) return t;
@@ -168,6 +198,7 @@ function creditsByPayment(income: IncomeLine[], statements: StatementResult[]) {
         franking: 0,
         foreign: 0,
         status: 'needs_review',
+        reasons: line.reasons,
         note: 'A distribution has no annual tax statement yet, so its franking and foreign tax credits are not counted.',
       };
     }
@@ -175,6 +206,7 @@ function creditsByPayment(income: IncomeLine[], statements: StatementResult[]) {
       franking: line.frankingCreditAud,
       foreign: line.foreignTaxAud,
       status: line.amountsStatus,
+      reasons: line.amountsReasons ?? line.reasons,
     };
   };
 }
@@ -235,6 +267,7 @@ function reportTo(
         foreignTaxCredits: 0,
         touched: false,
         status: 'confirmed',
+        reasons: [],
         notes: new Set(),
       };
       accs.set(assetId, a);
@@ -242,10 +275,30 @@ function reportTo(
     if (!a.symbol && symbol) a.symbol = symbol;
     return a;
   };
-  const review = (a: Acc, note: string) => {
+  /** Marks a row Needs review, with the Needs data item for the activity when there is one. */
+  const review = (
+    a: Acc,
+    note: string,
+    item?: { codes: Issue['code'][]; activityId: string } | ReviewReason,
+  ) => {
     a.status = 'needs_review';
     a.notes.add(note);
+    const found =
+      item && 'codes' in item
+        ? input.issues?.filter(
+            (i) => item.codes.includes(i.code) && i.activityId === item.activityId,
+          )
+        : undefined;
+    a.reasons = uniqueReasons(
+      a.reasons,
+      found?.length
+        ? becauseOf(...found)
+        : item && 'kind' in item
+          ? [item]
+          : noFix(note, a.assetId),
+    );
   };
+  const about = (codes: Issue['code'][], a: TaxActivity) => ({ codes, activityId: a.id });
   const inPeriod = (d: IsoDate) => d <= end && (start == null || d >= start);
 
   // Units are counted per account and holding, since a SPLIT applies to the units in its
@@ -257,7 +310,8 @@ function reportTo(
     const key = `${a.accountId}|${a.assetId}`;
     const before = held.get(key) ?? 0;
     const delta = unitDelta(a, before);
-    if (delta == null) review(h, `A split on ${a.date} has no usable ratio.`);
+    if (delta == null)
+      review(h, `A split on ${a.date} has no usable ratio.`, about(['split_without_ratio'], a));
     else {
       // More units leaving than the account holds: the history is incomplete, as the
       // parcels also find (unmatched sale units are Needs review there).
@@ -265,6 +319,7 @@ function reportTo(
         review(
           h,
           `${a.type === 'SELL' ? 'A sale' : 'A transfer out'} on ${a.date} takes more units than the account holds: the history before it is incomplete.`,
+          about(['oversold'], a),
         );
       held.set(key, before + delta);
       h.endUnits += delta;
@@ -275,13 +330,18 @@ function reportTo(
     }
     if (!inPeriod(date)) continue;
     if (isUnconverted(a, paired))
-      review(h, `An activity on ${a.date} is not in AUD and could not be converted.`);
+      review(
+        h,
+        `An activity on ${a.date} is not in AUD and could not be converted.`,
+        about(['non_aud_currency'], a),
+      );
     if (a.converted) {
-      h.status = worstStatus(h.status, a.converted.status);
-      if (a.converted.status !== 'confirmed')
-        h.notes.add(
-          `${a.type === 'SELL' ? 'Sale' : 'Purchase'} on ${a.date}: ${conversionText(a.converted)}`,
-        );
+      const note = `${a.type === 'SELL' ? 'Sale' : 'Purchase'} on ${a.date}: ${conversionText(a.converted)}`;
+      if (a.converted.status === 'needs_review') review(h, note, about(['fx_rate_check'], a));
+      else {
+        h.status = worstStatus(h.status, a.converted.status);
+        if (a.converted.status !== 'confirmed') h.notes.add(note);
+      }
     }
     const value = unitsValue(a);
     switch (a.type) {
@@ -293,6 +353,7 @@ function reportTo(
           review(
             h,
             `${a.type === 'BUY' ? 'A purchase' : 'A transfer in'} on ${a.date} has no price or amount.`,
+            about(['cost_base_unknown', 'missing_opening_parcel'], a),
           );
         else h.purchases += value + feeOutsideValue(a);
         break;
@@ -304,13 +365,15 @@ function reportTo(
           review(
             h,
             `${a.type === 'SELL' ? 'A sale' : 'A transfer out'} on ${a.date} has no price or amount.`,
+            about(['proceeds_unknown', 'transfer_unpaired'], a),
           );
         else h.proceeds += value - feeOutsideValue(a);
         break;
       case 'DIVIDEND':
         h.touched = true;
         if (a.subtype === SUBTYPE_DRIP) {
-          if (value == null) review(h, `A DRP on ${a.date} has no value.`);
+          if (value == null)
+            review(h, `A DRP on ${a.date} has no value.`, about(['cost_base_unknown'], a));
           else {
             h.purchases += value;
             h.reinvested += value;
@@ -333,6 +396,11 @@ function reportTo(
     const c = credit(line);
     h.frankingCredits += c.franking;
     h.foreignTaxCredits += c.foreign;
+    if (c.status === 'needs_review')
+      h.reasons = uniqueReasons(
+        h.reasons,
+        c.reasons ?? noFix(c.note ?? 'A payment needs review.', h.assetId),
+      );
     h.status = worstStatus(h.status, c.status);
     if (c.note) h.notes.add(c.note);
   }
@@ -345,6 +413,7 @@ function reportTo(
       review(
         h,
         `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${date}, so the holding is valued at $0.`,
+        missingPriceReason(input.prices[h.assetId], h.assetId, date),
       );
       return null;
     }
@@ -384,7 +453,7 @@ function reportTo(
       endUnits: h.endUnits,
       endPriced: valued != null,
       percent: percentOf(f),
-      status: h.status,
+      ...withReasons({ status: h.status, reasons: h.reasons }),
       notes: [...h.notes],
     });
   }
@@ -411,7 +480,7 @@ function reportTo(
     totals: {
       ...totals,
       percent: percentOf(totals),
-      status: worstStatus(...rows.map((r) => r.status)),
+      ...withReasons(combine(rows)),
     },
   };
 }

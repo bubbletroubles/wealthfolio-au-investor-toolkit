@@ -4,8 +4,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import i18next from 'i18next';
+import type { ReactNode } from 'react';
 import { initReactI18next } from 'react-i18next';
 import { afterEach, beforeEach } from 'vitest';
+import { defaultSettings, type TaxActivity } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
@@ -13,6 +15,8 @@ import { App } from '../App';
 import type { AddonPage } from './sections';
 import { forgetRecentlyCreated } from './AmitDraftButton';
 import { DISCLAIMER_VERSION } from './bits';
+import { FixProvider, type FixContextValue } from './FixActions';
+import type { Fix } from './fixes';
 import { forgetSelection } from './selection';
 
 /** What Diagnostics shows when nothing has been counted. */
@@ -200,3 +204,28 @@ export const PHONE_ACTIVITIES = (() => {
     activity({ ...holding, type: 'DIVIDEND', date: '2025-10-15', amount: 12 }),
   ];
 })();
+
+/**
+ * Render part of a screen with the fixes the app shell provides (FixProvider), recording each
+ * fix it opens. `reporting`: as on AU Reports.
+ */
+export function withFixes(
+  ui: ReactNode,
+  { reporting = false, activities = [] }: { reporting?: boolean; activities?: TaxActivity[] } = {},
+) {
+  const opened: Fix[] = [];
+  const value: FixContextValue = {
+    adapter: {} as DataAdapter,
+    settings: defaultSettings(['acc1']),
+    statements: [],
+    accounts: [{ id: 'acc1', name: 'Broker' }],
+    activities: new Map(activities.map((a) => [a.id, a])),
+    postDirectly: false,
+    onRefresh: () => undefined,
+    open: (fix) => void opened.push(fix),
+    deleteAnnotation: () => undefined,
+    reporting,
+  };
+  render(<FixProvider value={value}>{ui}</FixProvider>);
+  return opened;
+}

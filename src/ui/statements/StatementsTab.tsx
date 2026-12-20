@@ -192,7 +192,7 @@ export function StatementsTab({
                       </TableCell>
                       <TableCell>
                         {r.statement ? (
-                          <StatusChip status={r.statement.status} />
+                          <StatusChip status={r.statement.status} reasons={r.statement.reasons} />
                         ) : (
                           <span className="text-muted-foreground text-sm">Not entered</span>
                         )}

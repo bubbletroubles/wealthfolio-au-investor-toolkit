@@ -789,6 +789,39 @@ Laid out so it fits a phone without hiding anything, following common practice f
   - **No toolbar:** Settings and Diagnostics. Settings covers the whole profile, and its per-taxpayer card (carried-forward losses) has its own taxpayer picker when there is more than one taxpayer.
 - **Long tables:** the Capital gains, Income and Parcels tables keep their column headings in view while the page scrolls, just under the page header, as Wealthfolio's own activity table does.
 
+### Why a figure needs review
+
+Decided 19 Dec 2026. Every **Needs review** on every screen is a button. It opens a panel, "Why this needs review", that lists each reason the figure needs review, with a way to where it is fixed. Confirmed and Estimated stay plain labels.
+
+- **Everywhere:** figures in tables and lists, parcel and sale sheets, the Summary's labels, the reports and their totals, on AU Investor and AU Reports.
+- **In a sentence** (`<StatusChip>`), Needs review opens the panel when a figure is behind it: the count of Needs data items on AU Reports opens the items, and the Performance chart's notes on holdings left out or with gaps open their missing prices or exchange rates (`performanceSeries` `priceReasons`). A sentence that explains what a status means (the disclaimer, the report descriptions) or what a figure will be once saved (the statement and opening parcel editors) has no figure behind it, so its chip stays a plain label.
+- **Always the panel,** even with one reason, so a click always does the same thing and the reason is read before anything opens.
+- **Each reason is one of:**
+
+| Reason | Its button |
+| --- | --- |
+| A Needs data item (`Issue`) | Its fix, as in Needs data: the dividend editor, opening parcels, choosing parcels, the statement editor, Settings, or the question it asks. Opened from AU Reports, AU Investor opens on that fix. An item with no fix in the add-on opens Needs data on it. |
+| A missing price | Wealthfolio's page for the holding (`/holdings/<assetId>`), where its prices are |
+| A missing exchange rate | Wealthfolio's exchange rates, in its general settings |
+| Something the add-on can't work out or doesn't do yet (the CGT rules from 1 July 2027, indexation, a foreign resident's discount to 8 May 2012, a 29 February purchase sold the day after the anniversary, foreign income) | None: the panel says what it is, so nothing looks like the user's to fix |
+
+- **Totals and labels** list the reasons of the figures in them, each once per holding, grouped by holding: a missing price, a missing exchange rate and a note with nothing to fix name their holding (`assetId`) when they are about one. With more than 10, the panel shows the first 10 and **Show all** lists the rest in the panel, since some (a missing price) aren't Needs data items.
+- **Opening a fix** closes the panel and any sheet it was opened from, so the fix isn't left behind them. In the dividend editor with unsaved changes, the panel says to save the payment first in place of each way to a fix, so nothing typed is lost and a fix never opens for a year worked out from a period end not saved.
+- **A franking credit waiting on an answer** (related payments, an ex-dividend date) lists what it waits on, and a foreign currency too, since the credit is in that currency. Its other amount reasons stay with the amounts (11T). The chip's clicks and keys stay on the chip, so in a row that opens on a click (a parcel) pressing it opens only the panel.
+- **Phone:** the panel opens as a sheet from the bottom of the screen. In a phone list, where the whole row is a button, the chip is drawn over the row rather than inside it, so pressing it opens the panel, not the row.
+- **A 30 June 2027 value** still to record opens Parcels, where the 30 June 2027 card records it; Needs data now offers the same button.
+- **Engine** (`review.ts`): a Needs review figure carries `reasons: ReviewReason[]` beside its status (`issue`, `no_price`, `no_rate` or `no_fix`), and `combine` replaces `worstStatus` wherever figures are combined, keeping the reasons of the inputs that need review, each once. Two reasons for one Needs data item are one: items are matched by the key Needs data lists them by (code, activity, saved detail, holding, account, year, taxpayer). The report notes stay as they are.
+  - **Never without a reason:** every test runs with `src/engine/review-setup.ts`, which checks what `computeTax` and the report functions return and fails the test on any Needs review figure without a reason. Each status is checked against its own reasons field (`amountsStatus` against `amountsReasons`, `creditStatus`, `trustCreditStatus`, `acquisitionStatus` and `datesStatus` likewise), since a label or report reads that field alone.
+  - **A new cause joins the reasons already there:** a parcel, sale, AMIT change or label that gains a cause keeps the reasons it had, and a sale that depends on several statements names each. Inputs (saved details, activities, Needs data items) aren't checked.
+  - **Each figure its own reasons:** a payment's `reasons` cover its year, amounts and franking credit, and `amountsReasons` and `creditReasons` each cover one, so a label made of amounts (11T, 11S) or of credits (11U) lists only what is wrong with that figure. A credit names the item it waits on (`creditAwaits`: its ex-dividend date, its related payments answer, or the year's question only when the payment has no answer of its own) and the reasons from the 45-day test, such as a transfer in with no purchase history (`acquisitionReasons`).
+  - **Saved details whose activity changed** carry their `annotation_stale` item as their reason while the calculations use them (`reviewIfStale`); it is never saved.
+  - **New Needs data item:** a dividend whose saved franked and unfranked amounts don't add up to the cash plus tax taken out (`dividend_amounts_mismatch`) was Needs review with no item; it now has one, fixed in the dividend editor.
+  - **Reports:** Performance and Unrealised CGT take the Needs data items (`issues`), to link a row to the items for its activities or its 30 June 2027 value; without them the reason is the row's note. A missing close is `no_rate` when Wealthfolio has a price in another currency that day but no exchange rate, otherwise `no_price`.
+- **Code:** Needs data and the panel open fixes the same way.
+  - `StatusChip` takes the figure's `reasons`; Needs review with reasons is `ReviewChip` (`src/ui/shared/ReviewPanel.tsx`), and without them, or outside the app shell, a plain label. Performance and Unrealised CGT get the Needs data items from the app shell. Opening parcel sets have their reasons from `openingSetReview`.
+  - `src/ui/shared/fixes.ts` says which fix each Needs data item has (`fixesFor`, `groupFix`) and holds the item titles; `FixActions.tsx` draws its buttons (`IssueActions`) and in-place questions (`IssueQuestion`), and `useFixOpener.ts` opens a fix: the dividend editor, opening parcels, choosing parcels, the statement editor, Settings, or Needs data with every filter cleared and the item marked. The app shell provides them to every screen (`FixProvider`).
+  - **On AU Reports** a fix opens AU Investor on it: the link (`openInvestorOn`) carries the fix, not only the view, and AU Investor opens it once its data has loaded, that one time. A fix made in place (a question, an AMIT draft, deleting saved details) opens Needs data on the item instead, as AU Reports has no data entry.
+
 ### Narrow screens
 
 On a screen under 768px wide (Wealthfolio's own phone breakpoint, `useIsMobile`), the first screen shows content, not controls; wide screens are unchanged. Code: `src/ui/shared/narrow.ts` (the one check every phone layout uses), `ListRows.tsx`, and a `compact` toolbar in `filters.tsx`.
@@ -1048,6 +1081,16 @@ Each item is its own future pull request.
   - Tax withheld on an AUD payment is inferred as TFN withholding, so it lands at 11S and 11V, Estimated, until the taxpayer answers.
   - Only directly held foreign shares are affected: foreign income through ETFs and managed funds comes from the annual tax statement. Payments are almost always in AUD, so currency can't tell.
   - With directly held foreign shares (Phase 3), add a "Foreign company share" holding type, set once per holding, that sends every dividend to question 20 (decided 6 Dec 2026).
+- **Needs data in the style of Wealthfolio's Data Health** (planned 19 Dec 2026). Add-ons can't add checks to Wealthfolio's Data Health page (its checks are built into core with fixed categories, and the SDK has no health API), so Needs data stays the add-on's own health page in AU Investor's header and takes Data Health's look, so the two read as the same kind of page.
+  - **Page:** "Updated" with the time and a refresh button at the top, as Data Health has. With nothing to fix, Data Health's empty state: a check mark, "Nothing needs data", and a line saying every figure the add-on can confirm is confirmed.
+  - **Rows:** one row per kind of item, not one per item: a severity dot, the title and a count badge, a one-line message, and a category badge with its icon (hidden on a phone, as Data Health does). Selecting a row opens a detail sheet listing its items, each with its fix (`IssueActions`, `IssueQuestion`), from the right on a wide screen and the bottom on a phone.
+  - **Severity**, kept per code in `src/ui/shared/fixes.ts`: Warning for an item that makes a figure Needs review, Info for one that leaves it Estimated (a tax field inferred, AMIT changes spread by units). Severity filter chips above the list, as Data Health has.
+  - **Categories:** Holdings (holding types), Dividends and distributions, Annual tax statements, Parcels and sales (opening parcels, chosen parcels, AMIT cost base changes, 30 June 2027 values), Prices and exchange rates, Saved details (changed or orphaned), Year questions (related payments, foreign tax over $1,000).
+  - **Filters:** the taxpayer, year, account and holding toolbar stays.
+  - **The Needs review panel** opens the kind's detail sheet on the item instead of marking a row in the list. For a missing price or exchange rate it also says that Wealthfolio's Data Health lists these across every holding, with a link to `/health`.
+  - **Code:** `src/ui/inbox/` gets the row and detail sheet beside `InboxTab.tsx`; only classes Wealthfolio's health page already uses (`bg-warning`, `bg-muted-foreground`, `text-2xs`).
+  - **To decide before building:** whether an item can be dismissed, as Data Health allows. A dismissed item would still keep its figures Needs review, so it may only hide the row, or not be offered at all.
+- **Feature request to Wealthfolio:** a Data Health API for add-ons (`ctx.api.health`), so an add-on can register checks that return issues (title, message, severity, affected count, and a route that opens the fix), shown on Data Health under the add-on's own category. With it, Needs data items could also appear there. Filed by the user on the Wealthfolio repository; the draft names no user data.
 
 ### Onboarding existing holdings
 
@@ -1089,6 +1132,7 @@ Each item is its own future pull request.
 | Stale annotations | Still applied, but the figures they feed become Needs review until saved again; checked by fingerprint on every load |
 | Holding type in the dividend editor | Setting it there saves the holding's AssetDefaults, so it applies to every payment from that holding |
 | First run | Figures stay hidden until the disclaimer is accepted; then Settings opens if none are saved |
+| Needs review | A button on every screen, opening a panel of the figure's reasons, each with a way to its fix; Confirmed and Estimated stay plain (19 Dec 2026, see "Why a figure needs review") |
 
 ### Open questions
 

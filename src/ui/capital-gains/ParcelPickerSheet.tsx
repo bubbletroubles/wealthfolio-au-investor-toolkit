@@ -33,7 +33,7 @@ import {
   previewSale,
   requiresPost2027Rules,
   suggestPicks,
-  worstStatus,
+  combine,
   type MatchingMethod,
   type ParcelInput,
   type ParcelSelection,
@@ -348,7 +348,7 @@ export function ParcelPickerSheet({
               <>
                 <p className="font-medium">
                   Gain or loss on this sale: <Money value={total} />{' '}
-                  <StatusChip status={worstStatus(...lines.map((d) => d.status))} />
+                  <StatusChip {...combine(lines)} />
                 </p>
                 <p className="text-muted-foreground">
                   Discount-eligible gains <Money value={discountGains} /> · other gains{' '}

@@ -3,6 +3,7 @@
 // more than one view, and Needs data and Settings in AU Investor's page header.
 import { Badge, Button, Icons, Tabs, TabsContent, TabsList, TabsTrigger } from '@wealthfolio/ui';
 import { type ReactNode, useState } from 'react';
+import type { Fix } from './fixes';
 
 /** Every screen. TAB_YEAR_MODE, LIST_TABS and NO_TOOLBAR_TABS are keyed by these. */
 export type View =
@@ -33,15 +34,32 @@ const SECTION_OF: Record<View, Section> = {
 /** Which sidebar entry opened the add-on: AU Investor, or AU Reports. */
 export type AddonPage = 'main' | 'reports';
 
-/** The view AU Investor opens on next, when a link on AU Reports asked for one. */
-let requestedView: View | null = null;
-export const openInvestorOn = (view: View | null) => {
-  requestedView = view;
+/**
+ * Where AU Investor opens next, when a link on AU Reports asked: a view, and the fix to open
+ * there once the data is loaded (design spec, "Why a figure needs review").
+ */
+let requested: { view: View; fix?: Fix } | null = null;
+export const openInvestorOn = (target: View | { view: View; fix?: Fix } | null) => {
+  requested = typeof target === 'string' ? { view: target } : target;
+};
+
+/** The fix a link on AU Reports asked AU Investor to open, if any. */
+export const requestedFix = (): Fix | null => requested?.fix ?? null;
+
+/** The view a fix opens on, under its sheet or editor. */
+export const FIX_VIEW: Record<Fix['kind'], View> = {
+  dividend: 'income',
+  opening: 'parcels',
+  parcels: 'cgt',
+  statement: 'statements',
+  settings: 'settings',
+  transition: 'parcels',
+  inbox: 'inbox',
 };
 
 /** The view a page opens on. */
 export function firstView(page: AddonPage): View {
-  return page === 'reports' ? 'reports' : (requestedView ?? 'summary');
+  return page === 'reports' ? 'reports' : (requested?.view ?? 'summary');
 }
 
 /** AU Investor's main tabs, few enough to fit a phone. Reports has its own sidebar entry. */

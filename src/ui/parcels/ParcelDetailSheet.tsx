@@ -16,7 +16,9 @@ import {
   SUBTYPE_DRIP,
   SUBTYPE_NOTIONAL_DISTRIBUTION,
   SUBTYPE_RETURN_OF_CAPITAL,
-  worstStatus,
+  combine,
+  type Reviewed,
+  type ReviewReason,
   type Issue,
   type Parcel,
   type Status,
@@ -132,11 +134,11 @@ export function ParcelDetailSheet({
 
         <div className="space-y-6 px-4">
           <p className="text-sm">
-            This parcel is <StatusChip status={parcelStatus(parcel)} />: the least certain of its
+            This parcel is <StatusChip {...parcelReview(parcel)} />: the least certain of its
             purchase and each change to its cost base, below.
           </p>
 
-          <Step title="Purchase" status={parcel.status}>
+          <Step title="Purchase" status={parcel.status} reasons={parcel.reasons}>
             <p className="text-sm">
               {origin} in {accountName(source?.accountId)}. Cost of the units still held:{' '}
               <Money value={parcel.costBase - adjusted} />.
@@ -213,6 +215,7 @@ export function ParcelDetailSheet({
                   title={`${adj.date}: ${increase ? 'raised by' : 'lowered by'}`}
                   amount={Math.abs(adj.amountAud)}
                   status={adj.status}
+                  reasons={adj.reasons}
                 >
                   <p className="text-sm">
                     {kind}
@@ -263,18 +266,22 @@ export function ParcelDetailSheet({
 }
 
 /** The parcel's own status with its cost base changes, as the Parcels page shows it. */
-export const parcelStatus = (p: Parcel): Status =>
-  worstStatus(p.status, ...p.adjustments.map((a) => a.status));
+export const parcelStatus = (p: Parcel): Status => parcelReview(p).status;
+
+/** parcelStatus with why it needs review (design spec, "Why a figure needs review"). */
+export const parcelReview = (p: Parcel): Reviewed => combine([p, ...p.adjustments]);
 
 function Step({
   title,
   amount,
   status,
+  reasons,
   children,
 }: {
   title: string;
   amount?: number;
   status: Status;
+  reasons?: ReviewReason[];
   children: ReactNode;
 }) {
   return (
@@ -289,7 +296,7 @@ function Step({
             </>
           )}
         </p>
-        <StatusChip status={status} />
+        <StatusChip status={status} reasons={reasons} />
       </div>
       {children}
     </div>

@@ -201,3 +201,61 @@ export const holdingTest = (
     asOf: extra.asOf ?? '2027-06-30',
     ...extra,
   });
+
+/** Field names that hold a status (status, amountsStatus, trustCreditStatus ...). */
+const isStatusKey = (k: string) => k === 'status' || /^[a-z][A-Za-z]*Status$/.test(k);
+
+/**
+ * Statuses with a reasons field of their own (amountsStatus: amountsReasons ...), read on its
+ * own by a label or report; every other status is explained by `reasons`.
+ */
+const OWN_REASONS = new Set([
+  'amountsReasons',
+  'creditReasons',
+  'trustCreditReasons',
+  'acquisitionReasons',
+  'datesReasons',
+]);
+const reasonsKeyOf = (statusKey: string) => {
+  const own = statusKey.replace(/Status$/, 'Reasons');
+  return OWN_REASONS.has(own) ? own : 'reasons';
+};
+
+/**
+ * The paths of figures that are Needs review without a reason (design spec, "Why a figure needs
+ * review"). Inputs are skipped: saved details, activities and Needs data items have no reasons.
+ */
+export function unexplainedReviews(value: unknown, path = '', seen = new Set<object>()): string[] {
+  if (!value || typeof value !== 'object' || seen.has(value)) return [];
+  seen.add(value);
+  if (Array.isArray(value))
+    return value.flatMap((v, i) => unexplainedReviews(v, `${path}[${i}]`, seen));
+  const o = value as Record<string, unknown>;
+  // Each Needs review status needs its own reasons field, not just some reasons.
+  const here = Object.entries(o)
+    .filter(([k, v]) => isStatusKey(k) && v === 'needs_review')
+    .filter(([k]) => {
+      const reasons = o[reasonsKeyOf(k)];
+      return !(Array.isArray(reasons) && reasons.length > 0);
+    })
+    .map(([k]) => `${path || '(root)'}.${k}`);
+  return [
+    ...here,
+    ...Object.entries(o)
+      .filter(([k]) => !INPUT_KEYS.has(k))
+      .flatMap(([k, v]) => unexplainedReviews(v, `${path}.${k}`, seen)),
+  ];
+}
+
+/** Keys holding inputs or Needs data items, not figures. */
+const INPUT_KEYS = new Set([
+  'parcelInput',
+  'integrity',
+  'issues',
+  'reasons',
+  'converted',
+  'annotation',
+  'annotations',
+  'statement',
+  'activity',
+]);

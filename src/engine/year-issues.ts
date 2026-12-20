@@ -6,7 +6,8 @@ import { fyLabel } from './dates';
 import { isTrustStructure, SMALL_SHAREHOLDER_THRESHOLD_AUD } from './franking';
 import { FITO_DE_MINIMIS_AUD, foreignTaxPaid } from './labels';
 import { claimForForeignTax } from './settings';
-import type { DividendAnnotation, EntityType, Issue, Settings } from './types';
+import { becauseOf, linkIssues, noFix, uniqueReasons } from './review';
+import type { DividendAnnotation, EntityType, Issue, Settings, Status } from './types';
 
 /** Year issues computed per taxpayer and year, collected into the overall list too. */
 export const YEAR_ISSUE_CODES = new Set<Issue['code']>([
@@ -108,6 +109,42 @@ export function yearLevelIssues(
 }
 
 const AUD = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
+
+/**
+ * Why each payment's franking credit needs review (design spec, "Why a figure needs review"):
+ * the Needs data item that holds it up (the payment's own, or the year's related payments
+ * question only when that is what the payment waits on), and the credit's own reasons (its
+ * amounts, its units' purchase dates) linked to the year's items; else what its note says.
+ */
+export function explainCredits(lines: IncomeLine[], issues: Issue[]): IncomeLine[] {
+  return lines.map((l) => {
+    if (l.creditStatus !== 'needs_review') return l;
+    const awaited = issues.filter(
+      (i) =>
+        i.code === l.creditAwaits &&
+        (i.code === 'related_payments_undeclared' || i.activityId === l.activityId),
+    );
+    const found = uniqueReasons(becauseOf(...awaited), linkIssues(l.creditReasons ?? [], issues));
+    const creditReasons = found.length
+      ? found
+      : noFix(l.creditNote ?? 'The franking credit needs checking.');
+    return { ...l, creditReasons, reasons: uniqueReasons(l.reasons, creditReasons) };
+  });
+}
+
+/** Why the year's trust franking credits (13Q, 20F) need review: the year's items about them. */
+export function trustCreditReasons(status: Status | undefined, issues: Issue[]) {
+  if (status !== 'needs_review') return status && { status };
+  const items = issues.filter(
+    (i) => i.code === 'trust_credits_over_threshold' || i.code === 'related_payments_undeclared',
+  );
+  return {
+    status,
+    reasons: items.length
+      ? becauseOf(...items)
+      : noFix('The trust franking credits for the year need checking.'),
+  };
+}
 
 export function dedupeIssues(issues: Issue[]): Issue[] {
   const seen = new Set<string>();

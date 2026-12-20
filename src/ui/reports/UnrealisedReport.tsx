@@ -11,6 +11,7 @@ import {
   type Status,
   type Taxpayer,
   type UnrealisedRow,
+  type Issue,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { formatUnits, Money, PINNED_HEADER, PINNED_TABLE, StatusChip } from '../shared/bits';
@@ -30,6 +31,8 @@ interface Props {
   taxpayer: Pick<Taxpayer, 'entity' | 'residency'>;
   /** 30 June 2027 values per unit saved in the Parcels tab, by asset id. */
   transitionValues: Record<string, { valuePerUnitAud: number; status: Status }>;
+  /** Needs data items, so a row in review links to the one asking for its 30 June 2027 value. */
+  issues?: Issue[];
   today: string;
   scope: string;
   accounts: { id: string; name: string }[];
@@ -48,9 +51,10 @@ export function UnrealisedReport(p: Props) {
         ? unrealisedReport(open, prices.data, p.today, {
             taxpayer: p.taxpayer,
             transitionValues: p.transitionValues,
+            issues: p.issues,
           })
         : null,
-    [prices.data, open, p.today, p.taxpayer, p.transitionValues],
+    [prices.data, open, p.today, p.taxpayer, p.transitionValues, p.issues],
   );
   const ctx = reportContext(p.accounts, UNREALISED_FOOTER);
   return (
@@ -112,7 +116,7 @@ export function UnrealisedReport(p: Props) {
                   <TableCell>{discountText(r)}</TableCell>
                   <MoneyCell value={r.estimatedTaxableGain} />
                   <TableCell>
-                    <StatusChip status={r.status} />
+                    <StatusChip status={r.status} reasons={r.reasons} />
                   </TableCell>
                 </TableRow>
               ))}
@@ -127,7 +131,7 @@ export function UnrealisedReport(p: Props) {
                 <TableCell />
                 <MoneyCell value={report.totals.estimatedTaxableGain} />
                 <TableCell>
-                  <StatusChip status={report.totals.status} />
+                  <StatusChip status={report.totals.status} reasons={report.totals.reasons} />
                 </TableCell>
               </TableRow>
             </TableBody>

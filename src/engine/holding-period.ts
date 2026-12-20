@@ -22,8 +22,14 @@ import { addDays, daysBetween } from './dates';
 import { isZeroUnits } from './money';
 import { SUBTYPE_DRIP } from './activity-steps';
 import { pairTransfers } from './transfers';
-import { worstStatus } from './status';
-import type { IsoDate, OpeningParcel, Status, TaxActivity } from './types';
+import { becauseOf, combine, noFix, type Reviewed, withReasons } from './review';
+import type { IsoDate, OpeningParcel, ReviewReason, Status, TaxActivity } from './types';
+
+/** The result's acquisition fields from the units' statuses and reasons. */
+const acquisition = (r: Reviewed) => ({
+  acquisitionStatus: r.status,
+  ...(r.status === 'needs_review' && { acquisitionReasons: r.reasons ?? [] }),
+});
 
 /** Days required for shares that are not preference shares (former ITAA 1936 s 160APHO(2)(a)(i)). */
 export const HOLDING_PERIOD_DAYS = 45;
@@ -42,6 +48,8 @@ export interface HoldingPeriodResult {
    * which units last in, first out leaves.
    */
   acquisitionStatus: Status;
+  /** Why the acquisition dates need review, while they do (design spec, "Why a figure needs review"). */
+  acquisitionReasons?: ReviewReason[];
 }
 
 export interface HoldingPeriodInput {
@@ -62,6 +70,7 @@ interface Lot {
   accountId: string;
   /** Where acquired came from: an opening parcel carries its own status. */
   status: Status;
+  reasons?: ReviewReason[];
   acquired: IsoDate;
   units: number;
   seq: number;
@@ -73,6 +82,7 @@ interface Lot {
 
 interface TaggedPortion {
   status: Status;
+  reasons?: ReviewReason[];
   acquired: IsoDate;
   /** In units as at the ex-dividend date. */
   units: number;
@@ -163,7 +173,7 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
   const completeOut = new Set<string>();
   const portions: TaggedPortion[] = [];
   /** Statuses of units a disposal took that weren't held at the ex-date (they still steer LIFO). */
-  const takenStatuses: Status[] = [];
+  const takenStatuses: Reviewed[] = [];
   let seq = 0;
   let tagged = false;
   const add = (lot: Omit<Lot, 'seq' | 'tagged' | 'scale'>) =>
@@ -195,13 +205,14 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
       if (lot.tagged)
         portions.push({
           status: lot.status,
+          reasons: lot.reasons,
           acquired: lot.acquired,
           units: take / lot.scale,
           disposed: date,
         });
       // A stand-in or estimated date on units taken decides which units are left: with the
       // real date the sale could have taken others.
-      else takenStatuses.push(lot.status);
+      else takenStatuses.push(lot);
       if (lot.accountId !== seller)
         takenFrom.set(lot.accountId, (takenFrom.get(lot.accountId) ?? 0) + take);
       lot.units -= take;
@@ -308,7 +319,28 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
           for (const op of ops)
             add({
               accountId: a.accountId,
-              status: mismatch ? 'needs_review' : op.status,
+              ...withReasons(
+                combine(
+                  [
+                    {
+                      status: op.status,
+                      // Its own reasons when it has them (a stale one carries its changed item).
+                      ...(op.status === 'needs_review' && {
+                        reasons: op.reasons?.length
+                          ? op.reasons
+                          : noFix('An opening parcel saved as Needs review.'),
+                      }),
+                    },
+                  ],
+                  mismatch &&
+                    becauseOf({
+                      code: 'opening_parcel_units_mismatch',
+                      activityId: a.id,
+                      assetId: a.assetId ?? undefined,
+                      message: 'Opening parcels that don’t add up to the units transferred in.',
+                    }),
+                ),
+              ),
               acquired: op.acquired,
               units: op.units,
             });
@@ -316,7 +348,18 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
           // No purchase history: the transfer date stands in for the real purchase date, which
           // may be earlier, so the result is Needs review until opening parcels are entered
           // (as the stand-in parcel is; parcels, missing_opening_parcel).
-          add({ accountId: a.accountId, status: 'needs_review', acquired: a.date, units });
+          add({
+            accountId: a.accountId,
+            status: 'needs_review',
+            reasons: becauseOf({
+              code: 'missing_opening_parcel',
+              activityId: a.id,
+              assetId: a.assetId ?? undefined,
+              message: 'A transfer in with no purchase history: the transfer date stands in.',
+            }),
+            acquired: a.date,
+            units,
+          });
         }
         break;
       }
@@ -326,7 +369,12 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
   // Tagged units still held, in whichever account (or on their way between accounts).
   for (const lot of [...lots, ...[...inTransit.values()].flat()]) {
     if (lot.tagged)
-      portions.push({ status: lot.status, acquired: lot.acquired, units: lot.units / lot.scale });
+      portions.push({
+        status: lot.status,
+        reasons: lot.reasons,
+        acquired: lot.acquired,
+        units: lot.units / lot.scale,
+      });
   }
 
   const unitsAtEx = portions.reduce((t, p) => t + p.units, 0);
@@ -362,6 +410,6 @@ export function holdingPeriodTest(input: HoldingPeriodInput): HoldingPeriodResul
     unitsAtEx,
     qualifyingUnits,
     pending,
-    acquisitionStatus: worstStatus(...portions.map((p) => p.status), ...takenStatuses),
+    ...acquisition(combine([...portions, ...takenStatuses])),
   };
 }

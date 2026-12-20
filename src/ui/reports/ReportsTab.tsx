@@ -10,6 +10,7 @@ import type {
   Taxpayer,
   TaxYearResult,
   TransitionHolding,
+  Issue,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { PerformanceReport } from './PerformanceReport';
@@ -34,6 +35,8 @@ interface Props {
   /** Activities in this taxpayer's accounts. */
   activities: TaxActivity[];
   statements: StatementResult[];
+  /** Needs data items, so a report row in review links to its own. */
+  issues: Issue[];
   accounts: { id: string; name: string }[];
   /** The Account and Holding filters. Tax agent files always cover the whole taxpayer. */
   shown: Shown;
@@ -123,6 +126,7 @@ export function ReportsTab(p: Props) {
           activities={activities}
           income={income}
           statements={statements}
+          issues={p.issues}
           fyStart={p.fyStart}
           today={today}
           scope={scope}
@@ -153,6 +157,7 @@ export function ReportsTab(p: Props) {
           parcels={parcels}
           taxpayer={p.taxpayer ?? INDIVIDUAL}
           transitionValues={transitionValues}
+          issues={p.issues}
           today={today}
           scope={scope}
           accounts={p.accounts}

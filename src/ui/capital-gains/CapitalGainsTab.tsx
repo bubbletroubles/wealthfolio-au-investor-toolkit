@@ -97,6 +97,7 @@ export function CapitalGains({
               amount={<Money value={d.gainOrLoss} />}
               meta={`${formatUnits(d.units)} units · ${d.kind === 'sale' ? 'sold' : 'event on'} ${d.disposed}${d.discountEligible ? ' · Discount' : ''}`}
               status={d.status}
+              reasons={d.reasons}
               details={
                 <>
                   <Details
@@ -160,7 +161,7 @@ export function CapitalGains({
                 <TableCell>{discount(d)}</TableCell>
                 <TableCell className="text-sm">{method(d)}</TableCell>
                 <TableCell>
-                  <StatusChip status={d.status} />
+                  <StatusChip status={d.status} reasons={d.reasons} />
                 </TableCell>
                 <TableCell className="text-right">{parcelsSold(d)}</TableCell>
               </TableRow>

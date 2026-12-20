@@ -71,7 +71,7 @@ export function Summary({
                   <Money value={l.amountAud} />
                 </TableCell>
                 <TableCell>
-                  <StatusChip status={l.status} />
+                  <StatusChip status={l.status} reasons={l.reasons} />
                 </TableCell>
               </TableRow>
             ))}

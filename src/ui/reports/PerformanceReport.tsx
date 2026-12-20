@@ -10,6 +10,7 @@ import {
   type IncomeLine,
   type StatementResult,
   type TaxActivity,
+  type Issue,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { formatUnits, PINNED_HEADER, PINNED_TABLE, StatusChip } from '../shared/bits';
@@ -22,6 +23,8 @@ interface Props {
   activities: TaxActivity[];
   income: IncomeLine[];
   statements: StatementResult[];
+  /** Needs data items, so a row in review links to its own. */
+  issues?: Issue[];
   fyStart: string;
   today: string;
   scope: string;
@@ -50,12 +53,13 @@ export function PerformanceReport(p: Props) {
             activities: p.activities,
             income: p.income,
             statements: p.statements,
+            issues: p.issues,
             prices: prices.data,
             start,
             end,
           })
         : null,
-    [prices.data, p.activities, p.income, p.statements, start, end],
+    [prices.data, p.activities, p.income, p.statements, p.issues, start, end],
   );
 
   return (
@@ -65,6 +69,7 @@ export function PerformanceReport(p: Props) {
         activities={p.activities}
         income={p.income}
         statements={p.statements}
+        issues={p.issues}
         fyStart={p.fyStart}
         today={p.today}
         range={range}
@@ -130,7 +135,7 @@ export function PerformanceReport(p: Props) {
                     <MoneyCell value={r.foreignTaxCredits} pct={r.percent?.foreignTaxCredits} />
                     <MoneyCell value={r.totalReturn} pct={r.percent?.totalReturn} />
                     <TableCell>
-                      <StatusChip status={r.status} />
+                      <StatusChip status={r.status} reasons={r.reasons} />
                     </TableCell>
                   </TableRow>
                 ))}

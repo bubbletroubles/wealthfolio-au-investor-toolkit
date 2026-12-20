@@ -12,6 +12,8 @@ import {
   type PerformancePoint,
   type StatementResult,
   type TaxActivity,
+  type Issue,
+  type ReviewReason,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { Money, StatusChip } from '../shared/bits';
@@ -24,6 +26,8 @@ interface Props {
   activities: TaxActivity[];
   income: IncomeLine[];
   statements: StatementResult[];
+  /** Needs data items, so a row in review links to its own. */
+  issues?: Issue[];
   fyStart: string;
   today: string;
   /** The report's period, shared with its table. */
@@ -58,16 +62,20 @@ export function PerformanceChart(p: Props) {
             activities: p.activities,
             income: p.income,
             statements: p.statements,
+            issues: p.issues,
             prices: prices.data,
             start,
             end: p.today,
           })
         : null,
-    [prices.data, p.activities, p.income, p.statements, start, p.today],
+    [prices.data, p.activities, p.income, p.statements, p.issues, start, p.today],
   );
   const points = series?.points;
   const leftOut = series?.leftOut ?? [];
   const last = points?.at(-1);
+  // By asset id, not by the names in the notes: two holdings can share a symbol.
+  const missingFor = (ids: string[]) =>
+    ids.flatMap((id) => (series?.priceReasons[id] ? [series.priceReasons[id]] : []));
   const unpriced = useMemo(
     () => [...new Set(points?.flatMap((pt) => pt.unpriced) ?? [])].sort(),
     [points],
@@ -113,19 +121,21 @@ export function PerformanceChart(p: Props) {
         </>
       )}
       {leftOut.length > 0 && (
-        <Note>
+        <Note reasons={missingFor(series?.leftOutIds ?? [])}>
           {last
             ? `Left out of the chart and the figures above, with too few prices or exchange rates in Wealthfolio for this range: ${nameList(leftOut)}. The table still includes them.`
             : `The chart can't be drawn: there are too few prices or exchange rates in Wealthfolio for ${nameList(leftOut)} in this range.`}
         </Note>
       )}
       {last && unpriced.length > 0 && (
-        <Note>{`The chart has gaps on dates with no price or exchange rate for ${nameList(unpriced)}.`}</Note>
+        <Note
+          reasons={missingFor([...new Set(points?.flatMap((pt) => pt.unpricedIds) ?? [])])}
+        >{`The chart has gaps on dates with no price or exchange rate for ${nameList(unpriced)}.`}</Note>
       )}
       {last && last.status !== 'confirmed' && (
         <p className="text-muted-foreground text-xs">
-          <StatusChip status={last.status} /> Some figures in this range need checking: the notes
-          under the table say why.
+          <StatusChip status={last.status} reasons={last.reasons} /> Some figures in this range need
+          checking: the notes under the table say why.
         </p>
       )}
     </section>
@@ -206,11 +216,11 @@ function Figures({ last }: { last: PerformancePoint }) {
   );
 }
 
-/** Something about the prices to look at, marked Needs review. */
-function Note({ children }: { children: ReactNode }) {
+/** Something about the prices to look at, marked Needs review, with the missing prices behind it. */
+function Note({ children, reasons }: { children: ReactNode; reasons: ReviewReason[] }) {
   return (
     <p className="text-muted-foreground text-xs">
-      <StatusChip status="needs_review" /> {children}
+      <StatusChip status="needs_review" reasons={reasons} /> {children}
     </p>
   );
 }

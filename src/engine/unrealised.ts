@@ -17,10 +17,17 @@ import { isPreCgt, NOTE_PRE_CGT_K6 } from './cgt-1985';
 import { POST_2027_START } from './dates';
 import { discountEligibleFrom, discountTest, requiresPost2027Rules } from './discount';
 import { roundCents, UNIT_EPSILON } from './money';
-import { PRICE_MAX_AGE_DAYS, priceText, quoteOn, type PriceQuote } from './prices';
+import {
+  missingPriceReason,
+  PRICE_MAX_AGE_DAYS,
+  priceText,
+  quoteOn,
+  type PriceQuote,
+} from './prices';
+import { becauseOf, combine, noFix, reasonsOf, uniqueReasons, withReasons } from './review';
 import { worstStatus } from './status';
 import { TRANSITION_DATE } from './transition';
-import type { IsoDate, Parcel, Status, Taxpayer } from './types';
+import type { IsoDate, Issue, Parcel, ReviewReason, Status, Taxpayer } from './types';
 
 /** Which CGT rules decide a parcel's estimated taxable gain. */
 export type UnrealisedRule =
@@ -65,6 +72,8 @@ export interface UnrealisedRow {
    */
   estimatedTaxableGain: number;
   status: Status;
+  /** Why it needs review, while it does (design spec, "Why a figure needs review"). */
+  reasons?: ReviewReason[];
   notes: string[];
 }
 
@@ -77,12 +86,15 @@ export interface UnrealisedReport {
     gain: number;
     estimatedTaxableGain: number;
     status: Status;
+    reasons?: ReviewReason[];
   };
 }
 
 export interface UnrealisedOptions {
   /** The taxpayer's entity and residency decide the discount and the 2027 rules. */
   taxpayer: Pick<Taxpayer, 'entity' | 'residency'>;
+  /** Needs data items, so a row in review links to the one asking for its 30 June 2027 value. */
+  issues?: Issue[];
   /** 30 June 2027 values per unit saved in the Parcels tab, by asset id (Subdiv 112-E). */
   transitionValues?: Record<string, { valuePerUnitAud: number; status: Status }>;
 }
@@ -124,7 +136,7 @@ export function unrealisedReport(
       marketValue: total('marketValue'),
       gain: total('gain'),
       estimatedTaxableGain: total('estimatedTaxableGain'),
-      status: rows.length ? worstStatus(...rows.map((r) => r.status)) : 'confirmed',
+      ...withReasons(combine(rows)),
     },
   };
 }
@@ -145,10 +157,30 @@ function row(
   const heldTwelveMonths = discountTest(p.acquired, asOf).eligible;
   const notes: string[] = [];
   let status: Status = worstStatus(p.status, ...p.adjustments.map((a) => a.status), 'estimated');
-  if (price == null) {
+  let reasons = reasonsOf(p, ...p.adjustments);
+  /** Needs review, with a note in the report and the reason behind it. */
+  const flag = (note: string, why: ReviewReason[]) => {
     status = 'needs_review';
-    notes.push(NOTE_NO_PRICE(asOf));
-  }
+    notes.push(note);
+    reasons = uniqueReasons(reasons, why);
+  };
+  /** No 30 June 2027 value: the Needs data item asking for one, when there is one. */
+  const noTransition = (note: string) => {
+    const item = options.issues?.find(
+      (i) => i.code === 'transition_value_missing' && i.assetId === p.assetId,
+    );
+    flag(note, item ? becauseOf(item) : noFix(note, p.assetId));
+  };
+  const savedReview = (saved: { status: Status }) => {
+    status = worstStatus(status, saved.status);
+    if (saved.status === 'needs_review')
+      reasons = uniqueReasons(
+        reasons,
+        noFix('The saved 30 June 2027 value needs checking.', p.assetId),
+      );
+  };
+  if (price == null)
+    flag(NOTE_NO_PRICE(asOf), [missingPriceReason(prices[p.assetId], p.assetId, asOf)]);
   if (quote?.converted) notes.push(priceText(quote));
   if (
     isForeignResidentIndividual(options.taxpayer) &&
@@ -156,10 +188,8 @@ function row(
     p.acquired <= FOREIGN_RESIDENT_DISCOUNT_END &&
     heldTwelveMonths &&
     gain > 0
-  ) {
-    status = 'needs_review';
-    notes.push(NOTE_FOREIGN_RESIDENT);
-  }
+  )
+    flag(NOTE_FOREIGN_RESIDENT, noFix(NOTE_FOREIGN_RESIDENT, p.assetId));
   const base = {
     parcelId: p.id,
     accountId: p.accountId,
@@ -194,7 +224,7 @@ function row(
         deferredGain: null,
         post2027Gain: null,
         estimatedTaxableGain: 0,
-        status,
+        ...withReasons({ status, reasons }),
         notes,
       };
     }
@@ -204,7 +234,7 @@ function row(
     const saved = options.transitionValues?.[p.assetId];
     const valuePerUnit = saved?.valuePerUnitAud ?? transitionClose();
     if (valuePerUnit == null) {
-      notes.push(NOTE_NO_TRANSITION_PRE_CGT);
+      noTransition(NOTE_NO_TRANSITION_PRE_CGT);
       return {
         ...base,
         discountEligibleNow: false,
@@ -212,21 +242,19 @@ function row(
         deferredGain: null,
         post2027Gain: null,
         estimatedTaxableGain: roundCents(gain),
-        status: 'needs_review',
+        ...withReasons({ status, reasons }),
         notes,
       };
     }
-    if (saved) status = worstStatus(status, saved.status);
+    if (saved) savedReview(saved);
     const post2027Gain = marketValue - resetCostBase(p, unitsAtTransition(p) * valuePerUnit);
     const twelveMonths = discountTest(POST_2027_START, asOf).eligible;
     // Individuals and trusts: no discount for an asset acquired from 1 July 2027, indexed
     // after 12 months (s 115-100 as amended, s 110-36(1A)). Super funds keep the discount
     // (s 115-100(b)); companies get neither.
     const discountNow = !rules.post2027Regime && rules.discountRate > 0 && twelveMonths;
-    if (rules.indexation && twelveMonths && post2027Gain > 0) {
-      status = 'needs_review';
-      notes.push(NOTE_INDEXATION);
-    }
+    if (rules.indexation && twelveMonths && post2027Gain > 0)
+      flag(NOTE_INDEXATION, noFix(NOTE_INDEXATION, p.assetId));
     return {
       ...base,
       // Reacquired on 1 July 2027 (s 112-175(2)(b), note 4).
@@ -236,7 +264,7 @@ function row(
       deferredGain: null,
       post2027Gain: roundCents(post2027Gain),
       estimatedTaxableGain: roundCents(discountNow ? discounted(post2027Gain) : post2027Gain),
-      status,
+      ...withReasons({ status, reasons }),
       notes,
     };
   }
@@ -250,7 +278,7 @@ function row(
       deferredGain: null,
       post2027Gain: null,
       estimatedTaxableGain: roundCents(heldTwelveMonths ? discounted(gain) : gain),
-      status,
+      ...withReasons({ status, reasons }),
       notes,
     };
   }
@@ -258,10 +286,8 @@ function row(
   // Bought on or after 1 July 2027: no discount (s 115-100 as amended); indexed after 12
   // months from the quarter of purchase (s 110-36(1A), s 114-10).
   if (requiresPost2027Rules(p.acquired)) {
-    if (rules.indexation && heldTwelveMonths && gain > 0) {
-      status = 'needs_review';
-      notes.push(NOTE_INDEXATION);
-    }
+    if (rules.indexation && heldTwelveMonths && gain > 0)
+      flag(NOTE_INDEXATION, noFix(NOTE_INDEXATION, p.assetId));
     return {
       ...base,
       discountEligibleNow: false,
@@ -269,7 +295,7 @@ function row(
       deferredGain: null,
       post2027Gain: null,
       estimatedTaxableGain: roundCents(gain),
-      status,
+      ...withReasons({ status, reasons }),
       notes,
     };
   }
@@ -284,7 +310,7 @@ function row(
       deferredGain: null,
       post2027Gain: null,
       estimatedTaxableGain: roundCents(gain),
-      status,
+      ...withReasons({ status, reasons }),
       notes,
     };
   }
@@ -294,7 +320,7 @@ function row(
   const saved = options.transitionValues?.[p.assetId];
   const valuePerUnit = saved?.valuePerUnitAud ?? transitionClose();
   if (valuePerUnit == null) {
-    notes.push(NOTE_NO_TRANSITION);
+    noTransition(NOTE_NO_TRANSITION);
     return {
       ...base,
       discountEligibleNow: false,
@@ -302,16 +328,14 @@ function row(
       deferredGain: null,
       post2027Gain: null,
       estimatedTaxableGain: roundCents(gain),
-      status: 'needs_review',
+      ...withReasons({ status, reasons }),
       notes,
     };
   }
-  if (saved) status = worstStatus(status, saved.status);
+  if (saved) savedReview(saved);
   const split = splitPost2027Gain(p, valuePerUnit, marketValue, rules.discountRate);
-  if (rules.indexation && split.post2027Gain > 0 && split.indexationNeeded(asOf)) {
-    status = 'needs_review';
-    notes.push(NOTE_INDEXATION);
-  }
+  if (rules.indexation && split.post2027Gain > 0 && split.indexationNeeded(asOf))
+    flag(NOTE_INDEXATION, noFix(NOTE_INDEXATION, p.assetId));
   return {
     ...base,
     discountEligibleNow: split.deferredGain > 0 && rules.discountRate > 0,
@@ -319,7 +343,7 @@ function row(
     deferredGain: roundCents(split.deferredGain),
     post2027Gain: roundCents(split.post2027Gain),
     estimatedTaxableGain: roundCents(split.taxable),
-    status,
+    ...withReasons({ status, reasons }),
     notes,
   };
 }
