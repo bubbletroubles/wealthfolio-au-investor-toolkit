@@ -159,6 +159,11 @@ export function ReviewReasons({
   );
 }
 
+/** In place of the way to a fix, while the sheet the panel is in has unsaved changes. */
+function Unsaved({ note }: { note: string }) {
+  return <p className="text-muted-foreground pt-1 text-xs italic">{note}</p>;
+}
+
 function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => void }) {
   const f = useOptionalFixes()!;
   const leave = (go: () => Promise<void>) => {
@@ -180,23 +185,27 @@ function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => v
             {i.message}
           </p>
           <IssueQuestion issue={i} />
-          <div className="flex flex-wrap gap-2 pt-1">
-            <IssueActions issue={i} activity={a} />
-            {group && (
-              <Button variant="outline" size="sm" onClick={() => f.open(group.fix)}>
-                {group.label}
-              </Button>
-            )}
-            {nowhere && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => f.open({ kind: 'inbox', key: issueKey(i) })}
-              >
-                Open in Needs data
-              </Button>
-            )}
-          </div>
+          {f.unsaved ? (
+            <Unsaved note={f.unsaved} />
+          ) : (
+            <div className="flex flex-wrap gap-2 pt-1">
+              <IssueActions issue={i} activity={a} />
+              {group && (
+                <Button variant="outline" size="sm" onClick={() => f.open(group.fix)}>
+                  {group.label}
+                </Button>
+              )}
+              {nowhere && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => f.open({ kind: 'inbox', key: issueKey(i) })}
+                >
+                  Open in Needs data
+                </Button>
+              )}
+            </div>
+          )}
         </>
       );
     }
@@ -205,15 +214,19 @@ function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => v
         <>
           <p className="font-medium">No price in Wealthfolio</p>
           <p className="text-muted-foreground text-xs">{r.message}</p>
-          <div className="pt-1">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => leave(() => f.adapter.openHolding(r.assetId))}
-            >
-              Open the holding in Wealthfolio
-            </Button>
-          </div>
+          {f.unsaved ? (
+            <Unsaved note={f.unsaved} />
+          ) : (
+            <div className="pt-1">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => leave(() => f.adapter.openHolding(r.assetId))}
+              >
+                Open the holding in Wealthfolio
+              </Button>
+            </div>
+          )}
         </>
       );
     case 'no_rate':
@@ -221,15 +234,19 @@ function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => v
         <>
           <p className="font-medium">No {r.currency} exchange rate in Wealthfolio</p>
           <p className="text-muted-foreground text-xs">{r.message}</p>
-          <div className="pt-1">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => leave(() => f.adapter.openExchangeRates())}
-            >
-              Open exchange rates in Wealthfolio
-            </Button>
-          </div>
+          {f.unsaved ? (
+            <Unsaved note={f.unsaved} />
+          ) : (
+            <div className="pt-1">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => leave(() => f.adapter.openExchangeRates())}
+              >
+                Open exchange rates in Wealthfolio
+              </Button>
+            </div>
+          )}
         </>
       );
     case 'no_fix':

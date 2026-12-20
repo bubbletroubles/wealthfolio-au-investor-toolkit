@@ -188,6 +188,12 @@ export function frankingLines(
   return items.map((i): IncomeLine => {
     const base = { ...i, eligibleCreditAud: i.frankingCreditAud, holdingPeriod: null };
     const amounts: Reviewed = { status: i.amountsStatus, reasons: i.amountsReasons };
+    // A credit waiting on an answer still says it is in a foreign currency: the credit is in that
+    // currency too. Its other amount reasons stay with the amounts (11T), not what holds it up.
+    const currency = (i.amountsReasons ?? []).filter(
+      (r) => r.kind === 'issue' && r.issue.code === 'non_aud_currency',
+    );
+    const waiting = currency.length ? { creditReasons: currency } : {};
     if (i.frankingCreditAud === 0) return { ...base, ...credit(amounts), creditNote: null };
     const own = annotations.get(i.activityId)?.relatedPayment;
     const related = own ?? (declaration?.noneMade ? 'none' : 'unknown');
@@ -195,6 +201,7 @@ export function frankingLines(
       return {
         ...base,
         creditStatus: 'needs_review',
+        ...waiting,
         creditAwaits: own === 'unknown' ? 'related_payment_unsure' : 'related_payments_undeclared',
         creditNote:
           own === 'unknown'
@@ -225,6 +232,7 @@ export function frankingLines(
       return {
         ...base,
         creditStatus: 'needs_review',
+        ...waiting,
         creditAwaits: i.assetId ? 'ex_date_missing' : 'dividend_without_holding',
         creditNote: i.assetId
           ? 'Ex-dividend date needed for the 45-day holding period rule.'
@@ -236,6 +244,7 @@ export function frankingLines(
         ...base,
         holdingPeriod: result,
         creditStatus: 'needs_review',
+        ...waiting,
         creditAwaits: 'holding_period_no_units',
         creditNote: 'No units held on the ex-dividend date: check the date.',
       };

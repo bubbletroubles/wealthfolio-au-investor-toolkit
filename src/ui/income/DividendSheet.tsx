@@ -11,7 +11,7 @@ import {
   SheetTitle,
   Textarea,
 } from '@wealthfolio/ui';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   activityFingerprint,
   fingerprintMatches,
@@ -30,6 +30,7 @@ import {
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { Money, StatusChip } from '../shared/bits';
+import { FixProvider, useOptionalFixes } from '../shared/FixActions';
 import { amountText, Field, NativeSelect, parseAmount, amountOk } from '../shared/forms';
 import {
   nameOf,
@@ -190,6 +191,27 @@ export function DividendSheet(props: Props) {
         },
       ),
     [activity, draft, defaults, structure, fyStart, resident, statement],
+  );
+
+  // Changed since the sheet opened: a fix from the preview's panel would close the sheet and lose
+  // the changes, and its year could come from a period end not saved (design spec, "Why a figure
+  // needs review").
+  const { updatedAt: _, ...comparable } = draft;
+  const current = JSON.stringify([comparable, structure, registry]);
+  const opened = useRef(current);
+  const fixes = useOptionalFixes();
+  const previewFixes = fixes && {
+    ...fixes,
+    ...(current !== opened.current && {
+      unsaved: 'Save the payment first: going to the fix would close it without your changes.',
+    }),
+  };
+
+  const previewChip = (
+    <StatusChip
+      status={worstStatus(preview.amountsStatus, preview.fyStatus)}
+      reasons={preview.reasons}
+    />
   );
 
   const sourceLabel = [
@@ -498,10 +520,11 @@ export function DividendSheet(props: Props) {
                 <span>
                   Financial year: <strong>{fyLabel(preview.fy)}</strong>
                 </span>
-                <StatusChip
-                  status={worstStatus(preview.amountsStatus, preview.fyStatus)}
-                  reasons={preview.reasons}
-                />
+                {previewFixes ? (
+                  <FixProvider value={previewFixes}>{previewChip}</FixProvider>
+                ) : (
+                  previewChip
+                )}
               </div>
               {!trust && (
                 <>

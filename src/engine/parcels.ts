@@ -23,7 +23,7 @@ import {
 } from './matching';
 import { isZeroAmount, isZeroUnits } from './money';
 import { datingReasons, weightedReview } from './parcel-reasons';
-import { becauseOf, combine, type Reviewed, withReasons } from './review';
+import { becauseOf, combine, type Reviewed, uniqueReasons, withReasons } from './review';
 import { effectiveDate, orderActivities } from './activity-order';
 import { applyPreCgt } from './cgt-1985';
 import { pairTransfers } from './transfers';
@@ -785,7 +785,9 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         discountEligible: dt.eligible && !post2027,
         // Not part of a sale: no parcels were matched.
         matching: null,
-        ...withReasons(combine([review, p, ...p.adjustments], datingReasons(post2027, dt))),
+        ...withReasons(
+          combine([review, p, ...p.adjustments], datingReasons(post2027, dt, p.assetId)),
+        ),
         notes: ['Return of capital exceeded the cost base'],
       });
     }
@@ -1050,7 +1052,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           // Part of this sale, so its parcels were chosen the same way.
           matching,
           atSale: a.id,
-          ...withReasons(combine([sh.x.review, p], datingReasons(post2027, dt))),
+          ...withReasons(combine([sh.x.review, p], datingReasons(post2027, dt, assetId))),
           notes: ['AMIT excess exceeded the cost base of the units sold'],
         });
       }
@@ -1081,7 +1083,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         ...withReasons(
           combine(
             [base, p, selection, amit.review, ...p.adjustments],
-            post2027Rules || datingReasons(false, dt),
+            post2027Rules || datingReasons(false, dt, assetId),
           ),
         ),
         notes,
@@ -1120,7 +1122,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         heldDays: 0,
         discountEligible: false,
         matching,
-        ...withReasons(combine([base], oversold)),
+        // The new rules apply to these units too, as to the matched ones.
+        ...withReasons(combine([base], uniqueReasons(oversold, post2027Rules || undefined))),
         notes: ['No parcel found for these units'],
       });
     }

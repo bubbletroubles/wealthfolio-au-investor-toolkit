@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
-import { weightedReview } from './parcel-reasons';
+import { datingReasons, weightedReview } from './parcel-reasons';
 import { performanceReport } from './performance';
 import { performanceSeries } from './performance-series';
 import { convertPrices, missingPriceReason } from './prices';
@@ -144,6 +144,32 @@ describe('a new cause joins the reasons already there', () => {
     );
     expect(codes(review.reasons)).toEqual(['record_date_missing', 'no_fix']);
   });
+
+  it('a franked dividend in US dollars waiting on related payments keeps the currency on its credit (s 207-145)', () => {
+    const dividend = act({ type: 'DIVIDEND', date: '2025-10-15', amount: 70, currency: 'USD' });
+    const r = compute([buy('2024-01-10', 100, 10), dividend], {
+      annotations: [
+        divAnn(dividend.id, {
+          fingerprint: activityFingerprint(dividend),
+          frankedAud: 70,
+          unfrankedAud: 0,
+          frankingCreditAud: 30,
+          relatedPayment: 'made',
+        }),
+      ],
+      fingerprint: activityFingerprint,
+    });
+    const year = r.years.find((y) => y.fy === 2026)!;
+    expect(codes(year.income[0]!.creditReasons)).toEqual(['ex_date_missing', 'non_aud_currency']);
+    const credits = year.labels.filter((l) => ['11U', '20F'].includes(l.label) && l.amountAud > 0);
+    expect(credits.flatMap((l) => codes(l.reasons))).toContain('non_aud_currency');
+  });
+
+  it('a sale after 1 July 2027 with units it has no parcel for keeps the new rules reason', () => {
+    const r = compute([sell('2027-08-01', 10, 12)]);
+    const sale = r.years.find((y) => y.fy === 2028)!.disposals[0]!;
+    expect(codes(sale.reasons).sort()).toEqual(['oversold', 'post_2027_rules_required']);
+  });
 });
 
 describe('a reason about one holding says which', () => {
@@ -190,5 +216,33 @@ describe('a reason about one holding says which', () => {
     }).totals;
     const notes = (total.reasons ?? []).filter((x) => x.kind === 'no_fix');
     expect(notes.map((x) => x.kind === 'no_fix' && x.assetId)).toEqual(['A', 'B']);
+  });
+  it('20M short for two holdings names each, so the panel lists it under both', () => {
+    const pay = (assetId: string) =>
+      act({ type: 'DIVIDEND', date: '2026-03-01', amount: 100, assetId, symbol: assetId });
+    const [a, b] = [pay('VAS'), pay('VGS')];
+    const short = { labels: { '13U': 0, '20E': 100, '20F': 30, '20M': 20 }, attributionTotal: 100 };
+    const r = computeTax({
+      activities: [a, b],
+      annotations: [amma([a], short), amma([b], { ...short, assetId: 'VGS' })],
+      assetDefaults: [etf, { assetId: 'VGS', structure: 'etf_amit' }],
+    });
+    const m = r.years.find((y) => y.fy === 2026)!.labels.find((l) => l.label === '20M')!;
+    const notes = (m.reasons ?? []).filter(
+      (x) => x.kind === 'no_fix' && /less than/.test(x.message),
+    );
+    expect(notes.map((x) => x.kind === 'no_fix' && x.assetId)).toEqual(['VAS', 'VGS']);
+  });
+
+  it('an AMIT change’s notes and a sale’s dating notes name their holding', () => {
+    const review = weightedReview(
+      act({ type: 'ADJUSTMENT', date: '2026-06-30', currency: 'USD', assetId: 'VAS' }),
+      { fyStart: '2025-07-01', fyEnd: '2026-06-30', recordDates: null, unitsSteady: false },
+      true,
+    );
+    const named = (reasons: ReviewReason[] | undefined) =>
+      (reasons ?? []).map((x) => x.kind === 'no_fix' && x.assetId);
+    expect(named(review.reasons)).toEqual(['VAS', 'VAS']);
+    expect(named(datingReasons(true, { leapDayAmbiguous: true }, 'VAS'))).toEqual(['VAS', 'VAS']);
   });
 });

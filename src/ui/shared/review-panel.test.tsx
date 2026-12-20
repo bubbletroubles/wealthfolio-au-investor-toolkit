@@ -142,6 +142,22 @@ describe('what each panel opens from', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /^ETF · paid/ })).toBeNull());
   });
 
+  it('with unsaved changes in the dividend editor, its panel says to save first, and offers no way out', async () => {
+    await renderApp();
+    fireEvent.change(screen.getByLabelText(/^13U/), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText(/^Net Cash Distribution/), { target: { value: '200' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Payments' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const sheet = await screen.findByRole('dialog', { name: /^ETF · paid/ });
+    // A change not saved: going to the statement would close the editor and lose it.
+    fireEvent.change(within(sheet).getByLabelText(/^Notes/), { target: { value: 'Checked.' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Needs review' }));
+    expect(await screen.findByText(/Save the payment first/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: /^ETF · paid/ })).toBeTruthy();
+  });
+
   it('in a row that opens on a click or a key, the chip opens only the panel', async () => {
     const moved = activity({ type: 'TRANSFER_IN', date: '2025-01-10', quantity: 10 });
     await renderWith([moved]);

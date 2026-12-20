@@ -30,6 +30,11 @@ export interface FixContextValue {
   deleteAnnotation: (key: string) => void;
   /** On AU Reports, which has no data entry: a fix made in place opens Needs data instead. */
   reporting: boolean;
+  /**
+   * Set in a sheet with unsaved changes: the panel shows this instead of a way to a fix, since
+   * going there closes the sheet and its changes would be lost.
+   */
+  unsaved?: string;
 }
 
 const FixContext = createContext<FixContextValue | null>(null);

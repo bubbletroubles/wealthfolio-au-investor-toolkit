@@ -64,7 +64,7 @@ export function buildLabels(
   const foreignForReturn = (label: '20E' | '20M') =>
     statements.reduce((t, st) => t + returnLabel20E(st.statement, label), 0);
   const nzUnclear = statements.some((st) => nzCreditInE(st.statement) === 'unknown');
-  const nz20MShort = statements.some((st) => nzCreditShort20M(st.statement));
+  const nz20MShort = statements.filter((st) => nzCreditShort20M(st.statement));
   // A 20F no check confirms is never Confirmed, nor the 20E and 20M it is taken off
   // (CLAUDE.md "Not tax advice": an unchecked figure is never presented as confirmed).
   const nzUnconfirmed = statements.some(
@@ -80,11 +80,15 @@ export function buildLabels(
   const nzReview = (extra = false): Reviewed | undefined => {
     const reasons = [
       ...(nzUnclear || nzUnconfirmed ? nzReasons : []),
-      ...(extra
-        ? noFix(
+      // One per holding, naming it, so the panel lists it under that holding.
+      ...uniqueReasons(
+        ...(extra ? nz20MShort : []).map((st) =>
+          noFix(
             "20M on an annual tax statement is less than its New Zealand franking credit: check the statement's 20M and 20F.",
-          )
-        : []),
+            st.statement.assetId,
+          ),
+        ),
+      ),
     ];
     return reasons.length ? { status: 'needs_review', reasons } : undefined;
   };
@@ -223,7 +227,11 @@ export function buildLabels(
             '20M',
             'Other net foreign source income',
             foreignForReturn('20M') + foreignDividends,
-            combine([hasTrusts ? trustStatus : undefined, nzReview(nz20MShort), foreignStatus]),
+            combine([
+              hasTrusts ? trustStatus : undefined,
+              nzReview(nz20MShort.length > 0),
+              foreignStatus,
+            ]),
           ),
           line(
             '20O',
