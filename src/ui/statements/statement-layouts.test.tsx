@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { STATEMENT_LABELS } from '../../engine';
 import { renderApp } from '../shared/test-utils';
 import { parseSum, sumOk } from './statement-form';
-import { ALL_FIELDS, fieldsOf, layoutFor } from './statement-layouts';
+import { ALL_FIELDS, fieldsOf, type FormField, layoutFor } from './statement-layouts';
 
 const issuedBy = (id: string) =>
   fireEvent.change(screen.getByLabelText(/^Issued by/), { target: { value: id } });
@@ -100,6 +100,112 @@ describe('choosing who issued the statement', () => {
     expect((screen.getByLabelText(/^Issued by/) as HTMLSelectElement).value).toBe('vanguard');
     expect(box(/^19K/).value).toBe('8');
   });
+});
+
+describe('moving between funds keeps every value', () => {
+  const FUNDS = ['vanguard', 'other', 'betashares', 'ishares'] as const;
+  /** Every move there is between the four, in one trip from the first and back to it. */
+  const everyMove = (first: string) => {
+    const [a, b, c, d] = [first, ...FUNDS.filter((f) => f !== first)] as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    return [a, b, a, c, a, d, b, c, b, d, c, d, a];
+  };
+  /** A different value for every box, with a 0 and a sum among them. */
+  const VALUES = Object.fromEntries(
+    ALL_FIELDS.map(({ field }, i) => [field, `${100 + i}.${10 + i}`]),
+  ) as Record<FormField, string>;
+  VALUES['13R'] = '0';
+  VALUES.otherMethod = '1.50 + 2.25';
+
+  /** The amount boxes, not the date or the payments' tick boxes. */
+  const inputs = () => [
+    ...document.querySelectorAll<HTMLInputElement>('input[id^="au-st-"][inputmode]'),
+  ];
+  /** What the filled boxes on the page hold, by figure. One shown twice would be two entries. */
+  const filled = () =>
+    inputs()
+      .filter((e) => e.value !== '')
+      .map((e) => [e.id.replace('au-st-', ''), e.value])
+      .sort();
+  const fill = (fields: FormField[]) => {
+    for (const f of fields)
+      fireEvent.change(document.getElementById(`au-st-${f}`)!, { target: { value: VALUES[f] } });
+    return fields.map((f) => [f, VALUES[f]]).sort();
+  };
+  /** Each check with its result and the amounts it compares. */
+  const results = () => screen.getAllByText(/^[✓✗] .* = /).map((e) => e.textContent);
+  const saved = async (store: Awaited<ReturnType<typeof renderApp>>) => {
+    const s = (await store.loadAll()).find((a) => a.kind === 'distribution')!;
+    return { ...s, updatedAt: '' };
+  };
+  const save = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('button', { name: 'Open' });
+  };
+
+  it('the trip covers all 12 moves', () => {
+    for (const first of FUNDS) {
+      const trip = everyMove(first);
+      expect(new Set(trip.slice(1).map((to, i) => `${trip[i]} to ${to}`)).size).toBe(12);
+    }
+  });
+
+  it.each(FUNDS)(
+    'entered on %s: every box, check result and saved figure is the same after every move',
+    async (first) => {
+      const store = await renderApp();
+      issuedBy(first);
+      const entered = fill(fieldsOf(layoutFor(first)));
+      expect(filled()).toEqual(entered);
+      const before = results();
+      expect(before.length).toBeGreaterThan(0);
+      for (const fund of everyMove(first)) {
+        issuedBy(fund);
+        // Nothing lost or altered, nothing filled in that wasn't typed, nothing shown twice.
+        expect(filled()).toEqual(entered);
+        expect(results()).toEqual(before);
+      }
+      await save();
+      const s = await saved(store);
+      if (s.kind !== 'distribution') throw new Error('not a statement');
+      const { labels, capitalGains, cash, amit, nane, exemptIncome, foreignTotal } = s;
+      const { discountedShownAs: _, ...gains } = capitalGains;
+      const kept = {
+        ...labels,
+        ...gains,
+        ...cash,
+        ...amit,
+        nane,
+        exemptIncome,
+        foreignTotal,
+        attributionTotal: s.attributionTotal,
+      };
+      expect(kept).toEqual(Object.fromEntries(entered.map(([f, v]) => [f, parseSum(v!)])));
+    },
+  );
+
+  it.each(FUNDS)(
+    'a saved statement reopened and saved under %s has the same figures',
+    async (fund) => {
+      const store = await renderApp();
+      issuedBy('other');
+      fill(fieldsOf(layoutFor('other')));
+      await save();
+      const before = await saved(store);
+      fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+      await screen.findByText(/annual tax statement · year ended 30 June 2026/);
+      const shown = filled();
+      expect(shown).toHaveLength(ALL_FIELDS.length);
+      issuedBy(fund);
+      expect(filled()).toEqual(shown);
+      await save();
+      expect(await saved(store)).toEqual(before);
+    },
+  );
 });
 
 describe('adding lines up in a box', () => {

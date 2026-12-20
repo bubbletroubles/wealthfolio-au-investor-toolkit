@@ -30,7 +30,7 @@ const NO_SHAPES: PortfolioData['shapes'] = {
   currencies: {},
 };
 
-/** Render the app with one ETF and open the statement editor for it. */
+/** Render the app with one ETF and open the statement editor for it. Returns what it saves to. */
 export async function renderApp() {
   const store = new AnnotationStore(new MemoryStore());
   await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
@@ -71,6 +71,7 @@ export async function renderApp() {
   await openView('Tax statements');
   fireEvent.click(await screen.findByRole('button', { name: 'Enter statement' }));
   await screen.findByText(/annual tax statement · year ended 30 June 2026/);
+  return store;
 }
 
 // @wealthfolio/ui translates with react-i18next; in Wealthfolio the host app provides the instance.
