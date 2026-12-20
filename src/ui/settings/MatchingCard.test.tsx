@@ -189,4 +189,21 @@ describe('locking past sales', () => {
       expect((await store.loadSettings())?.matchingLocks?.at(-1)?.through).toBe('2023-06-30'),
     );
   });
+
+  it('an unlock is refused if the lock changed after it was asked for (saves apply to the settings as stored)', async () => {
+    const { store } = await renderWith(activities, (s) => s.saveSettings(lockedAt()));
+    await openView('Settings');
+    const locks = card('Locking past sales');
+    fireEvent.click(within(locks).getByRole('button', { name: 'Unlock' }));
+    // Locked again elsewhere (another save) before the confirmation is pressed.
+    await store.saveSettings(
+      lockMatching(lockedAt(), 'default', '2025-06-30', '2026-12-02T00:00:00Z', activities),
+    );
+    const confirm = within(locks)
+      .getByText(/Unlock Me's sales/)
+      .closest('div')!.parentElement!;
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Unlock' }));
+    expect(await within(locks).findByText(/The lock changed meanwhile/)).toBeTruthy();
+    expect((await store.loadSettings())?.matchingLocks?.at(-1)?.through).toBe('2025-06-30');
+  });
 });

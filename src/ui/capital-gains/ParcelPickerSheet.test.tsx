@@ -402,16 +402,16 @@ describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
     buy('2027-07-01', 1, 12, { id: 'f-new' }),
     fundSale,
   ];
-  const renderFor = (entity: 'smsf' | 'individual') => {
+  const renderFor = (entity: 'smsf' | 'individual' | 'company', activities = fundActivities) => {
     const parcelInput: ParcelInput = {
-      activities: fundActivities,
+      activities,
       settings: settings({ taxpayers: [{ id: 'me', name: 'Me', entity }] }),
     };
     const pool = buildParcels(parcelInput).salePools['s3']!;
     render(
       <ParcelPickerSheet
         adapter={{ store: new AnnotationStore(new MemoryStore()) } as unknown as DataAdapter}
-        sale={fundSale}
+        sale={activities[activities.length - 1]!}
         pool={pool}
         existing={undefined}
         parcelInput={parcelInput}
@@ -433,6 +433,20 @@ describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
     renderFor('individual');
     expect(screen.getByText('Deferred gain')).toBeTruthy();
     expect(screen.getByText('No')).toBeTruthy();
+  });
+
+  it('labels the Discount column by the taxpayer: a company has none', () => {
+    renderFor('company');
+    expect(screen.getAllByText('No')).toHaveLength(2);
+  });
+
+  it("a super fund's pre-CGT parcel sold from 1 July 2027 counts its 12 months from then (s 112-175)", () => {
+    // Sold on 1 September 2027 (the sale id the sheet opens is s3).
+    renderFor('smsf', [
+      buy('1980-03-01', 1, 1, { id: 'f-1980' }),
+      sell('2027-09-01', 1, 20, { id: 's3' }),
+    ]);
+    expect(screen.getByText('From 2028-07-02')).toBeTruthy();
   });
 
   it('a super fund on Minimise CGT ranks with its discount, as the saved sale does', () => {

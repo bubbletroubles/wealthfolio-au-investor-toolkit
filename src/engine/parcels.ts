@@ -995,8 +995,10 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           );
         }
       } else if (methodPicks) {
+        // Still on the sale's own method, so a change of default doesn't reach it.
         picks = methodPicks;
         matching = METHOD_LABEL[selMethod!];
+        pool.chosenForSale = true;
         selection = combine(
           [],
           flag({

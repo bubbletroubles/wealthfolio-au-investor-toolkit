@@ -18,6 +18,7 @@ import {
   holdingsChangedSinceLock,
   lockMatching,
   matchingLockFor,
+  type Settings,
   unlockMatching,
 } from '../../engine';
 import { Field } from '../shared/forms';
@@ -68,16 +69,29 @@ export function LocksCard({
   const validDate = (d: string) => isCalendarDate(d) && d <= today;
   const name = settings.taxpayers.find((t) => t.id === taxpayerId)?.name ?? 'this taxpayer';
 
-  const doLock = async (to: string, who: string) => {
+  // Saves are queued and applied to the settings as stored then: each change is refused if
+  // the lock it was asked about (`expected`, its `at`) has changed meanwhile.
+  const sameLock = (s: Settings, who: string, expected: string | null) => {
+    if ((matchingLockFor(s, who)?.at ?? null) !== expected)
+      throw new Error('The lock changed meanwhile. Check it and try again.');
+  };
+  const doLock = async (to: string, who: string, expected: string | null) => {
     // Checked here too: the confirmation's button saves without the form's checks.
     if (!validDate(to)) return;
     const at = new Date().toISOString();
-    if (await save((s) => lockMatching(s, who, to, at, activities, openingParcels)))
-      setConfirm(null);
+    const ok = await save((s) => {
+      sameLock(s, who, expected);
+      return lockMatching(s, who, to, at, activities, openingParcels);
+    });
+    if (ok) setConfirm(null);
   };
-  const doUnlock = async (who: string) => {
+  const doUnlock = async (who: string, expected: string) => {
     const at = new Date().toISOString();
-    if (await save((s) => unlockMatching(s, who, at))) setConfirm(null);
+    const ok = await save((s) => {
+      sameLock(s, who, expected);
+      return unlockMatching(s, who, at);
+    });
+    if (ok) setConfirm(null);
   };
 
   return (
@@ -123,7 +137,9 @@ export function LocksCard({
             variant="outline"
             disabled={!validDate(through)}
             onClick={() =>
-              lock && through < lock.through ? ask('shorten') : void doLock(through, taxpayerId)
+              lock && through < lock.through
+                ? ask('shorten')
+                : void doLock(through, taxpayerId, lock?.at ?? null)
             }
           >
             {lock?.through === through ? 'Lock again' : 'Lock'}
@@ -149,8 +165,8 @@ export function LocksCard({
                   size="sm"
                   onClick={() =>
                     confirm.kind === 'unlock'
-                      ? doUnlock(confirm.taxpayerId)
-                      : doLock(confirm.through, confirm.taxpayerId)
+                      ? doUnlock(confirm.taxpayerId, confirm.lockAt)
+                      : doLock(confirm.through, confirm.taxpayerId, confirm.lockAt)
                   }
                 >
                   Unlock

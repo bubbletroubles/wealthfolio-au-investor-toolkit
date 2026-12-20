@@ -9,7 +9,7 @@ A [Wealthfolio](https://wealthfolio.app) add-on for Australian investors in shar
 - **Performance:** capital gain, dividends and franking credits for each holding, with charts of your return or portfolio value over time
 - **Parcels and cost bases:** built from your transactions, including splits, dividend reinvestment and transfers between accounts. You can add opening parcels for holdings transferred in without a purchase history
 - **Capital gains:** sales matched first in, first out, or by the method you choose (last in, first out, maximise gain, minimise gain or minimise CGT), or pick the exact parcels for a sale. You can record the method used in past years, and lock the years you've lodged so their methods and parcel choices can't change. If transactions in a locked year change later, such as purchases you add, the sales they affect are marked Needs review for you to check. Covers the 50% discount and carried-forward losses
-- **The CGT rules from 1 July 2027:** each holding's 30 June 2027 value, and for each sale from then the gain to 30 June 2027 and the gain after it. For a parcel held 12 months, the first keeps the discount and the second is indexed to inflation (CPI)
+- **The CGT rules from 1 July 2027:** each holding's 30 June 2027 value, and for each sale from then of a parcel held on 30 June 2027, the gain to that day and the gain after it. For a parcel held 12 months, the first keeps the discount and the second is indexed to inflation (CPI); a parcel bought later is indexed once held 12 months. Foreign residents get neither, and super funds keep their discount
 - **Dividends and franking credits:** with the 45-day holding period rule and the small shareholder exemption
 - **ETF and managed fund annual tax statements (AMMA):** forms that follow the iShares, Betashares and Vanguard statements, and a general form for other funds. Your entries are checked against the payments you received, and the add-on can apply the statement's AMIT cost base change to your parcels
 - **Foreign currency purchases and sales:** converted to Australian dollars, with the exchange rate and where it came from shown
@@ -59,7 +59,7 @@ Download the zip from the [latest release](https://github.com/bubbletroubles/wea
 
 ## Not supported yet
 
-**The CGT rules from 1 July 2027:** inflation figures (CPI) are added in each update once they're published, so a sale is Estimated until the add-on has the figure for its quarter. Update the add-on before you lodge. 18H and 18A are Estimated for 2027-28 until the ATO publishes that year's return. Planned: the 30% minimum tax on capital gains, and the new capital gain categories on ETF and managed fund statements (until then their capital gains from 2027-28 stay Needs review).
+**The CGT rules from 1 July 2027:** inflation figures (CPI) are added in each update once they're published, so a sale that needs indexing is Estimated until the add-on has the CPI for its quarter (a sale in the September 2027 quarter needs none). Update the add-on before you lodge. 18H and 18A are Estimated for 2027-28 until the ATO publishes that year's return. Planned: the 30% minimum tax on capital gains, and the new capital gain categories on ETF and managed fund statements (until then their capital gains from 2027-28 stay Needs review).
 
 Also not covered:
 

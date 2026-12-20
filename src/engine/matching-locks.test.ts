@@ -2,6 +2,8 @@
 // past sales"; TD 33 paras 3 and 4). Synthetic fixtures only (CLAUDE.md, "Data privacy").
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
+import { activityFingerprint } from './fingerprint';
+import { buildParcels } from './parcels';
 import { fyOf } from './dates';
 import { defaultMethodFor } from './matching';
 import {
@@ -65,6 +67,24 @@ describe('changing the default method from a past date (TD 33 para 4: the taxpay
     expect(
       salesRematched(settings(), after, 'me', [b1, b2, second, first], new Set(['z0']), fy),
     ).toEqual([{ fy: 2024, sales: 2 }]);
+  });
+
+  it('a sale whose saved parcels no longer fit but which keeps its own method is not reached by the default', () => {
+    const r = buildParcels({
+      activities,
+      parcelSelections: [
+        {
+          kind: 'parcel_selection',
+          activityId: 's1',
+          fingerprint: activityFingerprint(s1),
+          method: 'lifo',
+          picks: [{ parcelId: 'p_gone', units: 50 }],
+          status: 'confirmed',
+          updatedAt: '',
+        },
+      ],
+    });
+    expect(r.salePools['s1']!.chosenForSale).toBe(true);
   });
 
   it('counts the later sales of a holding too, which draw from what the re-matched sale left', () => {

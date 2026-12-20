@@ -36,6 +36,7 @@ import {
   type Post2027Context,
   requiresPost2027Rules,
   isPreCgt,
+  POST_2027_START,
   suggestPicks,
   combine,
   type MatchingMethod,
@@ -314,7 +315,13 @@ export function ParcelPickerSheet({
                   proceedsPerUnit != null
                     ? parcelOutcome(p, { ...context, proceedsPerUnit })
                     : null;
-                const eligibleFrom = discountEligibleFrom(p.acquired);
+                // A pre-CGT parcel sold from 1 July 2027 was reacquired that day (s 112-175):
+                // a super fund's 12 months for the discount start then.
+                const eligibleFrom = discountEligibleFrom(
+                  isPreCgt(p.acquired) && requiresPost2027Rules(pool.date)
+                    ? POST_2027_START
+                    : p.acquired,
+                );
                 return (
                   <TableRow key={p.id}>
                     <TableCell>{p.acquired}</TableCell>
@@ -328,7 +335,7 @@ export function ParcelPickerSheet({
                     <TableCell className="text-sm">
                       {/* From 1 July 2027 an individual's or trust's discount is only on the
                           deferred gain to 30 June 2027 (s 112-160(3)); a super fund keeps its own. */}
-                      {pool.keepsDiscount
+                      {pool.keepsDiscount && pool.discountRate > 0
                         ? eligibleFrom > pool.date
                           ? `From ${eligibleFrom}`
                           : 'Yes'
