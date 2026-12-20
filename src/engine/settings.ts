@@ -1,7 +1,7 @@
 // Default settings and small helpers for editing them (design spec, "Types").
 import { discountPercentage } from './cgt';
 import { defaultMethodFor, keptDiscountRate } from './matching';
-import { assertNotLocked } from './matching-locks';
+import { assertNotLocked, lockedThrough } from './matching-locks';
 import type { ForeignTaxClaim, IsoDate, MatchingMethod, Settings, Taxpayer } from './types';
 
 export const DEFAULT_TAXPAYER_ID = 'default';
@@ -110,8 +110,10 @@ export function updateTaxpayer(
  * Remove a taxpayer (never the last one). Their accounts move to the first
  * remaining taxpayer, keeping for sales before `today` the matching methods they had
  * (keepAccountMatching); their carried losses, declarations and matching defaults are dropped.
+ * Refused while their sales are locked.
  */
 export function removeTaxpayer(settings: Settings, id: string, today: IsoDate): Settings {
+  assertNoLock(settings, id, 'removing them');
   const remaining = settings.taxpayers.filter((t) => t.id !== id);
   if (remaining.length === 0 || remaining.length === settings.taxpayers.length) return settings;
   const to = remaining[0]!.id;
@@ -143,6 +145,19 @@ export function removeTaxpayer(settings: Settings, id: string, today: IsoDate): 
 }
 
 /**
+ * Refused while the taxpayer has sales locked: the lock is theirs, so moving an account away
+ * or removing them would leave its lodged sales unlocked (design spec, "Locking past sales").
+ */
+function assertNoLock(settings: Settings, taxpayerId: string, doing: string): void {
+  const through = lockedThrough(settings, taxpayerId);
+  if (through == null) return;
+  const name = settings.taxpayers.find((t) => t.id === taxpayerId)?.name ?? 'This taxpayer';
+  throw new Error(
+    `${name}'s sales up to ${through} are locked. Unlock them in Locking past sales before ${doing}.`,
+  );
+}
+
+/**
  * Assign an account to a taxpayer, or to EXCLUDED_TAXPAYER_ID. Sales before `today` keep the
  * matching methods they had (keepAccountMatching).
  */
@@ -156,6 +171,8 @@ export function assignAccount(
   const current =
     settings.accounts.find((a) => a.accountId === accountId)?.taxpayerId ??
     settings.taxpayers[0]?.id;
+  if (current !== taxpayerId && current != null)
+    assertNoLock(settings, current, 'moving their account');
   if (current !== taxpayerId) settings = keepAccountMatching(settings, accountId, today);
   return {
     ...settings,

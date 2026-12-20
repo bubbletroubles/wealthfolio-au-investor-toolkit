@@ -65,9 +65,11 @@ export function UnrealisedReport(p: Props) {
           What each parcel held now would make if sold at the latest price, against its tax cost
           base (AMIT changes applied). The estimated taxable gain applies the CGT discount to
           parcels held more than 12 months, before capital losses from other parcels. From 1 July
-          2027 an individual or trust gets a deemed sale at the 30 June 2027 value: the gain to then
-          keeps the discount, the gain after it gets none and is indexed by the CPI. Every figure is
-          at least <StatusChip status="estimated" />: it is for planning, not a tax figure.
+          2027 an individual or trust (not a foreign resident) gets a deemed sale at the 30 June
+          2027 value: for a parcel held 12 months, the gain to then keeps the discount and the gain
+          after it is indexed by the CPI instead, once the CPI for each quarter is published. Until
+          then that gain is not indexed, and the row says so. Every figure is at least{' '}
+          <StatusChip status="estimated" />: it is for planning, not a tax figure.
         </>
       }
       onCsv={report ? () => save(unrealisedCsv(report, p.scope, ctx)) : undefined}

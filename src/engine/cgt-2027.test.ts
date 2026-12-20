@@ -86,8 +86,8 @@ describe('splitPost2027Gain (Subdiv 112-E; design spec, "Calculating the two gai
   });
 
   it('indexes the reset cost base by the factor given, without turning a gain into a loss (s 110-36(1A))', () => {
-    expect(splitPost2027Gain(parcel(), 15, 1600, 0.5, 1.02).post2027Gain).toBeCloseTo(70);
-    expect(splitPost2027Gain(parcel(), 15, 1520, 0.5, 1.02).post2027Gain).toBe(0);
+    expect(splitPost2027Gain(parcel(), 15, 1600, 0.5, 1500 * 1.02).post2027Gain).toBeCloseTo(70);
+    expect(splitPost2027Gain(parcel(), 15, 1520, 0.5, 1500 * 1.02).post2027Gain).toBe(0);
   });
 
   it('counts an AMIT adjustment for the year ending 30 June 2027 in the deferred gain, though posted in August (s 104-107B(4))', () => {

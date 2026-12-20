@@ -199,4 +199,41 @@ describe('one row per CGT event (design spec, "Parcel management")', () => {
     expect(screen.getByText('Indexed by 1.033')).toBeTruthy();
     expect(screen.getByText('Deferred gain (1000 days)')).toBeTruthy();
   });
+
+  it('sorts Discount by days held for lines whose deferred gain gets the discount too', async () => {
+    const line = (parcelId: string, heldDays: number): Disposal => ({
+      ...e10('', '2028-02-01'),
+      atSale: undefined,
+      activityId: 'sale1',
+      kind: 'sale',
+      parcelId,
+      heldDays,
+      discountEligible: false,
+      post2027: {
+        deferred: 20,
+        deferredDiscountable: true,
+        transitionValue: 120,
+        gain: 26,
+        costBase: 124,
+        indexationFactor: null,
+      },
+    });
+    render(
+      <CapitalGains
+        year={{ cgt: { netCapitalGain: 36 } } as TaxYearResult}
+        disposals={[line('p1', 1000), line('p2', 2500), line('p3', 400)]}
+        filtered={false}
+        choosable={new Set()}
+        chosenForSale={new Set()}
+        onChooseParcels={() => undefined}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Discount' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Asc' }));
+    expect(screen.getAllByText(/^Deferred gain \(/).map((c) => c.textContent)).toEqual([
+      'Deferred gain (400 days)',
+      'Deferred gain (1000 days)',
+      'Deferred gain (2500 days)',
+    ]);
+  });
 });

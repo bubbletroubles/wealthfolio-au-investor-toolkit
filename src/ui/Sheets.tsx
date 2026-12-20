@@ -99,6 +99,7 @@ export function Sheets(p: {
           activities={byActivity}
           accounts={data.portfolio.accounts}
           today={localToday(data.portfolio.timeZone)}
+          rulesFor={data.result.post2027?.rulesFor}
           statementFor={(id) => {
             const st = data.result.statements.find((s) => s.amitPosted.ids?.includes(id));
             return st

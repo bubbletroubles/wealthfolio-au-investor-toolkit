@@ -5,10 +5,20 @@
 // sold"). Once a year is lodged, a lock keeps its sales on the methods and parcels it was
 // lodged with: method changes and parcel choices up to the lock are refused, and an activity
 // edited or added in the locked period makes the holding's locked sales Needs review.
+import { effectiveDate } from './activity-order';
 import { activityFingerprint, fnv1a } from './fingerprint';
 import { defaultMethodFor } from './matching';
 import { becauseOf, reasonsOf, uniqueReasons } from './review';
-import type { Disposal, IsoDate, Issue, MatchingLock, Settings, TaxActivity } from './types';
+import { pairTransfers } from './transfers';
+import type {
+  Disposal,
+  IsoDate,
+  Issue,
+  MatchingLock,
+  OpeningParcel,
+  Settings,
+  TaxActivity,
+} from './types';
 
 /** Locks kept per taxpayer, newest last: enough to show when the lock was last changed. */
 const LOCK_HISTORY = 20;
@@ -51,21 +61,32 @@ export function isSaleLocked(
 }
 
 /**
- * A fingerprint of each holding's activities up to `through` in the taxpayer's accounts, so
- * a later edit, deletion or backfilled activity in the locked period changes it.
+ * A fingerprint of each holding's activities that take effect up to `through` in the
+ * taxpayer's accounts, with the opening parcels saved for them, so a later edit, deletion or
+ * backfilled activity in the locked period changes it. A paired transfer counts from the date
+ * the parcels apply it (its departure is the earlier of its two dates: pairTransfers).
  */
 export function lockedHoldings(
   settings: LockSettings | undefined,
   taxpayerId: string,
   activities: TaxActivity[],
   through: IsoDate,
+  openings: readonly OpeningParcel[] = [],
 ): MatchingLock['holdings'] {
+  const pairs = pairTransfers(activities);
+  const opened = new Map<string, string[]>();
+  for (const o of openings)
+    opened.set(o.activityId, [
+      ...(opened.get(o.activityId) ?? []),
+      `${o.parcelId}:${o.acquired}:${o.units}:${o.costBaseAud}`,
+    ]);
   const byAsset = new Map<string, string[]>();
   for (const a of activities) {
-    if (!a.assetId || a.date > through) continue;
+    if (!a.assetId || effectiveDate(a, pairs) > through) continue;
     if (taxpayerOfAccount(settings, a.accountId) !== taxpayerId) continue;
     const list = byAsset.get(a.assetId) ?? [];
     list.push(`${a.id}:${activityFingerprint(a)}`);
+    for (const o of opened.get(a.id) ?? []) list.push(`${a.id}:opening:${o}`);
     byAsset.set(a.assetId, list);
   }
   return [...byAsset]
@@ -89,14 +110,16 @@ export function lockMatching(
   through: IsoDate,
   at: string,
   activities: TaxActivity[],
+  openings: readonly OpeningParcel[] = [],
 ): Settings {
   if (!settings.taxpayers.some((t) => t.id === taxpayerId))
     throw new Error('This taxpayer no longer exists. Choose a taxpayer and try again.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(through)) throw new Error('Enter the date to lock sales up to.');
   return withLock(settings, {
     taxpayerId,
     through,
     at,
-    holdings: lockedHoldings(settings, taxpayerId, activities, through),
+    holdings: lockedHoldings(settings, taxpayerId, activities, through, openings),
   });
 }
 
@@ -114,11 +137,15 @@ export function holdingsChangedSinceLock(
   settings: LockSettings | undefined,
   taxpayerId: string,
   activities: TaxActivity[],
+  openings: readonly OpeningParcel[] = [],
 ): Set<string> {
   const lock = matchingLockFor(settings, taxpayerId);
   if (!lock) return new Set();
   const now = new Map(
-    lockedHoldings(settings, taxpayerId, activities, lock.through).map((h) => [h.assetId, h.hash]),
+    lockedHoldings(settings, taxpayerId, activities, lock.through, openings).map((h) => [
+      h.assetId,
+      h.hash,
+    ]),
   );
   const then = new Map(lock.holdings.map((h) => [h.assetId, h.hash]));
   const changed = new Set<string>();
@@ -156,7 +183,20 @@ export function salesRematched(
 ): { fy: number; sales: number }[] {
   const sales = activities
     .filter((a) => a.type === 'SELL' && taxpayerOfAccount(before, a.accountId) === taxpayerId)
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    // In the order the parcels replay them (orderActivities): by date, then when created.
+    .sort((a, b) =>
+      a.date !== b.date
+        ? a.date < b.date
+          ? -1
+          : 1
+        : a.createdAt !== b.createdAt
+          ? a.createdAt < b.createdAt
+            ? -1
+            : 1
+          : a.id < b.id
+            ? -1
+            : 1,
+    );
   // Per account and holding, the first sale the change reaches: it and every later one count.
   const reached = new Set<string>();
   const byFy = new Map<number, number>();
@@ -184,12 +224,16 @@ export function reviewLockedSales(
   settings: LockSettings | undefined,
   activities: TaxActivity[],
   fyOf: (date: IsoDate) => number,
+  openings: readonly OpeningParcel[] = [],
 ): { disposals: Disposal[]; issues: Issue[] } {
   const changed = new Map<string, Set<string>>();
   const changedFor = (taxpayerId: string) => {
     let set = changed.get(taxpayerId);
     if (!set)
-      changed.set(taxpayerId, (set = holdingsChangedSinceLock(settings, taxpayerId, activities)));
+      changed.set(
+        taxpayerId,
+        (set = holdingsChangedSinceLock(settings, taxpayerId, activities, openings)),
+      );
     return set;
   };
   const issues = new Map<string, Issue>();

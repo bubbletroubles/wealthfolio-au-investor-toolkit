@@ -45,7 +45,7 @@ The summary shows one column per holding plus a total. ETF distributions are ent
 
 - **CGT schedule:** one row per parcel consumed — asset, acquired, disposed, units, cost base, proceeds, gain, discount method, matching method.
 - **Income schedule:** one row per payment — date, asset, cash, franked, unfranked, credit, withholding, 45-day result, status.
-- **Unrealised gains:** open parcels with cost base, market value, gain, the date each becomes discount-eligible, and from 30 June 2027 the locked-in pre-2027 gain. Built as the Unrealised CGT portfolio report (below), with the deferred pre-2027 gain from 1 July 2027 but without CPI indexation until Phase 2.
+- **Unrealised gains:** open parcels with cost base, market value, gain, the date each becomes discount-eligible, and from 30 June 2027 the locked-in pre-2027 gain. Built as the Unrealised CGT portfolio report (below), with the deferred pre-2027 gain from 1 July 2027 and, since Phase 2, CPI indexation of the gain after it where the CPI quarters are published.
 - **Cost base register:** per asset, parcels with every AMIT and return-of-capital adjustment applied, and the first day a sale of each gets the discount (`discount_eligible_from`).
 
 ### Portfolio reports
@@ -99,7 +99,7 @@ The summary shows one column per holding plus a total. ETF distributions are ent
   - Trusts and ETFs: cash plus the statement's 13U, 13C, 13Q, 13R, 18H, 20E (without a NZ franking credit it included), 20O and the AMIT excess and shortfall. 20F is added to the franking credits, and like 13Q makes the row no more certain than the trust credit status.
   - Statements are checked per account and holding: a trust paid in the year in an account with no statement for it is Needs review, and the tax taken from those payments is shown as TFN withheld (with a note) until the statement gives 13R.
 - **Sold securities report** (`soldSecuritiesReport`): one row per CGT event (a sale, or an E10 line made at a sale, kept apart per sale and date) (the CGT schedule has one per parcel): date, holding, account, units, parcels, proceeds, cost base, gain that gets the discount, gain that doesn't, loss, matching method.
-  - The columns follow the discount, not the holding period: from 1 July 2027 only a deferred gain to 30 June 2027 is discountable, and the gain after it is in the other column. A deferred loss counts as a loss.
+  - The columns follow the discount, not the holding period: from 1 July 2027, for an individual or trust, only a deferred gain to 30 June 2027 is discountable, and the gain after it is in the other column. A super fund's gain keeps its discount. A deferred loss counts as a loss.
   - When the year has deferred gains, an **Of which deferred** column (`deferred_gain` in the CSV) shows how much of the gains they are.
   - Its totals agree with the CGT method statement before losses and the discount; trust capital gains are in the taxable income report.
 - **Unrealised CGT report** (`unrealisedReport`): each parcel held now at today's price: cost base (AMIT changes applied), market value, gain, the first day a sale gets the discount, and the estimated taxable gain if sold on the date, before capital losses from other parcels.
@@ -145,8 +145,8 @@ Each AMMA statement is checked by adding its attributed components back to the n
 ### CGT schedule CSV columns
 
 ```csv
-fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,proceeds_aud,gain_aud,held_days,discount_eligible,matching,status
-2026,CommSec,VAS.AX,p_0193,2023-08-14,2025-11-03,120,10876.40,12455.20,1578.80,812,true,FIFO,Confirmed
+fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,reduced_cost_base_aud,proceeds_aud,gain_aud,held_days,discount_eligible,matching,event,status,notes
+2026,CommSec,VAS.AX,p_0193,2023-08-14,2025-11-03,120,10876.40,10876.40,12455.20,1578.80,812,true,FIFO,A1 sale,Confirmed,
 ```
 
 From FY 2027/28, in a year with sales from 1 July 2027, six columns follow `gain_aud` ("CGT changes from 1 July 2027"): `deferred_gain_aud`, `deferred_discountable`, `value_30_june_2027_aud`, `gain_from_1_july_2027_aud`, `cost_base_from_1_july_2027_aud` (indexed) and `indexation_factor`. Earlier years keep the columns above.

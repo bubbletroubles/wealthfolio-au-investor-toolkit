@@ -108,13 +108,28 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     const tp = tps.find((t) => t.id === taxpayerOf.get(accountId)) ?? tps[0];
     return discountPercentage(tp?.entity ?? 'individual');
   };
-  // Individuals and trusts lose the discount for CGT events from 1 July 2027 (s 115-100(aa),
-  // (ab)); super funds and companies keep their rules.
-  const newRulesReach = (accountId: string) => {
+  const taxpayerOfAccount = (accountId: string) => {
     const tps = input.settings?.taxpayers ?? [];
-    const tp = tps.find((t) => t.id === taxpayerOf.get(accountId)) ?? tps[0];
-    return tp == null || tp.entity === 'individual' || tp.entity === 'trust';
+    return tps.find((t) => t.id === taxpayerOf.get(accountId)) ?? tps[0];
   };
+  /**
+   * Whether a CGT event on `date` can get the discount. Individuals and trusts lose it from
+   * 1 July 2027 (s 115-100(aa), (ab)); super funds and companies keep their rules. Where the
+   * account's methods were kept on a move or an entity change, the discount kept with them
+   * decides: 50% is only ever an individual's or trust's (s 115-100), so the sale ranks as it
+   * did when reported.
+   */
+  const keepsDiscountOn = (accountId: string, date: IsoDate) => {
+    if (!requiresPost2027Rules(date)) return true;
+    const kept = keptDiscountRate(input.settings, accountId, date);
+    if (kept != null) return kept !== 0.5;
+    const tp = taxpayerOfAccount(accountId);
+    return tp != null && tp.entity !== 'individual' && tp.entity !== 'trust';
+  };
+  /** A sale from 1 July 2027 makes a deferred gain on units held on 30 June 2027 (s 112-155(1)(d)). */
+  const deemedSaleFor = (accountId: string, date: IsoDate) =>
+    !keepsDiscountOn(accountId, date) &&
+    taxpayerOfAccount(accountId)?.residency !== 'foreign_resident';
   const salePools: Record<string, SalePool> = {};
   const pairs = pairTransfers(activities);
 
@@ -882,7 +897,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         const whenRate =
           keptDiscountRate(input.settings, a.accountId, when) ?? discountRateOf(a.accountId);
         taxable +=
-          discountTest(p.acquired, when).eligible && !requiresPost2027Rules(when)
+          discountTest(p.acquired, when).eligible && keepsDiscountOn(a.accountId, when)
             ? -cost * (1 - whenRate)
             : -cost;
         cost = 0;
@@ -904,7 +919,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     let picks: { parcel: Parcel; units: number }[] | null = null;
     // No selection: the taxpayer's default method from the date it was chosen, else FIFO
     // (design spec, "Parcel management").
-    const keepsDiscount = !post2027 || !newRulesReach(a.accountId);
+    const keepsDiscount = keepsDiscountOn(a.accountId, a.date);
     const saleContext = {
       date: a.date,
       proceedsPerUnit: proceedsKnown ? proceedsTotal / units : null,
@@ -928,6 +943,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       proceedsPerUnit: saleContext.proceedsPerUnit,
       discountRate: saleContext.discountRate,
       keepsDiscount,
+      deemedSale: deemedSaleFor(a.accountId, a.date),
       parcels: atSale,
       matching,
       excess,

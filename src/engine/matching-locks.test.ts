@@ -12,8 +12,14 @@ import {
   salesRematched,
   unlockMatching,
 } from './matching-locks';
-import { removeMatchingDefault, removeTaxpayer, setMatchingDefault } from './settings';
-import { buy, sell, settings } from './test-helpers';
+import {
+  assignAccount,
+  removeMatchingDefault,
+  removeTaxpayer,
+  setMatchingDefault,
+} from './settings';
+import { act, buy, sell, settings } from './test-helpers';
+import type { OpeningParcel } from './types';
 
 const AT = '2026-12-21T00:00:00Z';
 const b1 = buy('2020-01-10', 100, 4, { id: 'b1' });
@@ -49,6 +55,16 @@ describe('changing the default method from a past date (TD 33 para 4: the taxpay
     expect(salesRematched(before, after, 'me', activities, new Set(['s1']), fy)).toEqual([
       { fy: 2026, sales: 1 },
     ]);
+  });
+
+  it('counts same-day sales in the order the parcels replay them (by when created), whatever the list order', () => {
+    // The default sale was made first, so it is re-matched and the chosen one after it counts.
+    const first = sell('2024-03-01', 10, 10, { id: 'z1', createdAt: '2024-03-01T01:00:00Z' });
+    const second = sell('2024-03-01', 10, 10, { id: 'z0', createdAt: '2024-03-01T02:00:00Z' });
+    const after = setMatchingDefault(settings(), 'me', 'lifo', '2020-01-01');
+    expect(
+      salesRematched(settings(), after, 'me', [b1, b2, second, first], new Set(['z0']), fy),
+    ).toEqual([{ fy: 2024, sales: 2 }]);
   });
 
   it('counts the later sales of a holding too, which draw from what the re-matched sale left', () => {
@@ -136,12 +152,65 @@ describe('locking past sales once a return is lodged (TD 33 para 3: records supp
     expect(items(2025)).toHaveLength(1);
   });
 
-  it('removing a taxpayer drops their locks', () => {
+  it('notices a transfer out recorded after the lock date that takes effect before it (its pair arrived first)', () => {
+    // Paired transfers: units leave on the earlier of the two dates (pairTransfers).
+    const tin = act({
+      type: 'TRANSFER_IN',
+      date: '2025-06-28',
+      quantity: 50,
+      id: 'tin',
+      accountId: 'acc2',
+      sourceGroupId: 'g',
+    });
+    const tout = act({
+      type: 'TRANSFER_OUT',
+      date: '2025-07-02',
+      quantity: 50,
+      id: 'tout',
+      sourceGroupId: 'g',
+    });
+    const all = [...activities, tin, tout];
+    const s = lockMatching(settings(), 'me', '2025-06-30', AT, all);
+    const edited = [...activities, tin, { ...tout, quantity: 100 }];
+    expect([...holdingsChangedSinceLock(s, 'me', edited)]).toEqual(['VAS']);
+  });
+
+  it('notices an opening parcel edited for an activity in the locked period', () => {
+    const tin = act({ type: 'TRANSFER_IN', date: '2021-01-01', quantity: 10, id: 'tin' });
+    const op: OpeningParcel = {
+      kind: 'opening_parcel',
+      activityId: 'tin',
+      fingerprint: 'fp',
+      parcelId: 'op_tin_1',
+      acquired: '2015-01-01',
+      units: 10,
+      costBaseAud: 50,
+      status: 'confirmed',
+      updatedAt: '',
+    };
+    const all = [...activities, tin];
+    const s = lockMatching(settings(), 'me', '2025-06-30', AT, all, [op]);
+    expect(holdingsChangedSinceLock(s, 'me', all, [op]).size).toBe(0);
+    expect([
+      ...holdingsChangedSinceLock(s, 'me', all, [{ ...op, acquired: '2019-01-01' }]),
+    ]).toEqual(['VAS']);
+  });
+
+  it('refuses a lock without a valid date', () => {
+    expect(() => lockMatching(settings(), 'me', '', AT, activities)).toThrow(/date/);
+  });
+
+  it('refuses to remove a taxpayer, or move their account away, while their sales are locked', () => {
     const s = locked();
     const withTwo = {
       ...s,
       taxpayers: [...s.taxpayers, { id: 'sam', name: 'Sam', entity: 'individual' as const }],
     };
-    expect(removeTaxpayer(withTwo, 'me', '2026-12-21').matchingLocks).toEqual([]);
+    expect(() => removeTaxpayer(withTwo, 'me', '2026-12-21')).toThrow(/locked/);
+    expect(() => assignAccount(withTwo, 'acc1', 'sam', '2026-12-21')).toThrow(/locked/);
+    // Once unlocked, both go ahead; removing the taxpayer drops their lock history.
+    const open = unlockMatching(withTwo, 'me', AT);
+    expect(assignAccount(open, 'acc1', 'sam', '2026-12-21').accounts[0]?.taxpayerId).toBe('sam');
+    expect(removeTaxpayer(open, 'me', '2026-12-21').matchingLocks).toEqual([]);
   });
 });

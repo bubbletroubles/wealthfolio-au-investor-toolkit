@@ -341,7 +341,13 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const interestIds = new Set(interest.map((a) => a.id));
 
   // Locked sales whose activities changed since the lock (design spec, "Locking past sales").
-  const locked = reviewLockedSales(reviewed, settings, input.activities, (d) => fyOf(d, fyStart));
+  const locked = reviewLockedSales(
+    reviewed,
+    settings,
+    input.activities,
+    (d) => fyOf(d, fyStart),
+    openingParcels,
+  );
   // Every parcel held at 30 June 2027, and whether its value then is recorded.
   const snapshots = annotations.filter(
     (a): a is TransitionSnapshot => a.kind === 'transition_snapshot',

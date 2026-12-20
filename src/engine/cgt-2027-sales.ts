@@ -4,21 +4,13 @@
 // indexation of the cost base (s 110-36(1A), s 960-275(1B)).
 import { isPreCgt } from './cgt-1985';
 import { type CgtRules, resetCostBase, unitsAtTransition } from './cgt-2027';
-import { CPI_INDEX, indexationFactor } from './cpi';
+import { CPI_INDEX, indexedCostBase } from './cpi';
 import { POST_2027_START } from './dates';
 import { discountTest } from './discount';
 import { gainOrLoss } from './parcels';
 import { becauseOf, combine, noFix, withReasons } from './review';
 import { TRANSITION_DATE } from './transition';
-import type {
-  CostAdjustment,
-  Disposal,
-  IsoDate,
-  Issue,
-  Post2027Parts,
-  ReviewReason,
-  Status,
-} from './types';
+import type { Disposal, Issue, Post2027Parts, ReviewReason, Status } from './types';
 
 export interface Post2027Context {
   /** The CGT rules of the taxpayer who owns the account. */
@@ -106,9 +98,9 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
         d.costBase - laterSum,
         d.acquired,
         d.adjustments ?? [],
-        d,
-        cpi,
+        d.disposed,
         false,
+        cpi,
       );
       if (!ix.known) {
         notes.push(NOTE_CPI_MISSING);
@@ -145,7 +137,7 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
   // and reacquisition are disregarded (s 114-10(9)).
   const indexed = rules.indexation && discountTest(d.acquired, d.disposed).eligible;
   const ix = indexed
-    ? indexedCostBase(transitionValue, POST_2027_START, after, d, cpi, true)
+    ? indexedCostBase(transitionValue, POST_2027_START, after, d.disposed, true, cpi)
     : { costBase: resetBase, factor: null, known: true };
   if (!ix.known) {
     notes.push(NOTE_CPI_MISSING);
@@ -208,37 +200,4 @@ function finish(
     ...withReasons(review),
     notes: [...d.notes, ...notes],
   };
-}
-
-/**
- * The cost base indexed to the quarter of the CGT event (s 110-36(1A), s 960-275(1B)): the
- * first amount from the quarter of `from`, and each later increase from the quarter it was
- * incurred. A reduction (a return of capital) is not expenditure, so it lowers the indexed
- * cost base without being indexed itself, stopping at nil (design spec, "Calculating the two
- * gains").
- */
-function indexedCostBase(
-  first: number,
-  from: IsoDate,
-  adjustments: readonly CostAdjustment[],
-  d: Pick<Disposal, 'disposed'>,
-  cpi: Readonly<Record<string, number>>,
-  /** Whether a reduction counts in full (the reset cost base) or as applied to the parcel. */
-  full: boolean,
-): { costBase: number; factor: number | null; known: boolean } {
-  const start = indexationFactor(from, d.disposed, cpi);
-  let known = start.known;
-  let base = first * start.factor;
-  const dated = adjustments
-    .map((a, i) => ({ a, i, on: a.effective ?? a.date }))
-    .sort((x, y) => (x.on < y.on ? -1 : x.on > y.on ? 1 : x.i - y.i));
-  for (const { a, on } of dated) {
-    const amount = full ? (a.requestedAud ?? a.amountAud) : a.amountAud;
-    if (amount > 0) {
-      const f = indexationFactor(on, d.disposed, cpi);
-      known &&= f.known;
-      base += amount * f.factor;
-    } else base = Math.max(0, base + amount);
-  }
-  return { costBase: base, factor: start.factor > 1 ? start.factor : null, known };
 }

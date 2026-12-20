@@ -569,6 +569,8 @@ export interface SalePool {
   discountRate: number;
   /** Whether the sale can get the discount (SaleContext.keepsDiscount). */
   keepsDiscount: boolean;
+  /** Whether units held on 30 June 2027 make a deferred gain at this sale (s 112-155). */
+  deemedSale: boolean;
   /** The account's open parcels just before the sale, oldest first, each cost base including its share of any AMIT change applied just before the sale. */
   parcels: Parcel[];
   /** How the parcels were chosen this time. */

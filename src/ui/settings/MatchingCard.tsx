@@ -46,6 +46,8 @@ const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 interface Pending {
   apply: (s: Settings) => Settings;
   rematched: { fy: number; sales: number }[];
+  /** The taxpayer it was asked for: choosing another drops it. */
+  taxpayerId: string;
 }
 
 /**
@@ -68,7 +70,8 @@ export function MatchingCard({
   const { taxpayerId, picker } = useCardTaxpayer(settings, initialTaxpayer);
   const [from, setFrom] = useState(today);
   const [method, setMethod] = useState<MatchingMethod>('fifo');
-  const [pending, setPending] = useState<Pending | null>(null);
+  const [asked, setPending] = useState<Pending | null>(null);
+  const pending = asked?.taxpayerId === taxpayerId ? asked : null;
   const history = (settings.matchingDefaults ?? []).filter((m) => m.taxpayerId === taxpayerId);
   const through = lockedThrough(settings, taxpayerId);
   const locked = (date: string) => through != null && date <= through;
@@ -86,7 +89,7 @@ export function MatchingCard({
     const rematched = salesRematched(settings, next, taxpayerId, activities, chosenSaleIds, (d) =>
       fyOf(d),
     );
-    if (rematched.length > 0) setPending({ apply, rematched });
+    if (rematched.length > 0) setPending({ apply, rematched, taxpayerId });
     else void save(apply);
   };
   const confirm = async () => {

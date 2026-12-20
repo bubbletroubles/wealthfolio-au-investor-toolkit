@@ -35,6 +35,7 @@ import {
   gainParts,
   type Post2027Context,
   requiresPost2027Rules,
+  isPreCgt,
   suggestPicks,
   combine,
   type MatchingMethod,
@@ -95,6 +96,7 @@ export function ParcelPickerSheet({
     date: pool.date,
     proceedsPerUnit,
     discountRate: pool.discountRate,
+    keepsDiscount: pool.keepsDiscount,
     excess: pool.excess,
   };
   // Units as text: six decimal places unless that would change the value, so a prefilled
@@ -324,14 +326,18 @@ export function ParcelPickerSheet({
                       {o ? <Money value={o.gainPerUnit * p.units} /> : '-'}
                     </TableCell>
                     <TableCell className="text-sm">
-                      {/* From 1 July 2027 only the deferred gain to 30 June 2027 (s 112-160(3)). */}
-                      {eligibleFrom > pool.date
-                        ? `From ${eligibleFrom}`
-                        : !requiresPost2027Rules(pool.date)
-                          ? 'Yes'
-                          : !requiresPost2027Rules(p.acquired)
-                            ? 'Deferred gain'
-                            : 'No'}
+                      {/* From 1 July 2027 an individual's or trust's discount is only on the
+                          deferred gain to 30 June 2027 (s 112-160(3)); a super fund keeps its own. */}
+                      {pool.keepsDiscount
+                        ? eligibleFrom > pool.date
+                          ? `From ${eligibleFrom}`
+                          : 'Yes'
+                        : pool.deemedSale &&
+                            !isPreCgt(p.acquired) &&
+                            !requiresPost2027Rules(p.acquired) &&
+                            eligibleFrom <= pool.date
+                          ? 'Deferred gain'
+                          : 'No'}
                     </TableCell>
                     <TableCell className="text-end">
                       {method ? (

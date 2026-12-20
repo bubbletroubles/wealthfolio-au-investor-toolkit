@@ -175,7 +175,7 @@ export function unrealisedCsv(
     ],
     [],
     [
-      'Estimated taxable gain is for each parcel sold on this date, before capital losses from other parcels. From 1 July 2027 an individual or trust gets the deemed sale at 30 June 2027 (Subdiv 112-E): the deferred gain keeps the discount where the taxpayer is entitled to one (not a foreign resident), the post-2027 gain gets none and is not indexed here. A parcel bought before 20 September 1985 (pre-CGT) has its gain to 30 June 2027 disregarded (s 104-10(5), s 112-175).',
+      'Estimated taxable gain is for each parcel sold on this date, before capital losses from other parcels. From 1 July 2027 an individual or trust that is not a foreign resident gets the deemed sale at 30 June 2027 (Subdiv 112-E): the deferred gain keeps the discount if the parcel was held 12 months, and the gain after it gets none but is indexed by the CPI once held 12 months, where the CPI quarters are published. A foreign resident has no deemed sale and gets no discount on a CGT event from then (s 112-155(1)(d), s 115-100). A super fund keeps its discount. A parcel bought before 20 September 1985 (pre-CGT) has its gain to 30 June 2027 disregarded (s 104-10(5), s 112-175).',
     ],
     ...portfolioFooter(ctx),
   ];

@@ -97,8 +97,10 @@ export function resetCostBase(
   );
 }
 
-const later = (parcel: Pick<Parcel, 'adjustments'>) =>
+/** The cost base adjustments that take effect after 30 June 2027 (adjustmentsAfterTransition). */
+export const laterAdjustments = (parcel: Pick<Parcel, 'adjustments'>) =>
   parcel.adjustments.filter((a) => (a.effective ?? a.date) > TRANSITION_DATE);
+const later = laterAdjustments;
 
 /**
  * Splits the gain on a parcel held at 30 June 2027 and sold (or valued) from 1 July 2027,
@@ -111,20 +113,20 @@ export function splitPost2027Gain(
   valuePerUnit: number,
   saleValue: number,
   discountRate: number,
-  /** The indexation factor for the reset cost base (s 960-275(1B)); 1 when not indexed. */
-  indexation = 1,
+  /**
+   * The reset cost base indexed to the sale (indexedCostBase: each amount from its own
+   * quarter, s 960-275(1B)); the reset cost base itself when not indexed.
+   */
+  indexedReset?: number,
 ): Post2027Split {
-  const laterAdjustments = adjustmentsAfterTransition(parcel);
+  const laterSum = adjustmentsAfterTransition(parcel);
   const transitionValue = unitsAtTransition(parcel) * valuePerUnit;
-  const deferredGain = transitionValue - (parcel.costBase - laterAdjustments);
+  const deferredGain = transitionValue - (parcel.costBase - laterSum);
   const reset = resetCostBase(parcel, transitionValue);
+  const indexed = indexedReset ?? reset;
   // Indexing makes a gain smaller, never a loss (s 110-36(1A) is for working out a gain).
   const post2027Gain =
-    saleValue > reset * indexation
-      ? saleValue - reset * indexation
-      : saleValue < reset
-        ? saleValue - reset
-        : 0;
+    saleValue > indexed ? saleValue - indexed : saleValue < reset ? saleValue - reset : 0;
 
   // Losses are never indexed (s 100-40(2)); they go to deferred gains first.
   let deferredLeft = Math.max(deferredGain, 0);

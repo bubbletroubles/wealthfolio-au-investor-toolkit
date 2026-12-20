@@ -211,7 +211,8 @@ export function CapitalGains({
             {
               id: 'discount',
               label: 'Discount',
-              sort: (d) => (d.discountEligible ? d.heldDays : -1),
+              sort: (d) =>
+                d.discountEligible || d.post2027?.deferredDiscountable ? d.heldDays : -1,
               cell: discount,
             },
             {

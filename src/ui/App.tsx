@@ -233,12 +233,13 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     const itemFy = issueFy(i);
     return itemFy == null || isTicked(inboxTicks, itemFy);
   });
-  // Sales with their own parcel choice: a change of default method doesn't reach them.
+  // Sales using their own parcel choice: a change of default method doesn't reach them. A
+  // saved choice that no longer fits falls back to the default, so it isn't one of them.
   const chosenSaleIds = useMemo(
     () =>
       new Set(
-        (data?.annotations ?? []).flatMap((a) =>
-          a.kind === 'parcel_selection' ? [a.activityId] : [],
+        Object.values(data?.result.salePools ?? {}).flatMap((p) =>
+          p.chosenForSale ? [p.activityId] : [],
         ),
       ),
     [data],
@@ -495,6 +496,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     onOpenParcel={setViewingParcel}
                     today={localToday(data.portfolio.timeZone)}
                     holdings={chosenHoldings}
+                    rulesFor={data.result.post2027?.rulesFor}
                   />
                   <TransitionCard
                     key={data.result.transition.map((h) => h.assetId).join('|')}
@@ -546,6 +548,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     accounts={data.portfolio.accounts}
                     activities={data.portfolio.activities}
                     chosenSaleIds={chosenSaleIds}
+                    openingParcels={data.result.parcelInput.openingParcels ?? []}
                     assetDefaults={data.assetDefaults}
                     years={years}
                     ack={data.ack}

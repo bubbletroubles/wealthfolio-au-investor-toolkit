@@ -3,7 +3,7 @@
 // "Locking past sales"; TD 33). Synthetic fixtures only (CLAUDE.md, "Data privacy").
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { defaultSettings, lockMatching } from '../../engine';
+import { activityFingerprint, defaultSettings, lockMatching } from '../../engine';
 import { buy, sell } from '../../engine/test-helpers';
 import { openView, renderWith } from '../shared/test-utils'; // also cleanup after each test
 
@@ -12,6 +12,23 @@ const activities = [
   buy('2023-01-10', 100, 12, { id: 'b2' }),
   sell('2024-03-01', 50, 10, { id: 's1' }),
 ];
+
+const twoTaxpayers = () => {
+  const s = defaultSettings(['acc1']);
+  return {
+    ...s,
+    taxpayers: [...s.taxpayers, { id: 'sam', name: 'Sam', entity: 'individual' as const }],
+  };
+};
+
+/** The Settings card with this title. */
+const card = (title: string) => {
+  let el: HTMLElement | null = screen.getByText(title);
+  // Up from the title past the header, to the element with the taxpayer picker and the buttons.
+  while (el && !(within(el).queryAllByLabelText('Taxpayer').length && el.querySelector('button')))
+    el = el.parentElement;
+  return el!;
+};
 
 async function addChange(from: string, method: string) {
   fireEvent.change(await screen.findByLabelText('From'), { target: { value: from } });
@@ -34,6 +51,38 @@ describe('default method from a past date (TD 33 para 4)', () => {
         { taxpayerId: 'default', method: 'lifo', from: '2023-07-01' },
       ]),
     );
+  });
+
+  it('a sale whose saved parcels no longer fit is on the default, so a change reaching it is confirmed too', async () => {
+    const { store } = await renderWith(activities, async (s) => {
+      await s.saveSettings(defaultSettings(['acc1']));
+      await s.save(
+        {
+          kind: 'parcel_selection',
+          activityId: 's1',
+          fingerprint: activityFingerprint(activities[2]!),
+          picks: [{ parcelId: 'p_gone', units: 50 }],
+          status: 'confirmed',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+        2024,
+      );
+    });
+    await openView('Settings');
+    await addChange('2023-07-01', 'lifo');
+    expect(await screen.findByText(/1 in FY 2023\/24/)).toBeTruthy();
+    expect((await store.loadSettings())?.matchingDefaults ?? []).toEqual([]);
+  });
+
+  it('a change waiting for confirmation is dropped when another taxpayer is chosen', async () => {
+    const { store } = await renderWith(activities, (s) => s.saveSettings(twoTaxpayers()));
+    await openView('Settings');
+    await addChange('2023-07-01', 'lifo');
+    expect(await screen.findByRole('button', { name: 'Change them' })).toBeTruthy();
+    const matching = card('Portfolio default: which parcels a sale uses');
+    fireEvent.change(within(matching).getByLabelText('Taxpayer'), { target: { value: 'sam' } });
+    expect(screen.queryByRole('button', { name: 'Change them' })).toBeNull();
+    expect((await store.loadSettings())?.matchingDefaults ?? []).toEqual([]);
   });
 
   it('a change that reaches no sale is saved straight away', async () => {
@@ -81,7 +130,7 @@ describe('locking past sales', () => {
     await openView('Settings');
     fireEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
     const confirm = screen
-      .getByText(/Unlock sales up to 2024-06-30\?/)
+      .getByText(/Unlock Me's sales up to 2024-06-30\?/)
       .closest('div')!.parentElement!;
     fireEvent.click(within(confirm).getByRole('button', { name: 'Unlock' }));
     expect(await screen.findByText('Nothing is locked.')).toBeTruthy();
@@ -103,5 +152,36 @@ describe('locking past sales', () => {
     );
     await openView('Settings');
     expect(await screen.findByText(/changed since the lock for VAS/)).toBeTruthy();
+  });
+
+  const lockedAt = () =>
+    lockMatching(twoTaxpayers(), 'default', '2024-06-30', '2026-12-01T00:00:00Z', activities);
+
+  it('an unlock asked for one taxpayer is dropped when another is chosen', async () => {
+    const { store } = await renderWith(activities, (s) => s.saveSettings(lockedAt()));
+    await openView('Settings');
+    const locks = card('Locking past sales');
+    fireEvent.click(within(locks).getByRole('button', { name: 'Unlock' }));
+    expect(within(locks).getByText(/Unlock Me's sales/)).toBeTruthy();
+    fireEvent.change(within(locks).getByLabelText('Taxpayer'), { target: { value: 'sam' } });
+    expect(within(locks).queryByText(/Unlock .*sales/)).toBeNull();
+    expect((await store.loadSettings())?.matchingLocks?.at(-1)?.through).toBe('2024-06-30');
+  });
+
+  it('confirming an earlier lock date saves the date asked about, never an empty one', async () => {
+    const { store } = await renderWith(activities, (s) => s.saveSettings(lockedAt()));
+    await openView('Settings');
+    const locks = card('Locking past sales');
+    const date = within(locks).getByLabelText('Lock sales up to');
+    fireEvent.change(date, { target: { value: '2023-06-30' } });
+    fireEvent.click(within(locks).getByRole('button', { name: 'Lock' }));
+    fireEvent.change(date, { target: { value: '' } });
+    const confirm = within(locks)
+      .getByText(/Unlock Me's sales from 2023-06-30/)
+      .closest('div')!.parentElement!;
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Unlock' }));
+    await waitFor(async () =>
+      expect((await store.loadSettings())?.matchingLocks?.at(-1)?.through).toBe('2023-06-30'),
+    );
   });
 });

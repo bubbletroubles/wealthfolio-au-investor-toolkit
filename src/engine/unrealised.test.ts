@@ -113,6 +113,23 @@ describe('unrealisedReport: from 1 July 2027 (Treasury Laws Amendment (Tax Refor
     expect(row.status).toBe('estimated');
   });
 
+  it('indexes the 30 June 2027 value, and takes a later return of capital off unindexed (s 960-275(1B))', () => {
+    const withReturn = parcelsOf([
+      buy('2025-01-10', 100, 10, { fee: 10 }),
+      act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2027-08-01', amount: 100 }),
+    ]);
+    const cpi = { '2027-Q3': 100, '2028-Q1': 110 };
+    const row = unrealisedReport(
+      withReturn,
+      { VAS: [q('2027-06-30', 10), q('2028-03-01', 15)] },
+      '2028-03-01',
+      { ...individual, cpi },
+    ).rows[0]!;
+    // 1500 - (1000 x 1.1 - 100), not 1500 - (1000 - 100) x 1.1.
+    expect(row.post2027Gain).toBe(500);
+    expect(row.notes.join(' ')).not.toMatch(/not indexed/);
+  });
+
   it('notes the post-2027 gain is not indexed while the CPI for the quarter is not in the add-on (s 110-36(1A), s 960-280)', () => {
     const row = unrealisedReport(held, prices(16, '2028-03-01'), '2028-03-01', individual).rows[0]!;
     expect(row.estimatedTaxableGain).toBe(345);

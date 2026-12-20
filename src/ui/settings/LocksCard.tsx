@@ -39,6 +39,7 @@ export function LocksCard({
   settings,
   taxpayerId: initialTaxpayer,
   activities,
+  openingParcels,
   today,
   onSaved,
 }: Props) {
@@ -48,19 +49,35 @@ export function LocksCard({
   // The end of the last financial year that has ended: the usual point to lock up to.
   const lastYearEnd = fyRange(fyOf(today) - 1).end;
   const [through, setThrough] = useState(lock?.through ?? lastYearEnd);
-  const [confirm, setConfirm] = useState<'unlock' | 'shorten' | null>(null);
+  // A confirmation is for the taxpayer, lock and date it was asked about: choosing another
+  // taxpayer, or the lock changing meanwhile, drops it.
+  const [asked, setConfirm] = useState<{
+    kind: 'unlock' | 'shorten';
+    taxpayerId: string;
+    lockAt: string;
+    through: string;
+  } | null>(null);
+  const confirm =
+    asked && lock && asked.taxpayerId === taxpayerId && asked.lockAt === lock.at ? asked : null;
+  const ask = (kind: 'unlock' | 'shorten') =>
+    lock && setConfirm({ kind, taxpayerId, lockAt: lock.at, through });
   const symbols = new Map(activities.map((a) => [a.assetId, a.symbol ?? a.assetId]));
-  const changedNames = [...holdingsChangedSinceLock(settings, taxpayerId, activities)].map(
-    (id) => symbols.get(id) ?? id,
-  );
+  const changedNames = [
+    ...holdingsChangedSinceLock(settings, taxpayerId, activities, openingParcels),
+  ].map((id) => symbols.get(id) ?? id);
+  const validDate = (d: string) => isDate(d) && d <= today;
+  const name = settings.taxpayers.find((t) => t.id === taxpayerId)?.name ?? 'this taxpayer';
 
-  const doLock = async () => {
+  const doLock = async (to: string, who: string) => {
+    // Checked here too: the confirmation's button saves without the form's checks.
+    if (!validDate(to)) return;
     const at = new Date().toISOString();
-    if (await save((s) => lockMatching(s, taxpayerId, through, at, activities))) setConfirm(null);
+    if (await save((s) => lockMatching(s, who, to, at, activities, openingParcels)))
+      setConfirm(null);
   };
-  const doUnlock = async () => {
+  const doUnlock = async (who: string) => {
     const at = new Date().toISOString();
-    if (await save((s) => unlockMatching(s, taxpayerId, at))) setConfirm(null);
+    if (await save((s) => unlockMatching(s, who, at))) setConfirm(null);
   };
 
   return (
@@ -104,13 +121,15 @@ export function LocksCard({
           </div>
           <Button
             variant="outline"
-            disabled={!isDate(through) || through > today}
-            onClick={() => (lock && through < lock.through ? setConfirm('shorten') : void doLock())}
+            disabled={!validDate(through)}
+            onClick={() =>
+              lock && through < lock.through ? ask('shorten') : void doLock(through, taxpayerId)
+            }
           >
             {lock?.through === through ? 'Lock again' : 'Lock'}
           </Button>
           {lock && (
-            <Button variant="ghost" onClick={() => setConfirm('unlock')}>
+            <Button variant="ghost" onClick={() => ask('unlock')}>
               Unlock
             </Button>
           )}
@@ -119,14 +138,21 @@ export function LocksCard({
           <Alert variant="warning">
             <AlertDescription className="space-y-2">
               <p>
-                {confirm === 'unlock'
-                  ? `Unlock sales up to ${lock.through}?`
-                  : `Unlock sales from ${through} to ${lock.through}?`}{' '}
+                {confirm.kind === 'unlock'
+                  ? `Unlock ${name}'s sales up to ${lock.through}?`
+                  : `Unlock ${name}'s sales from ${confirm.through} to ${lock.through}?`}{' '}
                 Their parcels can then change, so the capital gains may no longer match a lodged
                 return. Do this to amend a return, and lock again once it’s done.
               </p>
               <div className="flex gap-2">
-                <Button size="sm" onClick={confirm === 'unlock' ? doUnlock : doLock}>
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    confirm.kind === 'unlock'
+                      ? doUnlock(confirm.taxpayerId)
+                      : doLock(confirm.through, confirm.taxpayerId)
+                  }
+                >
                   Unlock
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => setConfirm(null)}>

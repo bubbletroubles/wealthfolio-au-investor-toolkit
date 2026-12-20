@@ -10,11 +10,12 @@ import {
   FOREIGN_RESIDENT_DISCOUNT_END,
   isForeignResidentIndividual,
   resetCostBase,
+  laterAdjustments,
   splitPost2027Gain,
   unitsAtTransition,
 } from './cgt-2027';
 import { isPreCgt, NOTE_PRE_CGT_K6 } from './cgt-1985';
-import { indexationFactor } from './cpi';
+import { indexedCostBase } from './cpi';
 import { POST_2027_START } from './dates';
 import { discountEligibleFrom, discountTest, requiresPost2027Rules } from './discount';
 import { roundCents, UNIT_EPSILON } from './money';
@@ -28,7 +29,15 @@ import {
 import { becauseOf, combine, noFix, reasonsOf, uniqueReasons, withReasons } from './review';
 import { worstStatus } from './status';
 import { TRANSITION_DATE } from './transition';
-import type { IsoDate, Issue, Parcel, ReviewReason, Status, Taxpayer } from './types';
+import type {
+  CostAdjustment,
+  IsoDate,
+  Issue,
+  Parcel,
+  ReviewReason,
+  Status,
+  Taxpayer,
+} from './types';
 
 /** Which CGT rules decide a parcel's estimated taxable gain. */
 export type UnrealisedRule =
@@ -101,6 +110,8 @@ export interface UnrealisedOptions {
   issues?: Issue[];
   /** 30 June 2027 values per unit saved in the Parcels tab, by asset id (Subdiv 112-E). */
   transitionValues?: Record<string, { valuePerUnitAud: number; status: Status }>;
+  /** CPI index numbers by quarter (CPI_INDEX, the bundled table, when left out). */
+  cpi?: Readonly<Record<string, number>>;
 }
 
 const NOTE_NO_PRICE = (asOf: IsoDate) =>
@@ -114,12 +125,24 @@ const NOTE_FOREIGN_RESIDENT =
 const NOTE_INDEXATION =
   'The CPI for this quarter is not in the add-on yet, so the gain after 1 July 2027 is not indexed (s 110-36(1A)) and may be too high.';
 
-/** The gain over a cost base indexed from `from` to `asOf` (s 960-275(1B)), with its factor. */
-function indexedGain(value: number, cost: number, from: IsoDate, asOf: IsoDate) {
-  const ix = indexationFactor(from, asOf);
-  const indexed = cost * ix.factor;
-  const gain = value > indexed ? value - indexed : value < cost ? value - cost : 0;
-  return { gain, factor: ix.factor, known: ix.known };
+/**
+ * The gain over a cost base indexed to `asOf` (indexedCostBase: the first amount from the
+ * quarter of `from`, each later increase from its own, reductions not indexed). A loss is
+ * worked out on the unindexed `cost` (s 110-36(1A) is for working out a gain).
+ */
+function indexedGain(
+  value: number,
+  cost: number,
+  first: number,
+  from: IsoDate,
+  adjustments: readonly CostAdjustment[],
+  asOf: IsoDate,
+  full: boolean,
+  cpi: Readonly<Record<string, number>> | undefined,
+) {
+  const ix = indexedCostBase(first, from, adjustments, asOf, full, cpi);
+  const gain = value > ix.costBase ? value - ix.costBase : value < cost ? value - cost : 0;
+  return { gain, known: ix.known, costBase: ix.costBase };
 }
 
 /** Open parcels valued on a date (design spec, "Unrealised CGT report"). */
@@ -264,7 +287,8 @@ function row(
       };
     }
     if (saved) savedReview(saved);
-    const resetBase = resetCostBase(p, unitsAtTransition(p) * valuePerUnit);
+    const transitionValue = unitsAtTransition(p) * valuePerUnit;
+    const resetBase = resetCostBase(p, transitionValue);
     const twelveMonths = discountTest(POST_2027_START, asOf).eligible;
     // Individuals and trusts: no discount for an asset acquired from 1 July 2027, and the
     // reset cost base indexed from 1 July 2027 (s 115-100 as amended, s 110-36(1A)); held since
@@ -272,7 +296,16 @@ function row(
     // (s 115-100(b)); companies get neither.
     const discountNow = !rules.post2027Regime && rules.discountRate > 0 && twelveMonths;
     const ix = rules.indexation
-      ? indexedGain(marketValue, resetBase, POST_2027_START, asOf)
+      ? indexedGain(
+          marketValue,
+          resetBase,
+          transitionValue,
+          POST_2027_START,
+          laterAdjustments(p),
+          asOf,
+          true,
+          options.cpi,
+        )
       : { gain: marketValue - resetBase, known: true };
     if (!ix.known && ix.gain > 0) notes.push(NOTE_INDEXATION);
     const post2027Gain = ix.gain;
@@ -313,7 +346,16 @@ function row(
   if (requiresPost2027Rules(p.acquired)) {
     const ix =
       rules.indexation && heldTwelveMonths
-        ? indexedGain(marketValue, p.costBase, p.acquired, asOf)
+        ? indexedGain(
+            marketValue,
+            p.costBase,
+            p.costBase - p.adjustments.reduce((t, a) => t + a.amountAud, 0),
+            p.acquired,
+            p.adjustments,
+            asOf,
+            false,
+            options.cpi,
+          )
         : { gain, known: true };
     if (!ix.known && ix.gain > 0) notes.push(NOTE_INDEXATION);
     return {
@@ -350,10 +392,17 @@ function row(
   if (saved) savedReview(saved);
   const ix =
     rules.indexation && heldTwelveMonths
-      ? indexationFactor(POST_2027_START, asOf)
-      : { factor: 1, known: true };
+      ? indexedCostBase(
+          unitsAtTransition(p) * valuePerUnit,
+          POST_2027_START,
+          laterAdjustments(p),
+          asOf,
+          true,
+          options.cpi,
+        )
+      : { costBase: undefined, known: true };
   const discountRate = heldTwelveMonths ? rules.discountRate : 0;
-  const split = splitPost2027Gain(p, valuePerUnit, marketValue, discountRate, ix.factor);
+  const split = splitPost2027Gain(p, valuePerUnit, marketValue, discountRate, ix.costBase);
   if (!ix.known && split.post2027Gain > 0) notes.push(NOTE_INDEXATION);
   return {
     ...base,

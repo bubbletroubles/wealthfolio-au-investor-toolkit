@@ -1,7 +1,7 @@
 // CPI indexation of a cost base for CGT events from 1 July 2027 (ITAA 1997 s 110-36(1A),
 // s 960-270, s 960-275(1B) and (5), s 960-280; design spec, "CGT changes from 1 July 2027").
 import { parseIsoDate } from './dates';
-import type { IsoDate } from './types';
+import type { CostAdjustment, IsoDate } from './types';
 
 /**
  * All Groups CPI index numbers, weighted average of the 8 capital cities, as first published
@@ -45,4 +45,38 @@ export function indexationFactor(
   // Rounded on the ratio itself, in thousandths, with a tiny allowance for binary fractions.
   const factor = Math.floor((b / a) * 1000 + 0.5 + 1e-9) / 1000;
   return { factor: factor > 1 ? factor : 1, known: true };
+}
+
+/**
+ * The cost base indexed to the quarter of the CGT event (s 110-36(1A), s 960-275(1B)): the
+ * first amount from the quarter of `from`, and each later increase from the quarter it was
+ * incurred. A reduction (a return of capital) is not expenditure, so it lowers the indexed
+ * cost base without being indexed itself, stopping at nil (design spec, "Calculating the two
+ * gains").
+ */
+export function indexedCostBase(
+  first: number,
+  from: IsoDate,
+  adjustments: readonly CostAdjustment[],
+  /** The date of the CGT event (or of the valuation). */
+  event: IsoDate,
+  /** Whether a reduction counts in full (the reset cost base) or as applied to the parcel. */
+  full: boolean,
+  cpi: Readonly<Record<string, number>> = CPI_INDEX,
+): { costBase: number; factor: number | null; known: boolean } {
+  const start = indexationFactor(from, event, cpi);
+  let known = start.known;
+  let base = first * start.factor;
+  const dated = adjustments
+    .map((a, i) => ({ a, i, on: a.effective ?? a.date }))
+    .sort((x, y) => (x.on < y.on ? -1 : x.on > y.on ? 1 : x.i - y.i));
+  for (const { a, on } of dated) {
+    const amount = full ? (a.requestedAud ?? a.amountAud) : a.amountAud;
+    if (amount > 0) {
+      const f = indexationFactor(on, event, cpi);
+      known &&= f.known;
+      base += amount * f.factor;
+    } else base = Math.max(0, base + amount);
+  }
+  return { costBase: base, factor: start.factor > 1 ? start.factor : null, known };
 }

@@ -393,4 +393,71 @@ describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
       /Discount-eligible gains \$200\.00 · other gains \$400\.00/,
     );
   });
+
+  // A super fund keeps its discount from 1 July 2027 (s 115-100(b)); an individual's sale has
+  // it only on the deferred gain to 30 June 2027 (s 112-160(3)).
+  const fundSale = sell('2028-08-01', 1, 20, { id: 's3' });
+  const fundActivities = [
+    buy('2025-01-01', 1, 10, { id: 'f-old' }),
+    buy('2027-07-01', 1, 12, { id: 'f-new' }),
+    fundSale,
+  ];
+  const renderFor = (entity: 'smsf' | 'individual') => {
+    const parcelInput: ParcelInput = {
+      activities: fundActivities,
+      settings: settings({ taxpayers: [{ id: 'me', name: 'Me', entity }] }),
+    };
+    const pool = buildParcels(parcelInput).salePools['s3']!;
+    render(
+      <ParcelPickerSheet
+        adapter={{ store: new AnnotationStore(new MemoryStore()) } as unknown as DataAdapter}
+        sale={fundSale}
+        pool={pool}
+        existing={undefined}
+        parcelInput={parcelInput}
+        accountName="Broker"
+        fyStart="07-01"
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+  };
+
+  it('labels the Discount column by the taxpayer: a super fund keeps it on both parcels', () => {
+    renderFor('smsf');
+    expect(screen.getAllByText('Yes')).toHaveLength(2);
+    expect(screen.queryByText('Deferred gain')).toBeNull();
+  });
+
+  it('labels the Discount column by the taxpayer: an individual has it only on the deferred gain', () => {
+    renderFor('individual');
+    expect(screen.getByText('Deferred gain')).toBeTruthy();
+    expect(screen.getByText('No')).toBeTruthy();
+  });
+
+  it('a super fund on Minimise CGT ranks with its discount, as the saved sale does', () => {
+    // Older: $10 gain, a third off = $6.67; newer: $8, held under 12 months at 2027-08-01.
+    const early = sell('2027-08-01', 1, 20, { id: 's4' });
+    const parcelInput: ParcelInput = {
+      activities: [...fundActivities.slice(0, 2), early],
+      settings: settings({ taxpayers: [{ id: 'me', name: 'Me', entity: 'smsf' }] }),
+    };
+    const pool = buildParcels(parcelInput).salePools['s4']!;
+    render(
+      <ParcelPickerSheet
+        adapter={{ store: new AnnotationStore(new MemoryStore()) } as unknown as DataAdapter}
+        sale={early}
+        pool={pool}
+        existing={undefined}
+        parcelInput={parcelInput}
+        accountName="Broker"
+        fyStart="07-01"
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+    choose('minimise_cgt');
+    expect(unitsBox('2025-01-01').textContent).toBe('1');
+    expect(unitsBox('2027-07-01').textContent).toBe('-');
+  });
 });
