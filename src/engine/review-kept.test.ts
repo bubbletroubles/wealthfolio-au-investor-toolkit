@@ -134,6 +134,7 @@ describe('a new cause joins the reasons already there', () => {
     const review = weightedReview(
       act({ type: 'ADJUSTMENT', date: '2026-06-30', currency: 'USD' }),
       {
+        fy: 2026,
         fyStart: '2025-07-01',
         fyEnd: '2026-06-30',
         recordDates: null,
@@ -237,7 +238,13 @@ describe('a reason about one holding says which', () => {
   it('an AMIT change’s notes and a sale’s dating notes name their holding', () => {
     const review = weightedReview(
       act({ type: 'ADJUSTMENT', date: '2026-06-30', currency: 'USD', assetId: 'VAS' }),
-      { fyStart: '2025-07-01', fyEnd: '2026-06-30', recordDates: null, unitsSteady: false },
+      {
+        fy: 2026,
+        fyStart: '2025-07-01',
+        fyEnd: '2026-06-30',
+        recordDates: null,
+        unitsSteady: false,
+      },
       true,
     );
     const named = (reasons: ReviewReason[] | undefined) =>

@@ -12,6 +12,20 @@ import {
 } from './annotations';
 
 describe('annotation storage (design spec, "Storage keys")', () => {
+  it('updateDividend changes the details as stored now, wherever they are, keeping the rest', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.save(divAnn('d1', { notes: 'Old' }), 2025);
+    const both = [
+      store.save(divAnn('d1', { notes: 'Newer' }), 2025),
+      store.updateDividend('d1', 2026, (saved) => ({ ...saved!, recordDate: '2025-10-01' })),
+    ];
+    await Promise.all(both);
+    expect(await store.loadAll()).toEqual([
+      expect.objectContaining({ notes: 'Newer', recordDate: '2025-10-01' }),
+    ]);
+    expect(await store.loadFy(2025)).toEqual({});
+  });
+
   it('saves into an FY shard and records it in the index', async () => {
     const kv = new MemoryStore();
     const store = new AnnotationStore(kv);

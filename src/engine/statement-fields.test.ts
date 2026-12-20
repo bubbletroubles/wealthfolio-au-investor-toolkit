@@ -1,6 +1,7 @@
 // Which statement figures to highlight, and checks that could not run. Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
-import { checkStatement, nzCreditInE } from './statements';
+import { nzCreditInE } from './nz-credit';
+import { checkStatement } from './statements';
 import { looksTransposed, suspectFields, uncheckedStatement } from './statement-fields';
 import {
   ammaStatement as statement,
@@ -178,13 +179,23 @@ describe('uncheckedStatement: checks that could not run are listed, not passed (
     });
   });
 
-  it('20F apart from 20E with no attribution total is listed as not checked: only the attribution total confirms it', () => {
+  it('20F apart from 20E with no attribution total is listed as not checked: only the total foreign income or the attribution total confirms it', () => {
     const s = nz({ labels: { ...nzLabels, '20E': 20, '20M': 20 }, attributionTotal: undefined });
     expect(nzCreditInE(s)).toBe('separate');
     const u = uncheckedStatement(s, checkStatement(s, []));
     expect(u.find((x) => x.id === 'nz_credit')).toMatchObject({
-      need: 'enter the attribution total',
-      fields: ['attributionTotal'],
+      need: 'enter the total foreign income, or enter the attribution total',
+      fields: ['foreignTotal', 'attributionTotal'],
+    });
+  });
+
+  it('a figure the fund’s statement never prints isn’t asked for', () => {
+    const s = nz({ labels: { ...nzLabels, '20E': 20, '20M': 20 }, attributionTotal: undefined });
+    const u = uncheckedStatement(s, checkStatement(s, []), new Set(['foreignTotal', 'gross']));
+    expect(u.some((x) => x.id === 'attribution_total')).toBe(false);
+    expect(u.find((x) => x.id === 'nz_credit')).toMatchObject({
+      need: 'enter the total foreign income',
+      fields: ['foreignTotal'],
     });
   });
 

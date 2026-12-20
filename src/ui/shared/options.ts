@@ -57,24 +57,3 @@ export const TAX_TAKEN_OPTIONS = [
   { value: 'non_resident', label: 'Non-resident withholding' },
   { value: 'none', label: 'It isn’t tax: the Wealthfolio entry is wrong' },
 ] as const satisfies readonly { value: TaxFieldMeans; label: string }[];
-
-/** Part A of an AMMA, in statement order, with the statement's own wording. */
-export const PART_A = [
-  {
-    label: '13U',
-    text: 'Share of net income from trusts, less net capital gains, foreign income and franked distributions',
-  },
-  { label: '13C', text: 'Franked distributions from trusts' },
-  { label: '13Q', text: 'Share of franking credits from franked dividends' },
-  { label: '13R', text: 'Share of credit for TFN amounts withheld' },
-  { label: '13A', text: 'Share of credit for foreign resident withholding amounts' },
-  { label: '18A', text: 'Net capital gain' },
-  { label: '18H', text: 'Total current year capital gains' },
-  { label: '20E', text: 'Assessable foreign source income' },
-  { label: '20M', text: 'Other net foreign source income' },
-  { label: '20O', text: 'Foreign income tax offset' },
-  {
-    label: '20F',
-    text: 'Australian franking credits from a New Zealand franking company (if shown)',
-  },
-] as const;

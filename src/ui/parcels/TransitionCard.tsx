@@ -264,7 +264,7 @@ export function TransitionCard({ adapter, holdings, asOf, onSaved }: Props) {
                         />
                       )}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-end">
                       <Button
                         size="sm"
                         variant="outline"

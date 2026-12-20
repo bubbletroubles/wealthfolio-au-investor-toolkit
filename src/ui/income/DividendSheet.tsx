@@ -19,7 +19,10 @@ import {
   fyOf,
   incomeItem,
   inferTaxField,
-  worstStatus,
+  distributionDatesProblem,
+  paymentReview,
+  recordDateReview,
+  unitsChangedNear,
   type AssetDefaults,
   type AssetStructure,
   type DividendAnnotation,
@@ -40,6 +43,7 @@ import {
   STRUCTURE_OPTIONS,
   TAX_TAKEN_OPTIONS,
 } from '../shared/options';
+import { TrustPaymentFields } from './TrustPaymentFields';
 
 const RATE_OPTIONS = [
   { value: '0.3', label: '30%' },
@@ -68,7 +72,12 @@ interface Props {
   defaults: AssetDefaults | undefined;
   /** The annual tax statement this payment is on, if any. */
   statement: StatementResult | undefined;
+  /** Whether a year's AMIT cost base change needs the record dates (record-dates.ts). */
+  datesNeededIn: (fy: number) => boolean;
+  /** Every activity the calculations use, to see when units changed. */
+  activities: TaxActivity[];
   resident: boolean;
+  today: string;
   fyStart: string;
   onOpenStatements: () => void;
   onClose: () => void;
@@ -86,7 +95,10 @@ export function DividendSheet(props: Props) {
     annotation: ann,
     defaults,
     statement,
+    datesNeededIn,
+    activities,
     resident,
+    today,
     fyStart,
     onOpenStatements,
     onClose,
@@ -142,10 +154,12 @@ export function DividendSheet(props: Props) {
       ...(ann?.drpUnits != null && { drpUnits: ann.drpUnits }),
       ...(ann?.drpPrice != null && { drpPrice: ann.drpPrice }),
       ...(ann?.drpResidualAud != null && { drpResidualAud: ann.drpResidualAud }),
-      ...(trust ? recordDate && { recordDate } : ann?.recordDate && { recordDate: ann.recordDate }),
+      ...(trust
+        ? recordDate && isDate(recordDate) && { recordDate }
+        : ann?.recordDate && { recordDate: ann.recordDate }),
       // Kept from the saved details: TFN withheld entered from a statement (no field for it here).
       ...(ann?.tfnWithheldAud != null && { tfnWithheldAud: ann.tfnWithheldAud }),
-      ...(trust && periodEnd && { periodEnd }),
+      ...(trust && periodEnd && isDate(periodEnd) && { periodEnd }),
       ...(exDate && { exDate }),
       ...(company && parseAmount(franked) != null && { frankedAud: parseAmount(franked) }),
       ...(company && parseAmount(unfranked) != null && { unfrankedAud: parseAmount(unfranked) }),
@@ -183,6 +197,7 @@ export function DividendSheet(props: Props) {
         {
           fyStart,
           resident,
+          today,
           ...(statement && {
             statementFy: statement.statement.fy,
             statementStatus: statement.status,
@@ -190,8 +205,25 @@ export function DividendSheet(props: Props) {
           }),
         },
       ),
-    [activity, draft, defaults, structure, fyStart, resident, statement],
+    [activity, draft, defaults, structure, fyStart, resident, today, statement],
   );
+
+  const holding = { accountId: activity.accountId, assetId: activity.assetId ?? '' };
+  // For the year the details on screen put the payment in, not the one last saved.
+  const datesNeeded = datesNeededIn(preview.fy);
+  const recordDates =
+    trust && datesNeeded
+      ? recordDateReview(
+          { ...holding, activityId: activity.id, fy: preview.fy, recordDate, exDate },
+          { activities },
+        ).review
+      : undefined;
+  const datesProblem = trust
+    ? distributionDatesProblem(activity.date, {
+        recordDate: recordDate || undefined,
+        exDate: exDate || undefined,
+      })
+    : null;
 
   // Changed since the sheet opened: a fix from the preview's panel would close the sheet and lose
   // the changes, and its year could come from a period end not saved (design spec, "Why a figure
@@ -224,10 +256,7 @@ export function DividendSheet(props: Props) {
   };
 
   const previewChip = (
-    <StatusChip
-      status={worstStatus(preview.amountsStatus, preview.fyStatus)}
-      reasons={preview.reasons}
-    />
+    <StatusChip {...paymentReview({ ...preview, ...(recordDates && { recordDates }) })} />
   );
 
   const sourceLabel = [
@@ -242,7 +271,7 @@ export function DividendSheet(props: Props) {
     isDate(periodEnd) && isDate(exDate) && isDate(recordDate) && isDate(statementDate);
   // Amounts: blank (work it out) or zero and up. Negative or garbled text can't be saved.
   const amountsValid = [franked, unfranked, credit].every(amountOk);
-  const canSave = datesValid && amountsValid && !saving && structure !== '';
+  const canSave = datesValid && !datesProblem && amountsValid && !saving && structure !== '';
 
   const save = async () => {
     setSaving(true);
@@ -337,60 +366,21 @@ export function DividendSheet(props: Props) {
           </div>
 
           {trust && (
-            <div className="space-y-3 rounded-md border p-3 text-sm">
-              {statement ? (
-                <p>
-                  On the <strong>{fyLabel(statement.statement.fy)}</strong> annual tax statement.
-                  Its income, gains, offsets and withholding come from there.
-                </p>
-              ) : (
-                <>
-                  <p>
-                    Trust income is taxed from the <strong>annual tax statement</strong> (AMMA), not
-                    the payment. Enter it in Tax statements and this payment will be matched to it.
-                  </p>
-                  <Button variant="outline" size="sm" onClick={onOpenStatements}>
-                    Go to Tax statements
-                  </Button>
-                  <Field
-                    label="Distribution period end (only without a statement)"
-                    htmlFor="au-period-end"
-                    help="Last day of the period on the payment advice. 30 June 2026 is FY 2025/26."
-                  >
-                    <Input
-                      id="au-period-end"
-                      type="date"
-                      value={periodEnd}
-                      onChange={(e) => setPeriodEnd(e.target.value)}
-                    />
-                  </Field>
-                </>
-              )}
-              <Field
-                label="Record date"
-                htmlFor="au-record-date"
-                help="From the payment advice. Spreads the year’s AMIT cost base change across your parcels by the units held at each record date."
-              >
-                <Input
-                  id="au-record-date"
-                  type="date"
-                  value={recordDate}
-                  onChange={(e) => setRecordDate(e.target.value)}
-                />
-              </Field>
-              <Field
-                label="Ex-distribution date (optional)"
-                htmlFor="au-ex-date"
-                help="From the payment advice. Without it, the day before the record date is used, skipping weekends and ASX holidays."
-              >
-                <Input
-                  id="au-ex-date"
-                  type="date"
-                  value={exDate}
-                  onChange={(e) => setExDate(e.target.value)}
-                />
-              </Field>
-            </div>
+            <TrustPaymentFields
+              statement={statement}
+              notIssuedFy={preview.statementNotDue ? preview.fy : undefined}
+              datesNeeded={datesNeeded}
+              exDateNeeded={
+                recordDate !== '' && unitsChangedNear({ activities }, holding, recordDate)
+              }
+              onOpenStatements={onOpenStatements}
+              periodEnd={periodEnd}
+              onPeriodEnd={setPeriodEnd}
+              recordDate={recordDate}
+              onRecordDate={setRecordDate}
+              exDate={exDate}
+              onExDate={setExDate}
+            />
           )}
 
           {structure && !trust && (
@@ -562,6 +552,7 @@ export function DividendSheet(props: Props) {
           )}
 
           {!datesValid && <p className="text-destructive text-sm">Dates must be YYYY-MM-DD.</p>}
+          {datesProblem && datesValid && <p className="text-destructive text-sm">{datesProblem}</p>}
           {!amountsValid && (
             <p className="text-destructive text-sm">
               Amounts must be numbers of zero or more, or left blank.

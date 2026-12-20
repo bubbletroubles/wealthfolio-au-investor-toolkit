@@ -3,7 +3,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act as activity, divAnn, settings } from '../../engine/test-helpers';
-import { renderWith } from '../shared/test-utils';
+import { filterPicker, renderWith, select } from '../shared/test-utils';
 
 // A fixed day before 1 July 2027, so the reports use the current CGT rules whenever the tests
 // run. Only Date is faked, so testing-library's timers keep working.
@@ -59,7 +59,7 @@ describe('Reports tab', () => {
     expect(screen.queryByRole('button', { name: 'CGT schedule' })).toBeNull();
   });
 
-  it('shows performance since first purchase with a total row, and a distribution no statement covers as Needs review', async () => {
+  it('shows performance since first purchase with a total row, and a distribution whose statement isn’t issued yet as Estimated', async () => {
     await openReports();
     fireEvent.click(screen.getByRole('button', { name: 'Performance' }));
     // The period is the range buttons above the chart: All is since first purchase.
@@ -70,8 +70,9 @@ describe('Reports tab', () => {
     const total = rowOf('Total');
     expect(within(total).getAllByText('$32.00').length).toBeGreaterThan(0);
     expect(within(total).getByText('$12.00')).toBeTruthy();
-    expect(within(total).getByText('Needs review')).toBeTruthy();
-    expect(screen.getByText(/no annual tax statement yet/)).toBeTruthy();
+    // Today is in March, so the year's statement can't have been issued (s 276-80).
+    expect(within(total).getByText('Estimated')).toBeTruthy();
+    expect(screen.getByText(/no annual tax statement until after the year ends/)).toBeTruthy();
   });
 
   it('saves the sold securities report as CSV with the disclaimer footer', async () => {
@@ -109,9 +110,6 @@ describe('Reports tab', () => {
 
   it('has one period control per report: the range buttons for Performance, the toolbar Year for the others, Held now for Unrealised CGT', async () => {
     await openReports();
-    const year = () =>
-      screen.getByRole('combobox', { name: 'Financial year' }) as HTMLSelectElement;
-    const options = () => [...year().options].map((o) => o.text);
     fireEvent.click(screen.getByRole('button', { name: 'Performance' }));
     // No toolbar Year on Performance: the range buttons set the chart and the table.
     expect(screen.queryByRole('combobox', { name: 'Financial year' })).toBeNull();
@@ -119,20 +117,21 @@ describe('Reports tab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'FY' }));
     expect(await screen.findByText('Performance - financial year to date')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
-    expect(options()).not.toContain('All years');
+    expect(await select('Financial year')).not.toContain('All years');
     fireEvent.click(screen.getByRole('button', { name: 'Unrealised CGT' }));
-    expect(year().value).toBe('now');
-    expect(year().disabled).toBe(true);
+    // Nothing to choose, so it is plain text rather than a control that can't be used.
+    expect(screen.getByText('Held now').tagName).toBe('SPAN');
+    expect(screen.queryByRole('combobox', { name: 'Financial year' })).toBeNull();
   });
 
   it('offers no Account or Holding filter on the files for a tax agent, which always cover the whole taxpayer', async () => {
     await openReports();
     fireEvent.click(screen.getByRole('button', { name: 'Tax agent files' }));
     expect(await screen.findByRole('button', { name: 'CGT schedule' })).toBeTruthy();
-    expect(screen.queryByRole('combobox', { name: 'Account' })).toBeNull();
-    expect(screen.queryByRole('combobox', { name: 'Holding' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Account' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Holding' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
-    expect(screen.getByRole('combobox', { name: 'Account' })).toBeTruthy();
+    expect(filterPicker('Account')).toBeTruthy();
   });
 });
 

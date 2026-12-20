@@ -15,20 +15,29 @@ import type { DataAdapter } from '../sdk/adapter';
 import { DISCLAIMER_VERSION, DisclaimerBanner, Empty } from './shared/bits';
 import { FirstRunDialog } from './FirstRunDialog';
 import {
+  holdingsIn,
   isFiltered,
   matchesFilter,
   NO_FILTER,
+  possibleFilter,
   ScopeBar,
   type RegisterFilter,
   type YearMode,
-  type YearScope,
 } from './shared/filters';
 import { FIRST_REPORT, ReportPicker, type ReportId, ReportsNotice } from './reports/ReportsBar';
 import { ReportsTab } from './reports/ReportsTab';
 import { LIST_TABS, NO_TOOLBAR_TABS, REPORT_YEAR_MODE, TAB_YEAR_MODE } from './shared/tab-scope';
 import { Sheets, useSheets } from './Sheets';
+import { nameList } from './shared/names';
 import { useNarrow } from './shared/narrow';
 import { useSelection } from './shared/selection';
+import {
+  isTicked,
+  type TickedYears,
+  ticksKept,
+  ticksOnOffer,
+  type YearTicks,
+} from './shared/year-ticks';
 import {
   HeaderActions,
   MainTabs,
@@ -73,9 +82,8 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   // Shared by both sidebar entries: taxpayer, year, filters and the Performance period.
   const selection = useSelection();
   const { taxpayerId: selectedTaxpayer, fy: selectedFy } = selection;
-  // Years filter: Tax statements default to the header year, Needs data to all years.
-  const [statementYears, setStatementYears] = useState<YearScope>('one');
-  const [inboxYears, setInboxYears] = useState<YearScope>('all');
+  // Years ticked on Tax statements and Needs data, and the taxpayer they were ticked for.
+  const [ticked, setTicked] = useState<TickedYears | null>(null);
   const [report, setReport] = useState<ReportId>(FIRST_REPORT);
 
   // One tax return per taxpayer (design spec, "Taxpayers and filters").
@@ -87,8 +95,6 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     taxpayers.find((t) => data?.result.years.some((y) => y.taxpayer.id === t.id))?.id ??
     taxpayers[0]?.id ??
     'default';
-  const filter = selection.filterFor(taxpayerId);
-  const setFilter = (f: RegisterFilter) => selection.selectFilter(taxpayerId, f);
   const taxpayerAccountIds = useMemo(
     () =>
       new Set(
@@ -101,26 +107,46 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   const taxpayerAccounts = (data?.portfolio.accounts ?? []).filter((a) =>
     taxpayerAccountIds.has(a.id),
   );
-  const holdings = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const a of data?.portfolio.activities ?? [])
-      if (a.assetId && taxpayerAccountIds.has(a.accountId)) m.set(a.assetId, a.symbol ?? a.assetId);
-    return [...m]
-      .map(([assetId, symbol]) => ({ assetId, symbol }))
-      .sort((a, b) => a.symbol.localeCompare(b.symbol));
-  }, [data, taxpayerAccountIds]);
+  const chosenFilter = selection.filterFor(taxpayerId);
+  const possible = useCallback(
+    (f: RegisterFilter) => possibleFilter(f, data?.portfolio.activities ?? [], taxpayerAccountIds),
+    [data, taxpayerAccountIds],
+  );
+  const filter = useMemo(() => possible(chosenFilter), [possible, chosenFilter]);
+  // Holdings left alone are saved as chosen, not as applied: ticking accounts one at a time must
+  // not lose those of an account not ticked yet.
+  const setFilter = (f: RegisterFilter) =>
+    selection.selectFilter(taxpayerId, {
+      accountIds: f.accountIds,
+      assetIds: f.assetIds === filter.assetIds ? chosenFilter.assetIds : f.assetIds,
+    });
+  // Only those the chosen accounts have, sold ones included: Gains and Income still list them.
+  const holdings = useMemo(
+    () =>
+      holdingsIn(
+        data?.portfolio.activities ?? [],
+        (id) =>
+          taxpayerAccountIds.has(id) &&
+          matchesFilter({ ...NO_FILTER, accountIds: filter.accountIds }, id, null),
+      ),
+    [data, taxpayerAccountIds, filter.accountIds],
+  );
   const shown = useCallback(
     (accountId: string, assetId: string | null | undefined) =>
       taxpayerAccountIds.has(accountId) && matchesFilter(filter, accountId, assetId),
     [taxpayerAccountIds, filter],
   );
   // Who and what the reports cover, for their headings and file names.
+  const chosenHoldings = holdings
+    .filter((h) => filter.assetIds.includes(h.assetId))
+    .map((h) => h.symbol);
   const reportFilter =
     [
-      taxpayerAccounts.find((a) => a.id === filter.accountId)?.name,
-      holdings.find((h) => h.assetId === filter.assetId)?.symbol,
+      taxpayerAccounts.filter((a) => filter.accountIds.includes(a.id)).map((a) => a.name),
+      chosenHoldings,
     ]
-      .filter(Boolean)
+      .filter((names) => names.length > 0)
+      .map(nameList)
       .join(', ') || null;
 
   // Memoised: the performance report is worked out again whenever these change.
@@ -170,32 +196,42 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     (tab === 'reports' ? REPORT_YEAR_MODE[report] : TAB_YEAR_MODE[tab]) ?? 'none';
   // The tax agent files always cover the whole taxpayer, so they offer no list filters.
   const showListFilters = LIST_TABS.has(tab) && !(tab === 'reports' && report === 'files');
-  const yearScope: YearScope =
-    tab === 'statements' ? statementYears : tab === 'inbox' ? inboxYears : 'one';
-  const setYearScope = (v: YearScope) =>
-    tab === 'statements' ? setStatementYears(v) : tab === 'inbox' ? setInboxYears(v) : undefined;
+  const issueFy = (i: (typeof issues)[number]) => {
+    const a = i.activityId ? byActivity.get(i.activityId) : undefined;
+    return i.fy ?? (a ? fyOf(a.date, fyStart) : undefined);
+  };
+  // An item can be in a year with no results: that year can be ticked too.
+  const inboxYears = [...new Set([...years, ...issues.map(issueFy).filter((y) => y != null)])].sort(
+    (a, b) => b - a,
+  );
+  const ticks = ticksKept(ticked, taxpayerId, { statements: years, inbox: inboxYears });
+  if (data && ticks !== ticked) setTicked(ticks);
+  // Tax statements show the toolbar's year until years are ticked there; Needs data, all years.
+  const chosenStatementYears = ticksOnOffer(ticks?.statements, years);
+  const statementTicks: YearTicks = chosenStatementYears ?? (fy == null ? 'all' : [fy]);
+  const inboxTicks: YearTicks = ticksOnOffer(ticks?.inbox, inboxYears) ?? 'all';
+  const setTicks = (t: YearTicks) =>
+    setTicked({ ...ticks, taxpayerId, [tab === 'statements' ? 'statements' : 'inbox']: t });
   const canReset =
     showListFilters &&
     (isFiltered(filter) ||
-      (tab === 'statements' && statementYears !== 'one') ||
-      (tab === 'inbox' && inboxYears !== 'all'));
+      (tab === 'statements' && chosenStatementYears != null) ||
+      (tab === 'inbox' && inboxTicks !== 'all'));
   const resetFilters = () => {
     setFilter(NO_FILTER);
-    setStatementYears('one');
-    setInboxYears('all');
+    setTicked(null);
   };
   // Needs data, narrowed by the filter bar. An item with no account, holding or year shows whatever is chosen.
   const inboxIssues = issues.filter((i) => {
     const a = i.activityId ? byActivity.get(i.activityId) : undefined;
     const accountId = i.accountId ?? a?.accountId;
     const assetId = i.assetId ?? a?.assetId;
-    if (filter.accountId && accountId != null && accountId !== filter.accountId) return false;
-    if (filter.assetId && assetId != null && assetId !== filter.assetId) return false;
-    if (inboxYears === 'one' && fy != null) {
-      const itemFy = i.fy ?? (a ? fyOf(a.date, fyStart) : undefined);
-      if (itemFy != null && itemFy !== fy) return false;
-    }
-    return true;
+    if (accountId != null && !matchesFilter({ ...filter, assetIds: [] }, accountId, null))
+      return false;
+    if (assetId != null && filter.assetIds.length > 0 && !filter.assetIds.includes(assetId))
+      return false;
+    const itemFy = issueFy(i);
+    return itemFy == null || isTicked(inboxTicks, itemFy);
   });
   const needsAck = data != null && (data.ack == null || data.ack.textVersion < DISCLAIMER_VERSION);
   const reporting = page === 'reports';
@@ -306,6 +342,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                 )}
                 allStatements={data.result.statements}
                 activities={data.portfolio.activities}
+                taxActivities={data.result.parcelInput.activities}
                 dividendAnnotations={data.annotations.filter(
                   (a): a is DividendAnnotation => a.kind === 'dividend',
                 )}
@@ -331,8 +368,9 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                       fy={fy}
                       onFy={selection.selectFy}
                       yearMode={yearMode}
-                      yearScope={yearScope}
-                      onYearScope={setYearScope}
+                      tickYears={tab === 'inbox' ? inboxYears : years}
+                      ticks={tab === 'inbox' ? inboxTicks : statementTicks}
+                      onTicks={setTicks}
                       showListFilters={showListFilters}
                       filter={filter}
                       onFilter={setFilter}
@@ -427,8 +465,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     result={data.result}
                     accounts={data.portfolio.accounts}
                     include={shown}
-                    fy={fy}
-                    allYears={statementYears === 'all'}
+                    ticks={statementTicks}
                     onOpen={setStatementTarget}
                   />
                 </ViewPanel>
@@ -447,6 +484,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     onEditOpening={setOpeningFor}
                     onOpenParcel={setViewingParcel}
                     today={localToday(data.portfolio.timeZone)}
+                    holdings={chosenHoldings}
                   />
                   <TransitionCard
                     key={data.result.transition.map((h) => h.assetId).join('|')}
@@ -461,6 +499,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                 <ViewPanel view="inbox" className="space-y-3">
                   <Inbox
                     issues={inboxIssues}
+                    noYears={inboxTicks.length === 0}
                     activities={data.portfolio.activities}
                     settings={data.settings}
                     focus={inboxFocus}
@@ -522,7 +561,15 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                 fyStart={fyStart}
                 onSaved={refresh}
                 onOpenStatement={setStatementTarget}
-                onOpenStatements={() => setTab('statements')}
+                onOpenStatements={(year) => {
+                  // On the payment's year, whatever was ticked there before.
+                  setTicked({
+                    ...ticks,
+                    taxpayerId,
+                    statements: year == null || year === fy ? undefined : [year],
+                  });
+                  setTab('statements');
+                }}
               />
             )}
           </div>

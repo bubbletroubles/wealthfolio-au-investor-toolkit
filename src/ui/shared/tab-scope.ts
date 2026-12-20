@@ -2,17 +2,17 @@
 import type { YearMode } from './filters';
 
 /**
- * The Year slot per tab: one year required (figures belong to a year), optional
- * ("All years" offered), "Held now" for what is held today, or none.
+ * The Year slot per tab: one year required (figures belong to a year), a tick
+ * box per year, "Held now" for what is held today, or none.
  */
 export const TAB_YEAR_MODE: Record<string, YearMode> = {
   summary: 'required',
   cgt: 'required',
   income: 'required',
   reports: 'required',
-  statements: 'optional',
+  statements: 'ticks',
   parcels: 'now',
-  inbox: 'optional',
+  inbox: 'ticks',
 };
 
 /** Tabs with no toolbar: Settings covers the whole profile, Diagnostics the raw data. */

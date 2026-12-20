@@ -1,12 +1,12 @@
 // Dividends and distributions: amounts, franking, withholding, and the financial
 // year each belongs to (design spec, "Financial year attribution", "Franking
 // credits and dividends").
-import { fyLabel, fyOf, parseIsoDate } from './dates';
+import { fyLabel, fyOf, fyRange, parseIsoDate } from './dates';
 import { frankingCreditFor } from './franking';
 import { isAudCode } from './foreign-currency';
 import { roundCents } from './money';
 import { SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
-import { becauseOf, combine, uniqueReasons } from './review';
+import { becauseOf, combine, type Reviewed, uniqueReasons } from './review';
 import { worstStatus } from './status';
 import type {
   AssetDefaults,
@@ -59,8 +59,37 @@ export interface IncomeItem {
   reasons?: ReviewReason[];
   /** Why the amounts alone need review, while they do: what a label made of amounts lists. */
   amountsReasons?: ReviewReason[];
+  /** On an annual tax statement, which has the figures that are zero here. */
+  onStatement?: boolean;
+  /**
+   * Its year hasn't ended, so its annual tax statement can't have been issued: the figures are
+   * Estimated until then, with nothing for the user to enter.
+   */
+  statementNotDue?: boolean;
+  /**
+   * How sure its record date is, only when the year's AMIT cost base change needs one
+   * (record-dates.ts). It is about parcels' cost bases, so it is kept apart from `amountsStatus`
+   * and `reasons`: no income label reads it.
+   */
+  recordDates?: Reviewed;
   issues: Issue[];
 }
+
+/**
+ * How sure figures are that leave out a statement not issued yet: Estimated, or worse when the
+ * payment itself needs review (a foreign currency, or saved details whose activity changed).
+ */
+export const notDueReview = (i: IncomeItem): Reviewed => ({
+  status: worstStatus('estimated', i.amountsStatus, i.fyStatus),
+  reasons: i.reasons,
+});
+
+/** How sure everything on a payment is, for its row and its editor. */
+export const paymentReview = (i: IncomeItem & { creditStatus?: Status }): Reviewed =>
+  combine([
+    { status: worstStatus(i.amountsStatus, i.fyStatus, i.creditStatus), reasons: i.reasons },
+    i.recordDates,
+  ]);
 
 export interface IncomeOptions {
   fyStart?: string;
@@ -70,6 +99,8 @@ export interface IncomeOptions {
   statementFy?: number;
   /** Status of that statement; trust amounts take it once linked. */
   statementStatus?: Status;
+  /** Today, to tell a statement that can't be issued yet from a missing one (default: missing). */
+  today?: IsoDate;
   /** Why that statement needs review. */
   statementReasons?: ReviewReason[];
 }
@@ -78,6 +109,13 @@ export interface IncomeOptions {
 const EARLY_RECORD_DATE_DAYS = 15;
 
 const isTrust = (s: AssetStructure | 'unknown') => s === 'etf_amit' || s === 'managed_fund';
+
+/**
+ * Whether a year's annual tax statements can't have been issued yet: a fund attributes a whole
+ * income year's amounts (ITAA 1997 s 276-80), so it can only state them once the year has ended.
+ */
+const statementNotDue = (fy: number, today: IsoDate | undefined, fyStart?: string): boolean =>
+  today != null && today <= fyRange(fy, fyStart).end;
 
 /** True for DIVIDEND rows that are income (not returns of capital). */
 export function isIncomeDividend(a: TaxActivity): boolean {
@@ -295,20 +333,39 @@ function incomeItemAud(
 
   if (isTrust(structure)) {
     // Taxable components, 13R and 13A come from the AMMA statement, not the cash.
+    // A year read from details whose activity changed may be wrong, so it excuses nothing.
+    const yearInDoubt =
+      annotation?.status === 'needs_review' &&
+      (annotation.periodEnd != null || annotation.recordDate != null);
+    const notDue =
+      opts.statementStatus == null &&
+      !yearInDoubt &&
+      statementNotDue(fy.fy, opts.today, opts.fyStart);
     const amounts =
       opts.statementStatus != null
         ? explained(opts.statementStatus, opts.statementReasons)
-        : explained(
-            'needs_review',
-            becauseOf({
-              code: 'trust_statement_missing',
-              assetId: a.assetId,
-              accountId: a.accountId,
-              fy: fy.fy,
-              message: `No ${fyLabel(fy.fy)} annual tax statement (AMMA) entered for ${a.symbol ?? 'this holding'}: its income, gains and offsets are missing.`,
-            }),
-          );
-    return { ...base, frankedAud: 0, unfrankedAud: 0, frankingCreditAud: 0, ...amounts, issues };
+        : notDue
+          ? explained('estimated')
+          : explained(
+              'needs_review',
+              becauseOf({
+                code: 'trust_statement_missing',
+                assetId: a.assetId,
+                accountId: a.accountId,
+                fy: fy.fy,
+                message: `No ${fyLabel(fy.fy)} annual tax statement (AMMA) entered for ${a.symbol ?? 'this holding'}: its income, gains and offsets are missing.`,
+              }),
+            );
+    return {
+      ...base,
+      frankedAud: 0,
+      unfrankedAud: 0,
+      frankingCreditAud: 0,
+      ...(opts.statementStatus != null && { onStatement: true }),
+      ...(notDue && { statementNotDue: true }),
+      ...amounts,
+      issues,
+    };
   }
 
   // The gross dividend is the cash plus whatever tax was withheld from it; an

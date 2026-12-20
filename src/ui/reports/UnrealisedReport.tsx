@@ -1,5 +1,4 @@
 // Unrealised CGT report (design spec, "Unrealised gains"): open parcels at today's price.
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
 import { useMemo } from 'react';
 import {
   UNIT_EPSILON,
@@ -7,6 +6,7 @@ import {
   RULE_TEXT,
   unrealisedCsv,
   unrealisedReport,
+  unrealisedTotals,
   type Parcel,
   type Status,
   type Taxpayer,
@@ -14,10 +14,10 @@ import {
   type Issue,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
-import { formatUnits, Money, PINNED_HEADER, PINNED_TABLE, StatusChip } from '../shared/bits';
+import { formatUnits, Money, StatusChip } from '../shared/bits';
+import { Figure, RecordTable } from '../shared/RecordTable';
 import { usePrices } from '../shared/usePrices';
 import {
-  MoneyCell,
   ReportCard,
   ReportNotes,
   reportContext,
@@ -80,62 +80,78 @@ export function UnrealisedReport(p: Props) {
         <p className="text-muted-foreground text-sm">Nothing held now.</p>
       ) : (
         <>
-          <Table containerClassName={PINNED_TABLE}>
-            <TableHeader className={PINNED_HEADER}>
-              <TableRow>
-                <TableHead>Holding</TableHead>
-                <TableHead>Account</TableHead>
-                <TableHead>Acquired</TableHead>
-                <TableHead className="text-right">Units</TableHead>
-                <TableHead className="text-right">Cost base</TableHead>
-                <TableHead className="text-right">Value</TableHead>
-                <TableHead className="text-right">Gain</TableHead>
-                <TableHead>Discount from</TableHead>
-                <TableHead className="text-right">Est. taxable gain</TableHead>
-                <TableHead>Status</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {report.rows.map((r) => (
-                <TableRow key={r.parcelId}>
-                  <TableCell>{r.symbol ?? r.assetId}</TableCell>
-                  <TableCell>{ctx.accountName(r.accountId)}</TableCell>
-                  <TableCell>{r.acquired}</TableCell>
-                  <TableCell className="text-right">{formatUnits(r.units)}</TableCell>
-                  <MoneyCell value={r.costBase} />
-                  <MoneyCell value={r.marketValue} />
-                  <TableCell className="text-right">
-                    <Money value={r.gain} />
-                    {r.deferredGain != null && r.post2027Gain != null && (
-                      <div className="text-muted-foreground text-xs">
-                        <Money value={r.deferredGain} /> to 30 June 2027,{' '}
-                        <Money value={r.post2027Gain} /> after
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell>{discountText(r)}</TableCell>
-                  <MoneyCell value={r.estimatedTaxableGain} />
-                  <TableCell>
-                    <StatusChip status={r.status} reasons={r.reasons} />
-                  </TableCell>
-                </TableRow>
-              ))}
-              <TableRow className="font-medium">
-                <TableCell>Total</TableCell>
-                <TableCell />
-                <TableCell />
-                <TableCell />
-                <MoneyCell value={report.totals.costBase} />
-                <MoneyCell value={report.totals.marketValue} />
-                <MoneyCell value={report.totals.gain} />
-                <TableCell />
-                <MoneyCell value={report.totals.estimatedTaxableGain} />
-                <TableCell>
-                  <StatusChip status={report.totals.status} reasons={report.totals.reasons} />
-                </TableCell>
-              </TableRow>
-            </TableBody>
-          </Table>
+          <RecordTable
+            rows={report.rows}
+            rowKey={(r) => r.parcelId}
+            review={(r) => r}
+            totals={unrealisedTotals}
+            phone={{
+              amount: 'gain',
+              meta: (r) =>
+                `${formatUnits(r.units)} units · ${ctx.accountName(r.accountId)} · bought ${r.acquired}`,
+            }}
+            columns={[
+              {
+                id: 'holding',
+                label: 'Holding',
+                sort: (r) => r.symbol ?? r.assetId,
+                cell: (r) => r.symbol ?? r.assetId,
+              },
+              {
+                id: 'account',
+                label: 'Account',
+                sort: (r) => ctx.accountName(r.accountId),
+                cell: (r) => ctx.accountName(r.accountId),
+              },
+              {
+                id: 'acquired',
+                label: 'Acquired',
+                nowrap: true,
+                sort: (r) => r.acquired,
+                cell: (r) => r.acquired,
+              },
+              {
+                id: 'units',
+                label: 'Units',
+                right: true,
+                sort: (r) => r.units,
+                cell: (r) => formatUnits(r.units),
+              },
+              {
+                id: 'costBase',
+                label: 'Cost base',
+                right: true,
+                sort: (r) => r.costBase,
+                cell: (r) => <Figure value={r.costBase} />,
+                total: (t) => <Figure value={t.costBase} />,
+              },
+              {
+                id: 'value',
+                label: 'Value',
+                right: true,
+                sort: (r) => r.marketValue,
+                cell: (r) => <Figure value={r.marketValue} />,
+                total: (t) => <Figure value={t.marketValue} />,
+              },
+              {
+                id: 'gain',
+                label: 'Gain',
+                right: true,
+                sort: (r) => r.gain,
+                cell: (r) => <Gain row={r} />,
+                total: (t) => <Figure value={t.gain} />,
+              },
+              { id: 'discount', label: 'Discount from', sort: discountText, cell: discountText },
+              {
+                id: 'taxable',
+                label: 'Est. taxable gain',
+                right: true,
+                sort: (r) => r.estimatedTaxableGain,
+                cell: (r) => <Figure value={r.estimatedTaxableGain} />,
+                total: (t) => <Figure value={t.estimatedTaxableGain} />,
+              },
+            ]}
+          />
           <ReportNotes
             notes={report.rows.flatMap((r) =>
               r.notes.map((text) => ({ who: r.symbol ?? r.assetId, text })),
@@ -144,6 +160,20 @@ export function UnrealisedReport(p: Props) {
         </>
       )}
     </ReportCard>
+  );
+}
+
+/** The gain, split at 30 June 2027 when the parcel has a deemed sale then. */
+function Gain({ row: r }: { row: UnrealisedRow }) {
+  return (
+    <>
+      <Money value={r.gain} />
+      {r.deferredGain != null && r.post2027Gain != null && (
+        <div className="text-muted-foreground text-xs whitespace-normal">
+          <Money value={r.deferredGain} /> to 30 June 2027, <Money value={r.post2027Gain} /> after
+        </div>
+      )}
+    </>
   );
 }
 

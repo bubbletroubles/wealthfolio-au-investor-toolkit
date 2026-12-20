@@ -1,17 +1,30 @@
 // (activities, annotations, settings) → tax results per taxpayer and income year.
 import { netCapitalGain } from './cgt';
-import { addDays, fyLabel, fyOf, fyRange } from './dates';
+import { fyLabel, fyOf, fyRange } from './dates';
 import { applyFrankingRules, isTrustStructure, trustFrankingStatus } from './franking';
 import { checkAnnotations, type IntegrityResult, reviewIfStale, staleReasons } from './integrity';
-import { incomeItem, isIncomeDividend, type IncomeItem, type IncomeOptions } from './income';
+import {
+  incomeItem,
+  isIncomeDividend,
+  type IncomeItem,
+  type IncomeOptions,
+  notDueReview,
+} from './income';
 import { roundCents } from './money';
 import { transitionHoldings, transitionIssues } from './transition';
 import {
-  SUBTYPE_DRIP,
+  holdingKey,
   SUBTYPE_NOTIONAL_DISTRIBUTION,
   SUBTYPE_RETURN_OF_CAPITAL,
 } from './activity-steps';
 import { buildParcels, type AmitWeighting, type ParcelInput } from './parcels';
+import {
+  hasAmitChange,
+  type HoldingRef,
+  recordDateReview,
+  unitsChangedInYear,
+  noDistributionsIssue,
+} from './record-dates';
 import { pairTransfers } from './transfers';
 import { claimForForeignTax, EXCLUDED_TAXPAYER_ID, includedActivities } from './settings';
 import { AMIT_MATCH_MONTHS_AFTER } from './amit-adjustments';
@@ -108,7 +121,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
   for (const st of evaluated)
     for (const p of st.statement.payments)
       coverCount.set(p.activityId, (coverCount.get(p.activityId) ?? 0) + 1);
-  const statements = evaluated.map((st): StatementResult => {
+  const checkedStatements = evaluated.map((st): StatementResult => {
     if (!st.statement.payments.some((p) => (coverCount.get(p.activityId) ?? 0) > 1)) return st;
     const twice: Issue = {
       code: 'statement_payments_changed',
@@ -124,14 +137,15 @@ export function computeTax(input: ComputeInput): ComputeResult {
     return { ...st, status: 'needs_review', reasons: uniqueReasons(st.reasons, becauseOf(twice)) };
   });
   const statementByPayment = new Map<string, StatementResult>();
-  for (const st of statements)
+  for (const st of checkedStatements)
     for (const p of st.statement.payments) statementByPayment.set(p.activityId, st);
 
-  const income = activities.filter(isIncomeDividend).map((a) => {
+  const payments = activities.filter(isIncomeDividend).map((a) => {
     const st = statementByPayment.get(a.id);
     const opts: IncomeOptions = {
       fyStart,
       resident: taxpayerFor(a.accountId).residency !== 'foreign_resident',
+      ...(input.asOf && { today: input.asOf }),
       ...(st && {
         statementFy: st.statement.fy,
         statementStatus: st.status,
@@ -150,17 +164,47 @@ export function computeTax(input: ComputeInput): ComputeResult {
   // fund year's distributions (design spec, "AMIT apportionment across parcels"). The fund
   // year is the statement's the adjustment was matched to, else the year it is dated in.
   const adjustmentFy = new Map<string, number>();
-  for (const st of statements)
+  for (const st of checkedStatements)
     for (const id of st.amitPosted.ids ?? []) adjustmentFy.set(id, st.statement.fy);
   const amitWeighting = new Map<string, AmitWeighting>();
   const recordDateIssues: Issue[] = [];
-  const transferPairs = pairTransfers(activities);
+  const unitMoves = { activities, pairs: pairTransfers(activities) };
+  const isTrustHolding = (assetId: string) =>
+    isTrustStructure(defaultsByAsset.get(assetId)?.structure ?? 'unknown');
+  // One holding's distributions in one year, with how sure each one's dates are.
+  const datesOf = (holding: HoldingRef, fy: number) => {
+    const needed = unitsChangedInYear(unitMoves, holding, fy, fyStart);
+    const dated = payments
+      .filter(
+        (i) => i.accountId === holding.accountId && i.assetId === holding.assetId && i.fy === fy,
+      )
+      .map((i) => {
+        const payment = {
+          ...holding,
+          activityId: i.activityId,
+          fy,
+          recordDate: i.recordDate,
+          exDate: dividendAnn.get(i.activityId)?.exDate,
+          stale: staleReasons(integrity, `dividend:${i.activityId}`),
+        };
+        return { payment, ...recordDateReview(payment, unitMoves) };
+      });
+    if (needed) recordDateIssues.push(...dated.flatMap((d) => d.issue ?? []));
+    return { needed, dated };
+  };
+  // Worked out once: a statement and the adjustment made from it ask for the same dates.
+  const datesByYear = new Map<string, ReturnType<typeof datesOf>>();
+  const yearDates = (holding: HoldingRef, fy: number) => {
+    const key = `${holdingKey(holding.accountId, holding.assetId)}|${fy}`;
+    const known = datesByYear.get(key) ?? datesOf(holding, fy);
+    datesByYear.set(key, known);
+    return known;
+  };
   for (const a of activities) {
     if (a.type !== 'ADJUSTMENT' || !a.assetId) continue;
     if (a.subtype !== SUBTYPE_RETURN_OF_CAPITAL && a.subtype !== SUBTYPE_NOTIONAL_DISTRIBUTION)
       continue;
-    const structure = defaultsByAsset.get(a.assetId)?.structure;
-    if (!structure || !isTrustStructure(structure)) continue;
+    if (!isTrustHolding(a.assetId)) continue;
     // Not matched to a statement: one dated in the months after a year end (as drafted
     // or imported adjustments usually are) is taken as that year's, Estimated.
     const matchedFy = adjustmentFy.get(a.id);
@@ -171,77 +215,43 @@ export function computeTax(input: ComputeInput): ComputeResult {
         ? datedFy - 1
         : datedFy);
     const range = fyRange(fy, fyStart);
-    const payments = income.filter(
-      (i) => i.accountId === a.accountId && i.assetId === a.assetId && i.fy === fy,
-    );
-    const byRecordDate = payments.length > 0 && payments.every((p) => p.recordDate != null);
-    // Units unchanged from the start of the year to just past its end (a June-quarter
-    // record date can be in early July): every record date then saw the same units, so
-    // units held at 30 June give exactly the record-date split. Splits scale every
-    // parcel alike, so they don't change it.
-    const steadyUntil = addDays(range.end, EARLY_JULY_RECORD_DAYS);
-    // The days units actually move, as the parcels see them: a paired transfer's units
-    // leave on the earlier of its two dates and arrive on the later one.
-    const movedOn = (x: TaxActivity) => {
-      const pair = transferPairs.get(x.id);
-      return !pair ? x.date : x.id === pair.outId ? pair.outDate : pair.inDate;
-    };
-    const unitsSteady = !activities.some(
-      (x) =>
-        x.accountId === a.accountId &&
-        x.assetId === a.assetId &&
-        movedOn(x) >= range.start &&
-        movedOn(x) <= steadyUntil &&
-        (x.type === 'BUY' ||
-          x.type === 'SELL' ||
-          x.type === 'TRANSFER_IN' ||
-          x.type === 'TRANSFER_OUT' ||
-          (x.type === 'DIVIDEND' && x.subtype === SUBTYPE_DRIP)),
-    );
-    // Units changed: the record dates decide each parcel's share, so they are required.
-    const datesMissing: Issue[] = [];
-    if (!byRecordDate && !unitsSteady) {
-      const missingDates = payments.filter((p) => p.recordDate == null);
-      for (const p of missingDates) {
-        datesMissing.push({
-          code: 'record_date_missing',
-          activityId: p.activityId,
-          assetId: p.assetId,
-          accountId: p.accountId,
-          fy,
-          message: `Enter the record date from the payment advice. Your units changed during ${fyLabel(fy)}, so the year's AMIT cost base change is shared by the units held at each record date.`,
-        });
-      }
-      if (payments.length === 0) {
-        datesMissing.push({
-          code: 'amit_apportionment_estimated',
-          activityId: a.id,
-          assetId: a.assetId,
-          accountId: a.accountId,
-          fy,
-          message: `AMIT cost base change for ${fyLabel(fy)}, but no distributions from this holding in this account that year, and your units changed during it: it can't be shared by record dates. Check the year and the payments in Wealthfolio.`,
-        });
-      }
-    }
-    recordDateIssues.push(...datesMissing);
-    const staleDates = byRecordDate
-      ? payments.flatMap((p) => staleReasons(integrity, `dividend:${p.activityId}`))
+    const { needed, dated } = yearDates({ accountId: a.accountId, assetId: a.assetId }, fy);
+    // Units changed: the record dates decide each parcel's share, so they are required. Units that
+    // didn't are shared exactly by units at 30 June, so any dates entered aren't read.
+    const byRecordDate =
+      needed && dated.length > 0 && dated.every((d) => d.payment.recordDate != null);
+    const datesMissing = needed
+      ? dated.flatMap((d) => (d.issue?.code === 'record_date_missing' ? d.issue : []))
       : [];
+    if (needed && dated.length === 0) {
+      const none = noDistributionsIssue({ accountId: a.accountId, assetId: a.assetId }, fy, {
+        activityId: a.id,
+      });
+      datesMissing.push(none);
+      recordDateIssues.push(none);
+    }
+    // Dates read from details whose activity changed since they were saved need checking
+    // again (CLAUDE.md, "Saved details that depend on an activity carry its fingerprint").
+    const staleDates = byRecordDate ? dated.flatMap((d) => d.payment.stale) : [];
     amitWeighting.set(a.id, {
+      fy,
       fyStart: range.start,
       fyEnd: range.end,
-      unitsSteady,
+      unitsSteady: !needed,
       recordDates: byRecordDate
-        ? payments.map((p) => ({
+        ? dated.map(({ payment: p }) => ({
             recordDate: p.recordDate!,
-            ...(dividendAnn.get(p.activityId)?.exDate && {
-              exDate: dividendAnn.get(p.activityId)!.exDate,
-            }),
+            ...(p.exDate && { exDate: p.exDate }),
           }))
         : null,
       ...(matchedFy == null && { yearEstimated: true }),
-      // Dates read from details whose activity changed since they were saved need checking
-      // again (CLAUDE.md, "Saved details that depend on an activity carry its fingerprint").
+      ...(checkedStatements.some(
+        ({ statement: s }) =>
+          s.accountId === a.accountId &&
+          s.assetId === a.assetId &&
+          s.fy === fy &&
+          hasAmitChange(s.amit),
+      ) && { statementTakesDates: true }),
       ...(staleDates.length > 0 && {
         datesStatus: 'needs_review' as const,
         datesReasons: staleDates,
@@ -249,6 +259,40 @@ export function computeTax(input: ComputeInput): ComputeResult {
       ...(datesMissing.length > 0 && { datesMissing }),
     });
   }
+
+  // A statement needs its payments' dates as soon as it is entered, not only once its cost base
+  // change is posted. They are about the cost base alone: its own figures keep their status.
+  const statements = checkedStatements.map((st): StatementResult => {
+    const { accountId, assetId, fy, amit } = st.statement;
+    if (!hasAmitChange(amit) || !isTrustHolding(assetId)) return st;
+    const { needed, dated } = yearDates({ accountId, assetId }, fy);
+    if (!needed) return st;
+    const noPayments: Issue[] =
+      dated.length === 0
+        ? (st.amitPosted.ids ?? []).flatMap((id) => amitWeighting.get(id)?.datesMissing ?? [])
+        : [];
+    // Nothing posted yet to have said so above: the statement says it.
+    if (dated.length === 0 && noPayments.length === 0) {
+      noPayments.push(noDistributionsIssue({ accountId, assetId }, fy, { annotationKey: st.key }));
+      recordDateIssues.push(...noPayments);
+    }
+    return {
+      ...st,
+      costBase: combine(
+        dated.map((d) => d.review),
+        noPayments.length > 0 && becauseOf(...noPayments),
+      ),
+    };
+  });
+  const datesNeeded = new Map(
+    [...datesByYear.values()]
+      .filter((d) => d.needed)
+      .flatMap((d) => d.dated.map((x) => [x.payment.activityId, x.review] as const)),
+  );
+  const income = payments.map((i): IncomeItem => {
+    const recordDates = datesNeeded.get(i.activityId);
+    return recordDates ? { ...i, recordDates } : i;
+  });
 
   const parcelInput: ParcelInput = {
     activities,
@@ -267,11 +311,13 @@ export function computeTax(input: ComputeInput): ComputeResult {
     const item = statementIssues.find(
       (i) => i.code === 'amit_adjustment_not_posted' && i.annotationKey === u.key,
     );
-    return item
+    const notPosted = item
       ? becauseOf(item)
       : noFix(
           `The AMIT cost base change from the ${fyLabel(u.statement.fy)} annual tax statement is not posted in Wealthfolio.`,
         );
+    // Its share needs the record dates too, so both are asked for at once.
+    return [...notPosted, ...reasonsOf(u.costBase)];
   };
   // Every statement a sale depends on adds its own reason, so a sale after two years of
   // unposted changes names both.
@@ -325,6 +371,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const missing = new Map<string, Issue>();
   for (const i of income) {
     if (!isTrustStructure(i.structure) || statementByPayment.has(i.activityId)) continue;
+    // Nothing to enter until the year has ended.
+    if (i.statementNotDue) continue;
     const key = `${i.accountId}|${i.assetId}|${i.fy}`;
     if (missing.has(key)) continue;
     missing.set(key, {
@@ -404,12 +452,17 @@ export function computeTax(input: ComputeInput): ComputeResult {
       const linkedHere = new Set(
         b.statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)),
       );
-      const trustGainsMissing = b.income.some(
+      const withoutStatement = b.income.filter(
         (i) => isTrustStructure(i.structure) && !linkedHere.has(i.activityId),
       );
+      const trustGainsMissing = withoutStatement.some((i) => !i.statementNotDue);
       // Likewise a statement in review (figures that don't add up, say): its gains may be wrong.
       carriedReview = combine(
-        [cgt, ...b.statements],
+        [
+          cgt,
+          ...b.statements,
+          ...withoutStatement.filter((i) => i.statementNotDue).map(notDueReview),
+        ],
         trustGainsMissing &&
           becauseOf(...b.issues.filter((i) => i.code === 'trust_statement_missing')),
       );
@@ -533,9 +586,6 @@ const interestIssue = (i: TaxActivity, fy: number): Issue => ({
   fy,
   message: `Interest in ${i.currency}: foreign currency conversion is not supported yet, so the amount is used as entered.`,
 });
-
-/** Days after a year end a June-quarter record date can fall (design spec, "Missing period end"). */
-const EARLY_JULY_RECORD_DAYS = 15;
 
 /** The same day `months` later (YYYY-MM-DD), as amitPosted's matching window counts it. */
 function monthsAfter(date: string, months: number): string {

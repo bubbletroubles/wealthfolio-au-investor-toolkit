@@ -1,17 +1,17 @@
 // Synthetic AMMA figures only (CLAUDE.md, "Data privacy"). They are built to satisfy
 // the same arithmetic a real statement does.
 import { describe, expect, it } from 'vitest';
+import { nzCreditInE } from './nz-credit';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
 import {
   checkStatement,
   discountStyleFrom,
   grossedUpDiscounted,
-  nzCreditInE,
   statementStatus,
   suggestPayments,
 } from './statements';
-import { suspectFields } from './statement-fields';
+import { nzCreditConfirmed, suspectFields } from './statement-fields';
 import {
   act,
   ammaStatement as statement,
@@ -451,5 +451,70 @@ describe('20E on the return excludes the NZ franking credit (ATO Q20 Part E; it 
     const unclear = { ...included, amit: {}, cash: {} };
     expect(nzCreditInE(unclear)).toBe('unknown');
     expect(label20E(unclear).status).toBe('needs_review');
+  });
+});
+
+describe('total foreign income, CFC income and exempt income (design spec, "AMMA statements")', () => {
+  // Synthetic, as Betashares prints it: 20F 2 apart from 20E 30, discounted gains grossed up,
+  // no attribution total. 100 + 500 + 40 + 30 - 150 - 5 - 530 = -15, the excess.
+  const betashares = (extra: Partial<DistributionAnnotation> = {}) =>
+    statement({
+      labels: {
+        '13U': 100,
+        '13C': 500,
+        '13Q': 150,
+        '18A': 20,
+        '18H': 40,
+        '20E': 30,
+        '20M': 30,
+        '20O': 5,
+        '20F': 2,
+      },
+      capitalGains: { discounted: 40, otherMethod: 0, discountedShownAs: 'grossed_up' },
+      cash: { gross: 530, net: 530 },
+      nane: 0,
+      amit: { excess: 15, shortfall: 0 },
+      foreignTotal: 32,
+      ...extra,
+    });
+  const check = (s: DistributionAnnotation, id: string) =>
+    checkStatement(s, []).find((c) => c.id === id);
+
+  it('the total foreign income confirms a 20F printed apart from 20E (ATO question 20 Parts E, G)', () => {
+    expect(nzCreditConfirmed(checkStatement(betashares({ foreignTotal: undefined }), []))).toBe(
+      false,
+    );
+    expect(nzCreditInE(betashares())).toBe('separate');
+    expect(nzCreditConfirmed(checkStatement(betashares(), []))).toBe(true);
+  });
+  it('a total equal to 20E shows 20F is inside it, which confirms the layout but not 20F', () => {
+    const s = betashares({ foreignTotal: 30, amit: {} });
+    expect(nzCreditInE(s)).toBe('included');
+    expect(check(s, 'foreign_total')).toMatchObject({ ok: true });
+    expect(nzCreditConfirmed(checkStatement(s, []))).toBe(false);
+  });
+  it('a credit of a few cents still goes the right way', () => {
+    const labels = { ...betashares().labels, '20F': 0.04 };
+    expect(nzCreditInE(betashares({ labels, foreignTotal: 30.04 }))).toBe('separate');
+    expect(nzCreditInE(betashares({ labels, foreignTotal: 30 }))).toBe('included');
+  });
+  it('a mistyped total fails its check and leaves the layout to the other figures', () => {
+    const s = betashares({ foreignTotal: 23 });
+    expect(check(s, 'foreign_total')?.ok).toBe(false);
+    expect(nzCreditInE(s)).toBe('separate');
+  });
+  it('CFC income (19K) counts towards the foreign total and the cost base (s 104-107E(2))', () => {
+    const s = betashares({
+      labels: { ...betashares().labels, '19K': 7 },
+      foreignTotal: 39,
+      amit: { excess: 8 },
+    });
+    expect(check(s, 'foreign_total')?.ok).toBe(true);
+    expect(check(s, 'amit_balance')?.ok).toBe(true);
+  });
+  it('exempt income is in the attribution total but not the cost base balance (s 104-107E(2))', () => {
+    const s = betashares({ exemptIncome: 9, attributionTotal: 681 });
+    expect(check(s, 'attribution_total')?.ok).toBe(true);
+    expect(check(s, 'amit_balance')?.ok).toBe(true);
   });
 });

@@ -8,6 +8,7 @@ import { act as activity } from '../../engine/test-helpers';
 import type { AnnotationStore } from '../../store/annotations';
 import { Inbox } from '../inbox/InboxTab';
 import { IssueActions } from './FixActions';
+import { fixesFor } from './fixes';
 import { openInvestorOn } from './sections';
 import { renderWith, withFixes } from './test-utils';
 
@@ -57,6 +58,25 @@ describe('the buttons that open a fix', () => {
     const marked = document.querySelectorAll('tr[aria-current="true"]');
     expect(marked).toHaveLength(1);
     expect(marked[0]!.textContent).toContain('No franking details.');
+  });
+});
+
+describe('a cost base change with no distributions to share it by', () => {
+  const item: Issue = {
+    code: 'amit_apportionment_estimated',
+    accountId: 'acc1',
+    assetId: 'VAS',
+    fy: 2026,
+    message: '',
+  };
+  it('opens the statement when that is what says so, not for an adjustment in Wealthfolio', () => {
+    expect(fixesFor({ ...item, annotationKey: 'k' }, undefined)).toEqual([
+      {
+        label: 'Open',
+        fix: { kind: 'statement', target: { accountId: 'acc1', assetId: 'VAS', fy: 2026 } },
+      },
+    ]);
+    expect(fixesFor({ ...item, activityId: 'a' }, undefined)).toEqual([]);
   });
 });
 

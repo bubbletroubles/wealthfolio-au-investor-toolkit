@@ -10,6 +10,13 @@ describe('chart axis labels', () => {
     expect(valueTicks(5, 5)).toEqual([]);
   });
 
+  it('never labels zero "-$0" when the range starts just under it', () => {
+    // Value over 5 years: from nothing to $240,000, with room left under zero.
+    const ticks = valueTicks(...valueDomain([0, 240000]));
+    expect(Object.is(ticks[0], 0)).toBe(true);
+    expect(valueLabels(ticks)(ticks[0]!)).toBe('$0');
+  });
+
   it('leaves room around the line, and around a flat one', () => {
     expect(valueDomain([0, 100])).toEqual([-8, 108]);
     const [low, high] = valueDomain([50, 50]);

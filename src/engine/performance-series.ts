@@ -8,6 +8,7 @@ import {
   type PerformanceRow,
 } from './performance';
 import { isZeroUnits, roundCents } from './money';
+import { performanceChanges, type PerformanceChange } from './performance-changes';
 import { combine, withReasons } from './review';
 import type { IsoDate, ReviewReason, Status } from './types';
 
@@ -108,6 +109,8 @@ export function chartDates(
 
 export interface PerformanceSeries {
   points: PerformancePoint[];
+  /** The change in each month or financial year; they add up to the last point. */
+  changes: PerformanceChange[];
   /** Holdings left out of every point, since they have too few prices to draw. */
   leftOut: string[];
   /** Their asset ids, in the same order: two holdings can share a symbol. */
@@ -134,27 +137,50 @@ const MAX_UNPRICED_SHARE = 0.2;
  *
  * A holding without enough prices is left out whole, its purchases and income too, so one
  * such holding neither hides the rest of the portfolio nor shows as a false gain or loss.
+ * Nor does it set where a range since first purchase starts.
  */
 export function performanceSeries(
   input: PerformanceInput,
   max = MAX_CHART_POINTS,
+  fyStart = '07-01',
 ): PerformanceSeries {
   const { start, end } = input;
   const { first, reportTo } = preparePerformance(input);
   const holdings = reportTo(end).rows;
-  if (holdings.length === 0) return { points: [], leftOut: [], leftOutIds: [], priceReasons: {} };
+  if (holdings.length === 0)
+    return { points: [], changes: [], leftOut: [], leftOutIds: [], priceReasons: {} };
   const from = start != null ? addDays(start, -1) : first === end ? addDays(end, -1) : null;
   const reports = chartDates(from, end, first, max).map(reportTo);
   const leftOut = holdingsToLeaveOut(reports, start != null);
+  // Since first purchase means the first of the holdings drawn: a holding left out would
+  // otherwise start the chart with years of nothing.
+  const drawn =
+    start == null && leftOut.size > 0 && holdings.some((r) => !leftOut.has(r.assetId))
+      ? performanceSeries(
+          {
+            ...input,
+            activities: input.activities.filter((a) => !a.assetId || !leftOut.has(a.assetId)),
+            income: input.income.filter((i) => !i.assetId || !leftOut.has(i.assetId)),
+          },
+          max,
+          fyStart,
+        )
+      : null;
+  for (const id of drawn?.leftOutIds ?? []) leftOut.add(id);
   const name = (r: PerformanceRow) => r.symbol ?? r.assetId;
-  const points = holdings.every((r) => leftOut.has(r.assetId))
-    ? []
-    : reports.map((report) =>
-        pointOf(
-          report.end,
-          report.rows.filter((r) => !leftOut.has(r.assetId)),
-        ),
-      );
+  const toPoint = (report: PerformanceReport) =>
+    pointOf(
+      report.end,
+      report.rows.filter((r) => !leftOut.has(r.assetId)),
+    );
+  const points =
+    drawn?.points ?? (holdings.every((r) => leftOut.has(r.assetId)) ? [] : reports.map(toPoint));
+  const firstDay = start ?? first;
+  const changes =
+    drawn?.changes ??
+    (points.length > 0 && firstDay
+      ? performanceChanges(firstDay, end, fyStart, (date) => toPoint(reportTo(date)))
+      : []);
   // Reports run in date order, so each holding keeps its latest.
   const priceReasons: Record<string, ReviewReason> = {};
   for (const { rows } of reports)
@@ -165,8 +191,10 @@ export function performanceSeries(
           .at(-1);
         if (missing) priceReasons[r.assetId] = missing;
       }
+  Object.assign(priceReasons, drawn?.priceReasons);
   return {
     points,
+    changes,
     leftOut: holdings.filter((r) => leftOut.has(r.assetId)).map(name),
     leftOutIds: holdings.filter((r) => leftOut.has(r.assetId)).map((r) => r.assetId),
     priceReasons,

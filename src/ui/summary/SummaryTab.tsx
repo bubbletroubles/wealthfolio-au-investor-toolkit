@@ -58,7 +58,7 @@ export function Summary({
             <TableRow>
               <TableHead>Label</TableHead>
               <TableHead>Description</TableHead>
-              <TableHead className="text-right">Amount</TableHead>
+              <TableHead className="text-end">Amount</TableHead>
               <TableHead>Status</TableHead>
             </TableRow>
           </TableHeader>
@@ -67,7 +67,7 @@ export function Summary({
               <TableRow key={l.label}>
                 <TableCell className="font-medium">{l.label}</TableCell>
                 <TableCell>{l.description}</TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-end">
                   <Money value={l.amountAud} />
                 </TableCell>
                 <TableCell>

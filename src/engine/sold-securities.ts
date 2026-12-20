@@ -92,17 +92,22 @@ export function soldSecuritiesReport(year: TaxYearResult): SoldSecuritiesReport 
       return r;
     })
     .sort((a, b) => a.date.localeCompare(b.date) || (a.symbol ?? '').localeCompare(b.symbol ?? ''));
-  const total = (k: keyof SoldSecuritiesFigures) => roundCents(list.reduce((s, r) => s + r[k], 0));
   return {
     fy: year.fy,
     rows: list,
-    totals: {
-      proceeds: total('proceeds'),
-      costBase: total('costBase'),
-      discountableGain: total('discountableGain'),
-      otherGain: total('otherGain'),
-      loss: total('loss'),
-      ...withReasons(combine(list)),
-    },
+    totals: soldSecuritiesTotals(list),
+  };
+}
+
+/** The total of some of the report's rows: all of them, or those a filter leaves on screen. */
+export function soldSecuritiesTotals(rows: SoldSecurityRow[]): SoldSecuritiesReport['totals'] {
+  const total = (k: keyof SoldSecuritiesFigures) => roundCents(rows.reduce((s, r) => s + r[k], 0));
+  return {
+    proceeds: total('proceeds'),
+    costBase: total('costBase'),
+    discountableGain: total('discountableGain'),
+    otherGain: total('otherGain'),
+    loss: total('loss'),
+    ...withReasons(combine(rows)),
   };
 }

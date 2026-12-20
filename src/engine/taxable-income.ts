@@ -6,7 +6,7 @@
 import type { TaxYearResult } from './compute';
 import { isTrustStructure } from './franking';
 import { roundCents } from './money';
-import { returnLabel20E } from './statements';
+import { returnLabel20E } from './nz-credit';
 import { combine, noFix, type Reviewed, uniqueReasons, withReasons } from './review';
 import { worstStatus } from './status';
 import type { ReviewReason, Status } from './types';
@@ -27,6 +27,8 @@ export interface TaxableIncomeFigures {
   capitalGains: number;
   /** 20E: foreign source income. */
   foreignIncome: number;
+  /** Trusts: 19K, CFC income, which is not part of 20E. */
+  cfcIncome: number;
   /** Foreign tax paid, towards 20O. Over $1,000 for the year, 20O is the amount claimed instead. */
   foreignTaxOffset: number;
   amitExcess: number;
@@ -59,6 +61,7 @@ const KEYS: (keyof TaxableIncomeFigures)[] = [
   'trustFranked',
   'capitalGains',
   'foreignIncome',
+  'cfcIncome',
   'foreignTaxOffset',
   'amitExcess',
   'amitShortfall',
@@ -85,6 +88,8 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
     year.statements.map((st) => key(st.statement.accountId, st.statement.assetId)),
   );
   const missing = new Map<string, ReviewReason[]>();
+  // Payments of a year still running: their statements aren't issued yet.
+  const notDue = new Set<string>();
   /** The row as sure as the least sure figure in it, with their reasons. */
   const take = (r: TaxableIncomeRow, ...figures: (Reviewed | undefined)[]) =>
     Object.assign(r, withReasons(combine([r, ...figures])));
@@ -102,7 +107,8 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
       // With no statement for this account, the TFN withheld from the payments is the only
       // figure there is (13R comes from the statement once it is entered; design spec, 13R).
       if (!covered.has(key(i.accountId, i.assetId))) {
-        missing.set(i.assetId, uniqueReasons(missing.get(i.assetId), i.reasons));
+        if (i.statementNotDue) notDue.add(i.assetId);
+        else missing.set(i.assetId, uniqueReasons(missing.get(i.assetId), i.reasons));
         // Trust payments leave the tax field's meaning open; with no statement it is most
         // likely TFN withholding (TAA 1953 Sch 1 s 12-140), as for a company dividend.
         const withheld = i.taxFieldMeans == null ? i.taxWithheldAud : i.tfnWithheldAud;
@@ -141,6 +147,7 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
     r.capitalGains += s.labels['18H'] ?? 0;
     // Without the NZ franking credit, as at label 20E (ATO question 20 Part E).
     r.foreignIncome += returnLabel20E(s, '20E');
+    r.cfcIncome += s.labels['19K'] ?? 0;
     r.foreignTaxOffset += s.labels['20O'] ?? 0;
     r.amitExcess += s.amit.excess ?? 0;
     r.amitShortfall += s.amit.shortfall ?? 0;
@@ -167,20 +174,30 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
       );
     }
 
+  // One already asked for is missing, whatever the holding's other payments say.
+  for (const assetId of [...notDue].filter((id) => !missing.has(id)))
+    rows
+      .get(assetId)!
+      .notes.push(
+        'The annual tax statement for this year is issued after the year ends, so its taxable components are not included yet.',
+      );
+
   const list = [...rows.values()]
     .map((r) => {
       for (const k of KEYS) r[k] = roundCents(r[k]);
       return r;
     })
     .sort((a, b) => (a.symbol ?? a.assetId).localeCompare(b.symbol ?? b.assetId));
-  const totals = zero();
-  for (const k of KEYS) totals[k] = roundCents(list.reduce((s, r) => s + r[k], 0));
   return {
     fy: year.fy,
     rows: list,
-    totals: {
-      ...totals,
-      ...withReasons(combine(list)),
-    },
+    totals: taxableIncomeTotals(list),
   };
+}
+
+/** The total of some of the report's rows: all of them, or those a filter leaves on screen. */
+export function taxableIncomeTotals(rows: TaxableIncomeRow[]): TaxableIncomeReport['totals'] {
+  const totals = zero();
+  for (const k of KEYS) totals[k] = roundCents(rows.reduce((s, r) => s + r[k], 0));
+  return { ...totals, ...withReasons(combine(rows)) };
 }

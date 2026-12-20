@@ -1,7 +1,13 @@
 // The side sheets that open over the tabs: a payment, opening parcels, a parcel, and a sale's
 // parcels. App keeps which is open (useSheets), since any tab can open one.
 import { useRef, useState } from 'react';
-import type { DividendAnnotation, OpeningParcel, ParcelSelection, TaxActivity } from '../engine';
+import {
+  type DividendAnnotation,
+  type OpeningParcel,
+  type ParcelSelection,
+  type TaxActivity,
+  yearNeedsRecordDates,
+} from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { ParcelPickerSheet } from './capital-gains/ParcelPickerSheet';
 import { DividendSheet } from './income/DividendSheet';
@@ -40,7 +46,8 @@ export function Sheets(p: {
   fyStart: string;
   onSaved: () => void;
   onOpenStatement: (target: StatementTarget) => void;
-  onOpenStatements: () => void;
+  /** Tax statements, for the financial year a payment belongs to. */
+  onOpenStatements: (fy: number | undefined) => void;
 }) {
   const { adapter, data, byActivity, fyStart } = p;
   const {
@@ -149,6 +156,14 @@ export function Sheets(p: {
           statement={data.result.statements.find((st) =>
             st.statement.payments.some((p) => p.activityId === editingActivity.id),
           )}
+          datesNeededIn={(fy) =>
+            yearNeedsRecordDates(
+              data.result,
+              { accountId: editingActivity.accountId, assetId: editingActivity.assetId ?? '' },
+              fy,
+            )
+          }
+          activities={data.result.parcelInput.activities}
           resident={
             (
               data.settings.taxpayers.find(
@@ -159,10 +174,15 @@ export function Sheets(p: {
               ) ?? data.settings.taxpayers[0]
             )?.residency !== 'foreign_resident'
           }
+          today={localToday(data.portfolio.timeZone)}
           fyStart={fyStart}
           onOpenStatements={() => {
             setEditing(null);
-            p.onOpenStatements();
+            p.onOpenStatements(
+              data.result.years
+                .flatMap((y) => y.income)
+                .find((i) => i.activityId === editingActivity.id)?.fy,
+            );
           }}
           onClose={() => setEditing(null)}
           onSaved={p.onSaved}

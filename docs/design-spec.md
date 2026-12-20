@@ -276,7 +276,7 @@ interface DistributionAnnotation {   // built so far (AMIT trusts); fields marke
   assetId: string;
   fy: number;            // 2026 = year ended 30 June 2026
   status: Status; sourceDoc: 'annual_statement'; statementDate?: string; notes?: string; updatedAt: string;
-  labels: Partial<Record<'13U'|'13C'|'13Q'|'13R'|'13A'|'18A'|'18H'|'20E'|'20M'|'20O'|'20F', number>>;  // Part A as printed; 20F only when the fund received franking credits from a NZ franking company (also included in 20E)
+  labels: Partial<Record<'13U'|'13C'|'13Q'|'13R'|'13A'|'18A'|'18H'|'19K'|'20E'|'20M'|'20O'|'20F', number>>;  // Part A as printed; 20F only when the fund received franking credits from a NZ franking company (also included in 20E)
   capitalGains: {
     discounted?: number;                      // sum of the discounted-method lines, as printed
     discountedShownAs: 'post_discount' | 'grossed_up';   // Vanguard: post_discount plus an "AMIT CGT gross up amount" line
@@ -286,9 +286,10 @@ interface DistributionAnnotation {   // built so far (AMIT trusts); fields marke
   };                                          // 18A and 18H are typed from Part A and checked against these
   cash: { gross?: number; tfnWithheld?: number; nonResidentWithheld?: number; net?: number };
   nane?: number;                              // non-assessable non-exempt amount
+  exemptIncome?: number; foreignTotal?: number; attributionTotal?: number;   // optional, for the checks
   amit: { excess?: number; shortfall?: number };   // kept separate, never netted
   payments: { activityId: string; fingerprint: string }[];   // the Wealthfolio payments it covers
-  // later: l19K, non-AMIT taxDeferred/returnOfCapital, coreActivityIds
+  // later: non-AMIT taxDeferred/returnOfCapital, coreActivityIds
 }
 
 interface ParcelSelection extends AnnotationBase { kind: 'parcel_selection'; method?: 'fifo' | 'lifo' | 'maximise_gain' | 'minimise_gain' | 'minimise_cgt'; picks: { parcelId: string; units: number }[]; }  // a method for this sale or the parcels themselves; picks records the parcels chosen at save
@@ -410,7 +411,7 @@ Every event that adds units creates a parcel; every event that removes units con
 
 Built (`src/engine/matching.ts`, `src/ui/capital-gains/ParcelPickerSheet.tsx`).
 
-- **Parcels sold:** on Capital gains, each sale's first line has **Parcels sold**, and the Parcels column says which method chose them ("This sale" when chosen for that sale).
+- **Parcels sold:** on Capital gains, every line of a sale has **Parcels sold** (sorting or the Status filter can leave any one on its own; the choice is for the whole sale), and the Parcels column says which method chose them ("This sale" when chosen for that sale).
   - The sheet lists the parcels the account held just before the sale (`salePools`), each with its acquisition date, units, cost base, gain or loss if all sold, and whether the discount applies (or the date it would).
   - Each cost base includes the parcel's share of any AMIT cost base change applied just before the sale (s 104-107B(4)(b)), stopping at nil, and an excess over it is the parcel's E10 gain (s 104-107E), discounted on its own 12-month test and with the taxpayer's discount at its own date (the sale, or the fund year end if earlier), even when the sale is from 1 July 2027. The gain-based methods rank on both, so they rank on the gains the sale realises.
   - The sale's total includes any E10 gain its parcels make just before it (s 104-107E). With the proceeds unknown, no total is shown.
@@ -459,8 +460,14 @@ Built (`src/engine/matching.ts`, `src/ui/capital-gains/ParcelPickerSheet.tsx`).
   - A parcel sold during the year therefore takes the share for the record dates it was on the register for, even if no units are held at 30 June.
 - **Timing:** the adjustment is made at the end of the fund's income year, or just before a CGT event on the parcel if that is earlier (s 104-107B(4)), so a parcel sold mid-year has its share applied to its cost base before the gain is worked out.
 - **No guessing:**
-  - **Units steady:** if the units in the account didn't change from the start of the fund year to 15 days after its end (no buy, sale, DRP allotment or transfer; a June-quarter record date can be in early July; splits scale every parcel alike), every record date saw the same units, so spreading by units held at 30 June is exact and Confirmed, with no record dates needed.
+  - **Units steady:** if the units in the account didn't change from the start of the fund year to 15 days after its end (no buy, sale, DRP allotment or transfer; a June-quarter record date can be in early July; splits scale every parcel alike), every record date saw the same units, so spreading by units held at 30 June is exact and Confirmed, with no record dates needed; any entered aren't read.
   - **Units changed:** record dates are required. Until every one of the year's distributions has one, the adjustment and that year's sales of the holding are Needs review (never Estimated), and Needs data lists each payment missing its record date, with Fix opening it.
+  - **Asked for from the statement** (decided 20 Dec 2026): the dates are needed as soon as a statement with an excess or a shortfall is entered and units changed, not only once its change is in Wealthfolio (`record-dates.ts`, `unitsChangedInYear`). A statement with neither, or with both (which can't be right), asks for none.
+  - **What waits on them:** the payment (`IncomeItem.recordDates`), the statement's cost base change (`StatementResult.costBase`) and that year's sales. Never the payment's income, the statement's figures or any income label, which don't read the dates.
+  - **Where they are entered:** beside each payment in the statement editor, all at once, or on the payment. That is every ticked payment, and any other whose own dates, as typed there, put it in the year, since the change is shared by its record date too. A sale waiting on them opens the statement. The ex-date shows there only when units changed just before the record date.
+  - **What the statement says about them:** it asks for the dates while any is missing or can't be right, an ex-date it needs included; once all are entered, that they are used to share the change; and when units didn't change, that none are needed.
+  - **Required, not blocking:** the statement and the payment can be saved without them, staying Needs review, so nobody is pushed to make a date up. Dates that can't be right do block saving (`distributionDatesProblem`): a record date after the payment, an ex-date after the record date, or either a year or more before the payment (a mistyped year).
+  - **Saving from the statement** changes only the dates in the payment's details as stored now (`updateDividend`). If the other date changed since the form opened and the two can't both be right, nothing is stored and the form says so; saving again uses the dates it shows. Details whose payment changed in Wealthfolio keep their old fingerprint, so they stay Needs review until checked on the payment.
   - **Why no fallback:** earlier designs offered units at 30 June as an Estimated fallback, and a Settings choice for it; both are gone, because a parcel sold before 30 June gets nothing that way, so the figure could be wrong rather than rough.
 - **As built:** applies to `ADJUSTMENT` activities (`NOTIONAL_DISTRIBUTION`, `RETURN_OF_CAPITAL`) on holdings set up as a trust.
   - **Fund year:** the year of the statement the adjustment was matched to.
@@ -469,7 +476,7 @@ Built (`src/engine/matching.ts`, `src/ui/capital-gains/ParcelPickerSheet.tsx`).
   - **Ex-dates:** a parcel is on the register at a record date if it was held at the start of the ex-date: the ex-date entered on the payment (the dividend editor has an optional ex-distribution date for trust payments), else one business day before the record date (ASX T+2 settlement), skipping weekends and ASX trading holidays (New Year's Day, Australia Day, Good Friday, Easter Monday, Anzac Day, the King's Birthday, Christmas Day, Boxing Day). Two distributions sharing an ex-date each count.
   - **When a worked-out ex-date matters:** it can be wrong (a substitute holiday, or an exchange closure no rule knows, such as the National Day of Mourning on 22 September 2022), but only matters when units changed (a trade, transfer or split) in the 7 calendar days before the record date.
     - With none, every candidate day sees the same units and the result is Confirmed.
-    - With a change in that window, the worked-out ex-date is an estimate: the adjustment is Estimated, with a Needs data item to enter the ex-date.
+    - With a change in that window, the worked-out ex-date is an estimate: the adjustment is Estimated, with a Needs data item on that payment to enter the ex-date.
   - **Why 7 days:** a judgement, not a rule. The worst calendar cases, a record date on the Tuesday after Easter or near Christmas and Boxing Day with a substitute holiday, put the ex-date 5 calendar days before the record date, and 7 adds a margin for one unforeseen closure; a trade earlier than that is before any possible ex-date.
   - **Weights:** a parcel's weight is the units it held at each record date; the total is the units held in the account at each record date.
     - The totals use the parcels' own figures (an unpaired transfer in counts its opening parcels' units, not the transfer's; a paired one moves parcels, so its own count), so the whole change is always shared out.
@@ -529,9 +536,16 @@ The franking credit is the cash franked amount grossed up by the company tax rat
 
 Entered on the **Tax statements** tab: one card per trust holding per account, one row per year, showing payments, cash and whether the statement is entered.
 
-- The form follows the statement (Vanguard and iShares layouts checked against real 2026 statements):
-  - Part A's labels, with 20F (Australian franking credits from a New Zealand franking company, from any issuer) last and left blank when the statement has no such line
-  - then the Part B figures the engine needs (discounted and other-method gains, AMIT gross-up, gross cash, NANE, AMIT excess and shortfall, TFN and non-resident withholding, net cash)
+- **The form follows the fund's own statement** (decided 20 Dec 2026; `statement-layouts.ts`). "Issued by" sets the sections, order and wording, so the figures are copied straight down the page. The figures themselves are the same for every fund.
+  - **iShares, Betashares and Vanguard** have their own layouts, checked against real 2026 statements. Every other fund gets a **general** one with every box, and the other names funds use for the same line.
+  - Betashares' capital gains come from its item 18 table under Part A, which has the totals (discounted gains grossed up), not the 12 lines in Part B.
+  - Lines that look as if they belong but have no box get a "Not needed" note, such as "Other non-attributable amounts" and "Return of capital": they are cash that isn't income, which the AMIT cost base net amount is worked out from already.
+  - **Changing the fund never loses or hides a figure:** one the new layout has no box for stays under "Other figures entered", and still counts.
+  - The fund is saved with the holding, not the statement, and changes no saved figure.
+- **Adding up:** a box takes amounts joined with + ("1.50 + 2.25"), shows the total and saves only that.
+- The figures, whatever the layout:
+  - Part A's labels, with 20F (Australian franking credits from a New Zealand franking company, from any issuer) and 19K (CFC income) left blank when the statement has no such line
+  - then the Part B figures the engine needs (discounted and other-method gains, AMIT gross-up, total foreign income, net exempt income, gross cash, NANE, AMIT excess and shortfall, TFN and non-resident withholding, net cash)
   - then the payments it covers, pre-ticked by estimated year (the July payment belongs to the June period) and excluding payments on another statement.
 - Linking a payment gives it the statement's FY, confirmed, so period ends are only needed for payments with no statement.
 
@@ -541,22 +555,28 @@ Checks, each within 5 cents:
 How discounted gains are shown is not asked: a gross-up amount means they are printed after the discount (Vanguard), a blank gross-up means they are printed before it. If the user misses a gross-up line, the 18A/18H checks fail.
 
 - 18A = discounted gains after the discount + other method; 18H = discounted gains grossed up + other method.
-- AMIT cost base net amount (ITAA 1997 s 104-107B): shortfall − excess = (13U + 13C + 18H + 20E + NANE) − 13Q − 20O − 20F − gross cash.
+- AMIT cost base net amount (ITAA 1997 s 104-107B): shortfall − excess = (13U + 13C + 18H + 19K + 20E + NANE) − 13Q − 20O − 20F − gross cash.
+  - Net exempt income is not in it: only assessable and non-assessable non-exempt income raise the cost base (s 104-107E(2)).
   - 13C and 20E already include their offsets; 20F, Australian franking credits from a New Zealand franking company, is shown on any statement where the fund received them.
-  - Some issuers print 20E with the credit inside (iShares: "Total foreign income"), others without. The attribution total, or else this balance, shows which, and the check uses that.
-    - An attribution total matching neither layout is taken as mistyped, and the balance decides.
+  - Some issuers print 20E with the credit inside (iShares: "Total foreign income"), others without. The total foreign income, the attribution total and this balance each add up only one way, which shows which layout it is (`nz-credit.ts`).
+    - A sum that adds up neither way is taken as having a mistyped figure, and the others decide.
+    - **Where they disagree** (decided 20 Dec 2026), the layout most of them support. When two disagree, the total foreign income gives way: it is one box, easily 20E typed again, where the others need many boxes to agree. The attribution total comes before the balance.
+    - A 20F of a few cents is within the tolerance of both layouts: the nearer one is used, and it is never a disagreement.
     - "Included" is only read when 20E is at least 20F, since 20E can't contain a bigger credit.
   - The credit is never in 20O.
   - Not handled: an NZ supplementary dividend, which reduces the gross-up and offset (s 220-400, 220-405); statement figures are used as printed.
 - Net cash = the linked Wealthfolio payments.
-- Optional: Part B Gross Amount, Attribution column = 13U + 13C + 18H + 20E + NANE (+ 20F when printed apart from 20E).
+- Optional: total foreign income = 20E + 19K (+ 20F when printed apart from 20E).
+- Optional: Part B Gross Amount, Attribution column = 13U + 13C + 18H + 19K + 20E + NANE + net exempt income (+ 20F when printed apart from 20E).
 - When 20F is entered: 20F is no more than 20E. The credit comes with an NZ dividend, which is in 20E, and is a fraction of it, so this holds however 20E is printed.
 
 **What a passing check confirms.**
 
 - A figure is confirmed by a passing check only if a different value would have made it fail.
-- 20F is the case that needs care, because the layout is read from the same sums: with 20F inside 20E, the attribution total passes whatever 20F is, and only the AMIT balance confirms it
-  - with 20F printed apart, the AMIT balance adds it and takes it off again, so only the attribution total confirms it. The "20F is no more than 20E" check confirms nothing.
+- 20F is the case that needs care, because the layout is read from the same sums: with 20F inside 20E, the total foreign income and the attribution total pass whatever 20F is, and only the AMIT balance confirms it
+  - with 20F printed apart, the AMIT balance adds it and takes it off again, so only the total foreign income or the attribution total confirms it (Betashares prints only the first). The "20F is no more than 20E" check confirms nothing.
+- The total foreign income is never confirmed by a layout read from it alone: that layout is the one that makes it add up. Its pass then clears neither it nor 20E, and it is among the red boxes when the attribution total or the AMIT balance fails. With a 20F of a few cents it adds up in either layout, so there its pass does confirm both.
+- Where the other figures support the other layout, only the total foreign income is marked red, and the check says why, such as "Total foreign income looks like it leaves out 20F".
 
 When a check fails, the figures it uses that no passing check confirms are marked in red (if none, all its figures), with the difference; a difference divisible by 9 cents is flagged as likely swapped digits.
 
@@ -566,9 +586,9 @@ When a check fails, the figures it uses that no passing check confirms are marke
 
 - **What the list names:** only the figures still blank: the gross or net cash
   - the discounted or other method gains behind 18A or 18H
-  - the attribution total, if the statement shows one
+  - the attribution total, if the statement shows one (never asked for when the fund's layout has none)
   - the gross cash, or the AMIT excess or shortfall (0 if neither)
-  - and, when 20F is entered but no check confirms it, whatever the check that would confirm it still needs (the AMIT balance's figures when 20E includes 20F, the attribution total when 20F is printed apart, either while that can't be told).
+  - and, when 20F is entered but no check confirms it, whatever the check that would confirm it still needs (the AMIT balance's figures when 20E includes 20F, the total foreign income or the attribution total when 20F is printed apart, any of them while that can't be told).
 - **Status:** blank is often right, so these are notes, not failures, and they don't make the statement Needs review, with one exception: a 20F that no passing check confirms makes 20E, 20M and 20F Needs review in the year's results, since a wrong 20F changes 20E on the return. (A failing check never counts as confirming 20F.)
 - **Heading:** while any check is skipped it reads "The figures that could be checked add up", never "The figures add up".
 - **When it shows:** as soon as any figure is entered, in Part A or Part B, even before a check can run, so every amber field has its line. Clicking a line goes to the first field it needs.
@@ -582,13 +602,15 @@ When a check fails, the figures it uses that no passing check confirms are marke
 
 In the year's results:
 
-- **Labels:** 13U, 13C, 13Q, 13R, 13A, 20E, 20M, 20O and 20F (shown only when non-zero) are summed from the statements. 20E, 20M, 20O and 20F also take directly held foreign shares (see "Franking credits and dividends", `foreign`), and item 20 shows whenever there is a trust or a foreign share.
+- **CFC income (19K)** is shown on the Summary only when it isn't $0, and has its own column in the taxable income report (CSV `cfc_income_19K`), never added to 20E. Every fund's form has its box, since a fund can start to have some.
+- **Labels:** 13U, 13C, 13Q, 13R, 13A, 19K, 20E, 20M, 20O and 20F (shown only when non-zero) are summed from the statements. 20E, 20M, 20O and 20F also take directly held foreign shares (see "Franking credits and dividends", `foreign`), and item 20 shows whenever there is a trust or a foreign share.
 - **NZ franking credit:** 20E and 20M are always **without** the NZ franking credit, which goes at 20F only (ATO question 20 instructions, Part E: "Don't include any Australian franking credits from a New Zealand franking company … Show these amounts at Part G").
   - A statement whose 20E includes the credit has it taken off 20E and 20M, never below 0 (20M is net of foreign deductions and can be smaller than the credit; then 20M is Needs review, since how much of the credit it carries isn't on the statement).
   - One whose figures can't show either way leaves 20E and 20M Needs review (lines shown only when the taxpayer has trust holdings).
 - **Capital gains:** trust capital gains enter the s 102-5 method statement grossed up (discounted gains discountable, other-method not), so the taxpayer's own losses and discount apply to them.
 - **Franking credits:** 13Q and 20F count toward the $5,000 small shareholder threshold; the 13Q line takes the franking credit status only when 13Q is not $0.
-- **Missing or changed statements:** trust payments in a year with no statement raise one "statement not entered" item per account, holding and year, and keep the trust labels Needs review. A linked payment edited or deleted in Wealthfolio flags the statement.
+- **Missing or changed statements:** trust payments in a year with no statement raise one "statement not entered" item per account, holding and year, and keep the trust labels Needs review, once the year has ended. A linked payment edited or deleted in Wealthfolio flags the statement.
+- **Statements not issued yet** (decided 20 Dec 2026): a statement covers a whole income year, so it can't exist until the year ends. Up to and including 30 June, a payment with none is Estimated, not Needs review (`IncomeItem.statementNotDue`), and so are the trust labels, gains and reports reading it, since there is nothing to enter. No Needs data item is raised; the Tax statements tab says "Issued after 30 June" with the year, and the reports' notes say why the credits aren't counted. From 1 July it is asked for. Entering one early still works.
 - **Cost base change not in Wealthfolio:** while a statement's AMIT excess or shortfall has no matching `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activity in Wealthfolio (same account and holding, same amount, dated in or after the year), sales of that holding after the year stay Needs review.
 
 **Drafting the cost base change** (permission `activities.create`).
@@ -757,11 +779,21 @@ The changes are law: the [Treasury Laws Amendment (Tax Reform No. 1) Act 2026](h
 Two sidebar entries (decided 6 Dec 2026; the SDK takes a list of routes and sidebar links):
 - **AU Investor** opens the add-on at `/addons/au-investor-toolkit/investor`, laid out as in Navigation below. It has its own path because Wealthfolio highlights every sidebar entry whose address the open page's address starts with: at `/addons/au-investor-toolkit` it would stay highlighted on AU Reports.
 - **AU Reports** (chart icon) opens the same app on the reports, at `/addons/au-investor-toolkit/reports` (route `au-investor-reports`). It only reports (decided 13 Dec 2026): nothing is entered or set there, so it has no Needs data, Settings or main tabs.
-  - **Top of the page:** no page header, like Wealthfolio's own pages. The first row has the reports (Performance, Taxable income, Sold securities, Unrealised CGT, Tax agent files) at the left and the filters at the right; it opens on Performance.
+  - **Top of the page:** no page header, like Wealthfolio's own pages. The first row has the reports (Performance, Taxable income, Sold securities, Unrealised CGT, Tax agent files) at the left and the filters straight after them, as on AU Investor, wrapping to the next line when there isn't room; it opens on Performance.
   - **Under that row:** the disclaimer as one line, and, while anything needs data, how many items with **Open in AU Investor**, which opens Needs data there. Missing data is still in sight on every report, but is fixed in AU Investor.
   - The app takes the page as a prop (`App page="reports"`), so both entries share the data, settings and toolbar, and keep the same taxpayer, year and filters chosen (see Taxpayers and filters).
 
 One toolbar, below the tabs, holds every control that decides what a tab shows, broad to narrow: Taxpayer, Year, Account, Holding (see Taxpayers and filters). The year defaults to the latest completed year.
+
+### Looks and works like Wealthfolio
+
+Decided 20 Dec 2026. The add-on should feel like part of Wealthfolio, not a separate app inside it.
+
+- **Use a `@wealthfolio/ui` component wherever one exists,** and copy the layout of the closest Wealthfolio page: Holdings for tables and phone lists, Activity for filters, the dashboard for charts.
+- **Only classes in Wealthfolio's stylesheet do anything** (the add-on ships no CSS). It has the direction-neutral ones (`text-end`, `ms-auto`, `end-3`), not `text-right`, `ml-auto` or `right-3`.
+- **Exceptions are listed here, with the reason:**
+  - The year tick boxes (`YearTicksMenu.tsx`) use Wealthfolio's dropdown menu, not its filter picker: in the picker nothing ticked means everything, and here it means no years.
+  - Column choices in a table last only while its screen is open: Wealthfolio's table saves them in browser storage, which it blocks in add-ons.
 
 ### Navigation
 
@@ -777,24 +809,38 @@ Laid out so it fits a phone without hiding anything, following common practice f
 - **One tax return per taxpayer.**
   - Settings → Taxpayers lists the people (or later, entities) whose accounts are in this Wealthfolio profile
     - Settings → Accounts assigns each account to one of them or to "Not included in any tax return" (`taxpayerId: "excluded"`), whose activities are left out of every calculation (integrity checks still see them, so their saved details are not reported as orphaned).
+    - Settings → Holdings lists only holdings in included accounts, and counts only their payments. When that leaves some out, the card says so. Their saved defaults are kept, and come back when one of their accounts is included again.
   - With more than one taxpayer, a taxpayer picker sits beside the year picker; every tab, the Needs data count, carried losses and the related payments answer follow it.
   - Issues not tied to an account (a holding without a type) show for every taxpayer.
 - **A Wealthfolio profile per person** needs nothing: each profile is its own database with its own add-on storage.
-- **One toolbar, below the tabs,** holds Taxpayer, Year, Account and Holding, in that order, in fixed slots. A tab's toggle (Gains | Parcels, Payments | Tax statements) goes first on the same row.
+- **One toolbar, below the tabs,** holds Taxpayer, Year, Account and Holding, in that order. A tab's toggle (Gains | Parcels, Payments | Tax statements) goes first on the same row.
   - **Layout:** a control that does not apply on a tab is dropped from the right end, so nothing to its left moves. It always shows (even with one taxpayer, account or holding) so the layout never changes, except on a phone (see Narrow screens) and on AU Reports, where the taxpayer shows only when there is more than one, to fit one row. The page header holds only Needs data and Settings (see Navigation), never a filter.
-  - **Year per tab:** one year required on Summary, Capital gains, Income and Reports (except Performance, which has range buttons instead, and Unrealised CGT, held now); "All years" offered on Tax statements (default the chosen year) and Needs data (default All years); "Held now" (disabled) on Parcels.
+  - **Year per tab:** one year required on Summary, Capital gains, Income and Reports (except Performance, which has range buttons instead, and Unrealised CGT, held now); a tick box per year on Tax statements (default the chosen year) and Needs data (default All years); "Held now" on Parcels, as plain text in the same slot since there is nothing to choose.
+  - **Ticking years** (decided 20 Dec 2026; `YearTicksMenu.tsx`, `year-ticks.ts`): an "All years" box ticks or unticks every year, and the closed control reads "All years", "FY 2025/26", "3 years" or "No years".
+    - All years is kept as such, not as a list, so a year that appears later is included. With nothing ticked the list is empty and says no years are chosen.
+    - Ticks belong to their tab: they never change the year the other tabs use. Tax statements follow that year until years are ticked there. Reset filters and a change of taxpayer go back to the defaults, as does a tab whose ticked years are all gone from the data. "Go to Tax statements" on a payment opens the payment's year.
+    - A Needs data item with no year shows whatever is ticked, and a year that only an item is in can be ticked too.
+  - **Controls:** Taxpayer and a single Year are Wealthfolio's `Select`; Account and Holding its `FacetedFilter`, as on its Activity page.
   - **Account and Holding** show on the list tabs (Capital gains, Income, Tax statements, Parcels, Needs data).
+    - Any number can be picked, and none picked is all of them (decided 20 Dec 2026). Report headings and file names list up to three of each, then "and 2 more".
+    - Holding lists what any of the chosen accounts has activity in, holdings since sold included, as Gains and Income still list them. The list is the same on Parcels, so moving there keeps the chosen holdings; ones that have been sold say they have no open parcels.
+    - Changing the accounts leaves out holdings none of them has. They come back if an account that has them is picked while the holdings are left alone, so ticking accounts one at a time loses nothing. The choice is also checked wherever it is used (`possibleFilter`), so an impossible one is never applied on another tab or on AU Reports.
   - **Reset filters** appears when anything differs from the tab's default and restores it, years included.
   - **Kept for the session** (decided 13 Dec 2026): the taxpayer, year, Account and Holding filters and the Performance period are held outside the screens (`src/ui/shared/selection.ts`), because each sidebar entry mounts its own app. Moving between AU Investor and AU Reports keeps them, so a file saved in AU Reports is for the taxpayer and year just checked. They are not saved: restarting Wealthfolio or turning the add-on off goes back to the defaults. Changing taxpayer clears the Account and Holding filters.
   - **No toolbar:** Settings and Diagnostics. Settings covers the whole profile, and its per-taxpayer card (carried-forward losses) has its own taxpayer picker when there is more than one taxpayer.
-- **Long tables:** the Capital gains, Income and Parcels tables keep their column headings in view while the page scrolls, just under the page header, as Wealthfolio's own activity table does.
+- **Long tables** (decided 20 Dec 2026): Capital gains, Income, Parcels, Performance, Taxable income, Sold securities and Unrealised CGT all use Wealthfolio's `DataTable`, as its Holdings page does, through one wrapper (`src/ui/shared/RecordTable.tsx`).
+  - **The page never scrolls sideways.** The table sits in a box no taller than the window; what doesn't fit scrolls inside the box, with the headings staying at its top.
+  - **Columns** menu: every figure can be shown or hidden, except the name and the status. Performance starts with Capital returns and Foreign tax credits hidden while every amount in them is $0, so a hidden column never hides an amount by default. One that gains an amount, say over a longer period, comes into view; the filter, sorting and other columns stay as set.
+  - **Status** filter, and headings that sort. The total is the first row and stays there. While the filter is on it adds up the rows shown and says so ("Total of 3 shown"); its status is theirs too.
+  - Neither changes the CSV, which always has every row and column, nor the toolbar's filters, which also decide what the chart and the CSV cover.
+  - A trust payment on Income has "-" for its franked, unfranked and credit amounts, with where they are under its name.
 
 ### Why a figure needs review
 
 Decided 19 Dec 2026. Every **Needs review** on every screen is a button. It opens a panel, "Why this needs review", that lists each reason the figure needs review, with a way to where it is fixed. Confirmed and Estimated stay plain labels.
 
 - **Everywhere:** figures in tables and lists, parcel and sale sheets, the Summary's labels, the reports and their totals, on AU Investor and AU Reports.
-- **In a sentence** (`<StatusChip>`), Needs review opens the panel when a figure is behind it: the count of Needs data items on AU Reports opens the items, and the Performance chart's notes on holdings left out or with gaps open their missing prices or exchange rates (`performanceSeries` `priceReasons`). A sentence that explains what a status means (the disclaimer, the report descriptions) or what a figure will be once saved (the statement and opening parcel editors) has no figure behind it, so its chip stays a plain label.
+- **In a sentence** (`<StatusChip>`), Needs review opens the panel when a figure is behind it: the count of Needs data items on AU Reports opens the items, and the Performance chart's note under it covers every bar of "Where it came from" (a bar's own tip can't be pressed, so its status is a plain label), and its notes on holdings left out or with gaps open their missing prices or exchange rates (`performanceSeries` `priceReasons`). A sentence that explains what a status means (the disclaimer, the report descriptions) or what a figure will be once saved (the statement and opening parcel editors) has no figure behind it, so its chip stays a plain label.
 - **Always the panel,** even with one reason, so a click always does the same thing and the reason is read before anything opens.
 - **Each reason is one of:**
 
@@ -814,6 +860,7 @@ Decided 19 Dec 2026. Every **Needs review** on every screen is a button. It open
   - **Never without a reason:** every test runs with `src/engine/review-setup.ts`, which checks what `computeTax` and the report functions return and fails the test on any Needs review figure without a reason. Each status is checked against its own reasons field (`amountsStatus` against `amountsReasons`, `creditStatus`, `trustCreditStatus`, `acquisitionStatus` and `datesStatus` likewise), since a label or report reads that field alone.
   - **A new cause joins the reasons already there:** a parcel, sale, AMIT change or label that gains a cause keeps the reasons it had, and a sale that depends on several statements names each. Inputs (saved details, activities, Needs data items) aren't checked.
   - **Each figure its own reasons:** a payment's `reasons` cover its year, amounts and franking credit, and `amountsReasons` and `creditReasons` each cover one, so a label made of amounts (11T, 11S) or of credits (11U) lists only what is wrong with that figure. A credit names the item it waits on (`creditAwaits`: its ex-dividend date, its related payments answer, or the year's question only when the payment has no answer of its own) and the reasons from the 45-day test, such as a transfer in with no purchase history (`acquisitionReasons`).
+  - **A payment's record date** is kept apart (`recordDates`), and only its row and editor add it in (`paymentReview`), so no income label takes it on.
   - **Saved details whose activity changed** carry their `annotation_stale` item as their reason while the calculations use them (`reviewIfStale`); it is never saved.
   - **New Needs data item:** a dividend whose saved franked and unfranked amounts don't add up to the cash plus tax taken out (`dividend_amounts_mismatch`) was Needs review with no item; it now has one, fixed in the dividend editor.
   - **Reports:** Performance and Unrealised CGT take the Needs data items (`issues`), to link a row to the items for its activities or its 30 June 2027 value; without them the reason is the row's note. A missing close is `no_rate` when Wealthfolio has a price in another currency that day but no exchange rate, otherwise `no_price`.
@@ -826,10 +873,11 @@ Decided 19 Dec 2026. Every **Needs review** on every screen is a button. It open
 
 On a screen under 768px wide (Wealthfolio's own phone breakpoint, `useIsMobile`), the first screen shows content, not controls; wide screens are unchanged. Code: `src/ui/shared/narrow.ts` (the one check every phone layout uses), `ListRows.tsx`, and a `compact` toolbar in `filters.tsx`.
 
-- **Lists instead of tables:** Capital gains, Income and Parcels (open parcels and opening parcels) show one two-line row per item: the holding and the amount (gain, cash, cost base, units) first, then what else to scan (units, dates, account, discount) and the status.
+- **Lists instead of tables:** Capital gains, Income, Parcels (open parcels and opening parcels) and the four reports show one small card per item, as Wealthfolio's Holdings page does: the holding and the amount (gain, cash, cost base, units) first, then what else to scan (units, dates, account, discount) and the status.
   - A capital gain or payment opens in place to show the other columns and its button (Parcels sold, Edit); a parcel opens the parcel sheet, and an opening parcel set its editor, as selecting them does on a wide screen.
+  - A report's card opens to every figure, including those hidden in its table, and the total is the first card.
 - **No card frame or heading row:** the Capital gains total is a line above the list.
-- **Toolbar:** the year stays in view; Account and Holding sit behind a **Filters** button that counts the filters set. Reset filters stays in view whenever anything differs from the tab's default, years included, so a changed toolbar is always visible. The taxpayer picker shows only with more than one taxpayer.
+- **Toolbar:** the year stays in view; Account and Holding sit behind a **Filters** button that counts what is picked and opens a sheet from the bottom (`FilterSheet.tsx`), as on Wealthfolio's Holdings page. Reset filters stays in view whenever anything differs from the tab's default, years included, so a changed toolbar is always visible. The taxpayer picker shows only with more than one taxpayer.
 - **Disclaimer:** one line, "Not tax or financial advice · Full notice", once the notice has been accepted (the first-run dialog, the full notice and the export footer are unchanged).
 - **Page header:** the subtitle is left out, since it would be cut off.
 - **Filters narrow lists, never totals.**
@@ -844,7 +892,7 @@ On a screen under 768px wide (Wealthfolio's own phone breakpoint, `useIsMobile`)
 | --- | --- | --- | --- |
 | Dashboard | `/` | Year at a glance | Net capital gain, assessable dividends, franking credits, foreign offsets; Needs data count; Draft or Ready badge |
 | Capital gains | `/cgt` | CGT register for the year | Table of sales with parcels used, held days, discount flag, gain, and how the parcels were chosen; **Parcels sold** on each sale chooses the portfolio default, a method or the parcels for that sale (see "Parcel management"); unrealised gains tab with discount-eligible dates not built |
-| Income | `/income` | Dividends and distributions | Table per payment: record date, FY, cash or DRP, franked, unfranked, credit, withholding, source, status; inline edit of the annotation; 45-day result column |
+| Income | `/income` | Dividends and distributions | Table per payment: record date, FY, cash or DRP, franked, unfranked, credit, withholding, source, status; inline edit of the annotation; 45-day result column. A trust payment says where its amounts are (on the annual tax statement, not issued yet, or not entered) instead of showing $0.00 |
 | Needs data | `/inbox` | Everything blocking a confirmed report | Grouped by type: dividends without franking, transfers without opening parcels, ETFs without AMMA for the year, stale or orphaned annotations, AMMA statements that do not reconcile, trust distributions without a distribution period end, AMMA adjustment drafts not yet posted. Every label that is Needs review has an item saying why, including year-level reasons: a year with franking credits and no related payments answer (answered in place, with the same checkbox the Summary shows), trust franking credits over $5,000 (45-day rule not checked for trust units), and a statement whose 20F no check confirms (Open goes to the statement) |
 | Reports | `/reports` | Exports | Four CSV files: tax return label summary, CGT schedule, income schedule, cost base register (JSON not built) |
 | Settings | `/settings` | Configuration and data | Entity type per account, which parcels a sale uses by default (per taxpayer, from the day it is changed), per-asset defaults, carried-forward losses, backup and restore, disclaimer |
@@ -940,7 +988,7 @@ Label codes change from year to year; the mapping is a versioned table in the ad
 | 10M | TFN amounts withheld from gross interest | INTEREST activities, tax field |
 | D8 | Dividend deductions | FEE activities tagged as investment expenses |
 | 13R, 13A | Trust TFN credit, foreign resident withholding credit | AMMA income.l13R, l13A (activity tax fields check 13R, never add to it) |
-| 19K | CFC income | AMMA foreign.l19K |
+| 19K | CFC income | AMMA 19K, shown when not $0 |
 | 20F | Australian franking credits from a NZ company | AMMA foreign.l20F |
 
 The summary shows one column per holding plus a total. ETF distributions are entered on myTax's **managed fund distributions** screen, not trust distributions; the report labels each holding with the screen it belongs on.
@@ -970,7 +1018,7 @@ The summary shows one column per holding plus a total. ETF distributions are ent
   - Dividends: cash paid in the period, placed by payment date (not by the tax year of the distribution period), DRP included, returns of capital excluded.
   - Franking credits: for a company, the full credit entered on the payment (not the credit allowed after the 45-day rule); for a trust or ETF, the annual tax statement's 13Q plus 20F (Australian franking credits from a New Zealand franking company, s 220-25, s 220-30; ATO question 20 Part G), spread over the statement's payments by their cash.
   - Foreign tax credits: tax paid overseas on the income, which comes back as the foreign income tax offset (ATO question 20 Part H). For a company, the foreign tax withheld from the payment; for a trust or ETF, the statement's 20O, spread the same way.
-  - A payment no statement covers yet gets $0 of both credits and is Needs review, since its credits arrive on a later statement.
+  - A payment no statement covers yet gets $0 of both credits and is Needs review, since its credits arrive on a later statement (Estimated while that statement can't have been issued yet).
   - Units are counted per account and holding (a split applies to its own account's units), in the parcels' order and dates (`activity-order.ts`: a paired transfer leaves on the earlier of its two dates and arrives on the later; on one day, additions, cost changes, splits, sales, transfers out, transfers in), then added up per holding, so they agree with Capital gains → Parcels.
     - A sale or transfer out of more units than the account holds is Needs review, since the history before it is incomplete; selling every unit is not.
   - Prices are read only for holdings traded by the end of the period, four requests at a time.
@@ -981,16 +1029,21 @@ The summary shows one column per holding plus a total. ETF distributions are ent
     - **Points:** the report's totals worked out at up to 120 evenly spaced dates (`chartDates`), so the last point is the table's figures for the same period (less any holding left out, see Missing prices). A dated range starts from the value at the close before its first day, and that day is its first point, so the return starts at $0 and a one-day range (FY on 1 July) still has two points. Activities are paired and ordered, and prices sorted, once for all the points (`preparePerformance`).
     - **No holdings** in the range: a message instead of a chart and $0 figures.
     - **Missing prices** (decided 13 Dec 2026): missing prices never show as a gain or loss, and never hide the rest of the portfolio. Each case is named above the chart as Needs review.
-      - **Left out:** a holding with no price for its start value or on the last date, or on more than a fifth of the dates it is held, is left out of the chart and its figures, its purchases and income included. The table still includes it, so the two differ by that holding.
+      - **Left out:** a holding with no price for its start value or on the last date, or on more than a fifth of the dates it is held, is left out of the chart and its figures, its purchases and income included. It doesn't set where All starts either: that is the first purchase of the holdings drawn. The table still includes it, so the two differ by that holding.
       - **Gaps:** a holding missing fewer dates stays in, and the chart breaks on those dates (only money put in is drawn). If the gaps would leave nothing to draw, every holding with a gap is left out instead.
       - **No holding left to draw:** a message replaces the chart and its figures.
     - **Layout** (decided 13 Dec 2026): like Wealthfolio's own dashboard, above the table's card rather than inside it. The figure the view is about comes first (total return or market value, with the return as a percentage of start value plus purchases), then the plot across the full width of the page and about half the window's height (`PerformancePlot.tsx`), the range buttons centred under it, the legend, and the figures in one row (two columns on a phone).
-    - **Return view** (default): total return as a line with a soft fill, in the theme's gain colour above zero and its loss colour below, and capital gain alone as a dashed line, so the gap between them is dividends and tax credits. It replaced layers stacked by capital gain, dividends and tax credits, which were hard to read when the capital gain was negative.
-    - **Value view:** market value as a line with a soft fill, value plus dividends and tax credits as a line, and the money put in (start value + purchases - sale proceeds - capital returns) as a dashed line. Reinvested dividends (DRP shares) are left out of the last two: they are not new money, and the market value already holds them. The gap between those two is the total return, to within a cent or so per holding: each figure is rounded on its own, as in the table.
+    - **Return view** (default): total return as a line with a soft fill, in the theme's gain colour above zero and its loss colour below, on its own: a dashed line for capital gain alone ran nearly parallel to it and was removed (20 Dec 2026).
+    - **Where it came from** (decided 20 Dec 2026; `performanceChanges`, `PerformanceBars.tsx`): a bar for each month, or for each financial year when the range is longer than a year, stacked into capital gain, dividends and tax credits, with losses below zero.
+      - Each bar is the difference between the report's figures at its two ends, so the bars add up to the figures under the chart. Its status is the less certain of the two ends', with their reasons.
+      - The first and last bars can cover part of a month or year; pointing at one says which days.
+      - A period ending on a date with no price for a holding is joined to the next, so no false loss or gain shows.
+      - Screen readers get the same figures as a table.
+    - **Value view:** market value as a line with a soft fill, value plus dividends and tax credits as a line, and the money put in (start value + purchases - sale proceeds - capital returns) as a dashed line, named on the chart itself. Reinvested dividends (DRP shares) are left out of the last two: they are not new money, and the market value already holds them. The gap between those two is the total return, to within a cent or so per holding: each figure is rounded on its own, as in the table.
     - **Pointing at a date** shows every figure for it, dividends and tax credits included.
-    - **Axes** (`chart-axis.ts`): round dollar amounts inside the plot, above faint gridlines, with enough decimals that no two read the same, and each month named once. The return view always shows zero.
+    - **Axes** (`chart-axis.ts`): round dollar amounts inside the plot, above faint gridlines, with enough decimals that no two read the same, and each month named once. The return views always show zero.
     - **Figures under the chart:** money put in, market value, capital gain, dividends, tax credits and total return at the end of the range, with the status when it isn't confirmed. Cost base and unrealised gain stay in the Unrealised CGT report.
-    - **Colours:** Wealthfolio's theme variables, so the chart follows the theme and the user's choice of gain and loss colours: `--gain` and `--loss` for the return, `--investments` (the dashboard's own line) for market value, `--chart-7` for value plus income and `--muted-foreground` for the dashed lines. Colour is never the only cue: a loss is below the zero line, and the comparison lines are dashed.
+    - **Colours:** Wealthfolio's theme variables, so the chart follows the theme and the user's choice of gain and loss colours: `--gain` and `--loss` for the return, `--investments` (the dashboard's own line) for market value, `--chart-7` for value plus income, `--muted-foreground` for the dashed line, and `--chart-1` to `--chart-3` for the bars' parts. Colour is never the only cue: a loss is below the zero line, the comparison line is dashed, and dividends and tax credits have lines across them.
     - **How the figures are worked out** is explained under the table, so the chart comes first.
 - **Taxable income report** (`taxableIncomeReport`): one financial year per holding.
   - Companies: cash, franked, unfranked, the credit allowed after the 45-day rule, TFN withheld, foreign tax.

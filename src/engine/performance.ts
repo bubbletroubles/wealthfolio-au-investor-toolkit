@@ -2,6 +2,7 @@
 // tax credits per holding over a period, from what was paid and received, so the
 // figures can be checked against a broker or portfolio tracker. Not a tax calculation: AMIT
 // cost base changes stay out of the capital gain (they change the tax cost base only).
+import { notDueReview } from './income';
 import {
   feeOutsideValue,
   SUBTYPE_DRIP,
@@ -197,9 +198,12 @@ function creditsByPayment(income: IncomeLine[], statements: StatementResult[]) {
       return {
         franking: 0,
         foreign: 0,
-        status: 'needs_review',
-        reasons: line.reasons,
-        note: 'A distribution has no annual tax statement yet, so its franking and foreign tax credits are not counted.',
+        ...(line.statementNotDue
+          ? notDueReview(line)
+          : { status: 'needs_review' as const, reasons: line.reasons }),
+        note: line.statementNotDue
+          ? 'Distributions since the last 30 June have no annual tax statement until after the year ends, so their franking and foreign tax credits are not counted yet.'
+          : 'A distribution has no annual tax statement yet, so its franking and foreign tax credits are not counted.',
       };
     }
     return {
@@ -459,6 +463,11 @@ function reportTo(
   }
   rows.sort((a, b) => (a.symbol ?? a.assetId).localeCompare(b.symbol ?? b.assetId));
 
+  return { start, end, rows, totals: performanceTotals(rows) };
+}
+
+/** The total of some of a report's rows: all of them, or those a filter leaves on screen. */
+export function performanceTotals(rows: PerformanceRow[]): PerformanceReport['totals'] {
   const total = (k: keyof PerformanceFigures) => roundCents(rows.reduce((s, r) => s + r[k], 0));
   const totals: PerformanceFigures = {
     startValue: total('startValue'),
@@ -473,14 +482,5 @@ function reportTo(
     foreignTaxCredits: total('foreignTaxCredits'),
     totalReturn: total('totalReturn'),
   };
-  return {
-    start,
-    end,
-    rows,
-    totals: {
-      ...totals,
-      percent: percentOf(totals),
-      ...withReasons(combine(rows)),
-    },
-  };
+  return { ...totals, percent: percentOf(totals), ...withReasons(combine(rows)) };
 }

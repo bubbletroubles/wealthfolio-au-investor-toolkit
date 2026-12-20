@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 // The Performance chart on the Reports tab (design spec, "Performance report", Chart).
 // Synthetic data only.
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { PerformancePoint } from '../../engine';
+import type { PerformanceChange, PerformancePoint } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import { renderWith } from '../shared/test-utils';
-import { drawnDomain, withGap } from './PerformancePlot';
+import { axisLabel, barsDomain } from './PerformanceBars';
+import { drawnDomain, LineLabel, withGap } from './PerformancePlot';
 
 // A fixed day, so the ranges are the same whenever the tests run. Only Date is faked.
 beforeAll(() => {
@@ -56,6 +57,10 @@ async function openPerformance(
   return waitFor();
 }
 
+/** A view of the chart; the table below has headings of the same names. */
+const viewButton = (name: string) =>
+  within(screen.getByRole('region', { name: 'Performance chart' })).getByRole('button', { name });
+
 const figure = (panel: HTMLElement, name: string) =>
   within(panel).getByText(name).parentElement!.querySelector('dd')!.textContent;
 
@@ -90,8 +95,8 @@ describe('the Performance chart', () => {
 
   it('switches to the value view and back', async () => {
     await openPerformance();
-    fireEvent.click(screen.getByRole('button', { name: 'Value' }));
-    expect(screen.getByRole('button', { name: 'Value' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(viewButton('Value'));
+    expect(viewButton('Value').getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Return' }));
     expect(screen.getByRole('button', { name: 'Return' }).getAttribute('aria-pressed')).toBe(
       'true',
@@ -103,7 +108,7 @@ describe('the Performance chart', () => {
     expect(screen.getByText(/Total return · past year/)).toBeTruthy();
     expect(screen.getByLabelText('Total return figure').textContent).toBe('$20.00');
     expect(screen.getByText('+20.00%')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Value' }));
+    fireEvent.click(viewButton('Value'));
     expect(screen.getByText(/Market value · past year/)).toBeTruthy();
     expect(screen.getByLabelText('Market value figure').textContent).toBe('$120.00');
     expect(screen.getByText('+$20.00 total return')).toBeTruthy();
@@ -118,11 +123,9 @@ describe('the Performance chart', () => {
           ? [[li.textContent, line.style.stroke, line.getAttribute('stroke-dasharray') != null]]
           : [];
       });
-    expect(keys()).toEqual([
-      ['Total return', 'var(--gain)', false],
-      ['Capital gain only', 'var(--muted-foreground)', true],
-    ]);
-    fireEvent.click(screen.getByRole('button', { name: 'Value' }));
+    expect(keys()).toEqual([['Total return', 'var(--gain)', false]]);
+    expect(screen.queryByText(/The gap between them/)).toBeNull();
+    fireEvent.click(viewButton('Value'));
     expect(keys()).toEqual([
       ['Market value', 'var(--investments, var(--gain))', false],
       ['Value plus income', 'var(--chart-7)', false],
@@ -136,6 +139,73 @@ describe('the Performance chart', () => {
     fireEvent.click(screen.getByRole('button', { name: 'All' }));
     expect(screen.getByText(/Total return · since first purchase/)).toBeTruthy();
     expect(screen.getByText('Performance - since first purchase')).toBeTruthy();
+  });
+});
+
+describe('the Performance chart, "Where it came from"', () => {
+  const rows = () =>
+    within(screen.getByRole('table', { name: 'Where the return came from' }))
+      .getAllByRole('row')
+      .slice(1)
+      .map((r) => [...r.children].map((c) => c.textContent!));
+  const cents = (text: string) => Math.round(Number(text.replace(/[$,]/g, '')) * 100);
+
+  it('splits the total return into a bar a month, adding up to the total above the chart', async () => {
+    await openPerformance();
+    fireEvent.click(screen.getByRole('button', { name: 'Where it came from' }));
+    expect(screen.getByLabelText('Total return figure').textContent).toBe('$20.00');
+    // The past year is 13 months on the calendar, the first and last in part.
+    expect(rows()).toHaveLength(13);
+    expect(rows()[0]![0]).toBe('Mar 25, 15 Mar 2025 to 31 Mar 2025 (part month)');
+    expect(rows().at(-1)![0]).toBe('Mar 26, 1 Mar 2026 to 15 Mar 2026 (part month)');
+    // The price rose on 1 January 2026.
+    expect(rows().filter((r) => r[1] !== '$0.00')).toEqual([
+      ['Jan 26', '$20.00', '$0.00', '$0.00', '$20.00', 'Confirmed'],
+    ]);
+    expect(rows().reduce((sum, r) => sum + cents(r[4]!), 0)).toBe(2000);
+    expect(
+      [...screen.getByLabelText('Legend').querySelectorAll('li')].map((li) => li.textContent),
+    ).toEqual(['Capital gain', 'Dividends', 'Tax credits']);
+  });
+
+  it('has a bar a financial year for a longer range', async () => {
+    await openPerformance();
+    fireEvent.click(screen.getByRole('button', { name: 'Where it came from' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(rows().map((r) => r[0])).toEqual([
+      'FY 2023/24, 10 Jan 2024 to 30 June 2024 (part year)',
+      'FY 2024/25',
+      'FY 2025/26, 1 July 2025 to 15 Mar 2026 (part year)',
+    ]);
+  });
+
+  const change = (start: string, end: string): PerformanceChange => ({
+    start,
+    end,
+    by: 'month',
+    fys: [2026, 2026],
+    whole: true,
+    capitalGain: -100,
+    dividends: 30,
+    taxCredits: 10,
+    totalReturn: -60,
+    status: 'confirmed',
+  });
+
+  it('names each bar by its own months, however many labels a narrow screen leaves out', () => {
+    const changes = [
+      change('2026-01-01', '2026-01-31'),
+      change('2026-02-01', '2026-03-31'),
+      change('2026-04-01', '2026-04-30'),
+    ];
+    expect(axisLabel(changes, '2026-04-30')).toBe('Apr 26');
+    expect(axisLabel(changes, '2026-03-31')).toBe('Feb 26 to Mar 26');
+  });
+
+  it('stacks losses below zero, with room on the axis for both', () => {
+    const [low, high] = barsDomain([change('2026-01-01', '2026-01-31')]);
+    expect(low).toBeLessThan(-100);
+    expect(high).toBeGreaterThan(40);
   });
 });
 
@@ -189,6 +259,26 @@ describe('the Performance chart with missing prices', () => {
   it('says nothing about prices when every date has one', async () => {
     await openPerformance();
     expect(screen.queryByText(/no price or exchange rate|too few prices/)).toBeNull();
+  });
+});
+
+describe('the money put in line', () => {
+  it('is named at its right-hand end, below or above it', () => {
+    const at = (below: boolean) => {
+      cleanup();
+      render(
+        <svg>
+          <LineLabel x={500} y={100} below={below}>
+            Money put in
+          </LineLabel>
+        </svg>,
+      );
+      const text = screen.getByText('Money put in');
+      return [text.getAttribute('text-anchor'), Number(text.getAttribute('y'))] as const;
+    };
+    expect(at(true)[0]).toBe('end');
+    expect(at(true)[1]).toBeGreaterThan(100);
+    expect(at(false)[1]).toBeLessThan(100);
   });
 });
 

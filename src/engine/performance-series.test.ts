@@ -218,6 +218,7 @@ describe('performanceSeries: missing prices', () => {
     const i = input([held('VAS')], null, '2026-12-01');
     expect(performanceSeries({ ...i, prices: {} })).toEqual({
       points: [],
+      changes: [],
       leftOut: ['VAS'],
       leftOutIds: ['VAS'],
       // The latest missing price, for the note's Needs review (design spec, "Why a figure needs review").

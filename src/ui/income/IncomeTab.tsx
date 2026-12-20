@@ -1,21 +1,21 @@
 // Income: dividends and distributions for the year (design spec, "UI and screens").
-import {
-  Button,
-  Card,
-  CardContent,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@wealthfolio/ui';
-import { type TaxYearResult, worstStatus } from '../../engine';
-import { Empty, Money, PINNED_HEADER, PINNED_TABLE, StatusChip } from '../shared/bits';
+import { Button, Card, CardContent } from '@wealthfolio/ui';
+import type { ReactNode } from 'react';
+import { isTrustStructure, paymentReview, type TaxYearResult } from '../../engine';
+import { Empty, Money } from '../shared/bits';
 import { Details, ListRow, ListRows } from '../shared/ListRows';
 import { useNarrow } from '../shared/narrow';
+import { RecordTable } from '../shared/RecordTable';
 
 type Payment = TaxYearResult['income'][number];
+
+/** Where a trust payment's amounts are: never on the payment, so it shows no $0.00 for them. */
+const trustAmounts = (i: Payment) =>
+  i.onStatement
+    ? 'On the annual tax statement'
+    : i.statementNotDue
+      ? 'Annual tax statement not issued yet'
+      : 'Annual tax statement not entered';
 
 export function Income({
   income,
@@ -26,7 +26,6 @@ export function Income({
 }) {
   const narrow = useNarrow();
   if (income.length === 0) return <Empty />;
-  const status = (i: Payment) => worstStatus(i.amountsStatus, i.fyStatus, i.creditStatus);
   const credit = (i: Payment) => (
     <>
       <Money value={i.eligibleCreditAud} />
@@ -53,16 +52,19 @@ export function Income({
             title={i.symbol ?? i.assetId}
             amount={<Money value={i.cashAud} />}
             meta={`Paid ${i.paymentDate}${i.frankingCreditAud > 0 ? ' · Franked' : ''}`}
-            status={status(i)}
-            reasons={i.reasons}
+            {...paymentReview(i)}
             details={
               <>
                 <Details
                   items={[
                     ['Period end', i.periodEnd ?? '-'],
-                    ['Franked', <Money value={i.frankedAud} />],
-                    ['Unfranked', <Money value={i.unfrankedAud} />],
-                    ['Credit allowed', credit(i)],
+                    ...(isTrustStructure(i.structure)
+                      ? [['Franked, unfranked, credit', trustAmounts(i)] as [string, ReactNode]]
+                      : ([
+                          ['Franked', <Money value={i.frankedAud} />],
+                          ['Unfranked', <Money value={i.unfrankedAud} />],
+                          ['Credit allowed', credit(i)],
+                        ] as [string, ReactNode][])),
                     ['45-day rule', HOLDING_LABEL[i.holdingPeriod?.outcome ?? 'none']],
                   ]}
                 />
@@ -78,50 +80,84 @@ export function Income({
   return (
     <Card>
       <CardContent className="pt-6">
-        <Table containerClassName={PINNED_TABLE}>
-          <TableHeader className={PINNED_HEADER}>
-            <TableRow>
-              <TableHead>Paid</TableHead>
-              <TableHead>Asset</TableHead>
-              <TableHead>Period end</TableHead>
-              <TableHead className="text-right">Cash</TableHead>
-              <TableHead className="text-right">Franked</TableHead>
-              <TableHead className="text-right">Unfranked</TableHead>
-              <TableHead className="text-right">Credit allowed</TableHead>
-              <TableHead>45-day rule</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {income.map((i) => (
-              <TableRow key={i.activityId}>
-                <TableCell>{i.paymentDate}</TableCell>
-                <TableCell>{i.symbol}</TableCell>
-                <TableCell>{i.periodEnd ?? '-'}</TableCell>
-                <TableCell className="text-right">
-                  <Money value={i.cashAud} />
-                </TableCell>
-                <TableCell className="text-right">
-                  <Money value={i.frankedAud} />
-                </TableCell>
-                <TableCell className="text-right">
-                  <Money value={i.unfrankedAud} />
-                </TableCell>
-                <TableCell className="text-right" title={i.creditNote ?? undefined}>
-                  {credit(i)}
-                </TableCell>
-                <TableCell className="text-sm" title={i.creditNote ?? undefined}>
+        <RecordTable
+          rows={income}
+          rowKey={(i) => i.activityId}
+          review={paymentReview}
+          columns={[
+            {
+              id: 'asset',
+              label: 'Asset',
+              sort: (i) => i.symbol ?? i.assetId,
+              cell: (i) => (
+                <>
+                  {i.symbol ?? i.assetId}
+                  {isTrustStructure(i.structure) && (
+                    <div className="text-muted-foreground text-xs">{trustAmounts(i)}</div>
+                  )}
+                </>
+              ),
+            },
+            {
+              id: 'paid',
+              label: 'Paid',
+              nowrap: true,
+              sort: (i) => i.paymentDate,
+              cell: (i) => i.paymentDate,
+            },
+            {
+              id: 'periodEnd',
+              label: 'Period end',
+              nowrap: true,
+              sort: (i) => i.periodEnd,
+              cell: (i) => i.periodEnd ?? '-',
+            },
+            {
+              id: 'cash',
+              label: 'Cash',
+              right: true,
+              sort: (i) => i.cashAud,
+              cell: (i) => <Money value={i.cashAud} />,
+            },
+            {
+              id: 'franked',
+              label: 'Franked',
+              right: true,
+              sort: (i) => (isTrustStructure(i.structure) ? null : i.frankedAud),
+              cell: (i) => (isTrustStructure(i.structure) ? '-' : <Money value={i.frankedAud} />),
+            },
+            {
+              id: 'unfranked',
+              label: 'Unfranked',
+              right: true,
+              sort: (i) => (isTrustStructure(i.structure) ? null : i.unfrankedAud),
+              cell: (i) => (isTrustStructure(i.structure) ? '-' : <Money value={i.unfrankedAud} />),
+            },
+            {
+              id: 'credit',
+              label: 'Credit allowed',
+              right: true,
+              sort: (i) => (isTrustStructure(i.structure) ? null : i.eligibleCreditAud),
+              cell: (i) =>
+                isTrustStructure(i.structure) ? (
+                  '-'
+                ) : (
+                  <span title={i.creditNote ?? undefined}>{credit(i)}</span>
+                ),
+            },
+            {
+              id: 'holdingRule',
+              label: '45-day rule',
+              sort: (i) => HOLDING_LABEL[i.holdingPeriod?.outcome ?? 'none'],
+              cell: (i) => (
+                <span title={i.creditNote ?? undefined}>
                   {HOLDING_LABEL[i.holdingPeriod?.outcome ?? 'none']}
-                </TableCell>
-                <TableCell>
-                  <StatusChip status={status(i)} reasons={i.reasons} />
-                </TableCell>
-                <TableCell className="text-right">{edit(i)}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+                </span>
+              ),
+            },
+            { id: 'edit', label: 'Edit', actions: true, right: true, cell: edit },
+          ]}
+        />
       </CardContent>
     </Card>
   );

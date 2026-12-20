@@ -1,41 +1,88 @@
 import type { Account } from '@wealthfolio/addon-sdk';
-import { Badge, Button, Icons } from '@wealthfolio/ui';
-import { type ReactNode, useState } from 'react';
+import {
+  Button,
+  FacetedFilter,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@wealthfolio/ui';
+import type { ReactNode } from 'react';
 import { fyLabel, type Taxpayer } from '../../engine';
+import { FilterSheet } from './FilterSheet';
+import { YearTicksMenu } from './YearTicksMenu';
+import type { YearTicks } from './year-ticks';
 
+/** The accounts and holdings picked; none picked is all of them. */
 export interface RegisterFilter {
-  accountId: string;
-  assetId: string;
+  accountIds: string[];
+  assetIds: string[];
 }
 
-export const NO_FILTER: RegisterFilter = { accountId: '', assetId: '' };
+export const NO_FILTER: RegisterFilter = { accountIds: [], assetIds: [] };
+
+const picked = (ids: string[], id: string | null | undefined) =>
+  ids.length === 0 || (id != null && ids.includes(id));
 
 export const matchesFilter = (
   f: RegisterFilter,
   accountId: string,
   assetId: string | null | undefined,
-) => (!f.accountId || f.accountId === accountId) && (!f.assetId || f.assetId === assetId);
+) => picked(f.accountIds, accountId) && picked(f.assetIds, assetId);
 
-export const isFiltered = (f: RegisterFilter) => f.accountId !== '' || f.assetId !== '';
+export const isFiltered = (f: RegisterFilter) => f.accountIds.length + f.assetIds.length > 0;
 
-/** Whether a list shows one year or every year. */
-export type YearScope = 'one' | 'all';
+export interface Holding {
+  assetId: string;
+  symbol: string;
+}
 
-/** What the Year slot does on a tab. */
-export type YearMode = 'required' | 'optional' | 'now' | 'none';
+/** The holdings with activity in any of the accounts, sold ones included, by name. */
+export function holdingsIn(
+  activities: { accountId: string; assetId?: string | null; symbol?: string | null }[],
+  hasAccount: (accountId: string) => boolean,
+): Holding[] {
+  const m = new Map<string, string>();
+  for (const a of activities)
+    if (a.assetId && hasAccount(a.accountId)) m.set(a.assetId, a.symbol ?? a.assetId);
+  return [...m]
+    .map(([assetId, symbol]) => ({ assetId, symbol }))
+    .sort((a, b) => a.symbol.localeCompare(b.symbol));
+}
 
-const selectClass =
-  'border-input bg-background h-9 rounded-md border px-3 text-sm disabled:opacity-60';
+/**
+ * The filter without holdings none of the chosen accounts has, or accounts that aren't the
+ * taxpayer's, so an impossible pair is never applied wherever it came from.
+ */
+export function possibleFilter(
+  f: RegisterFilter,
+  activities: Parameters<typeof holdingsIn>[0],
+  taxpayerAccountIds: Set<string>,
+): RegisterFilter {
+  const accountIds = f.accountIds.filter((id) => taxpayerAccountIds.has(id));
+  const held = new Set(
+    activities.flatMap((a) =>
+      a.assetId && taxpayerAccountIds.has(a.accountId) && picked(accountIds, a.accountId)
+        ? [a.assetId]
+        : [],
+    ),
+  );
+  return { accountIds, assetIds: f.assetIds.filter((id) => held.has(id)) };
+}
+
+/** What the Year slot does on a tab: one year, a tick box per year, "Held now", or nothing. */
+export type YearMode = 'required' | 'ticks' | 'now' | 'none';
 
 /**
  * The one toolbar above the tabs (design spec, "Taxpayers and filters"). Every
  * control that decides what a tab shows sits here, broad to narrow: Taxpayer,
- * Year, Account, Holding. Controls keep fixed slots; one that doesn't apply on
+ * Year, Account, Holding. Controls keep their order; one that doesn't apply on
  * a tab is dropped from the right end, so nothing to its left moves. Account
  * and Holding narrow lists only; label totals always cover the whole taxpayer.
  *
  * `compact` (a phone; design spec, "Narrow screens"): the year stays in view and Account,
- * Holding and Reset move behind a Filters button that counts what is set. The taxpayer
+ * Holding move into a sheet behind a Filters button that counts what is set. The taxpayer
  * shows only when there is more than one to choose. `leading` (a tab's own toggle) goes
  * first on the same row.
  *
@@ -50,8 +97,9 @@ export function ScopeBar({
   fy,
   onFy,
   yearMode,
-  yearScope,
-  onYearScope,
+  tickYears,
+  ticks,
+  onTicks,
   showListFilters,
   filter,
   onFilter,
@@ -70,14 +118,16 @@ export function ScopeBar({
   fy: number | null;
   onFy: (fy: number) => void;
   yearMode: YearMode;
-  yearScope: YearScope;
-  onYearScope: (s: YearScope) => void;
+  /** Where years are ticked: those on offer, and those chosen. */
+  tickYears: number[];
+  ticks: YearTicks;
+  onTicks: (t: YearTicks) => void;
   /** Account and Holding (list tabs only). */
   showListFilters: boolean;
   filter: RegisterFilter;
   onFilter: (f: RegisterFilter) => void;
   accounts: Account[];
-  holdings: { assetId: string; symbol: string }[];
+  holdings: Holding[];
   canReset: boolean;
   onReset: () => void;
   compact?: boolean;
@@ -85,105 +135,76 @@ export function ScopeBar({
   leading?: ReactNode;
 }) {
   const tight = compact || dense;
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const setCount = (filter.accountId ? 1 : 0) + (filter.assetId ? 1 : 0);
-  const yearValue =
-    yearMode === 'optional' && yearScope === 'all' ? 'all' : fy != null ? String(fy) : '';
+  const yearWidth = tight ? 'w-32' : 'w-40';
+  const accountOptions = accounts.map((a) => ({ value: a.id, label: a.name }));
+  const holdingOptions = holdings.map((h) => ({ value: h.assetId, label: h.symbol }));
+  const setAccounts = (ids: string[]) => onFilter({ ...filter, accountIds: ids });
+  const setHoldings = (ids: string[]) => onFilter({ ...filter, assetIds: ids });
   return (
     <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="What to show">
       {leading}
       {(!tight || taxpayers.length > 1) && (
-        <select
-          aria-label="Taxpayer"
-          className={`${selectClass} ${tight ? 'w-32' : 'w-44'}`}
+        <ToolbarSelect
+          label="Taxpayer"
+          className={tight ? 'w-32' : 'w-44'}
           value={taxpayerId}
-          onChange={(e) => onTaxpayer(e.target.value)}
-        >
-          {taxpayers.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
+          onValue={onTaxpayer}
+          options={taxpayers.map((t) => ({ value: t.id, label: t.name }))}
+        />
       )}
 
-      {yearMode !== 'none' &&
-        (yearMode === 'now' ? (
-          <select
-            aria-label="Financial year"
-            className={`${selectClass} ${tight ? 'w-32' : 'w-40'}`}
-            disabled
-            value="now"
-          >
-            <option value="now">Held now</option>
-          </select>
+      {/* Plain text in the same slot: there is nothing to choose. */}
+      {yearMode === 'now' && (
+        <span className={`flex h-8 items-center px-3 text-sm ${yearWidth}`}>Held now</span>
+      )}
+      {yearMode === 'ticks' && (
+        <YearTicksMenu years={tickYears} ticks={ticks} onTicks={onTicks} className={yearWidth} />
+      )}
+      {yearMode === 'required' && (
+        <ToolbarSelect
+          label="Financial year"
+          className={yearWidth}
+          value={fy == null ? '' : String(fy)}
+          onValue={(v) => onFy(Number(v))}
+          placeholder="No years yet"
+          options={years.map((y) => ({ value: String(y), label: fyLabel(y) }))}
+        />
+      )}
+
+      {showListFilters &&
+        (compact ? (
+          <FilterSheet
+            groups={[
+              {
+                title: 'Account',
+                options: accountOptions,
+                chosen: filter.accountIds,
+                onChosen: setAccounts,
+              },
+              {
+                title: 'Holding',
+                options: holdingOptions,
+                chosen: filter.assetIds,
+                onChosen: setHoldings,
+              },
+            ]}
+          />
         ) : (
-          <select
-            aria-label="Financial year"
-            className={`${selectClass} ${tight ? 'w-32' : 'w-40'}`}
-            value={yearValue}
-            disabled={years.length === 0}
-            onChange={(e) => {
-              if (e.target.value === 'all') onYearScope('all');
-              else {
-                onFy(Number(e.target.value));
-                onYearScope('one');
-              }
-            }}
-          >
-            {years.length === 0 && <option value="">No years yet</option>}
-            {yearMode === 'optional' && <option value="all">All years</option>}
-            {years.map((y) => (
-              <option key={y} value={y}>
-                {fyLabel(y)}
-              </option>
-            ))}
-          </select>
+          <>
+            <FacetedFilter
+              title="Account"
+              options={accountOptions}
+              selectedValues={new Set(filter.accountIds)}
+              onFilterChange={(v) => setAccounts([...v])}
+            />
+            <FacetedFilter
+              title="Holding"
+              options={holdingOptions}
+              selectedValues={new Set(filter.assetIds)}
+              onFilterChange={(v) => setHoldings([...v])}
+            />
+          </>
         ))}
-
-      {compact && showListFilters && (
-        <Button
-          variant={filtersOpen ? 'secondary' : 'outline'}
-          size="sm"
-          aria-expanded={filtersOpen}
-          onClick={() => setFiltersOpen((o) => !o)}
-        >
-          <Icons.ListFilter className="size-4" />
-          Filters
-          {setCount > 0 && <Badge variant="secondary">{setCount}</Badge>}
-        </Button>
-      )}
-
-      {showListFilters && (!compact || filtersOpen) && (
-        <>
-          <select
-            aria-label="Account"
-            className={`${selectClass} ${tight ? 'w-40' : 'w-52'}`}
-            value={filter.accountId}
-            onChange={(e) => onFilter({ ...filter, accountId: e.target.value })}
-          >
-            <option value="">All accounts</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Holding"
-            className={`${selectClass} w-40`}
-            value={filter.assetId}
-            onChange={(e) => onFilter({ ...filter, assetId: e.target.value })}
-          >
-            <option value="">All holdings</option>
-            {holdings.map((h) => (
-              <option key={h.assetId} value={h.assetId}>
-                {h.symbol}
-              </option>
-            ))}
-          </select>
-        </>
-      )}
 
       {canReset && (
         <Button variant="ghost" size="sm" onClick={onReset}>
@@ -191,5 +212,42 @@ export function ScopeBar({
         </Button>
       )}
     </div>
+  );
+}
+
+/** One choice from a list, as Wealthfolio's own forms draw it. */
+function ToolbarSelect({
+  label,
+  className,
+  value,
+  onValue,
+  options,
+  placeholder,
+}: {
+  label: string;
+  className: string;
+  value: string;
+  onValue: (v: string) => void;
+  options: { value: string; label: string }[];
+  placeholder?: string;
+}) {
+  return (
+    <Select
+      items={options}
+      value={value || null}
+      onValueChange={(v) => v != null && onValue(v)}
+      disabled={options.length === 0}
+    >
+      <SelectTrigger aria-label={label} className={`h-8 ${className}`}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((o) => (
+          <SelectItem key={o.value} value={o.value}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }

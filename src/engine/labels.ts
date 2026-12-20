@@ -1,4 +1,5 @@
 // myTax label totals for a taxpayer's year (design spec, "Tax return label summary (individual)").
+import { notDueReview } from './income';
 import type { NetCapitalGainResult } from './cgt';
 import type { IncomeLine } from './franking';
 import type { StatementResult } from './statements';
@@ -6,7 +7,8 @@ import { isTrustStructure } from './franking';
 import { roundCents } from './money';
 import { nzCreditConfirmed } from './statement-fields';
 import { becauseOf, combine, noFix, type Reviewed, uniqueReasons, withReasons } from './review';
-import { nzCreditInE, nzCreditShort20M, returnLabel20E, statement20fIssue } from './statements';
+import { nzCreditInE, nzCreditShort20M, returnLabel20E } from './nz-credit';
+import { statement20fIssue } from './statements';
 import { worstStatus } from './status';
 import type { Issue, ReviewReason, StatementLabel, Status } from './types';
 
@@ -50,12 +52,12 @@ export function buildLabels(
     statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)),
   );
   const unlinked = trustItems.filter((i) => !linked.has(i.activityId));
+  // A year still running has no statements to enter yet: Estimated, not Needs review.
+  const overdue = unlinked.filter((i) => !i.statementNotDue);
   const trustStatus = combine(
-    statements,
-    unlinked.length > 0 &&
-      uniqueReasons(
-        ...unlinked.map((i) => i.reasons ?? noFix('Annual tax statement not entered.')),
-      ),
+    [...statements, ...unlinked.filter((i) => i.statementNotDue).map(notDueReview)],
+    overdue.length > 0 &&
+      uniqueReasons(...overdue.map((i) => i.reasons ?? noFix('Annual tax statement not entered.'))),
   );
   const fromStatements = (label: StatementLabel) =>
     statements.reduce((t, st) => t + (st.statement.labels[label] ?? 0), 0);
@@ -195,6 +197,10 @@ export function buildLabels(
       cgt.lossesCarriedForward,
       combine([cgt, hasTrusts ? trustStatus : undefined]),
     ),
+    // CFC income, item 19, only when a trust statement has some: kept apart from 20E there too.
+    ...(fromStatements('19K') !== 0
+      ? [line('19K', 'CFC income', fromStatements('19K'), trustStatus)]
+      : []),
     ...(hasForeign
       ? [
           // Foreign source income and foreign assets or property, item 20: trust statements

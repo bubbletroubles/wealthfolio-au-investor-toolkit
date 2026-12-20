@@ -46,7 +46,7 @@ export function FirstRunDialog({
       <AlertDialogContent className="sm:max-w-2xl lg:max-w-3xl">
         <AlertDialogHeader>
           <AlertDialogTitle>{DISCLAIMER_TITLE}</AlertDialogTitle>
-          <AlertDialogDescription render={<div className="space-y-2 text-left" />}>
+          <AlertDialogDescription render={<div className="space-y-2 text-start" />}>
             <DisclaimerParagraphs />
           </AlertDialogDescription>
         </AlertDialogHeader>

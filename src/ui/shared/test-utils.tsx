@@ -2,7 +2,7 @@
 // Importing this also sets up what Wealthfolio provides at run time (a translation instance) and
 // what jsdom lacks (matchMedia, scrollBy), and cleans up after each test.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import i18next from 'i18next';
 import type { ReactNode } from 'react';
 import { initReactI18next } from 'react-i18next';
@@ -30,7 +30,7 @@ const NO_SHAPES: PortfolioData['shapes'] = {
   currencies: {},
 };
 
-/** Render the app with one ETF and open the statement editor for it. */
+/** Render the app with one ETF and open the statement editor for it. Returns what it saves to. */
 export async function renderApp() {
   const store = new AnnotationStore(new MemoryStore());
   await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
@@ -71,6 +71,7 @@ export async function renderApp() {
   await openView('Tax statements');
   fireEvent.click(await screen.findByRole('button', { name: 'Enter statement' }));
   await screen.findByText(/annual tax statement · year ended 30 June 2026/);
+  return store;
 }
 
 // @wealthfolio/ui translates with react-i18next; in Wealthfolio the host app provides the instance.
@@ -171,6 +172,81 @@ export function atPhoneWidth() {
   afterEach(() => {
     window.innerWidth = desktopWidth;
   });
+}
+
+/** The Year control with a tick box per year (Tax statements, Needs data). */
+export const yearTicks = () => screen.getByRole('button', { name: /^Financial years:/ });
+
+/** Tick or untick years in it by name, then close it. */
+export async function tickYears(...names: string[]) {
+  fireEvent.click(yearTicks());
+  for (const name of names) fireEvent.click(await screen.findByRole('menuitemcheckbox', { name }));
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  await waitFor(() => {
+    if (screen.queryByRole('menu')) throw new Error('The year menu is still open');
+  });
+}
+
+// The filter pickers and lists measure themselves and scroll, which jsdom can't.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+Element.prototype.scrollIntoView ??= () => undefined;
+
+/** What a one-choice control (Taxpayer, Financial year) shows. */
+export const selected = (label: string) =>
+  screen.getByRole('combobox', { name: label }).textContent;
+
+/** Open a one-choice control, list its options, and choose one when named. */
+export async function select(label: string, option?: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: label }));
+  const options = await screen.findAllByRole('option');
+  const names = options.map((o) => o.textContent);
+  if (option) {
+    // As with a mouse: the list ignores a click on an option the pointer never moved over.
+    const el = options[names.indexOf(option)]!;
+    fireEvent.mouseMove(el);
+    fireEvent.pointerDown(el);
+    fireEvent.click(el);
+  }
+  if (!option) fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+  await waitFor(() => {
+    if (screen.queryByRole('listbox')) throw new Error(`The ${label} list is still open`);
+  });
+  return names;
+}
+
+/** The Account, Holding or Status filter picker, not the table heading of the same name. */
+export const filterPicker = (label: string) =>
+  screen
+    .getAllByRole('button', { name: new RegExp(`^${label}`) })
+    .find((b) => b.closest('table') == null)!;
+
+/** What is picked in it, by name; none is all of them. (Its first badge is the count.) */
+export const pickedIn = (label: string) =>
+  [...filterPicker(label).querySelectorAll('[data-slot="badge"]')]
+    .slice(1)
+    .map((b) => b.textContent);
+
+/** Open a filter picker, pick or unpick options by name, close it, and say what it offered. */
+export async function pickFilter(label: string, ...names: string[]) {
+  fireEvent.click(filterPicker(label));
+  const offered = (await screen.findAllByRole('option'))
+    .map((o) => o.textContent)
+    .filter((name) => name !== 'Clear filters');
+  // Status has a count after each name.
+  for (const name of names)
+    fireEvent.click(
+      screen.getAllByRole('option').find((o) => o.textContent!.replace(/\d+$/, '') === name) ??
+        screen.getByRole('option', { name }),
+    );
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  await waitFor(() => {
+    if (screen.queryByRole('dialog')) throw new Error(`The ${label} filter is still open`);
+  });
+  return offered;
 }
 
 /** VAS bought twice, half sold in FY 2025/26, and a dividend that year: a row on every list. */

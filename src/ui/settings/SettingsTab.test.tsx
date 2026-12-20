@@ -9,7 +9,7 @@ import type { DataAdapter } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { DISCLAIMER_VERSION } from '../shared/bits';
 import { App } from '../App';
-import { openView } from '../shared/test-utils'; // also the matchMedia shim, and cleanup after each test
+import { openView, selected } from '../shared/test-utils'; // also the matchMedia shim, and cleanup after each test
 
 describe('backup export', () => {
   it('a cancelled save dialog does not count as a backup', async () => {
@@ -87,6 +87,6 @@ describe('adding a taxpayer', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add taxpayer' }));
     expect(await screen.findByText(/Could not save: disk full/)).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
-    expect((screen.getByLabelText('Taxpayer') as HTMLSelectElement).value).toBe('default');
+    expect(selected('Taxpayer')).toBe('Me');
   });
 });

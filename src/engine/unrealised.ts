@@ -126,18 +126,23 @@ export function unrealisedReport(
         (a.symbol ?? a.assetId).localeCompare(b.symbol ?? b.assetId) ||
         a.acquired.localeCompare(b.acquired),
     );
-  const total = (k: 'costBase' | 'marketValue' | 'gain' | 'estimatedTaxableGain') =>
-    roundCents(rows.reduce((s, r) => s + r[k], 0));
   return {
     asOf,
     rows,
-    totals: {
-      costBase: total('costBase'),
-      marketValue: total('marketValue'),
-      gain: total('gain'),
-      estimatedTaxableGain: total('estimatedTaxableGain'),
-      ...withReasons(combine(rows)),
-    },
+    totals: unrealisedTotals(rows),
+  };
+}
+
+/** The total of some of the report's rows: all of them, or those a filter leaves on screen. */
+export function unrealisedTotals(rows: UnrealisedRow[]): UnrealisedReport['totals'] {
+  const total = (k: 'costBase' | 'marketValue' | 'gain' | 'estimatedTaxableGain') =>
+    roundCents(rows.reduce((s, r) => s + r[k], 0));
+  return {
+    costBase: total('costBase'),
+    marketValue: total('marketValue'),
+    gain: total('gain'),
+    estimatedTaxableGain: total('estimatedTaxableGain'),
+    ...withReasons(combine(rows)),
   };
 }
 

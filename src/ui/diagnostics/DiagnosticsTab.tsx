@@ -33,7 +33,7 @@ export function Diagnostics({
               .map(([k, v]) => (
                 <TableRow key={k}>
                   <TableCell className="font-mono text-xs">{k}</TableCell>
-                  <TableCell className="text-right">{v}</TableCell>
+                  <TableCell className="text-end">{v}</TableCell>
                 </TableRow>
               ))}
           </TableBody>

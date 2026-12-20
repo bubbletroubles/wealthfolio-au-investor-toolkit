@@ -1,5 +1,5 @@
 // The Performance chart's plot and legend (design spec, "Performance report", Chart): total
-// return against capital gain alone, or market value against the money put in.
+// return, or market value against the money put in. Its third view is PerformanceBars.tsx.
 import {
   Area,
   CartesianGrid,
@@ -12,15 +12,16 @@ import {
   YAxis,
   type ChartConfig,
 } from '@wealthfolio/ui/chart';
-import { type CSSProperties, useId, useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import type { ChartRange, PerformancePoint } from '../../engine';
 import { useNarrow } from '../shared/narrow';
 import { dateTicks, valueDomain, valueLabels, valueTicks } from './chart-axis';
+import { AUD, dateText, PLOT_HEIGHT } from './plot-format';
 
 export type ChartView = 'return' | 'value';
 
 interface Series {
-  key: 'totalReturn' | 'capitalGain' | 'marketValue' | 'valueWithIncome' | 'invested';
+  key: 'totalReturn' | 'marketValue' | 'valueWithIncome' | 'invested';
   label: string;
   color: string;
   mark: 'area' | 'line' | 'dashed';
@@ -32,10 +33,7 @@ const MAIN = 'var(--investments, var(--gain))';
 const MUTED = 'var(--muted-foreground)';
 
 const SERIES: Record<ChartView, Series[]> = {
-  return: [
-    { key: 'totalReturn', label: 'Total return', color: 'var(--gain)', mark: 'area' },
-    { key: 'capitalGain', label: 'Capital gain only', color: MUTED, mark: 'dashed' },
-  ],
+  return: [{ key: 'totalReturn', label: 'Total return', color: 'var(--gain)', mark: 'area' }],
   value: [
     { key: 'marketValue', label: 'Market value', color: MAIN, mark: 'area' },
     {
@@ -51,13 +49,6 @@ const SERIES: Record<ChartView, Series[]> = {
 const CONFIG: ChartConfig = Object.fromEntries(
   [...SERIES.return, ...SERIES.value].map((s) => [s.key, { label: s.label, color: s.color }]),
 );
-
-const AUD = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
-const dateText = (date: string, options: Intl.DateTimeFormatOptions) =>
-  new Date(`${date}T00:00:00Z`).toLocaleDateString('en-AU', { timeZone: 'UTC', ...options });
-
-// About half the window's height. Inline, since the host's stylesheet has no class for it.
-const PLOT_HEIGHT: CSSProperties = { height: 'clamp(17.5rem, 48vh, 34rem)' };
 
 /**
  * A point as drawn: a date with an unpriced holding has no value or return, so the chart
@@ -109,6 +100,9 @@ export function PerformancePlot({
   const lossOnly = zero === 0;
   const crosses = zero > 0 && zero < 1;
   const color = lossOnly ? 'var(--loss)' : main!.color;
+  // On the side of the money put in away from the market value, so the lines don't cross it.
+  const latest = points.at(-1);
+  const investedBelow = latest == null || latest.invested <= latest.marketValue;
   const domain = useMemo(() => drawnDomain(plotted, view), [plotted, view]);
   const ticks = valueTicks(...domain);
   // Short ranges label days; longer ones months and years.
@@ -191,6 +185,18 @@ export function PerformancePlot({
               dot={false}
               activeDot={false}
               isAnimationActive={false}
+              label={
+                s.key === 'invested'
+                  ? (l: { x?: number | string; y?: number | string; index?: number }) =>
+                      l.index === plotted.length - 1 ? (
+                        <LineLabel x={Number(l.x)} y={Number(l.y)} below={investedBelow}>
+                          {s.label}
+                        </LineLabel>
+                      ) : (
+                        <g />
+                      )
+                  : undefined
+              }
             />
           ))}
           <Area
@@ -210,16 +216,47 @@ export function PerformancePlot({
   );
 }
 
+/** A line's name at its right-hand end, outlined so a line behind it doesn't hide it. */
+export function LineLabel({
+  x,
+  y,
+  below,
+  children,
+}: {
+  x: number;
+  y: number;
+  below: boolean;
+  children: string;
+}) {
+  return (
+    <text
+      x={x - 8}
+      y={below ? y + 16 : y - 8}
+      textAnchor="end"
+      className="text-xs"
+      style={{
+        fill: 'var(--muted-foreground)',
+        stroke: 'var(--background)',
+        strokeWidth: 3,
+        paintOrder: 'stroke',
+      }}
+    >
+      {children}
+    </text>
+  );
+}
+
 /** Every figure for the date under the pointer, the chart's own series first. */
 function PointTooltip({ point, view }: { point: PerformancePoint | undefined; view: ChartView }) {
   if (!point || point.unpriced.length > 0) return null;
   const rows: { label: string; value: number; series?: Series }[] = SERIES[view].map((s) => ({
-    label: s.key === 'capitalGain' ? 'Capital gain' : s.label,
+    label: s.label,
     value: point[s.key],
     series: s,
   }));
   if (view === 'return')
     rows.push(
+      { label: 'Capital gain', value: point.capitalGain },
       { label: 'Dividends', value: point.dividends },
       { label: 'Tax credits', value: point.taxCredits },
     );
@@ -275,7 +312,6 @@ export function Legend({ view }: { view: ChartView }) {
           {s.label}
         </li>
       ))}
-      {view === 'return' && <li>The gap between them is dividends and tax credits</li>}
     </ul>
   );
 }

@@ -14,25 +14,33 @@ import {
   TableRow,
 } from '@wealthfolio/ui';
 import { useMemo, useState } from 'react';
-import type { AssetDefaults, AssetStructure } from '../../engine';
+import { includedActivities, type AssetDefaults, type AssetStructure } from '../../engine';
 import { StatusChip } from '../shared/bits';
 import { NativeSelect, parseAmount } from '../shared/forms';
 import { ISSUER_OPTIONS, REGISTRY_OPTIONS, STRUCTURE_OPTIONS } from '../shared/options';
 import type { Props } from './shared';
 
-/** Per-holding defaults (design spec, AssetDefaults): holding type, franking, tax field meaning. */
-export function HoldingsCard({ adapter, activities, assetDefaults, onSaved }: Props) {
+const HIDDEN_HOLDINGS = 'Holdings only in accounts not included in any tax return aren’t shown.';
+
+/**
+ * Per-holding defaults (design spec, AssetDefaults): holding type, franking, tax field meaning. A
+ * holding only in accounts not in any tax return isn't listed; its defaults stay saved, for when
+ * one of its accounts is included again.
+ */
+export function HoldingsCard({ adapter, settings, activities, assetDefaults, onSaved }: Props) {
   const [error, setError] = useState<string | null>(null);
   const assets = useMemo(() => {
     const map = new Map<string, { symbol: string; dividends: number }>();
-    for (const a of activities) {
+    for (const a of includedActivities(activities, settings)) {
       if (!a.assetId) continue;
       const row = map.get(a.assetId) ?? { symbol: a.symbol ?? a.assetId, dividends: 0 };
       if (a.type === 'DIVIDEND') row.dividends += 1;
       map.set(a.assetId, row);
     }
     return [...map].sort((a, b) => a[1].symbol.localeCompare(b[1].symbol));
-  }, [activities]);
+  }, [activities, settings]);
+  const listed = new Set(assets.map(([id]) => id));
+  const someHidden = activities.some((a) => a.assetId && !listed.has(a.assetId));
   const byId = new Map(assetDefaults.map((d) => [d.assetId, d]));
 
   const saveDefaults = async (assetId: string, patch: Partial<AssetDefaults>) => {
@@ -53,10 +61,15 @@ export function HoldingsCard({ adapter, activities, assetDefaults, onSaved }: Pr
           them. Payments that use a default franking % are <StatusChip status="estimated" /> until
           you enter the payment advice.
         </CardDescription>
+        {someHidden && assets.length > 0 && (
+          <p className="text-muted-foreground text-sm">{HIDDEN_HOLDINGS}</p>
+        )}
       </CardHeader>
       <CardContent>
         {assets.length === 0 ? (
-          <p className="text-muted-foreground text-sm">No holdings in Wealthfolio yet.</p>
+          <p className="text-muted-foreground text-sm">
+            {someHidden ? HIDDEN_HOLDINGS : 'No holdings in Wealthfolio yet.'}
+          </p>
         ) : (
           <Table>
             <TableHeader>
@@ -77,7 +90,9 @@ export function HoldingsCard({ adapter, activities, assetDefaults, onSaved }: Pr
                   <TableRow key={assetId}>
                     <TableCell>
                       <div className="font-medium">{info.symbol}</div>
-                      <div className="text-muted-foreground text-xs">{info.dividends} payments</div>
+                      <div className="text-muted-foreground text-xs">
+                        {info.dividends} {info.dividends === 1 ? 'payment' : 'payments'}
+                      </div>
                     </TableCell>
                     <TableCell className="min-w-48">
                       <NativeSelect

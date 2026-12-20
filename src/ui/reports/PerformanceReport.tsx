@@ -1,22 +1,28 @@
 // Performance report (design spec, "Performance report"): capital gain, dividends and
 // franking credits per holding.
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
 import { useMemo } from 'react';
 import {
   chartRangeStart,
   performanceCsv,
   performanceReport,
+  performanceTotals,
   type ChartRange,
   type IncomeLine,
+  type PerformanceFigures,
+  type PerformanceReport as Report,
+  type PerformanceRow,
   type StatementResult,
   type TaxActivity,
   type Issue,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
-import { formatUnits, PINNED_HEADER, PINNED_TABLE, StatusChip } from '../shared/bits';
+import { formatUnits, Money, StatusChip } from '../shared/bits';
+import { Figure, RecordTable } from '../shared/RecordTable';
 import { usePrices } from '../shared/usePrices';
 import { PerformanceChart, RANGE_TITLE } from './PerformanceChart';
-import { MoneyCell, ReportCard, ReportNotes, reportContext, useSaveCsv } from './ReportFrame';
+import { ReportCard, ReportNotes, reportContext, useSaveCsv } from './ReportFrame';
+
+type Totals = Report['totals'];
 
 interface Props {
   adapter: DataAdapter;
@@ -62,6 +68,11 @@ export function PerformanceReport(p: Props) {
     [prices.data, p.activities, p.income, p.statements, p.issues, start, end],
   );
 
+  // Columns that are often all $0 start hidden, so the rest have more room; never one with an
+  // amount in it.
+  const none = (key: keyof PerformanceFigures) =>
+    report != null && report.rows.every((r) => r[key] === 0);
+
   return (
     <div className="space-y-6">
       <PerformanceChart
@@ -93,54 +104,129 @@ export function PerformanceReport(p: Props) {
           <p className="text-muted-foreground text-sm">No holdings in this period.</p>
         ) : (
           <>
-            <Table containerClassName={PINNED_TABLE}>
-              <TableHeader className={PINNED_HEADER}>
-                <TableRow>
-                  <TableHead>Holding</TableHead>
-                  <TableHead className="text-right">Units</TableHead>
-                  {start && <TableHead className="text-right">Start value</TableHead>}
-                  <TableHead className="text-right">Purchases</TableHead>
-                  <TableHead className="text-right">Sales</TableHead>
-                  <TableHead className="text-right">Capital returns</TableHead>
-                  <TableHead className="text-right">Value</TableHead>
-                  <TableHead className="text-right">Capital gain</TableHead>
-                  <TableHead className="text-right">Dividends</TableHead>
-                  <TableHead className="text-right">Franking credits</TableHead>
-                  <TableHead className="text-right">Foreign tax credits</TableHead>
-                  <TableHead className="text-right">Total return</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {[
-                  ...report.rows,
-                  { ...report.totals, assetId: '', symbol: 'Total', endUnits: null },
-                ].map((r) => (
-                  <TableRow
-                    key={r.assetId || 'total'}
-                    className={r.assetId ? undefined : 'font-medium'}
-                  >
-                    <TableCell>{r.symbol ?? r.assetId}</TableCell>
-                    <TableCell className="text-right">
-                      {r.endUnits == null ? '' : formatUnits(r.endUnits)}
-                    </TableCell>
-                    {start && <MoneyCell value={r.startValue} />}
-                    <MoneyCell value={r.purchases} />
-                    <MoneyCell value={r.proceeds} />
-                    <MoneyCell value={r.capitalReturns} />
-                    <MoneyCell value={r.endValue} />
-                    <MoneyCell value={r.capitalGain} pct={r.percent?.capitalGain} />
-                    <MoneyCell value={r.dividends} pct={r.percent?.dividends} />
-                    <MoneyCell value={r.frankingCredits} pct={r.percent?.frankingCredits} />
-                    <MoneyCell value={r.foreignTaxCredits} pct={r.percent?.foreignTaxCredits} />
-                    <MoneyCell value={r.totalReturn} pct={r.percent?.totalReturn} />
-                    <TableCell>
-                      <StatusChip status={r.status} reasons={r.reasons} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <RecordTable
+              rows={report.rows}
+              rowKey={(r) => r.assetId}
+              review={(r) => r}
+              totals={performanceTotals}
+              phone={{
+                amount: 'totalReturn',
+                meta: (r) => (
+                  <>
+                    {formatUnits(r.endUnits)} units · value <Money value={r.endValue} />
+                  </>
+                ),
+              }}
+              columns={[
+                {
+                  id: 'holding',
+                  label: 'Holding',
+                  sort: (r) => r.symbol ?? r.assetId,
+                  cell: (r) => r.symbol ?? r.assetId,
+                },
+                {
+                  id: 'units',
+                  label: 'Units',
+                  right: true,
+                  sort: (r) => r.endUnits,
+                  cell: (r) => formatUnits(r.endUnits),
+                },
+                ...(start
+                  ? [
+                      {
+                        id: 'startValue',
+                        label: 'Start value',
+                        right: true,
+                        sort: (r: PerformanceRow) => r.startValue,
+                        cell: (r: PerformanceRow) => <Figure value={r.startValue} />,
+                        total: (t: Totals) => <Figure value={t.startValue} />,
+                      },
+                    ]
+                  : []),
+                {
+                  id: 'purchases',
+                  label: 'Purchases',
+                  right: true,
+                  sort: (r) => r.purchases,
+                  cell: (r) => <Figure value={r.purchases} />,
+                  total: (t) => <Figure value={t.purchases} />,
+                },
+                {
+                  id: 'sales',
+                  label: 'Sales',
+                  right: true,
+                  sort: (r) => r.proceeds,
+                  cell: (r) => <Figure value={r.proceeds} />,
+                  total: (t) => <Figure value={t.proceeds} />,
+                },
+                {
+                  id: 'capitalReturns',
+                  label: 'Capital returns',
+                  right: true,
+                  sort: (r) => r.capitalReturns,
+                  cell: (r) => <Figure value={r.capitalReturns} />,
+                  total: (t) => <Figure value={t.capitalReturns} />,
+                  hidden: none('capitalReturns'),
+                },
+                {
+                  id: 'value',
+                  label: 'Value',
+                  right: true,
+                  sort: (r) => r.endValue,
+                  cell: (r) => <Figure value={r.endValue} />,
+                  total: (t) => <Figure value={t.endValue} />,
+                },
+                {
+                  id: 'capitalGain',
+                  label: 'Capital gain',
+                  right: true,
+                  sort: (r) => r.capitalGain,
+                  cell: (r) => <Figure value={r.capitalGain} pct={r.percent?.capitalGain} />,
+                  total: (t) => <Figure value={t.capitalGain} pct={t.percent?.capitalGain} />,
+                },
+                {
+                  id: 'dividends',
+                  label: 'Dividends',
+                  right: true,
+                  sort: (r) => r.dividends,
+                  cell: (r) => <Figure value={r.dividends} pct={r.percent?.dividends} />,
+                  total: (t) => <Figure value={t.dividends} pct={t.percent?.dividends} />,
+                },
+                {
+                  id: 'frankingCredits',
+                  label: 'Franking credits',
+                  right: true,
+                  sort: (r) => r.frankingCredits,
+                  cell: (r) => (
+                    <Figure value={r.frankingCredits} pct={r.percent?.frankingCredits} />
+                  ),
+                  total: (t) => (
+                    <Figure value={t.frankingCredits} pct={t.percent?.frankingCredits} />
+                  ),
+                },
+                {
+                  id: 'foreignTaxCredits',
+                  label: 'Foreign tax credits',
+                  right: true,
+                  sort: (r) => r.foreignTaxCredits,
+                  cell: (r) => (
+                    <Figure value={r.foreignTaxCredits} pct={r.percent?.foreignTaxCredits} />
+                  ),
+                  total: (t) => (
+                    <Figure value={t.foreignTaxCredits} pct={t.percent?.foreignTaxCredits} />
+                  ),
+                  hidden: none('foreignTaxCredits'),
+                },
+                {
+                  id: 'totalReturn',
+                  label: 'Total return',
+                  right: true,
+                  sort: (r) => r.totalReturn,
+                  cell: (r) => <Figure value={r.totalReturn} pct={r.percent?.totalReturn} />,
+                  total: (t) => <Figure value={t.totalReturn} pct={t.percent?.totalReturn} />,
+                },
+              ]}
+            />
             <ReportNotes
               notes={report.rows.flatMap((r) =>
                 r.notes.map((text) => ({ who: r.symbol ?? r.assetId, text })),

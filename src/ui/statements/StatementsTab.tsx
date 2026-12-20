@@ -18,12 +18,15 @@ import type { DataAdapter } from '../../sdk/adapter';
 import { AmitDraftButton } from '../shared/AmitDraftButton';
 import { Money, StatusChip } from '../shared/bits';
 import type { StatementTarget } from '../shared/navigation';
+import { isTicked, NO_YEARS_TICKED, type YearTicks } from '../shared/year-ticks';
 
 interface Row {
   fy: number;
   payments: number;
   cash: number;
   statement: StatementResult | undefined;
+  /** A payment's statement is asked for; if none is, the year hasn't ended. */
+  due: boolean;
 }
 
 /**
@@ -83,14 +86,11 @@ export function StatementsTab({
   result,
   accounts,
   include,
-  fy,
-  allYears,
+  ticks,
   onOpen,
 }: {
-  /** Year chosen at the top of the page; rows show only that year unless allYears. */
-  fy: number | null;
-  /** Filter bar's Years set to "All years". */
-  allYears: boolean;
+  /** The years ticked in the toolbar: rows show only those. */
+  ticks: YearTicks;
   adapter: DataAdapter;
   onRefresh: () => void;
   /** Settings → Adding to Wealthfolio is "straight in". */
@@ -113,7 +113,7 @@ export function StatementsTab({
   };
   const row = (g: ReturnType<typeof group>, fy: number) => {
     let r = g.rows.get(fy);
-    if (!r) g.rows.set(fy, (r = { fy, payments: 0, cash: 0, statement: undefined }));
+    if (!r) g.rows.set(fy, (r = { fy, payments: 0, cash: 0, statement: undefined, due: false }));
     return r;
   };
   for (const y of result.years) {
@@ -127,6 +127,7 @@ export function StatementsTab({
       const r = row(group(i.accountId, i.assetId, i.symbol ?? i.assetId), i.fy);
       r.payments += 1;
       r.cash += i.cashAud;
+      if (!i.statementNotDue) r.due = true;
     }
   }
   for (const st of result.statements) {
@@ -137,9 +138,7 @@ export function StatementsTab({
   }
 
   const visibleRows = (g: { rows: Map<number, Row> }) =>
-    [...g.rows.values()]
-      .filter((r) => allYears || fy == null || r.fy === fy)
-      .sort((a, b) => b.fy - a.fy);
+    [...g.rows.values()].filter((r) => isTicked(ticks, r.fy)).sort((a, b) => b.fy - a.fy);
 
   if (groups.size === 0) {
     return (
@@ -159,7 +158,13 @@ export function StatementsTab({
         payments.
       </p>
       {[...groups.values()].every((g) => visibleRows(g).length === 0) && (
-        <p className="text-muted-foreground p-6 text-sm">No ETF or trust payments in this year.</p>
+        <p className="text-muted-foreground p-6 text-sm">
+          {ticks.length === 0
+            ? NO_YEARS_TICKED
+            : ticks === 'all' || ticks.length > 1
+              ? 'No ETF or trust payments in these years.'
+              : 'No ETF or trust payments in this year.'}
+        </p>
       )}
       {[...groups.values()]
         .filter((g) => visibleRows(g).length > 0)
@@ -175,8 +180,8 @@ export function StatementsTab({
                 <TableHeader>
                   <TableRow>
                     <TableHead>Year</TableHead>
-                    <TableHead className="text-right">Payments</TableHead>
-                    <TableHead className="text-right">Cash received</TableHead>
+                    <TableHead className="text-end">Payments</TableHead>
+                    <TableHead className="text-end">Cash received</TableHead>
                     <TableHead>Statement</TableHead>
                     <TableHead>Cost base change</TableHead>
                     <TableHead />
@@ -186,34 +191,43 @@ export function StatementsTab({
                   {visibleRows(g).map((r) => (
                     <TableRow key={r.fy}>
                       <TableCell>{fyLabel(r.fy)}</TableCell>
-                      <TableCell className="text-right">{r.payments}</TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-end">{r.payments}</TableCell>
+                      <TableCell className="text-end">
                         <Money value={r.cash} />
                       </TableCell>
                       <TableCell>
                         {r.statement ? (
                           <StatusChip status={r.statement.status} reasons={r.statement.reasons} />
                         ) : (
-                          <span className="text-muted-foreground text-sm">Not entered</span>
+                          <span className="text-muted-foreground text-sm">
+                            {r.due ? 'Not entered' : `Issued after 30 June ${r.fy}`}
+                          </span>
                         )}
                       </TableCell>
                       <TableCell>
                         {r.statement ? (
-                          <CostBaseCell
-                            st={r.statement}
-                            adapter={adapter}
-                            accountName={accountName(g.accountId)}
-                            symbol={g.symbol}
-                            onRefresh={onRefresh}
-                            posted={postDirectly}
-                          />
+                          <div className="flex flex-wrap items-center gap-2">
+                            <CostBaseCell
+                              st={r.statement}
+                              adapter={adapter}
+                              accountName={accountName(g.accountId)}
+                              symbol={g.symbol}
+                              onRefresh={onRefresh}
+                              posted={postDirectly}
+                            />
+                            {/* Waiting on its payments' dates (design spec, "AMIT apportionment across parcels"). */}
+                            {r.statement.costBase &&
+                              r.statement.costBase.status !== 'confirmed' && (
+                                <StatusChip {...r.statement.costBase} />
+                              )}
+                          </div>
                         ) : (
                           <span className="text-muted-foreground text-sm">—</span>
                         )}
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-end">
                         <Button
-                          variant={r.statement ? 'ghost' : 'outline'}
+                          variant={r.statement || !r.due ? 'ghost' : 'outline'}
                           size="sm"
                           onClick={() =>
                             onOpen({ accountId: g.accountId, assetId: g.assetId, fy: r.fy })
