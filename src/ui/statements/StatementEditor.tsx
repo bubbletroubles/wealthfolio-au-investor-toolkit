@@ -189,6 +189,8 @@ export function StatementEditor(props: Props) {
   });
   // What an earlier Save wrote before it failed: the next compares with that, not the first values.
   const writtenDates = useRef<Record<string, PaymentDates>>({});
+  // Dates a failed write may or may not have stored: the next Save writes them whatever they were.
+  const unsure = useRef<Record<string, Set<keyof PaymentDates>>>({});
   const [typedDates, setTypedDates] = useState<Record<string, PaymentDates>>({});
   const datesFor = (activityId: string) => typedDates[activityId] ?? savedDates(activityId);
   const unitsChanged = useMemo(
@@ -232,6 +234,14 @@ export function StatementEditor(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [amounts, statementDate, notes, selectedPayments, accountId, assetId, fy]);
 
+  // Every payment the year's cost base change is shared by: the ticked ones, and any other that
+  // counts in this year by its own dates (compute.ts, `yearDates`).
+  const datedPayments = candidates.filter(
+    (a) =>
+      selected.has(a.id) ||
+      attributeFy(a, 'etf_amit', dividendAnn.get(a.id), { fyStart }).fy === fy,
+  );
+
   const amitChange = hasAmitChange(draft.amit);
   const datesNeeded = amitChange && unitsChanged;
   const datesProblem = (a: TaxActivity) => {
@@ -241,7 +251,7 @@ export function StatementEditor(props: Props) {
       exDate: d.exDate || undefined,
     });
   };
-  const datesOk = !datesNeeded || selectedPayments.every((a) => !datesProblem(a));
+  const datesOk = !datesNeeded || datedPayments.every((a) => !datesProblem(a));
 
   const checks = useMemo(() => checkStatement(draft, selectedPayments), [draft, selectedPayments]);
   const suspects = useMemo(() => suspectFields(checks), [checks]);
@@ -280,17 +290,19 @@ export function StatementEditor(props: Props) {
         ...(issuer && { issuer }),
       });
       // Dates first: if a write fails, the form stays open and Save tries again.
-      for (const a of datesNeeded ? selectedPayments : []) {
-        const { recordDate, exDate } = datesFor(a.id);
+      for (const a of datesNeeded ? datedPayments : []) {
+        const dates = datesFor(a.id);
         const before = writtenDates.current[a.id] ?? savedDates(a.id);
-        if (recordDate === before.recordDate && exDate === before.exDate) continue;
-        await adapter.store.updateDividend(a.id, fyOf(a.date, fyStart), (saved) =>
-          withDistributionDates(saved, a, {
-            ...(recordDate !== before.recordDate && { recordDate }),
-            ...(exDate !== before.exDate && { exDate }),
-          }),
+        const changed = (['recordDate', 'exDate'] as const).filter(
+          (k) => dates[k] !== before[k] || unsure.current[a.id]?.has(k),
         );
-        writtenDates.current[a.id] = { recordDate, exDate };
+        if (changed.length === 0) continue;
+        unsure.current[a.id] = new Set(changed);
+        await adapter.store.updateDividend(a.id, fyOf(a.date, fyStart), (saved) =>
+          withDistributionDates(saved, a, Object.fromEntries(changed.map((k) => [k, dates[k]]))),
+        );
+        writtenDates.current[a.id] = dates;
+        delete unsure.current[a.id];
       }
       await adapter.store.save(draft, fy);
       onSaved();
@@ -458,6 +470,7 @@ export function StatementEditor(props: Props) {
               amitChange
                 ? {
                     needed: datesNeeded,
+                    payments: datedPayments,
                     activities: taxActivities,
                     of: datesFor,
                     set: (id, d) => setTypedDates((cur) => ({ ...cur, [id]: d })),

@@ -20,6 +20,8 @@ export interface PaymentDates {
 interface DateEntry {
   /** Units changed during the year, so every payment needs its record date. */
   needed: boolean;
+  /** Payments needing one: the ticked ones, and others that count in this year anyway. */
+  payments: TaxActivity[];
   activities: TaxActivity[];
   of: (activityId: string) => PaymentDates;
   set: (activityId: string, dates: PaymentDates) => void;
@@ -92,7 +94,17 @@ export function StatementPayments({
                   Paid {a.date} · <Money value={Math.abs(a.amount ?? 0)} />
                 </Label>
               </div>
-              {dates?.needed && selected.has(a.id) && <Dates payment={a} entry={dates} />}
+              {dates?.needed && dates.payments.includes(a) && (
+                <>
+                  {!selected.has(a.id) && (
+                    <p className="text-muted-foreground text-xs">
+                      Not ticked, but by its own dates it counts in {fyLabel(fy)}, so its record
+                      date is needed too.
+                    </p>
+                  )}
+                  <Dates payment={a} entry={dates} />
+                </>
+              )}
             </div>
           ))
         )}

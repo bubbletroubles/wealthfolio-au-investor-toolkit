@@ -6,6 +6,7 @@ import { type ReactNode, useMemo, useState } from 'react';
 import {
   CHART_RANGES,
   chartRangeStart,
+  combine,
   performanceSeries,
   type ChartRange,
   type IncomeLine,
@@ -80,6 +81,9 @@ export function PerformanceChart(p: Props) {
     [prices.data, p.activities, p.income, p.statements, p.issues, start, p.today, p.fyStart],
   );
   const points = series?.points;
+  // A bar can't be pressed for its reasons, so the note under the chart has every bar's.
+  const review =
+    series && view === 'breakdown' ? combine([points?.at(-1), ...series.changes]) : points?.at(-1);
   const leftOut = series?.leftOut ?? [];
   const last = points?.at(-1);
   // By asset id, not by the names in the notes: two holdings can share a symbol.
@@ -146,10 +150,10 @@ export function PerformanceChart(p: Props) {
           reasons={missingFor([...new Set(points?.flatMap((pt) => pt.unpricedIds) ?? [])])}
         >{`The chart has gaps on dates with no price or exchange rate for ${nameList(unpriced)}.`}</Note>
       )}
-      {last && last.status !== 'confirmed' && (
+      {last && review && review.status !== 'confirmed' && (
         <p className="text-muted-foreground text-xs">
-          <StatusChip status={last.status} reasons={last.reasons} /> Some figures in this range need
-          checking: the notes under the table say why.
+          <StatusChip status={review.status} reasons={review.reasons} /> Some figures in this range
+          need checking: the notes under the table say why.
         </p>
       )}
     </section>

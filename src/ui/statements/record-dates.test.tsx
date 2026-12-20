@@ -87,6 +87,45 @@ describe('the statement editor', () => {
     expect(saved).not.toHaveProperty('recordDate');
   });
 
+  it('saves what the form shows when an earlier Save stored a date and then failed', async () => {
+    const { store } = await renderWith([held, bought, ...pays], withStatement());
+    await openStatement();
+    const update = store.updateDividend.bind(store);
+    vi.spyOn(store, 'updateDividend')
+      .mockImplementationOnce(async (...args) => {
+        await update(...args);
+        throw new Error('Clean-up failed');
+      })
+      .mockImplementation(update);
+    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-10-01' } });
+    fireEvent.click(saveButton());
+    expect(await screen.findByText(/Clean-up failed/)).toBeTruthy();
+    fireEvent.change(recordDate('2025-10-15'), { target: { value: '' } });
+    fireEvent.click(saveButton());
+    await screen.findByRole('button', { name: 'Open' });
+    const saved = (await store.loadAll()).find((a) => a.kind === 'dividend')!;
+    expect(saved).not.toHaveProperty('recordDate');
+  });
+
+  it('asks for the date of a payment not ticked that counts in the year anyway (s 104-107B)', async () => {
+    const { store } = await renderWith([held, bought, ...pays], async (s) => {
+      await s.saveAssetDefaults(etf);
+      await s.save(amma([pays[1]!], { amit: { shortfall: 30 } }), 2026);
+    });
+    await openStatement();
+    expect(
+      screen.getByText(/Not ticked, but by its own dates it counts in FY 2025\/26/),
+    ).toBeTruthy();
+    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-10-01' } });
+    fireEvent.change(recordDate('2026-01-16'), { target: { value: '2026-01-02' } });
+    fireEvent.click(saveButton());
+    await screen.findByRole('button', { name: 'Open' });
+    const all = await store.loadAll();
+    expect(all.filter((a) => a.kind === 'dividend' && a.recordDate)).toHaveLength(2);
+    // Still covers only the one ticked.
+    expect(all.find((a) => a.kind === 'distribution')!.payments).toHaveLength(1);
+  });
+
   it('says no record dates are needed when units never changed', async () => {
     await renderWith([held, ...pays], withStatement());
     await openStatement();
@@ -141,6 +180,25 @@ describe('what is waiting on a record date', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Enter record dates' }));
     await screen.findByText('Payments this statement covers');
     expect(recordDate('2025-10-15')).toBeTruthy();
+  });
+});
+
+describe('a payment whose year is being corrected', () => {
+  it('needs a record date only if its new year does', async () => {
+    await renderWith([held, bought, ...pays], async (s) => {
+      await s.saveAssetDefaults(etf);
+      await s.save(amma([pays[1]!], { amit: { shortfall: 30 } }), 2026);
+    });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+    const row = (await screen.findByText('2025-10-15')).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
+    const sheet = await screen.findByRole('dialog', { name: /paid 15 Oct 2025/ });
+    expect(within(sheet).getByLabelText('Record date - required')).toBeTruthy();
+    fireEvent.change(within(sheet).getByLabelText(/^Distribution period end/), {
+      target: { value: '2025-06-30' },
+    });
+    expect(within(sheet).getByText('FY 2024/25')).toBeTruthy();
+    expect(within(sheet).getByLabelText('Record date (not needed now)')).toBeTruthy();
   });
 });
 

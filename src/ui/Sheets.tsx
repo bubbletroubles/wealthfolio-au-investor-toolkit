@@ -1,7 +1,13 @@
 // The side sheets that open over the tabs: a payment, opening parcels, a parcel, and a sale's
 // parcels. App keeps which is open (useSheets), since any tab can open one.
 import { useRef, useState } from 'react';
-import type { DividendAnnotation, OpeningParcel, ParcelSelection, TaxActivity } from '../engine';
+import {
+  type DividendAnnotation,
+  type OpeningParcel,
+  type ParcelSelection,
+  type TaxActivity,
+  yearNeedsRecordDates,
+} from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { ParcelPickerSheet } from './capital-gains/ParcelPickerSheet';
 import { DividendSheet } from './income/DividendSheet';
@@ -150,9 +156,13 @@ export function Sheets(p: {
           statement={data.result.statements.find((st) =>
             st.statement.payments.some((p) => p.activityId === editingActivity.id),
           )}
-          datesNeeded={data.result.years.some((y) =>
-            y.income.some((i) => i.activityId === editingActivity.id && i.recordDates != null),
-          )}
+          datesNeededIn={(fy) =>
+            yearNeedsRecordDates(
+              data.result,
+              { accountId: editingActivity.accountId, assetId: editingActivity.assetId ?? '' },
+              fy,
+            )
+          }
           activities={data.result.parcelInput.activities}
           resident={
             (

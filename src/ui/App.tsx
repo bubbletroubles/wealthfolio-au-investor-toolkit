@@ -31,7 +31,13 @@ import { Sheets, useSheets } from './Sheets';
 import { nameList } from './shared/names';
 import { useNarrow } from './shared/narrow';
 import { useSelection } from './shared/selection';
-import { isTicked, ticksOnOffer, type YearTicks } from './shared/year-ticks';
+import {
+  isTicked,
+  type TickedYears,
+  ticksKept,
+  ticksOnOffer,
+  type YearTicks,
+} from './shared/year-ticks';
 import {
   HeaderActions,
   MainTabs,
@@ -77,11 +83,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   const selection = useSelection();
   const { taxpayerId: selectedTaxpayer, fy: selectedFy } = selection;
   // Years ticked on Tax statements and Needs data, and the taxpayer they were ticked for.
-  const [ticked, setTicked] = useState<{
-    taxpayerId: string;
-    statements?: YearTicks;
-    inbox?: YearTicks;
-  } | null>(null);
+  const [ticked, setTicked] = useState<TickedYears | null>(null);
   const [report, setReport] = useState<ReportId>(FIRST_REPORT);
 
   // One tax return per taxpayer (design spec, "Taxpayers and filters").
@@ -194,8 +196,6 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     (tab === 'reports' ? REPORT_YEAR_MODE[report] : TAB_YEAR_MODE[tab]) ?? 'none';
   // The tax agent files always cover the whole taxpayer, so they offer no list filters.
   const showListFilters = LIST_TABS.has(tab) && !(tab === 'reports' && report === 'files');
-  // Tax statements show the toolbar's year until years are ticked there; Needs data, all years.
-  const ticks = ticked?.taxpayerId === taxpayerId ? ticked : null;
   const issueFy = (i: (typeof issues)[number]) => {
     const a = i.activityId ? byActivity.get(i.activityId) : undefined;
     return i.fy ?? (a ? fyOf(a.date, fyStart) : undefined);
@@ -204,6 +204,9 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   const inboxYears = [...new Set([...years, ...issues.map(issueFy).filter((y) => y != null)])].sort(
     (a, b) => b - a,
   );
+  const ticks = ticksKept(ticked, taxpayerId, { statements: years, inbox: inboxYears });
+  if (data && ticks !== ticked) setTicked(ticks);
+  // Tax statements show the toolbar's year until years are ticked there; Needs data, all years.
   const chosenStatementYears = ticksOnOffer(ticks?.statements, years);
   const statementTicks: YearTicks = chosenStatementYears ?? (fy == null ? 'all' : [fy]);
   const inboxTicks: YearTicks = ticksOnOffer(ticks?.inbox, inboxYears) ?? 'all';

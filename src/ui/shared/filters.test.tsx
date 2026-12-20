@@ -169,6 +169,12 @@ describe('ticking years on Tax statements and Needs data', () => {
     expect(screen.queryByText('Nothing needs attention.')).toBeNull();
     await openView('Tax statements');
     expect(years()).toEqual(['FY 2025/26']);
+    // Dropped, not only hidden: the year coming back doesn't bring the old choice back.
+    change(THREE_YEARS);
+    await openView('Needs data');
+    fireEvent.click(yearTicks());
+    await screen.findByRole('menuitemcheckbox', { name: 'FY 2023/24' });
+    expect(yearTicks().textContent).toBe('All years');
   });
 });
 

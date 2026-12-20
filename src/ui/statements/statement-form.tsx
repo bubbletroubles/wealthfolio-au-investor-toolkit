@@ -42,6 +42,8 @@ export function showField(id: string) {
 export function parseSum(text: string): number | undefined {
   const parts = text.split('+').flatMap((t) => parseAmount(t) ?? []);
   if (parts.length === 0) return undefined;
+  // One amount is kept as typed: only adding up needs rounding.
+  if (parts.length === 1) return parts[0];
   return Math.round(parts.reduce((t, n) => t + n, 0) * 100) / 100;
 }
 

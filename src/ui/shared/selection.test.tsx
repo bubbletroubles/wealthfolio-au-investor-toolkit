@@ -8,7 +8,16 @@ import { act as activity } from '../../engine/test-helpers';
 import type { PortfolioData } from '../../sdk/adapter';
 import type { AnnotationStore } from '../../store/annotations';
 import type { AddonPage } from './sections';
-import { pickedIn, pickFilter, renderWith, select, selected } from './test-utils';
+import {
+  openView,
+  pickedIn,
+  pickFilter,
+  renderWith,
+  select,
+  selected,
+  tickYears,
+  yearTicks,
+} from './test-utils';
 
 const dividend = (accountId: string, assetId: string, date: string) =>
   activity({ type: 'DIVIDEND', date, accountId, assetId, symbol: assetId, amount: 10 });
@@ -71,5 +80,17 @@ describe('the toolbar selection', () => {
     expect([pickedIn('Account'), pickedIn('Holding')]).toEqual([['acc1'], ['CO']]);
     await select('Taxpayer', 'Kid');
     expect([pickedIn('Account'), pickedIn('Holding')]).toEqual([[], []]);
+  });
+
+  it('forgets the years ticked when the taxpayer changes, so they don’t come back', async () => {
+    await open('main');
+    const first = selected('Taxpayer')!;
+    await openView('Needs data');
+    await tickYears('FY 2024/25');
+    expect(yearTicks().textContent).not.toBe('All years');
+    await select('Taxpayer', 'Kid');
+    expect(yearTicks().textContent).toBe('All years');
+    await select('Taxpayer', first);
+    expect(yearTicks().textContent).toBe('All years');
   });
 });

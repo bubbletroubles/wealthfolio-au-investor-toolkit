@@ -72,8 +72,8 @@ interface Props {
   defaults: AssetDefaults | undefined;
   /** The annual tax statement this payment is on, if any. */
   statement: StatementResult | undefined;
-  /** The year's AMIT cost base change needs this payment's record date (record-dates.ts). */
-  datesNeeded: boolean;
+  /** Whether a year's AMIT cost base change needs the record dates (record-dates.ts). */
+  datesNeededIn: (fy: number) => boolean;
   /** Every activity the calculations use, to see when units changed. */
   activities: TaxActivity[];
   resident: boolean;
@@ -95,7 +95,7 @@ export function DividendSheet(props: Props) {
     annotation: ann,
     defaults,
     statement,
-    datesNeeded,
+    datesNeededIn,
     activities,
     resident,
     today,
@@ -209,6 +209,8 @@ export function DividendSheet(props: Props) {
   );
 
   const holding = { accountId: activity.accountId, assetId: activity.assetId ?? '' };
+  // For the year the details on screen put the payment in, not the one last saved.
+  const datesNeeded = datesNeededIn(preview.fy);
   const recordDates =
     trust && datesNeeded
       ? recordDateReview(

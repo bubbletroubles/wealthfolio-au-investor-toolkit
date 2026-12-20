@@ -25,6 +25,31 @@ export function ticksOnOffer(ticks: YearTicks | undefined, years: number[]) {
   return left.length > 0 ? left : undefined;
 }
 
+/** The years ticked on each tab, and the taxpayer they were ticked for. */
+export interface TickedYears {
+  taxpayerId: string;
+  statements?: YearTicks;
+  inbox?: YearTicks;
+}
+
+/**
+ * What still applies: nothing for another taxpayer, nor for a tab whose ticked years are all gone.
+ * The same object when nothing has changed. Kept in place of the old ticks, so none come back.
+ */
+export function ticksKept(
+  ticked: TickedYears | null,
+  taxpayerId: string,
+  years: { statements: number[]; inbox: number[] },
+): TickedYears | null {
+  if (ticked?.taxpayerId !== taxpayerId) return null;
+  const gone = (['statements', 'inbox'] as const).filter(
+    (tab) => ticked[tab] != null && ticksOnOffer(ticked[tab], years[tab]) == null,
+  );
+  return gone.length === 0
+    ? ticked
+    : { ...ticked, ...Object.fromEntries(gone.map((tab) => [tab, undefined])) };
+}
+
 /** What the closed control reads: "All years", "FY 2025/26", "3 years" or "No years". */
 export function ticksLabel(ticks: YearTicks, years: number[]): string {
   if (ticks === 'all') return 'All years';

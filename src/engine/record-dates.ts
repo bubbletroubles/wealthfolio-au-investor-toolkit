@@ -9,6 +9,7 @@ import { EX_DATE_WINDOW_DAYS } from './ex-dates';
 import { activityFingerprint, fingerprintMatches } from './fingerprint';
 import { becauseOf, combine, type Reviewed } from './review';
 import { pairTransfers, type TransferPair } from './transfers';
+import type { ComputeResult } from './compute';
 import type {
   DistributionAnnotation,
   DividendAnnotation,
@@ -20,6 +21,28 @@ import type {
 
 /** Days after a year end a June-quarter record date can fall (design spec, "Missing period end"). */
 const EARLY_JULY_RECORD_DAYS = 15;
+
+/**
+ * Whether one year's cost base change needs the record dates of the holding's distributions: one
+ * from a statement, or in Wealthfolio, in a year units changed. By year, so a payment whose year is
+ * being corrected can be asked for what its new year needs.
+ */
+export function yearNeedsRecordDates(
+  { statements, parcelInput }: Pick<ComputeResult, 'statements' | 'parcelInput'>,
+  { accountId, assetId }: HoldingRef,
+  fy: number,
+): boolean {
+  return (
+    statements.some(
+      ({ statement: s, costBase }) =>
+        costBase != null && s.accountId === accountId && s.assetId === assetId && s.fy === fy,
+    ) ||
+    parcelInput.activities.some((a) => {
+      const w = parcelInput.amitWeighting?.get(a.id);
+      return w?.fy === fy && !w.unitsSteady && a.accountId === accountId && a.assetId === assetId;
+    })
+  );
+}
 
 /** A date being typed can be anything: a date input takes years of up to six digits. */
 const isIsoDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
