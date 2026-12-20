@@ -7,7 +7,8 @@ import { isTrustStructure } from './franking';
 import { roundCents } from './money';
 import { nzCreditConfirmed } from './statement-fields';
 import { becauseOf, combine, noFix, type Reviewed, uniqueReasons, withReasons } from './review';
-import { nzCreditInE, nzCreditShort20M, returnLabel20E, statement20fIssue } from './statements';
+import { nzCreditInE, nzCreditShort20M, returnLabel20E } from './nz-credit';
+import { statement20fIssue } from './statements';
 import { worstStatus } from './status';
 import type { Issue, ReviewReason, StatementLabel, Status } from './types';
 

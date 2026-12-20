@@ -1,6 +1,7 @@
 // Which statement figures to highlight, and checks that could not run. Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
-import { checkStatement, nzCreditInE } from './statements';
+import { nzCreditInE } from './nz-credit';
+import { checkStatement } from './statements';
 import { looksTransposed, suspectFields, uncheckedStatement } from './statement-fields';
 import {
   ammaStatement as statement,

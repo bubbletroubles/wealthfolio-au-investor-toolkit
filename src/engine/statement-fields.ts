@@ -1,12 +1,8 @@
 // AMMA statement fields: which figures a failed check points at, and which checks could not
 // run for want of a figure (design spec, "AMMA statements").
 import type { DistributionAnnotation } from './types';
-import {
-  nzCreditInE,
-  type StatementCheck,
-  type StatementCheckId,
-  type StatementField,
-} from './statements';
+import { nzCreditInE } from './nz-credit';
+import { type StatementCheck, type StatementCheckId, type StatementField } from './statements';
 
 const v = (n: number | undefined) => n ?? 0;
 
@@ -131,7 +127,13 @@ export function uncheckedStatement(
           need: 'enter the total foreign income',
           fields: ['foreignTotal'] as StatementField[],
         };
+      // Entered, but the other figures show it wrong (StatementCheck.cause).
+      const correct = checks.some((c) => c.cause != null) && {
+        need: 'correct the total foreign income',
+        fields: ['foreignTotal'] as StatementField[],
+      };
       const ways = [
+        correct,
         layout !== 'included' && foreign,
         layout !== 'included' && attribution,
         layout !== 'separate' && amit,

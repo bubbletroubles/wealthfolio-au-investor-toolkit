@@ -464,7 +464,7 @@ Built (`src/engine/matching.ts`, `src/ui/capital-gains/ParcelPickerSheet.tsx`).
   - **Units changed:** record dates are required. Until every one of the year's distributions has one, the adjustment and that year's sales of the holding are Needs review (never Estimated), and Needs data lists each payment missing its record date, with Fix opening it.
   - **Asked for from the statement** (decided 20 Dec 2026): the dates are needed as soon as a statement with an excess or a shortfall is entered and units changed, not only once its change is in Wealthfolio (`record-dates.ts`, `unitsChangedInYear`). A statement with neither, or with both (which can't be right), asks for none.
   - **What waits on them:** the payment (`IncomeItem.recordDates`), the statement's cost base change (`StatementResult.costBase`) and that year's sales. Never the payment's income, the statement's figures or any income label, which don't read the dates.
-  - **Where they are entered:** beside each ticked payment in the statement editor, all at once, or on the payment. A sale waiting on them opens the statement. The ex-date shows there only when units changed just before the record date.
+  - **Where they are entered:** beside each payment in the statement editor, all at once, or on the payment. That is every ticked payment, and any other whose own dates put it in the year, since the change is shared by its record date too. A sale waiting on them opens the statement. The ex-date shows there only when units changed just before the record date.
   - **Required, not blocking:** the statement and the payment can be saved without them, staying Needs review, so nobody is pushed to make a date up. Dates that can't be right do block saving (`distributionDatesProblem`): a record date after the payment, an ex-date after the record date, or either a year or more before the payment (a mistyped year).
   - **Saving from the statement** changes only the dates in the payment's details as stored now (`updateDividend`). Details whose payment changed in Wealthfolio keep their old fingerprint, so they stay Needs review until checked on the payment.
   - **Why no fallback:** earlier designs offered units at 30 June as an Estimated fallback, and a Settings choice for it; both are gone, because a parcel sold before 30 June gets nothing that way, so the figure could be wrong rather than rough.
@@ -557,8 +557,10 @@ How discounted gains are shown is not asked: a gross-up amount means they are pr
 - AMIT cost base net amount (ITAA 1997 s 104-107B): shortfall − excess = (13U + 13C + 18H + 19K + 20E + NANE) − 13Q − 20O − 20F − gross cash.
   - Net exempt income is not in it: only assessable and non-assessable non-exempt income raise the cost base (s 104-107E(2)).
   - 13C and 20E already include their offsets; 20F, Australian franking credits from a New Zealand franking company, is shown on any statement where the fund received them.
-  - Some issuers print 20E with the credit inside (iShares: "Total foreign income"), others without. The total foreign income, the attribution total, or else this balance, shows which, and the check uses that.
-    - A total matching neither layout is taken as mistyped, and the next one decides.
+  - Some issuers print 20E with the credit inside (iShares: "Total foreign income"), others without. The total foreign income, the attribution total and this balance each add up only one way, which shows which layout it is (`nz-credit.ts`).
+    - A sum that adds up neither way is taken as having a mistyped figure, and the others decide.
+    - **Where they disagree** (decided 20 Dec 2026), the layout most of them support. When two disagree, the total foreign income gives way: it is one box, easily 20E typed again, where the others need many boxes to agree. The attribution total comes before the balance.
+    - A 20F of a few cents is within the tolerance of both layouts: the nearer one is used, and it is never a disagreement.
     - "Included" is only read when 20E is at least 20F, since 20E can't contain a bigger credit.
   - The credit is never in 20O.
   - Not handled: an NZ supplementary dividend, which reduces the gross-up and offset (s 220-400, 220-405); statement figures are used as printed.
@@ -572,6 +574,8 @@ How discounted gains are shown is not asked: a gross-up amount means they are pr
 - A figure is confirmed by a passing check only if a different value would have made it fail.
 - 20F is the case that needs care, because the layout is read from the same sums: with 20F inside 20E, the total foreign income and the attribution total pass whatever 20F is, and only the AMIT balance confirms it
   - with 20F printed apart, the AMIT balance adds it and takes it off again, so only the total foreign income or the attribution total confirms it (Betashares prints only the first). The "20F is no more than 20E" check confirms nothing.
+- The total foreign income is never confirmed by a layout read from it alone: that layout is the one that makes it add up. Its pass then clears neither it nor 20E, and it is among the red boxes when the attribution total or the AMIT balance fails.
+- Where the other figures support the other layout, only the total foreign income is marked red, and the check says why, such as "Total foreign income looks like it leaves out 20F".
 
 When a check fails, the figures it uses that no passing check confirms are marked in red (if none, all its figures), with the difference; a difference divisible by 9 cents is flagged as likely swapped digits.
 
@@ -834,7 +838,7 @@ Laid out so it fits a phone without hiding anything, following common practice f
 Decided 19 Dec 2026. Every **Needs review** on every screen is a button. It opens a panel, "Why this needs review", that lists each reason the figure needs review, with a way to where it is fixed. Confirmed and Estimated stay plain labels.
 
 - **Everywhere:** figures in tables and lists, parcel and sale sheets, the Summary's labels, the reports and their totals, on AU Investor and AU Reports.
-- **In a sentence** (`<StatusChip>`), Needs review opens the panel when a figure is behind it: the count of Needs data items on AU Reports opens the items, and the Performance chart's notes on holdings left out or with gaps open their missing prices or exchange rates (`performanceSeries` `priceReasons`). A sentence that explains what a status means (the disclaimer, the report descriptions) or what a figure will be once saved (the statement and opening parcel editors) has no figure behind it, so its chip stays a plain label.
+- **In a sentence** (`<StatusChip>`), Needs review opens the panel when a figure is behind it: the count of Needs data items on AU Reports opens the items, and the Performance chart's note under it covers every bar of "Where it came from" (a bar's own tip can't be pressed, so its status is a plain label), and its notes on holdings left out or with gaps open their missing prices or exchange rates (`performanceSeries` `priceReasons`). A sentence that explains what a status means (the disclaimer, the report descriptions) or what a figure will be once saved (the statement and opening parcel editors) has no figure behind it, so its chip stays a plain label.
 - **Always the panel,** even with one reason, so a click always does the same thing and the reason is read before anything opens.
 - **Each reason is one of:**
 

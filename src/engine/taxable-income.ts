@@ -6,7 +6,7 @@
 import type { TaxYearResult } from './compute';
 import { isTrustStructure } from './franking';
 import { roundCents } from './money';
-import { returnLabel20E } from './statements';
+import { returnLabel20E } from './nz-credit';
 import { combine, noFix, type Reviewed, uniqueReasons, withReasons } from './review';
 import { worstStatus } from './status';
 import type { ReviewReason, Status } from './types';

@@ -1,13 +1,13 @@
 // Synthetic AMMA figures only (CLAUDE.md, "Data privacy"). They are built to satisfy
 // the same arithmetic a real statement does.
 import { describe, expect, it } from 'vitest';
+import { nzCreditInE } from './nz-credit';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
 import {
   checkStatement,
   discountStyleFrom,
   grossedUpDiscounted,
-  nzCreditInE,
   statementStatus,
   suggestPayments,
 } from './statements';

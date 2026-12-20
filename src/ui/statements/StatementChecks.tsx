@@ -47,8 +47,20 @@ export function StatementChecks({
                   : 'text-xs text-amber-700 dark:text-amber-400'
               }
             >
-              {c.ok ? '✓' : '✗'} {c.label}
-              {!c.ok && (
+              {c.ok ? '✓' : '✗'}{' '}
+              {c.cause ? (
+                <>
+                  Total foreign income looks like it{' '}
+                  {c.cause === 'leaves_out_20f'
+                    ? 'leaves out 20F'
+                    : 'adds 20F to a 20E that already includes it'}
+                  . Use the statement’s Total foreign income line: expected{' '}
+                  <Money value={c.expected} />, got <Money value={c.actual} />.
+                </>
+              ) : (
+                c.label
+              )}
+              {!c.ok && !c.cause && (
                 <>
                   {' '}
                   — expected <Money value={c.expected} />, got <Money value={c.actual} /> (off by{' '}

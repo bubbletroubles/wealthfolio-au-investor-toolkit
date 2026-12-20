@@ -31,6 +31,8 @@ describe('the layouts', () => {
 
   it('the general layout has every box, and is used for a fund with none of its own', () => {
     expect(layoutFor('')).toBe(layoutFor('vaneck'));
+    // A restored backup can name anything, a word every object has included.
+    expect(layoutFor('constructor')).toBe(layoutFor(''));
     const all = ALL_FIELDS.map((l) => l.field);
     for (const label of STATEMENT_LABELS) expect(all).toContain(label);
     for (const issuer of ['ishares', 'betashares', 'vanguard'])
@@ -84,6 +86,37 @@ describe('choosing who issued the statement', () => {
     // Only the payments are off: no box is red, so none is pointed to.
     fireEvent.click(screen.getByRole('checkbox', { name: /Paid 2025-10-15/ }));
     expect(screen.getByText('Some figures don’t add up')).toBeTruthy();
+    expect(screen.queryByText(/marked in red/)).toBeNull();
+  });
+
+  it('20E typed as the total foreign income marks only that box, says why, and clears once corrected', async () => {
+    await renderApp();
+    issuedBy('betashares');
+    for (const [label, value] of [
+      [/^13U/, '100'],
+      [/^13C/, '500'],
+      [/^13Q/, '150'],
+      [/^18A/, '20'],
+      [/^18H/, '40'],
+      [/^20E/, '30'],
+      [/^20M/, '30'],
+      [/^20F/, '2'],
+      [/^20O/, '5'],
+      [/^Capital gains - Discounted method/, '40'],
+      [/^Gross cash distribution/, '530'],
+      [/excess/, '15'],
+      [/^Total foreign income/, '30'],
+    ] as const)
+      type(label, value);
+    const marked = () => [...document.querySelectorAll('[aria-invalid="true"]')].map((e) => e.id);
+    expect(marked()).toEqual(['au-st-foreignTotal']);
+    expect(screen.getByText(/looks like it leaves out 20F/).textContent).toBe(
+      '✗ Total foreign income looks like it leaves out 20F. Use the statement’s Total foreign income line: expected $32.00, got $30.00.',
+    );
+    expect(screen.getByText(/includes the New Zealand franking credit, not/)).toBeTruthy();
+    type(/^Total foreign income/, '32');
+    expect(marked()).toEqual([]);
+    expect(screen.queryByText(/looks like it leaves out 20F/)).toBeNull();
     expect(screen.queryByText(/marked in red/)).toBeNull();
   });
 
@@ -231,6 +264,8 @@ describe('adding lines up in a box', () => {
       0.3, 1005, 1.5,
     ]);
     expect(parseSum('')).toBeUndefined();
+    // One amount is kept as it is: opening and saving a statement changes no figure.
+    expect(parseSum('123.456')).toBe(123.456);
     for (const ok of ['', '5', '1.50 +', '1+2+3']) expect(sumOk(ok)).toBe(true);
     for (const bad of ['-5', '1 + -2', '+ 2', '1 ++ 2', '1 + x', '+'])
       expect(sumOk(bad)).toBe(false);

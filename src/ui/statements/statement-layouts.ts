@@ -172,7 +172,13 @@ const BETASHARES: StatementLayout = [
   },
   {
     title: 'Part B: foreign income',
-    lines: [{ field: 'foreignTotal', text: 'Total foreign income - Attributable amount column' }],
+    lines: [
+      {
+        field: 'foreignTotal',
+        text: 'Total foreign income - Attributable amount column',
+        help: 'The “Total foreign income” line, which includes the New Zealand franking credit, not “Assessable foreign source income”.',
+      },
+    ],
   },
   {
     title: 'Part B: non-assessable amounts',
@@ -233,14 +239,14 @@ const GENERAL: StatementLayout = [
   },
 ];
 
-const LAYOUTS: Record<string, StatementLayout> = {
-  ishares: ISHARES,
-  betashares: BETASHARES,
-  vanguard: VANGUARD,
-};
+const LAYOUTS = new Map<string, StatementLayout>([
+  ['ishares', ISHARES],
+  ['betashares', BETASHARES],
+  ['vanguard', VANGUARD],
+]);
 
 /** The fund's own layout, or the general one. `issuer`: an id from ISSUER_OPTIONS. */
-export const layoutFor = (issuer: string): StatementLayout => LAYOUTS[issuer] ?? GENERAL;
+export const layoutFor = (issuer: string): StatementLayout => LAYOUTS.get(issuer) ?? GENERAL;
 
 export const isField = (l: FieldLine | NotNeeded): l is FieldLine => 'field' in l;
 
