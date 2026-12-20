@@ -158,6 +158,29 @@ describe('what each panel opens from', () => {
     expect(screen.getByRole('dialog', { name: /^ETF · paid/ })).toBeTruthy();
   });
 
+  it('text typed in the dividend editor that isn’t an amount yet still counts as unsaved', async () => {
+    // A US dollar dividend, Needs review for its currency, with blank amounts.
+    const paid = activity({
+      type: 'DIVIDEND',
+      date: '2025-10-15',
+      assetId: 'CO',
+      symbol: 'CO',
+      amount: 70,
+      currency: 'USD',
+    });
+    await renderWith([paid], async (s) =>
+      s.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' }),
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const sheet = await screen.findByRole('dialog', { name: /paid/ });
+    fireEvent.change(within(sheet).getByLabelText('Franked amount'), { target: { value: '12x' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Needs review' }));
+    // Every reason says so, in place of its way to a fix.
+    expect((await screen.findAllByText(/Save the payment first/)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /Open in Needs data/ })).toBeNull();
+  });
+
   it('in a row that opens on a click or a key, the chip opens only the panel', async () => {
     const moved = activity({ type: 'TRANSFER_IN', date: '2025-01-10', quantity: 10 });
     await renderWith([moved]);
