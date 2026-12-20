@@ -104,6 +104,50 @@ export function lockedHoldings(
     .sort((a, b) => a.assetId.localeCompare(b.assetId));
 }
 
+/**
+ * A fingerprint of the parcels and units each of the taxpayer's sales up to `through` uses,
+ * whatever chose them: a parcel choice, a method, a record date that changes a ranking. A
+ * change from any cause, in this version or another, makes the sale's lines differ.
+ */
+export function lockedSales(
+  settings: LockSettings | undefined,
+  taxpayerId: string,
+  disposals: readonly Disposal[],
+  through: IsoDate,
+): NonNullable<MatchingLock['sales']> {
+  const bySale = new Map<string, string[]>();
+  for (const d of disposals) {
+    if (d.kind !== 'sale' || d.disposed > through) continue;
+    if (taxpayerOfAccount(settings, d.accountId) !== taxpayerId) continue;
+    const list = bySale.get(d.activityId) ?? [];
+    list.push(`${d.parcelId}:${d.units.toFixed(6)}`);
+    bySale.set(d.activityId, list);
+  }
+  return [...bySale]
+    .map(([activityId, list]) => ({ activityId, hash: fnv1a(list.sort()) }))
+    .sort((a, b) => a.activityId.localeCompare(b.activityId));
+}
+
+/**
+ * Locked sales whose parcels or units differ from when they were locked, or that weren't
+ * there then, by sale id. Empty for a lock saved before the parcels were recorded.
+ */
+export function salesChangedSinceLock(
+  settings: LockSettings | undefined,
+  taxpayerId: string,
+  disposals: readonly Disposal[],
+): Set<string> {
+  const lock = matchingLockFor(settings, taxpayerId);
+  if (!lock?.sales) return new Set();
+  const then = new Map(lock.sales.map((s) => [s.activityId, s.hash]));
+  const now = lockedSales(settings, taxpayerId, disposals, lock.through);
+  const changed = new Set<string>();
+  for (const s of now) if (then.get(s.activityId) !== s.hash) changed.add(s.activityId);
+  const present = new Set(now.map((s) => s.activityId));
+  for (const id of then.keys()) if (!present.has(id)) changed.add(id);
+  return changed;
+}
+
 const withLock = (settings: Settings, lock: MatchingLock): Settings => {
   const others = (settings.matchingLocks ?? []).filter((l) => l.taxpayerId !== lock.taxpayerId);
   const mine = (settings.matchingLocks ?? []).filter((l) => l.taxpayerId === lock.taxpayerId);
@@ -121,6 +165,8 @@ export function lockMatching(
   at: string,
   activities: TaxActivity[],
   openings: readonly OpeningParcel[] = [],
+  /** The sales as worked out now: the parcels each uses are recorded (lockedSales). */
+  disposals?: readonly Disposal[],
 ): Settings {
   if (!settings.taxpayers.some((t) => t.id === taxpayerId))
     throw new Error('This taxpayer no longer exists. Choose a taxpayer and try again.');
@@ -130,6 +176,7 @@ export function lockMatching(
     through,
     at,
     holdings: lockedHoldings(settings, taxpayerId, activities, through, openings),
+    ...(disposals && { sales: lockedSales(settings, taxpayerId, disposals, through) }),
   });
 }
 
@@ -246,11 +293,20 @@ export function reviewLockedSales(
       );
     return set;
   };
+  const salesChanged = new Map<string, Set<string>>();
+  const salesChangedFor = (taxpayerId: string) => {
+    let set = salesChanged.get(taxpayerId);
+    if (!set)
+      salesChanged.set(taxpayerId, (set = salesChangedSinceLock(settings, taxpayerId, disposals)));
+    return set;
+  };
   const issues = new Map<string, Issue>();
   const out = disposals.map((d): Disposal => {
     const taxpayerId = taxpayerOfAccount(settings, d.accountId);
     const through = lockedThrough(settings, taxpayerId);
-    if (through == null || d.disposed > through || !changedFor(taxpayerId).has(d.assetId)) return d;
+    if (through == null || d.disposed > through) return d;
+    const transactions = changedFor(taxpayerId).has(d.assetId);
+    if (!transactions && !salesChangedFor(taxpayerId).has(d.atSale ?? d.activityId)) return d;
     // One per year too, so each year with an affected sale lists it.
     const fy = fyOf(d.disposed);
     const key = `${taxpayerId}|${d.assetId}|${fy}`;
@@ -263,7 +319,9 @@ export function reviewLockedSales(
         assetId: d.assetId,
         taxpayerId,
         fy,
-        message: `${d.symbol ?? 'A holding'}: sales up to ${through} are locked, but its transactions in that period changed in Wealthfolio since the lock. Check the sales, then lock again in Settings.`,
+        message: transactions
+          ? `${d.symbol ?? 'A holding'}: sales up to ${through} are locked, but its transactions in that period changed in Wealthfolio since the lock. Check the sales, then lock again in Settings.`
+          : `${d.symbol ?? 'A holding'}: sales up to ${through} are locked, but the parcels a sale uses changed since the lock, for example through a parcel choice, an opening parcel or a record date saved in the add-on, or a restore. Check the sales, then lock again in Settings.`,
       };
       issues.set(key, issue);
     }

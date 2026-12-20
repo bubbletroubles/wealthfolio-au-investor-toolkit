@@ -3,6 +3,7 @@ import type { Account } from '@wealthfolio/addon-sdk';
 import { useState } from 'react';
 import {
   type AssetDefaults,
+  type Disposal,
   type OpeningParcel,
   type Settings,
   type TaxActivity,
@@ -26,6 +27,8 @@ export interface Props {
   chosenSaleIds: Set<string>;
   /** Opening parcels in use, which a lock watches with the activities. */
   openingParcels: OpeningParcel[];
+  /** Every sale line as worked out now: a lock records the parcels each locked sale uses. */
+  disposals: Disposal[];
   /** Today in the profile's time zone: the date a change of default matching method starts on, until changed. */
   today: string;
   onSaved: () => void;

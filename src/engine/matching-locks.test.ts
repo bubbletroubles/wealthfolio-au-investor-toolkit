@@ -11,6 +11,7 @@ import {
   isSaleLocked,
   lockedThrough,
   lockMatching,
+  salesChangedSinceLock,
   salesRematched,
   unlockMatching,
 } from './matching-locks';
@@ -158,6 +159,54 @@ describe('locking past sales once a return is lodged (TD 33 para 3: records supp
     // Unchanged since the lock: nothing to check.
     const same = computeTax({ activities, annotations: [], assetDefaults: [], settings: s });
     expect(same.issues.some((i) => i.code === 'locked_sales_changed')).toBe(false);
+  });
+
+  it('records the parcels each locked sale uses: a change from any cause, with the transactions unchanged, is Needs review', () => {
+    // Locked on FIFO; later a parcel choice for s1 appears (an older version, a restore, or a
+    // record date that changes a ranking all look the same: the sale uses other parcels).
+    const before = computeTax({
+      activities,
+      annotations: [],
+      assetDefaults: [],
+      settings: settings(),
+    });
+    const s = lockMatching(
+      settings(),
+      'me',
+      '2025-06-30',
+      AT,
+      activities,
+      [],
+      before.years.flatMap((y) => y.disposals),
+    );
+    expect(s.matchingLocks?.at(-1)?.sales?.map((x) => x.activityId)).toEqual(['s1']);
+    const same = computeTax({ activities, annotations: [], assetDefaults: [], settings: s });
+    expect(same.issues.some((i) => i.code === 'locked_sales_changed')).toBe(false);
+    const other = computeTax({
+      activities,
+      annotations: [
+        {
+          kind: 'parcel_selection',
+          activityId: 's1',
+          fingerprint: activityFingerprint(s1),
+          picks: [{ parcelId: 'p_b2', units: 50 }],
+          status: 'confirmed',
+          updatedAt: '',
+        },
+      ],
+      assetDefaults: [],
+      settings: s,
+    });
+    const issue = other.issues.find((i) => i.code === 'locked_sales_changed');
+    expect(issue?.message).toMatch(/the parcels a sale uses changed/);
+    const sale = other.years.flatMap((y) => y.disposals).filter((d) => d.activityId === 's1');
+    expect(sale.every((d) => d.status === 'needs_review')).toBe(true);
+  });
+
+  it('a lock saved before the parcels were recorded checks the transactions only', () => {
+    const s = locked();
+    expect(s.matchingLocks?.at(-1)?.sales).toBeUndefined();
+    expect(salesChangedSinceLock(s, 'me', []).size).toBe(0);
   });
 
   it('lists the item in each year with an affected sale, not only the first', () => {

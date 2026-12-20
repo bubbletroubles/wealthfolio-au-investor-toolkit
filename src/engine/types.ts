@@ -284,6 +284,11 @@ export interface MatchingLock {
   /** When the lock or unlock was made (ISO time). */
   at: string;
   holdings: { assetId: string; hash: string }[];
+  /**
+   * The parcels and units each locked sale used when locked (one hash per sale), so a change
+   * to them from any cause is noticed. Missing on locks saved before it was recorded.
+   */
+  sales?: { activityId: string; hash: string }[];
 }
 
 export interface Settings {

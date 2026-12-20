@@ -18,6 +18,7 @@ import {
   holdingsChangedSinceLock,
   lockMatching,
   matchingLockFor,
+  salesChangedSinceLock,
   type Settings,
   unlockMatching,
 } from '../../engine';
@@ -40,6 +41,7 @@ export function LocksCard({
   taxpayerId: initialTaxpayer,
   activities,
   openingParcels,
+  disposals,
   today,
   onSaved,
 }: Props) {
@@ -63,8 +65,14 @@ export function LocksCard({
   const ask = (kind: 'unlock' | 'shorten') =>
     lock && setConfirm({ kind, taxpayerId, lockAt: lock.at, through });
   const symbols = new Map(activities.map((a) => [a.assetId, a.symbol ?? a.assetId]));
+  const assetOfSale = new Map(activities.map((a) => [a.id, a.assetId]));
   const changedNames = [
-    ...holdingsChangedSinceLock(settings, taxpayerId, activities, openingParcels),
+    ...new Set([
+      ...holdingsChangedSinceLock(settings, taxpayerId, activities, openingParcels),
+      ...[...salesChangedSinceLock(settings, taxpayerId, disposals)].flatMap(
+        (id) => assetOfSale.get(id) ?? [],
+      ),
+    ]),
   ].map((id) => symbols.get(id) ?? id);
   const validDate = (d: string) => isCalendarDate(d) && d <= today;
   const name = settings.taxpayers.find((t) => t.id === taxpayerId)?.name ?? 'this taxpayer';
@@ -81,7 +89,7 @@ export function LocksCard({
     const at = new Date().toISOString();
     const ok = await save((s) => {
       sameLock(s, who, expected);
-      return lockMatching(s, who, to, at, activities, openingParcels);
+      return lockMatching(s, who, to, at, activities, openingParcels, disposals);
     });
     if (ok) setConfirm(null);
   };
@@ -105,7 +113,8 @@ export function LocksCard({
           Once you’ve lodged a tax return, lock its sales so the parcels they used can’t change:
           changes to the portfolio default and parcel choices for single sales up to the lock are
           refused. If transactions in the locked period change later, for example when you add past
-          ones, those sales are marked Needs review until you check them and lock again.
+          ones, or the parcels a locked sale uses change for any other reason, those sales are
+          marked Needs review until you check them and lock again.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -117,8 +126,9 @@ export function LocksCard({
         {changedNames.length > 0 && (
           <Alert variant="warning">
             <AlertDescription>
-              Transactions in the locked period changed since the lock for {changedNames.join(', ')}
-              . Check those sales, then lock again to accept the changes.
+              Sales in the locked period changed since the lock for {changedNames.join(', ')}: their
+              transactions, or the parcels they use. Check those sales, then lock again to accept
+              the changes.
             </AlertDescription>
           </Alert>
         )}

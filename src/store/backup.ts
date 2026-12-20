@@ -99,7 +99,10 @@ function validSettings(v: Record<string, unknown>): boolean {
         (l.through === null || isDate(l.through)) &&
         typeof l.at === 'string' &&
         Array.isArray(l.holdings) &&
-        l.holdings.every((h) => isObj(h) && isStr(h.assetId) && typeof h.hash === 'string'),
+        l.holdings.every((h) => isObj(h) && isStr(h.assetId) && typeof h.hash === 'string') &&
+        (l.sales === undefined ||
+          (Array.isArray(l.sales) &&
+            l.sales.every((x) => isObj(x) && isStr(x.activityId) && typeof x.hash === 'string'))),
       true,
     ) &&
     list(

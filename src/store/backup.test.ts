@@ -197,6 +197,17 @@ describe('backup validation of nested fields', () => {
         }),
       ),
     ).toThrow(/damaged/);
+    const withSales = { ...lock, sales: [{ activityId: 's1', hash: 'def' }] };
+    expect(() =>
+      parseBackup(file({ [KEYS.settings]: { ...goodSettings, matchingLocks: [withSales] } })),
+    ).not.toThrow();
+    expect(() =>
+      parseBackup(
+        file({
+          [KEYS.settings]: { ...goodSettings, matchingLocks: [{ ...lock, sales: [{ hash: 1 }] }] },
+        }),
+      ),
+    ).toThrow(/damaged/);
   });
 
   it('accepts methods kept for a moved account, and rejects a range without an end date', () => {

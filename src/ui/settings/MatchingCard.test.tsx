@@ -113,6 +113,10 @@ describe('locking past sales', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lock' }));
     expect(await screen.findByText(/Locked up to 2024-06-30/)).toBeTruthy();
     expect((await store.loadSettings())?.matchingLocks?.[0]?.through).toBe('2024-06-30');
+    // The parcels each locked sale uses are recorded with it.
+    expect(
+      (await store.loadSettings())?.matchingLocks?.[0]?.sales?.map((x) => x.activityId),
+    ).toEqual(['s1']);
     await addChange('2023-07-01', 'lifo');
     expect(await screen.findByText(/Sales up to 2024-06-30 are locked/)).toBeTruthy();
     expect((await store.loadSettings())?.matchingDefaults ?? []).toEqual([]);
