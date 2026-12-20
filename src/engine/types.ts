@@ -169,7 +169,11 @@ export interface DistributionAnnotation extends SavedBase {
   cash: { gross?: number; tfnWithheld?: number; nonResidentWithheld?: number; net?: number };
   /** Non-assessable non-exempt amount. */
   nane?: number;
-  /** Part B "Gross Amount" row, Attribution column: 13U + 13C + 18H + 20E + NANE. Optional; narrows down a failed check. */
+  /** "Net exempt income". In an attribution total, never in the AMIT balance (s 104-107E(2)). */
+  exemptIncome?: number;
+  /** "Total foreign income": 20E + 19K, + 20F when that is printed apart. Confirms 20F. */
+  foreignTotal?: number;
+  /** Part B "Gross Amount" row, Attribution column: 13U + 13C + 18H + 19K + 20E + NANE + exempt. Optional; narrows down a failed check. */
   attributionTotal?: number;
   /** AMIT cost base net amount (s 104-107B); kept separate, never netted. */
   amit: { excess?: number; shortfall?: number };
@@ -178,7 +182,7 @@ export interface DistributionAnnotation extends SavedBase {
 }
 
 /**
- * Part A labels. 20F (Australian franking credits from a New Zealand franking
+ * Part A labels. 19K is CFC income (from controlled foreign companies), apart from 20E. 20F (Australian franking credits from a New Zealand franking
  * company) appears on a statement whenever the fund received such credits, whoever
  * the issuer. Some issuers print 20E with it inside, others without (see nzCreditInE).
  */
@@ -190,6 +194,7 @@ export const STATEMENT_LABELS = [
   '13A',
   '18A',
   '18H',
+  '19K',
   '20E',
   '20M',
   '20O',

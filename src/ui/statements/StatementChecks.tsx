@@ -1,0 +1,97 @@
+// Whether a statement's figures add up, beside the form (design spec, "AMMA statements").
+import { Card, CardContent, CardHeader, CardTitle } from '@wealthfolio/ui';
+import { looksTransposed, type StatementCheck, type UncheckedStatementCheck } from '../../engine';
+import { Money, StatusChip } from '../shared/bits';
+import { showField } from './statement-form';
+
+export function StatementChecks({
+  checks,
+  unchecked,
+  hasFigures,
+  anySuspect,
+}: {
+  checks: StatementCheck[];
+  unchecked: UncheckedStatementCheck[];
+  /** Any amount is entered. */
+  hasFigures: boolean;
+  /** Some figures are marked in red. */
+  anySuspect: boolean;
+}) {
+  const allOk = checks.length > 0 && checks.every((c) => c.ok);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">
+          {allOk
+            ? hasFigures && unchecked.length > 0
+              ? '✓ The figures that could be checked add up'
+              : '✓ The figures add up'
+            : checks.length === 0
+              ? 'Checks'
+              : 'Some figures don’t add up'}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-1.5">
+        {!hasFigures && (
+          <p className="text-muted-foreground text-xs">
+            Fill in the figures and the cash section to check the statement.
+          </p>
+        )}
+        {hasFigures &&
+          checks.map((c) => (
+            <p
+              key={c.id}
+              className={
+                c.ok
+                  ? 'text-muted-foreground text-xs'
+                  : 'text-xs text-amber-700 dark:text-amber-400'
+              }
+            >
+              {c.ok ? '✓' : '✗'} {c.label}
+              {!c.ok && (
+                <>
+                  {' '}
+                  — expected <Money value={c.expected} />, got <Money value={c.actual} /> (off by{' '}
+                  <Money value={Math.abs(c.expected - c.actual)} />)
+                  {looksTransposed(c.expected - c.actual) &&
+                    ': a difference that divides by 9 often means two digits were swapped'}
+                </>
+              )}
+            </p>
+          ))}
+        {hasFigures && unchecked.length > 0 && (
+          <>
+            <p className="pt-2 text-xs font-medium">Not checked</p>
+            {unchecked.map((u) =>
+              u.fields.length > 0 ? (
+                <button
+                  key={u.id}
+                  type="button"
+                  className="text-muted-foreground block text-start text-xs hover:underline"
+                  onClick={() => showField(`au-st-${u.fields[0]}`)}
+                >
+                  {u.label}: {u.need}.
+                </button>
+              ) : (
+                <p key={u.id} className="text-muted-foreground text-xs">
+                  {u.label}: {u.need}.
+                </p>
+              ),
+            )}
+          </>
+        )}
+        {hasFigures && anySuspect && (
+          <p className="text-destructive text-xs">
+            Check the figures marked in red against the statement.
+          </p>
+        )}
+        {hasFigures && !allOk && checks.length > 0 && (
+          <p className="text-xs">
+            You can still save; the statement stays <StatusChip status="needs_review" /> until the
+            figures add up.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

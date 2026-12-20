@@ -276,7 +276,7 @@ interface DistributionAnnotation {   // built so far (AMIT trusts); fields marke
   assetId: string;
   fy: number;            // 2026 = year ended 30 June 2026
   status: Status; sourceDoc: 'annual_statement'; statementDate?: string; notes?: string; updatedAt: string;
-  labels: Partial<Record<'13U'|'13C'|'13Q'|'13R'|'13A'|'18A'|'18H'|'20E'|'20M'|'20O'|'20F', number>>;  // Part A as printed; 20F only when the fund received franking credits from a NZ franking company (also included in 20E)
+  labels: Partial<Record<'13U'|'13C'|'13Q'|'13R'|'13A'|'18A'|'18H'|'19K'|'20E'|'20M'|'20O'|'20F', number>>;  // Part A as printed; 20F only when the fund received franking credits from a NZ franking company (also included in 20E)
   capitalGains: {
     discounted?: number;                      // sum of the discounted-method lines, as printed
     discountedShownAs: 'post_discount' | 'grossed_up';   // Vanguard: post_discount plus an "AMIT CGT gross up amount" line
@@ -286,9 +286,10 @@ interface DistributionAnnotation {   // built so far (AMIT trusts); fields marke
   };                                          // 18A and 18H are typed from Part A and checked against these
   cash: { gross?: number; tfnWithheld?: number; nonResidentWithheld?: number; net?: number };
   nane?: number;                              // non-assessable non-exempt amount
+  exemptIncome?: number; foreignTotal?: number; attributionTotal?: number;   // optional, for the checks
   amit: { excess?: number; shortfall?: number };   // kept separate, never netted
   payments: { activityId: string; fingerprint: string }[];   // the Wealthfolio payments it covers
-  // later: l19K, non-AMIT taxDeferred/returnOfCapital, coreActivityIds
+  // later: non-AMIT taxDeferred/returnOfCapital, coreActivityIds
 }
 
 interface ParcelSelection extends AnnotationBase { kind: 'parcel_selection'; method?: 'fifo' | 'lifo' | 'maximise_gain' | 'minimise_gain' | 'minimise_cgt'; picks: { parcelId: string; units: number }[]; }  // a method for this sale or the parcels themselves; picks records the parcels chosen at save
@@ -534,9 +535,16 @@ The franking credit is the cash franked amount grossed up by the company tax rat
 
 Entered on the **Tax statements** tab: one card per trust holding per account, one row per year, showing payments, cash and whether the statement is entered.
 
-- The form follows the statement (Vanguard and iShares layouts checked against real 2026 statements):
-  - Part A's labels, with 20F (Australian franking credits from a New Zealand franking company, from any issuer) last and left blank when the statement has no such line
-  - then the Part B figures the engine needs (discounted and other-method gains, AMIT gross-up, gross cash, NANE, AMIT excess and shortfall, TFN and non-resident withholding, net cash)
+- **The form follows the fund's own statement** (decided 20 Dec 2026; `statement-layouts.ts`). "Issued by" sets the sections, order and wording, so the figures are copied straight down the page. The figures themselves are the same for every fund.
+  - **iShares, Betashares and Vanguard** have their own layouts, checked against real 2026 statements. Every other fund gets a **general** one with every box, and the other names funds use for the same line.
+  - Betashares' capital gains come from its item 18 table under Part A, which has the totals (discounted gains grossed up), not the 12 lines in Part B.
+  - Lines that look as if they belong but have no box get a "Not needed" note, such as "Other non-attributable amounts" and "Return of capital": they are cash that isn't income, which the AMIT cost base net amount is worked out from already.
+  - **Changing the fund never loses or hides a figure:** one the new layout has no box for stays under "Other figures entered", and still counts.
+  - The fund is saved with the holding, not the statement, and changes no saved figure.
+- **Adding up:** a box takes amounts joined with + ("1.50 + 2.25"), shows the total and saves only that.
+- The figures, whatever the layout:
+  - Part A's labels, with 20F (Australian franking credits from a New Zealand franking company, from any issuer) and 19K (CFC income) left blank when the statement has no such line
+  - then the Part B figures the engine needs (discounted and other-method gains, AMIT gross-up, total foreign income, net exempt income, gross cash, NANE, AMIT excess and shortfall, TFN and non-resident withholding, net cash)
   - then the payments it covers, pre-ticked by estimated year (the July payment belongs to the June period) and excluding payments on another statement.
 - Linking a payment gives it the statement's FY, confirmed, so period ends are only needed for payments with no statement.
 
@@ -546,22 +554,24 @@ Checks, each within 5 cents:
 How discounted gains are shown is not asked: a gross-up amount means they are printed after the discount (Vanguard), a blank gross-up means they are printed before it. If the user misses a gross-up line, the 18A/18H checks fail.
 
 - 18A = discounted gains after the discount + other method; 18H = discounted gains grossed up + other method.
-- AMIT cost base net amount (ITAA 1997 s 104-107B): shortfall − excess = (13U + 13C + 18H + 20E + NANE) − 13Q − 20O − 20F − gross cash.
+- AMIT cost base net amount (ITAA 1997 s 104-107B): shortfall − excess = (13U + 13C + 18H + 19K + 20E + NANE) − 13Q − 20O − 20F − gross cash.
+  - Net exempt income is not in it: only assessable and non-assessable non-exempt income raise the cost base (s 104-107E(2)).
   - 13C and 20E already include their offsets; 20F, Australian franking credits from a New Zealand franking company, is shown on any statement where the fund received them.
-  - Some issuers print 20E with the credit inside (iShares: "Total foreign income"), others without. The attribution total, or else this balance, shows which, and the check uses that.
-    - An attribution total matching neither layout is taken as mistyped, and the balance decides.
+  - Some issuers print 20E with the credit inside (iShares: "Total foreign income"), others without. The total foreign income, the attribution total, or else this balance, shows which, and the check uses that.
+    - A total matching neither layout is taken as mistyped, and the next one decides.
     - "Included" is only read when 20E is at least 20F, since 20E can't contain a bigger credit.
   - The credit is never in 20O.
   - Not handled: an NZ supplementary dividend, which reduces the gross-up and offset (s 220-400, 220-405); statement figures are used as printed.
 - Net cash = the linked Wealthfolio payments.
-- Optional: Part B Gross Amount, Attribution column = 13U + 13C + 18H + 20E + NANE (+ 20F when printed apart from 20E).
+- Optional: total foreign income = 20E + 19K (+ 20F when printed apart from 20E).
+- Optional: Part B Gross Amount, Attribution column = 13U + 13C + 18H + 19K + 20E + NANE + net exempt income (+ 20F when printed apart from 20E).
 - When 20F is entered: 20F is no more than 20E. The credit comes with an NZ dividend, which is in 20E, and is a fraction of it, so this holds however 20E is printed.
 
 **What a passing check confirms.**
 
 - A figure is confirmed by a passing check only if a different value would have made it fail.
-- 20F is the case that needs care, because the layout is read from the same sums: with 20F inside 20E, the attribution total passes whatever 20F is, and only the AMIT balance confirms it
-  - with 20F printed apart, the AMIT balance adds it and takes it off again, so only the attribution total confirms it. The "20F is no more than 20E" check confirms nothing.
+- 20F is the case that needs care, because the layout is read from the same sums: with 20F inside 20E, the total foreign income and the attribution total pass whatever 20F is, and only the AMIT balance confirms it
+  - with 20F printed apart, the AMIT balance adds it and takes it off again, so only the total foreign income or the attribution total confirms it (Betashares prints only the first). The "20F is no more than 20E" check confirms nothing.
 
 When a check fails, the figures it uses that no passing check confirms are marked in red (if none, all its figures), with the difference; a difference divisible by 9 cents is flagged as likely swapped digits.
 
@@ -571,9 +581,9 @@ When a check fails, the figures it uses that no passing check confirms are marke
 
 - **What the list names:** only the figures still blank: the gross or net cash
   - the discounted or other method gains behind 18A or 18H
-  - the attribution total, if the statement shows one
+  - the attribution total, if the statement shows one (never asked for when the fund's layout has none)
   - the gross cash, or the AMIT excess or shortfall (0 if neither)
-  - and, when 20F is entered but no check confirms it, whatever the check that would confirm it still needs (the AMIT balance's figures when 20E includes 20F, the attribution total when 20F is printed apart, either while that can't be told).
+  - and, when 20F is entered but no check confirms it, whatever the check that would confirm it still needs (the AMIT balance's figures when 20E includes 20F, the total foreign income or the attribution total when 20F is printed apart, any of them while that can't be told).
 - **Status:** blank is often right, so these are notes, not failures, and they don't make the statement Needs review, with one exception: a 20F that no passing check confirms makes 20E, 20M and 20F Needs review in the year's results, since a wrong 20F changes 20E on the return. (A failing check never counts as confirming 20F.)
 - **Heading:** while any check is skipped it reads "The figures that could be checked add up", never "The figures add up".
 - **When it shows:** as soon as any figure is entered, in Part A or Part B, even before a check can run, so every amber field has its line. Clicking a line goes to the first field it needs.
@@ -587,7 +597,8 @@ When a check fails, the figures it uses that no passing check confirms are marke
 
 In the year's results:
 
-- **Labels:** 13U, 13C, 13Q, 13R, 13A, 20E, 20M, 20O and 20F (shown only when non-zero) are summed from the statements. 20E, 20M, 20O and 20F also take directly held foreign shares (see "Franking credits and dividends", `foreign`), and item 20 shows whenever there is a trust or a foreign share.
+- **CFC income (19K)** is shown on the Summary only when it isn't $0, and is in the taxable income report's foreign income with a note.
+- **Labels:** 13U, 13C, 13Q, 13R, 13A, 19K, 20E, 20M, 20O and 20F (shown only when non-zero) are summed from the statements. 20E, 20M, 20O and 20F also take directly held foreign shares (see "Franking credits and dividends", `foreign`), and item 20 shows whenever there is a trust or a foreign share.
 - **NZ franking credit:** 20E and 20M are always **without** the NZ franking credit, which goes at 20F only (ATO question 20 instructions, Part E: "Don't include any Australian franking credits from a New Zealand franking company … Show these amounts at Part G").
   - A statement whose 20E includes the credit has it taken off 20E and 20M, never below 0 (20M is net of foreign deductions and can be smaller than the credit; then 20M is Needs review, since how much of the credit it carries isn't on the statement).
   - One whose figures can't show either way leaves 20E and 20M Needs review (lines shown only when the taxpayer has trust holdings).
@@ -971,7 +982,7 @@ Label codes change from year to year; the mapping is a versioned table in the ad
 | 10M | TFN amounts withheld from gross interest | INTEREST activities, tax field |
 | D8 | Dividend deductions | FEE activities tagged as investment expenses |
 | 13R, 13A | Trust TFN credit, foreign resident withholding credit | AMMA income.l13R, l13A (activity tax fields check 13R, never add to it) |
-| 19K | CFC income | AMMA foreign.l19K |
+| 19K | CFC income | AMMA 19K, shown when not $0 |
 | 20F | Australian franking credits from a NZ company | AMMA foreign.l20F |
 
 The summary shows one column per holding plus a total. ETF distributions are entered on myTax's **managed fund distributions** screen, not trust distributions; the report labels each holding with the screen it belongs on.

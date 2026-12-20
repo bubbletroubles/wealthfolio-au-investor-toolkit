@@ -2,7 +2,17 @@
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { taxableIncomeReport } from './taxable-income';
-import { act, buy, divAnn, etf, label, settings } from './test-helpers';
+import {
+  act,
+  ammaStatement,
+  buy,
+  divAnn,
+  etf,
+  label,
+  settings,
+  statementPaymentA,
+  statementPaymentB,
+} from './test-helpers';
 import type { AssetDefaults } from './types';
 
 describe('CGT labels with a trust statement missing', () => {
@@ -14,6 +24,31 @@ describe('CGT labels with a trust statement missing', () => {
     });
     for (const code of ['18H', '18A', '18V'])
       expect(label(r, 2026, code).status).toBe('needs_review');
+  });
+});
+
+describe('CFC income on a trust statement (tax return item 19, label K)', () => {
+  const run = (labels: object) =>
+    computeTax({
+      activities: [statementPaymentA, statementPaymentB],
+      annotations: [ammaStatement({ labels: { ...ammaStatement().labels, ...labels } })],
+      assetDefaults: [etf],
+      settings: settings(),
+    });
+  const year = (r: ReturnType<typeof run>) => r.years.find((y) => y.fy === 2026)!;
+
+  it('goes at 19K, apart from 20E, shown only when there is some', () => {
+    const some = run({ '19K': 7 });
+    expect(label(some, 2026, '19K').amountAud).toBe(7);
+    expect(label(some, 2026, '20E').amountAud).toBe(40);
+    for (const labels of [{}, { '19K': 0 }])
+      expect(year(run(labels)).labels.some((l) => l.label === '19K')).toBe(false);
+  });
+
+  it('is in the taxable income report’s foreign income, with a note saying so', () => {
+    const row = taxableIncomeReport(year(run({ '19K': 7 }))).rows[0]!;
+    expect(row.foreignIncome).toBe(47);
+    expect(row.notes.join(' ')).toContain('$7.00 of CFC income, which goes at 19K');
   });
 });
 

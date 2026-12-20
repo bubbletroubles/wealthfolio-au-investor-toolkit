@@ -47,14 +47,20 @@ export function nzCreditConfirmed(checks: StatementCheck[]): boolean {
  * whose checks all pass isn't shown as fully checked when it wasn't. Blank is often
  * right (not every statement prints an attribution total), so these are notes, not
  * failures. 20F is listed when no check confirms it: depending on how the statement
- * prints it, only the attribution total or only the AMIT balance can.
+ * prints it, only the total foreign income and the attribution total, or only the AMIT
+ * balance, can.
+ *
+ * `printed`: the figures this fund's statement has, so one it never prints isn't asked for.
+ * Not given, it could have any.
  */
 export function uncheckedStatement(
   s: DistributionAnnotation,
   checks: StatementCheck[],
+  printed?: ReadonlySet<StatementField>,
 ): UncheckedStatementCheck[] {
   const { labels, cash, capitalGains: cg } = s;
   const out: UncheckedStatementCheck[] = [];
+  const prints = (f: StatementField) => printed == null || printed.has(f);
   const has = (id: StatementCheckId) => checks.some((c) => c.id === id);
   const enter = (parts: (string | false)[]) => `enter ${parts.filter(Boolean).join(' and ')}`;
   const blank = (...pairs: [StatementField, number | undefined][]) =>
@@ -80,14 +86,15 @@ export function uncheckedStatement(
       fields: ['discounted', 'otherMethod'],
     });
   }
-  const attribution: UncheckedStatementCheck | undefined = has('attribution_total')
-    ? undefined
-    : {
-        id: 'attribution_total',
-        label: 'Attribution total',
-        need: 'enter the attribution total if the statement shows one',
-        fields: ['attributionTotal'],
-      };
+  const attribution: UncheckedStatementCheck | undefined =
+    has('attribution_total') || !prints('attributionTotal')
+      ? undefined
+      : {
+          id: 'attribution_total',
+          label: 'Attribution total',
+          need: 'enter the attribution total if the statement shows one',
+          fields: ['attributionTotal'],
+        };
   if (attribution) out.push(attribution);
   const amitEntered = s.amit.excess != null || s.amit.shortfall != null;
   const amit: UncheckedStatementCheck | undefined = has('amit_balance')
@@ -114,14 +121,21 @@ export function uncheckedStatement(
     });
   }
 
-  // 20F: with 20F inside 20E only the AMIT balance confirms it, printed apart only
-  // the attribution total; when the layout can't be told yet, either would.
+  // 20F: with 20F inside 20E only the AMIT balance confirms it, printed apart only the total
+  // foreign income or the attribution total; when the layout can't be told yet, any would.
   if (v(labels['20F']) !== 0) {
     if (!nzCreditConfirmed(checks)) {
       const layout = nzCreditInE(s);
-      const ways = [layout !== 'included' && attribution, layout !== 'separate' && amit].filter(
-        (w): w is UncheckedStatementCheck => !!w,
-      );
+      const foreign = !has('foreign_total') &&
+        prints('foreignTotal') && {
+          need: 'enter the total foreign income',
+          fields: ['foreignTotal'] as StatementField[],
+        };
+      const ways = [
+        layout !== 'included' && foreign,
+        layout !== 'included' && attribution,
+        layout !== 'separate' && amit,
+      ].filter((w) => !!w);
       out.push({
         id: 'nz_credit',
         label: '20F against the other figures',

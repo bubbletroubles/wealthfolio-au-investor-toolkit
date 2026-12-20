@@ -33,6 +33,7 @@ export type StatementCheckId =
   | 'net_capital_gain'
   | 'total_capital_gains'
   | 'attribution_total'
+  | 'foreign_total'
   | 'amit_balance'
   | 'amit_one_side'
   | 'nz_credit_within_20e'
@@ -46,6 +47,8 @@ export type StatementField =
   | 'amitGrossUp'
   | 'gross'
   | 'attributionTotal'
+  | 'foreignTotal'
+  | 'exemptIncome'
   | 'tfnWithheld'
   | 'nonResidentWithheld'
   | 'net'
@@ -93,24 +96,48 @@ export function grossedUpDiscounted(s: DistributionAnnotation): number {
 }
 
 /**
+ * What the trust attributed that counts towards the AMIT cost base increase amount: assessable
+ * income, capital gains grossed up, and non-assessable non-exempt income (ITAA 1997
+ * s 104-107E). Exempt income isn't in it. As printed, so without a 20F shown apart from 20E.
+ */
+function costBaseAttributed(s: DistributionAnnotation): number {
+  const { labels } = s;
+  return (
+    v(labels['13U']) +
+    v(labels['13C']) +
+    v(labels['18H']) +
+    v(labels['19K']) +
+    v(labels['20E']) +
+    v(s.nane)
+  );
+}
+
+/**
  * Whether a statement's printed 20E already includes its 20F amount. The ATO's
  * question 20 instructions (Part E) keep Australian franking credits from a NZ
  * franking company out of label E and put them at label F (Part G). Some issuers
  * print 20E with the credit inside (iShares shows it as "Total foreign income"),
- * others without. The statement's own figures tell which: the attribution total, or
- * else the AMIT cost base balance, only adds up one way.
+ * others without. The statement's own figures tell which: the total foreign income,
+ * the attribution total, or else the AMIT cost base balance, only adds up one way.
  */
 export function nzCreditInE(s: DistributionAnnotation): 'included' | 'separate' | 'unknown' {
   const f = v(s.labels['20F']);
   if (f === 0) return 'separate';
-  const base =
-    v(s.labels['13U']) + v(s.labels['13C']) + v(s.labels['18H']) + v(s.labels['20E']) + v(s.nane);
+  const base = costBaseAttributed(s);
   const near = (a: number, b: number) => Math.abs(a - b) <= TOLERANCE;
   // 20E can only include the credit if it is at least as big.
   const canInclude = v(s.labels['20E']) >= f - TOLERANCE;
+  if (s.foreignTotal != null) {
+    // Whichever is nearer: a credit of a few cents is within the tolerance of both.
+    const apart = s.foreignTotal - v(s.labels['20E']) - v(s.labels['19K']);
+    if (canInclude && near(apart, 0) && Math.abs(apart) < Math.abs(apart - f)) return 'included';
+    if (near(apart, f)) return 'separate';
+    // Matching neither, the total is probably mistyped: try the others.
+  }
   if (s.attributionTotal != null) {
-    if (canInclude && near(s.attributionTotal, base)) return 'included';
-    if (near(s.attributionTotal, base + f)) return 'separate';
+    const total = base + v(s.exemptIncome);
+    if (canInclude && near(s.attributionTotal, total)) return 'included';
+    if (near(s.attributionTotal, total + f)) return 'separate';
     // Matching neither, the attribution total is probably mistyped: try the AMIT balance.
   }
   if (s.cash.gross != null && (s.amit.excess != null || s.amit.shortfall != null)) {
@@ -174,7 +201,8 @@ export function checkStatement(
     'otherMethod',
     ...(cg.discountedShownAs === 'post_discount' ? (['amitGrossUp'] as const) : []),
   ];
-  const attributedFields: StatementField[] = ['13U', '13C', '18H', '20E', 'nane'];
+  const cfc = v(labels['19K']) !== 0 ? (['19K'] as const) : [];
+  const attributedFields: StatementField[] = ['13U', '13C', '18H', ...cfc, '20E', 'nane'];
 
   if (cash.gross != null && cash.net != null) {
     add(
@@ -215,34 +243,46 @@ export function checkStatement(
   const nzLayout = nzCreditInE(s);
   const f = v(labels['20F']);
   const nzSeparate = nzLayout === 'separate' ? f : 0;
-  const attributed =
-    v(labels['13U']) +
-    v(labels['13C']) +
-    v(labels['18H']) +
-    v(labels['20E']) +
-    v(s.nane) +
-    nzSeparate;
+  const attributed = costBaseAttributed(s) + nzSeparate;
   // A blank 20F is a possible cause of a failed check only if a left-out NZ franking
   // credit could explain the gap: it would be short by the credit, which comes with an
   // NZ dividend in 20E and so is more than 0 and no more than 20E.
   const blank20FCouldExplain = (gap: number) =>
     f === 0 && gap > TOLERANCE && gap <= v(labels['20E']) + TOLERANCE;
+  if (s.foreignTotal != null) {
+    const expected = v(labels['20E']) + v(labels['19K']) + nzSeparate;
+    const fields: StatementField[] = ['20E', ...cfc, 'foreignTotal'];
+    // As with the attribution total: printed apart from 20E, 20F is part of this sum and a
+    // pass confirms it; inside 20E, any 20F passes.
+    add(
+      'foreign_total',
+      'Total foreign income = 20E + CFC income (+ 20F if shown apart)',
+      expected,
+      s.foreignTotal,
+      f !== 0 || blank20FCouldExplain(s.foreignTotal - expected) ? [...fields, '20F'] : fields,
+      nzSeparate !== 0 ? undefined : fields,
+    );
+  }
   if (s.attributionTotal != null) {
+    // Exempt income is attributed, so it is in this total, though not in the AMIT balance.
+    const total = attributed + v(s.exemptIncome);
+    const totalFields: StatementField[] = [
+      ...attributedFields,
+      ...(s.exemptIncome != null ? (['exemptIncome'] as const) : []),
+    ];
     // The layout is read from this same sum, so a pass confirms 20F only when 20F is
     // part of it (printed apart from 20E). With 20F inside 20E, any 20F passes.
     add(
       'attribution_total',
-      'Attribution total = 13U + 13C + 18H + 20E (+ 20F if shown apart) + non-assessable non-exempt',
-      attributed,
+      'Attribution total = 13U + 13C + 18H + 19K + 20E (+ 20F if shown apart) + non-assessable non-exempt + exempt income',
+      total,
       s.attributionTotal,
       [
-        ...attributedFields,
-        ...(f !== 0 || blank20FCouldExplain(s.attributionTotal - attributed)
-          ? (['20F'] as const)
-          : []),
+        ...totalFields,
+        ...(f !== 0 || blank20FCouldExplain(s.attributionTotal - total) ? (['20F'] as const) : []),
         'attributionTotal',
       ],
-      nzSeparate !== 0 ? undefined : [...attributedFields, 'attributionTotal'],
+      nzSeparate !== 0 ? undefined : [...totalFields, 'attributionTotal'],
     );
   }
   if (cash.gross != null && (s.amit.excess != null || s.amit.shortfall != null)) {
@@ -327,7 +367,7 @@ export function statement20fIssue(
     annotationKey: key,
     message:
       fyLabel(s.fy) +
-      ' annual tax statement: no check confirms its 20F (Australian franking credits from a New Zealand franking company), so 20E, 20M and 20F can’t be confirmed. Open it and enter what its "Not checked" list asks for: the attribution total, or the gross cash and AMIT excess or shortfall.',
+      ' annual tax statement: no check confirms its 20F (Australian franking credits from a New Zealand franking company), so 20E, 20M and 20F can’t be confirmed. Open it and enter what its "Not checked" list asks for: the total foreign income, the attribution total, or the gross cash and AMIT excess or shortfall.',
   };
 }
 

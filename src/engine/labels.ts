@@ -196,6 +196,10 @@ export function buildLabels(
       cgt.lossesCarriedForward,
       combine([cgt, hasTrusts ? trustStatus : undefined]),
     ),
+    // CFC income, item 19, only when a trust statement has some: kept apart from 20E there too.
+    ...(fromStatements('19K') !== 0
+      ? [line('19K', 'CFC income', fromStatements('19K'), trustStatus)]
+      : []),
     ...(hasForeign
       ? [
           // Foreign source income and foreign assets or property, item 20: trust statements

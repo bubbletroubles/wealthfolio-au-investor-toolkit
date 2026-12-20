@@ -1,6 +1,6 @@
 // The statement form: its lines, field order and scrolling (design spec, "AMMA statements").
 import type { ReactNode } from 'react';
-import { PART_A } from '../shared/options';
+import { amountOk, parseAmount } from '../shared/forms';
 
 /** Scroll the nearest scrolling ancestor (overflow auto/scroll only) back to the top. */
 export function scrollToTop(el: HTMLElement | null) {
@@ -35,21 +35,24 @@ export function showField(id: string) {
   el.focus({ preventScroll: true });
 }
 
-/** The amount fields in the order they appear on the form, top to bottom. */
-export const FIELD_ORDER: string[] = [
-  ...PART_A.map((p) => p.label),
-  'discounted',
-  'otherMethod',
-  'amitGrossUp',
-  'nane',
-  'gross',
-  'attributionTotal',
-  'excess',
-  'shortfall',
-  'tfnWithheld',
-  'nonResidentWithheld',
-  'net',
-];
+/**
+ * An amount box's text as a number. Amounts joined with + are added, for figures a statement
+ * prints over several lines; one still being typed ("1.50 +") is left out of the sum.
+ */
+export function parseSum(text: string): number | undefined {
+  const parts = text.split('+').flatMap((t) => parseAmount(t) ?? []);
+  if (parts.length === 0) return undefined;
+  return Math.round(parts.reduce((t, n) => t + n, 0) * 100) / 100;
+}
+
+/** Blank, or one or more amounts of zero or more joined with +. Only the last can be missing. */
+export function sumOk(text: string): boolean {
+  const parts = text.split('+');
+  return (
+    parts.every(amountOk) &&
+    (parts.length === 1 || parts.slice(0, -1).every((t) => parseAmount(t) != null))
+  );
+}
 
 /** One statement line: the label or wording on the left, the amount on the right (as printed). */
 export function Line({

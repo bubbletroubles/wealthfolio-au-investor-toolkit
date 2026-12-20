@@ -10,10 +10,8 @@ import {
   hasAmitChange,
   unitsChangedInYear,
   withDistributionDates,
-  looksTransposed,
   suspectFields,
   uncheckedStatement,
-  type StatementField,
   fyLabel,
   statementKey,
   SUBTYPE_RETURN_OF_CAPITAL,
@@ -21,15 +19,26 @@ import {
   type AssetDefaults,
   type DistributionAnnotation,
   type DividendAnnotation,
+  STATEMENT_LABELS,
   type StatementLabel,
   type StatementResult,
   type TaxActivity,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
-import { Money, StatusChip } from '../shared/bits';
-import { amountText, Field, NativeSelect, parseAmount, amountOk } from '../shared/forms';
-import { ISSUER_OPTIONS, nameOf, PART_A } from '../shared/options';
-import { FIELD_ORDER, Line, scrollToTop, showField } from './statement-form';
+import { Money } from '../shared/bits';
+import { amountText, Field, NativeSelect } from '../shared/forms';
+import { ISSUER_OPTIONS, nameOf } from '../shared/options';
+import { Line, parseSum, scrollToTop, sumOk } from './statement-form';
+import {
+  ALL_FIELDS,
+  codeOf,
+  fieldsOf,
+  type FieldLine,
+  type FormField,
+  isField,
+  layoutFor,
+} from './statement-layouts';
+import { StatementChecks } from './StatementChecks';
 import { type PaymentDates, StatementPayments } from './StatementPayments';
 
 interface Props {
@@ -52,11 +61,11 @@ interface Props {
   onSaved: () => void;
 }
 
-type Amounts = Record<string, string>;
+type Amounts = Record<FormField, string>;
 
 /**
- * Enter one AMMA (design spec, "Flows" 3), laid out like the statement: Part A
- * labels, then the Part B figures the add-on needs, then the payments it covers.
+ * Enter one AMMA (design spec, "Flows" 3), laid out like the fund's own statement
+ * (statement-layouts.ts), with the payments it covers beside it.
  */
 export function StatementEditor(props: Props) {
   const {
@@ -82,7 +91,9 @@ export function StatementEditor(props: Props) {
   const [statementDate, setStatementDate] = useState(s?.statementDate ?? '');
   const [notes, setNotes] = useState(s?.notes ?? '');
   const [amounts, setAmounts] = useState<Amounts>(() => ({
-    ...Object.fromEntries(PART_A.map((p) => [p.label, amountText(s?.labels[p.label])])),
+    ...(Object.fromEntries(
+      STATEMENT_LABELS.map((label) => [label, amountText(s?.labels[label])]),
+    ) as Record<StatementLabel, string>),
     discounted: amountText(s?.capitalGains.discounted),
     otherMethod: amountText(s?.capitalGains.otherMethod),
     amitGrossUp: amountText(s?.capitalGains.amitGrossUp),
@@ -91,13 +102,31 @@ export function StatementEditor(props: Props) {
     nonResidentWithheld: amountText(s?.cash.nonResidentWithheld),
     net: amountText(s?.cash.net),
     nane: amountText(s?.nane),
+    exemptIncome: amountText(s?.exemptIncome),
+    foreignTotal: amountText(s?.foreignTotal),
     attributionTotal: amountText(s?.attributionTotal),
     excess: amountText(s?.amit.excess),
     shortfall: amountText(s?.amit.shortfall),
   }));
-  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) =>
+  // The boxes, as this fund's statement has them. A figure it has no line for stays in sight, as
+  // it still counts; chosen when the fund is, so clearing one doesn't take its box away.
+  const layout = layoutFor(issuer);
+  const othersFor = (id: string) => {
+    const shown = new Set(fieldsOf(layoutFor(id)));
+    return ALL_FIELDS.filter((l) => !shown.has(l.field) && amounts[l.field].trim() !== '');
+  };
+  const [others, setOthers] = useState<FieldLine[]>(() => othersFor(issuer));
+  const chooseIssuer = (id: string) => {
+    setIssuer(id);
+    setOthers(othersFor(id));
+  };
+  const order = useMemo(
+    () => [...fieldsOf(layoutFor(issuer)), ...others.map((l) => l.field)],
+    [issuer, others],
+  );
+  const set = (k: FormField) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setAmounts((a) => ({ ...a, [k]: e.target.value }));
-  const n = (k: string) => parseAmount(amounts[k] ?? '');
+  const n = (k: FormField) => parseSum(amounts[k]);
 
   // Payments for this holding in this account, near the statement's year.
   const dividendAnn = useMemo(
@@ -169,11 +198,11 @@ export function StatementEditor(props: Props) {
 
   const draft = useMemo((): DistributionAnnotation => {
     const labels: Partial<Record<StatementLabel, number>> = {};
-    for (const p of PART_A) {
-      const v = n(p.label);
-      if (v != null) labels[p.label] = v;
+    for (const label of STATEMENT_LABELS) {
+      const v = n(label);
+      if (v != null) labels[label] = v;
     }
-    const pick = <K extends string>(...ks: K[]) =>
+    const pick = <K extends FormField>(...ks: K[]) =>
       Object.fromEntries(ks.map((k) => [k, n(k)]).filter(([, v]) => v != null)) as Partial<
         Record<K, number>
       >;
@@ -193,8 +222,7 @@ export function StatementEditor(props: Props) {
         ...pick('discounted', 'otherMethod', 'amitGrossUp'),
       },
       cash: pick('gross', 'tfnWithheld', 'nonResidentWithheld', 'net'),
-      ...(n('nane') != null && { nane: n('nane') }),
-      ...(n('attributionTotal') != null && { attributionTotal: n('attributionTotal') }),
+      ...pick('nane', 'exemptIncome', 'foreignTotal', 'attributionTotal'),
       amit: pick('excess', 'shortfall'),
       payments: selectedPayments.map((a) => ({
         activityId: a.id,
@@ -216,30 +244,29 @@ export function StatementEditor(props: Props) {
   const datesOk = !datesNeeded || selectedPayments.every((a) => !datesProblem(a));
 
   const checks = useMemo(() => checkStatement(draft, selectedPayments), [draft, selectedPayments]);
-  const allOk = checks.length > 0 && checks.every((c) => c.ok);
   const suspects = useMemo(() => suspectFields(checks), [checks]);
-  const unchecked = useMemo(() => uncheckedStatement(draft, checks), [draft, checks]);
+  const unchecked = useMemo(
+    () => uncheckedStatement(draft, checks, new Set(order)),
+    [draft, checks, order],
+  );
   // Typed text that isn't a number of zero or more: never saved, never silently dropped.
-  const invalid = Object.keys(amounts).filter((k) => !amountOk(amounts[k] ?? ''));
-  const suspect = (k: string) => hasFigures && suspects.has(k as StatementField);
+  const invalid = order.filter((k) => !sumOk(amounts[k]));
+  const suspect = (k: FormField) => hasFigures && suspects.has(k);
   // Any amount on the form, Part A or Part B: a statement can be all Part B (a
   // distribution that is entirely a return of capital), and the user decides when
   // it is ready to save.
-  const hasFigures = FIELD_ORDER.some((k) => n(k) != null);
+  const hasFigures = order.some((k) => n(k) != null);
   // A blank field a skipped check needs turns amber once the user has moved past it:
   // a field further down the form has a value. Fields not reached yet stay plain, so
   // nothing nags mid-entry. A saved statement being reopened has been finished.
-  const lastFilled = FIELD_ORDER.reduce(
-    (last, k, i) => ((amounts[k] ?? '').trim() !== '' ? i : last),
-    -1,
-  );
+  const lastFilled = order.reduce((last, k, i) => (amounts[k].trim() !== '' ? i : last), -1);
   const neededBlank = useMemo(() => new Set(unchecked.flatMap((u) => u.fields)), [unchecked]);
-  const missing = (k: string) =>
+  const missing = (k: FormField) =>
     hasFigures &&
     !suspect(k) &&
     !invalid.includes(k) &&
-    neededBlank.has(k as StatementField) &&
-    (existing != null || FIELD_ORDER.indexOf(k) < lastFilled);
+    neededBlank.has(k) &&
+    (existing != null || order.indexOf(k) < lastFilled);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -291,27 +318,37 @@ export function StatementEditor(props: Props) {
   // layout boxes, which stay shifted after the editor closes and leave a blank screen.
   useEffect(() => scrollToTop(top.current), []);
 
-  const amountInput = (k: string) => (
-    <Input
+  const money = ({ field: k, text, help, adds }: FieldLine) => (
+    <Line
+      key={k}
       id={`au-st-${k}`}
-      inputMode="decimal"
-      autoComplete="off"
-      placeholder="0.00"
-      aria-invalid={suspect(k) || invalid.includes(k) || undefined}
-      className={
-        suspect(k) || invalid.includes(k)
-          ? 'border-destructive text-end tabular-nums'
-          : missing(k)
-            ? 'border-warning text-end tabular-nums'
-            : 'text-end tabular-nums'
-      }
-      value={amounts[k] ?? ''}
-      onChange={set(k)}
-    />
-  );
-  const money = (k: string, text: string, help?: string) => (
-    <Line id={`au-st-${k}`} text={text} help={help} invalid={suspect(k)} missing={missing(k)}>
-      {amountInput(k)}
+      code={codeOf(k)}
+      text={text}
+      help={help}
+      invalid={suspect(k)}
+      missing={missing(k)}
+    >
+      <Input
+        id={`au-st-${k}`}
+        inputMode={adds ? 'text' : 'decimal'}
+        autoComplete="off"
+        placeholder="0.00"
+        aria-invalid={suspect(k) || invalid.includes(k) || undefined}
+        className={
+          suspect(k) || invalid.includes(k)
+            ? 'border-destructive text-end tabular-nums'
+            : missing(k)
+              ? 'border-warning text-end tabular-nums'
+              : 'text-end tabular-nums'
+        }
+        value={amounts[k]}
+        onChange={set(k)}
+      />
+      {amounts[k].includes('+') && sumOk(amounts[k]) && (
+        <p className="text-muted-foreground pt-1 text-end text-xs">
+          = <Money value={n(k) ?? 0} />
+        </p>
+      )}
     </Line>
   );
 
@@ -327,7 +364,7 @@ export function StatementEditor(props: Props) {
           </h2>
           <p className="text-muted-foreground text-sm">
             {accountName} · {fyLabel(fy)}. Copy the figures down the page as printed. Blank means
-            $0.00.
+            $0.00. A box adds amounts joined with +, such as 1.50 + 2.25.
           </p>
         </div>
       </div>
@@ -336,11 +373,15 @@ export function StatementEditor(props: Props) {
         <div className="space-y-4 lg:col-span-2">
           <Card>
             <CardContent className="grid gap-4 pt-6 sm:grid-cols-2">
-              <Field label="Issued by" htmlFor="au-st-issuer">
+              <Field
+                label="Issued by"
+                htmlFor="au-st-issuer"
+                help="Sets the boxes below to match this fund’s statement."
+              >
                 <NativeSelect
                   id="au-st-issuer"
                   value={issuer}
-                  onChange={setIssuer}
+                  onChange={chooseIssuer}
                   options={ISSUER_OPTIONS}
                   placeholder="Choose…"
                 />
@@ -356,78 +397,40 @@ export function StatementEditor(props: Props) {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Part A: tax return items</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {PART_A.map((p) => (
-                <Line
-                  key={p.label}
-                  id={`au-st-${p.label}`}
-                  code={p.label}
-                  text={p.text}
-                  invalid={suspect(p.label)}
-                  missing={missing(p.label)}
-                >
-                  {amountInput(p.label)}
-                </Line>
-              ))}
-            </CardContent>
-          </Card>
+          {layout.map((section) => (
+            <Card key={section.title}>
+              <CardHeader>
+                <CardTitle className="text-base">{section.title}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {section.lines.map((l) =>
+                  isField(l) ? (
+                    money(l)
+                  ) : (
+                    <p
+                      key={l.notNeeded}
+                      className="text-muted-foreground border-b py-2 text-xs last:border-b-0"
+                    >
+                      <span className="font-medium">Not needed:</span> {l.notNeeded}
+                    </p>
+                  ),
+                )}
+              </CardContent>
+            </Card>
+          ))}
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Part B: capital gains</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div>
-                {money(
-                  'discounted',
-                  'Discounted capital gains',
-                  'Add up every “Discounted capital gains” line.',
-                )}
-                {money(
-                  'otherMethod',
-                  'Capital gains - other method',
-                  'Add up every “other method” line.',
-                )}
-                {money(
-                  'amitGrossUp',
-                  'AMIT CGT gross up amount',
-                  'Leave blank if your statement has no such line.',
-                )}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Part B: cash and cost base</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {money('nane', 'Non-assessable non-exempt amount')}
-              {money('gross', 'Gross Amount - Cash Distribution column')}
-              {money(
-                'attributionTotal',
-                'Gross Amount - Attribution column',
-                'Optional. Helps find a mistyped figure if the checks don’t add up.',
-              )}
-              {money('excess', 'AMIT cost base net amount - excess', 'Reduces the cost base.')}
-              {money(
-                'shortfall',
-                'AMIT cost base net amount - shortfall',
-                'Increases the cost base.',
-              )}
-              {money('tfnWithheld', 'Less TFN amounts withheld')}
-              {money(
-                'nonResidentWithheld',
-                'Less non-resident withholding tax',
-                'Add both lines if there are two.',
-              )}
-              {money('net', 'Net Cash Distribution')}
-            </CardContent>
-          </Card>
+          {others.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Other figures entered</CardTitle>
+                <p className="text-muted-foreground text-sm">
+                  This fund’s statement has no line for these, but they still count. Clear any that
+                  aren’t on yours.
+                </p>
+              </CardHeader>
+              <CardContent>{others.map(money)}</CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardContent className="pt-6">
@@ -465,84 +468,17 @@ export function StatementEditor(props: Props) {
             }
           />
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">
-                {allOk
-                  ? hasFigures && unchecked.length > 0
-                    ? '✓ The figures that could be checked add up'
-                    : '✓ The figures add up'
-                  : checks.length === 0
-                    ? 'Checks'
-                    : 'Some figures don’t add up'}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-1.5">
-              {!hasFigures && (
-                <p className="text-muted-foreground text-xs">
-                  Fill in the figures and the cash section to check the statement.
-                </p>
-              )}
-              {hasFigures &&
-                checks.map((c) => (
-                  <p
-                    key={c.id}
-                    className={
-                      c.ok
-                        ? 'text-muted-foreground text-xs'
-                        : 'text-xs text-amber-700 dark:text-amber-400'
-                    }
-                  >
-                    {c.ok ? '✓' : '✗'} {c.label}
-                    {!c.ok && (
-                      <>
-                        {' '}
-                        — expected <Money value={c.expected} />, got <Money value={c.actual} /> (off
-                        by <Money value={Math.abs(c.expected - c.actual)} />)
-                        {looksTransposed(c.expected - c.actual) &&
-                          ': a difference that divides by 9 often means two digits were swapped'}
-                      </>
-                    )}
-                  </p>
-                ))}
-              {hasFigures && unchecked.length > 0 && (
-                <>
-                  <p className="pt-2 text-xs font-medium">Not checked</p>
-                  {unchecked.map((u) =>
-                    u.fields.length > 0 ? (
-                      <button
-                        key={u.id}
-                        type="button"
-                        className="text-muted-foreground block text-start text-xs hover:underline"
-                        onClick={() => showField(`au-st-${u.fields[0]}`)}
-                      >
-                        {u.label}: {u.need}.
-                      </button>
-                    ) : (
-                      <p key={u.id} className="text-muted-foreground text-xs">
-                        {u.label}: {u.need}.
-                      </p>
-                    ),
-                  )}
-                </>
-              )}
-              {hasFigures && suspects.size > 0 && (
-                <p className="text-destructive text-xs">
-                  Check the figures marked in red against the statement.
-                </p>
-              )}
-              {hasFigures && !allOk && checks.length > 0 && (
-                <p className="text-xs">
-                  You can still save; the statement stays <StatusChip status="needs_review" /> until
-                  the figures add up.
-                </p>
-              )}
-            </CardContent>
-          </Card>
+          <StatementChecks
+            checks={checks}
+            unchecked={unchecked}
+            hasFigures={hasFigures}
+            anySuspect={order.some(suspect)}
+          />
 
           {invalid.length > 0 && (
             <p className="text-destructive text-sm">
-              Amounts must be numbers of zero or more. Fix the figures marked in red to save.
+              Amounts must be numbers of zero or more, or several joined with +. Fix the figures
+              marked in red to save.
             </p>
           )}
           {!datesOk && (
