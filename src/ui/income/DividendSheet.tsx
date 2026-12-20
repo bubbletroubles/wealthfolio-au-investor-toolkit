@@ -40,6 +40,7 @@ import {
   STRUCTURE_OPTIONS,
   TAX_TAKEN_OPTIONS,
 } from '../shared/options';
+import { TrustPaymentFields } from './TrustPaymentFields';
 
 const RATE_OPTIONS = [
   { value: '0.3', label: '30%' },
@@ -337,60 +338,16 @@ export function DividendSheet(props: Props) {
           </div>
 
           {trust && (
-            <div className="space-y-3 rounded-md border p-3 text-sm">
-              {statement ? (
-                <p>
-                  On the <strong>{fyLabel(statement.statement.fy)}</strong> annual tax statement.
-                  Its income, gains, offsets and withholding come from there.
-                </p>
-              ) : (
-                <>
-                  <p>
-                    Trust income is taxed from the <strong>annual tax statement</strong> (AMMA), not
-                    the payment. Enter it in Tax statements and this payment will be matched to it.
-                  </p>
-                  <Button variant="outline" size="sm" onClick={onOpenStatements}>
-                    Go to Tax statements
-                  </Button>
-                  <Field
-                    label="Distribution period end (only without a statement)"
-                    htmlFor="au-period-end"
-                    help="Last day of the period on the payment advice. 30 June 2026 is FY 2025/26."
-                  >
-                    <Input
-                      id="au-period-end"
-                      type="date"
-                      value={periodEnd}
-                      onChange={(e) => setPeriodEnd(e.target.value)}
-                    />
-                  </Field>
-                </>
-              )}
-              <Field
-                label="Record date"
-                htmlFor="au-record-date"
-                help="From the payment advice. Spreads the year’s AMIT cost base change across your parcels by the units held at each record date."
-              >
-                <Input
-                  id="au-record-date"
-                  type="date"
-                  value={recordDate}
-                  onChange={(e) => setRecordDate(e.target.value)}
-                />
-              </Field>
-              <Field
-                label="Ex-distribution date (optional)"
-                htmlFor="au-ex-date"
-                help="From the payment advice. Without it, the day before the record date is used, skipping weekends and ASX holidays."
-              >
-                <Input
-                  id="au-ex-date"
-                  type="date"
-                  value={exDate}
-                  onChange={(e) => setExDate(e.target.value)}
-                />
-              </Field>
-            </div>
+            <TrustPaymentFields
+              statement={statement}
+              onOpenStatements={onOpenStatements}
+              periodEnd={periodEnd}
+              onPeriodEnd={setPeriodEnd}
+              recordDate={recordDate}
+              onRecordDate={setRecordDate}
+              exDate={exDate}
+              onExDate={setExDate}
+            />
           )}
 
           {structure && !trust && (

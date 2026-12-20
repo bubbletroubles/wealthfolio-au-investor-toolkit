@@ -1,14 +1,4 @@
-import {
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Checkbox,
-  Input,
-  Label,
-  Textarea,
-} from '@wealthfolio/ui';
+import { Button, Card, CardContent, CardHeader, CardTitle, Input, Textarea } from '@wealthfolio/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   activityFingerprint,
@@ -35,6 +25,7 @@ import { Money, StatusChip } from '../shared/bits';
 import { amountText, Field, NativeSelect, parseAmount, amountOk } from '../shared/forms';
 import { ISSUER_OPTIONS, nameOf, PART_A } from '../shared/options';
 import { FIELD_ORDER, Line, scrollToTop, showField } from './statement-form';
+import { StatementPayments } from './StatementPayments';
 
 interface Props {
   adapter: DataAdapter;
@@ -407,42 +398,13 @@ export function StatementEditor(props: Props) {
         </div>
 
         <div className="space-y-4 lg:sticky lg:top-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Payments this statement covers</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <p className="text-muted-foreground text-xs">
-                Usually four quarterly payments, the last paid in July after the year ends. Ticked
-                ones count in {fyLabel(fy)}.
-              </p>
-              {candidates.length === 0 ? (
-                <p className="text-muted-foreground text-sm">
-                  No payments from {symbol} in this account near this year.
-                </p>
-              ) : (
-                candidates.map((a) => (
-                  <div key={a.id} className="flex items-center gap-2 text-sm">
-                    <Checkbox
-                      id={`au-st-p-${a.id}`}
-                      checked={selected.has(a.id)}
-                      onCheckedChange={(v) =>
-                        setSelected((cur) => {
-                          const next = new Set(cur);
-                          if (v === true) next.add(a.id);
-                          else next.delete(a.id);
-                          return next;
-                        })
-                      }
-                    />
-                    <Label htmlFor={`au-st-p-${a.id}`} className="font-normal">
-                      Paid {a.date} · <Money value={Math.abs(a.amount ?? 0)} />
-                    </Label>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
+          <StatementPayments
+            symbol={symbol}
+            fy={fy}
+            candidates={candidates}
+            selected={selected}
+            onSelect={setSelected}
+          />
 
           <Card>
             <CardHeader>
