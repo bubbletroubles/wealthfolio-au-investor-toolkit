@@ -1,0 +1,129 @@
+// Stands in for Wealthfolio: starts the packaged add-on with made-up transactions (CLAUDE.md, "Data
+// privacy") and shows one of its pages (`?page=reports` for AU Reports). Anything the add-on asks
+// for that isn't here throws, so a new use of the SDK has to be added.
+import { QueryClient } from '@tanstack/react-query';
+import type { AddonContext } from '@wealthfolio/addon-sdk';
+import enable from 'built-addon';
+import i18next from 'i18next';
+import type { ComponentType } from 'react';
+import { createRoot } from 'react-dom/client';
+import { initReactI18next } from 'react-i18next';
+import manifest from '../manifest.json';
+import { defaultSettings } from '../src/engine';
+import './host.css';
+
+/** A transaction as Wealthfolio's SDK gives it: amounts as text, dates as ISO strings. */
+const activity = (
+  id: string,
+  activityType: string,
+  symbol: string,
+  day: string,
+  x: { quantity?: string; unitPrice?: string; amount: string },
+) => ({
+  id,
+  activityType,
+  status: 'POSTED',
+  date: `${day}T00:00:00.000Z`,
+  quantity: null,
+  unitPrice: null,
+  fee: '0',
+  currency: 'AUD',
+  needsReview: false,
+  createdAt: '2025-01-01T00:00:00.000Z',
+  updatedAt: '2025-01-01T00:00:00.000Z',
+  assetId: symbol,
+  assetSymbol: symbol,
+  accountId: 'acc1',
+  accountName: 'Broker',
+  accountCurrency: 'AUD',
+  ...x,
+});
+
+const activities = [
+  activity('buy1', 'BUY', 'CO', '2024-08-01', { quantity: '100', unitPrice: '10', amount: '1000' }),
+  activity('sell1', 'SELL', 'CO', '2025-09-10', {
+    quantity: '40',
+    unitPrice: '15',
+    amount: '600',
+  }),
+  activity('div1', 'DIVIDEND', 'CO', '2025-10-15', { amount: '70' }),
+  activity('buy2', 'BUY', 'ETF', '2024-08-01', { quantity: '10', unitPrice: '50', amount: '500' }),
+  activity('div2', 'DIVIDEND', 'ETF', '2025-10-16', { amount: '12' }),
+];
+
+/**
+ * Settings and holding types, saved already so the add-on opens as it does after its first run and
+ * has figures to show. The notice is still to be accepted.
+ */
+const saved = new Map<string, string>([
+  ['au:v1:settings', JSON.stringify(defaultSettings(['acc1']))],
+  [
+    'au:v1:assetdefaults',
+    JSON.stringify({
+      CO: { assetId: 'CO', structure: 'ordinary_share' },
+      ETF: { assetId: 'ETF', structure: 'etf_amit' },
+    }),
+  ],
+]);
+
+/** An object whose missing members throw when read, naming what was asked for. */
+const strict = <T extends object>(name: string, target: T): T =>
+  new Proxy(target, {
+    get(t, key, receiver) {
+      if (typeof key === 'string' && !(key in t))
+        throw new Error(`The test page has no ${name}.${key}: add it to e2e/host.tsx`);
+      return Reflect.get(t, key, receiver);
+    },
+  });
+
+const routes = new Map<string, ComponentType>();
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+const api = strict('api', {
+  accounts: strict('accounts', {
+    getAll: async () => [{ id: 'acc1', name: 'Broker', currency: 'AUD' }],
+  }),
+  activities: strict('activities', { getAll: async () => activities }),
+  settings: strict('settings', { get: async () => ({ timezone: 'Australia/Sydney' }) }),
+  exchangeRates: strict('exchangeRates', { getAll: async () => [] }),
+  quotes: strict('quotes', {
+    getHistory: async (assetId: string) =>
+      ['2025-06-30', '2025-12-31', '2026-06-30', '2026-12-18'].map((day, i) => ({
+        id: `${assetId}-${day}`,
+        assetId,
+        timestamp: `${day}T00:00:00.000Z`,
+        close: 12 + i,
+        currency: 'AUD',
+        dataSource: 'MANUAL',
+      })),
+  }),
+  storage: strict('storage', {
+    get: async (key: string) => saved.get(key) ?? null,
+    set: async (key: string, value: string) => void saved.set(key, value),
+    delete: async (key: string) => void saved.delete(key),
+  }),
+  events: strict('events', {
+    portfolio: strict('portfolio', { onUpdateComplete: async () => () => undefined }),
+  }),
+  query: strict('query', { getClient: () => queryClient }),
+  logger: strict('logger', { info: () => undefined }),
+});
+
+const ctx = strict('context', {
+  api,
+  router: strict('router', {
+    add: (r: { id: string; component: ComponentType }) => void routes.set(r.id, r.component),
+  }),
+  onDisable: () => undefined,
+});
+
+void i18next.use(initReactI18next).init({ lng: 'en', resources: {}, initAsync: false });
+
+enable(ctx as unknown as AddonContext);
+
+const path = new URLSearchParams(location.search).get('page') ?? 'investor';
+// Found through the manifest, as Wealthfolio does, so an ID that differs there shows nothing.
+const id = manifest.contributes.routes.find((r) => r.path === path)?.id;
+const Page = id == null ? undefined : routes.get(id);
+if (!Page) throw new Error(`The add-on registered no page for "${path}" in manifest.json`);
+createRoot(document.getElementById('root')!).render(<Page />);

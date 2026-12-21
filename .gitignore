@@ -14,6 +14,8 @@ dist/
 # Local dev and tooling
 .vite/
 coverage/
+e2e/.site/
+test-results/
 .env
 .env.*
 !.env.example
