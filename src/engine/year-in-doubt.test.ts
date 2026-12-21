@@ -191,6 +191,18 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
     expect(asked(soldThenBought('2025-07-02'))).toEqual(['2025-08-20']);
   });
 
+  it('may be the year before’s when more was sold than recorded, so none left can’t be worked out', () => {
+    const sell100 = (date: string) => act({ type: 'SELL', date, quantity: 100, unitPrice: 11 });
+    const activities = [
+      sell100('2020-01-10'),
+      buy('2021-01-10', 200, 10),
+      sell100('2022-01-10'),
+      buy('2025-07-05', 100, 10),
+      paid('2025-08-20'),
+    ];
+    expect(asked(activities)).toEqual(['2025-08-20']);
+  });
+
   it('counts a split when working out whether all units were sold', () => {
     const activities = (sold: number) => [
       buy('2020-01-05', 100, 10),

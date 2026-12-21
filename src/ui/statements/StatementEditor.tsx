@@ -170,7 +170,8 @@ export function StatementEditor(props: Props) {
             a.subtype !== SUBTYPE_RETURN_OF_CAPITAL &&
             a.accountId === accountId &&
             a.assetId === assetId &&
-            !linkedElsewhere.has(a.id),
+            // One on both (a restored backup) shows on both, to be unticked on the wrong one.
+            (linkedHere.has(a.id) || !linkedElsewhere.has(a.id)),
         )
         // Payments this statement already covers stay listed even if their estimated year moved.
         .filter(

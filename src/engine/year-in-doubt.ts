@@ -68,6 +68,8 @@ function allBoughtAfter(
   let since = 0;
   all.forEach(({ a, step, date }, n) => {
     held = unitsAfter(held, a, step);
+    // More gone than recorded: how many are left can't be told from then on.
+    if (held < 0 && !isZeroUnits(held)) held = NaN;
     const left = step === 'sell' || step === 'transfer_out';
     if (left && isZeroUnits(held) && date < emptyBy) since = n + 1;
   });
