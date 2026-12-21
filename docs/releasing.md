@@ -30,6 +30,9 @@ The add-on's ID (`au-investor-toolkit` in `manifest.json`) never changes. Wealth
    ```
 
 6. Watch the **Release** workflow under the repo's Actions tab. When it finishes, the release is on the Releases page, titled with its tag (such as `v1.0.0`), with the zip attached and notes generated from the merged pull requests. Edit the notes to say what users will notice.
+7. Update the **add-on listing** in [`wealthfolio/wealthfolio-addons`](https://github.com/wealthfolio/wealthfolio-addons), every release:
+   - **By hand:** check the description and tags in `community/directory/au-investor-toolkit/addon.store.json` still describe the add-on, and open a pull request there if they don't.
+   - **Read from this repo:** the version, permissions and supported Wealthfolio version in `community/derived.json` come from `manifest.json` on `main`. Their `refresh-derived.yml` workflow updates them weekly once the listing is merged; check the new version appears. While a listing pull request is still open, run `pnpm derive:community` and `pnpm generate` on its branch instead, and push the result.
 
 If the workflow fails, fix the problem on a branch and merge it. Then delete the tag (`git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`) and tag the new commit.
 
