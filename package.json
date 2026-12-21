@@ -25,6 +25,9 @@
     "dev:host": "pwsh -NoProfile -File scripts/dev-host.ps1",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:browser": "playwright test",
+    "test:coverage": "vitest run --coverage",
+    "check:rules": "node scripts/check-rules.mjs",
     "type-check": "tsc --noEmit",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
@@ -43,6 +46,7 @@
     "recharts": "^3.7.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "^4.1.13",
     "@tanstack/react-query": "^5.90.20",
     "@testing-library/dom": "^10.4.2",
@@ -51,6 +55,7 @@
     "@types/react": "^19.2.13",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.0.2",
+    "@vitest/coverage-v8": "5.1.2",
     "@wealthfolio/addon-dev-tools": "^3.13.1",
     "@wealthfolio/addon-sdk": "^3.13.1",
     "@wealthfolio/ui": "^3.13.1",

@@ -1,5 +1,5 @@
-# Checks every pull request and every push to main: formatting, types, tests and the build.
-# See docs/development.md.
+# Checks every pull request and every push to main. The jobs run side by side; `checks` passes only
+# when all of them do, and is the one main requires. See docs/development.md.
 name: CI
 
 on:
@@ -15,21 +15,77 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
+  code:
+    name: Format, types and project rules
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
       - uses: pnpm/action-setup@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-
       - run: pnpm install --frozen-lockfile
-
       - run: pnpm format:check
+      - run: pnpm check:rules
       - run: pnpm type-check
-      - run: pnpm test
+
+  tests:
+    name: Tests (${{ matrix.timezone }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # UTC is what most servers use; Sydney is where a date can already be the next day.
+        timezone: [UTC, Australia/Sydney]
+    env:
+      TZ: ${{ matrix.timezone }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.timezone != 'UTC'
+        run: pnpm test
+      # The same tests, also recording which lines they reach.
+      - if: matrix.timezone == 'UTC'
+        run: pnpm test:coverage
+      - if: matrix.timezone == 'UTC'
+        run: node scripts/coverage-table.mjs >> "$GITHUB_STEP_SUMMARY"
+
+  browser:
+    name: Build and browser test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - run: pnpm bundle
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm test:browser
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-traces
+          path: test-results
+          if-no-files-found: ignore
+
+  checks:
+    # Runs whatever happened above: a skipped job would count as passed.
+    if: always()
+    needs: [code, tests, browser]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "code: ${{ needs.code.result }}, tests: ${{ needs.tests.result }}, browser: ${{ needs.browser.result }}"
+          [ "${{ needs.code.result }}" = success ] && [ "${{ needs.tests.result }}" = success ] && [ "${{ needs.browser.result }}" = success ]
