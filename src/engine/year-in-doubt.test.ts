@@ -28,12 +28,15 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
     expect(asked([held, paid('2026-08-20')])).toEqual(['2026-08-20']);
   });
 
-  it('paid in July is not asked about, even when its record date puts it in the new year', () => {
-    const recorded = (date: string) => [divAnn('p', { recordDate: date })];
-    expect(asked([held, paid('2025-07-31', { id: 'p' })], recorded('2025-07-20'))).toEqual([]);
-    expect(asked([held, paid('2025-08-01', { id: 'p' })], recorded('2025-07-20'))).toEqual([
-      '2025-08-01',
-    ]);
+  it('is settled by its record date, as June-period ones are by early July', () => {
+    const recorded = (paidOn: string, recordDate: string) =>
+      asked([held, paid(paidOn, { id: 'p' })], [divAnn('p', { recordDate })]);
+    expect(recorded('2025-07-31', '2025-07-20')).toEqual([]);
+    expect(recorded('2025-08-13', '2025-07-15')).toEqual([]);
+    expect(recorded('2025-08-27', '2025-06-30')).toEqual([]);
+    // Without one, only a July payment has its year settled: it is put in the year before.
+    expect(asked([held, paid('2025-07-31')])).toEqual([]);
+    expect(asked([held, paid('2025-08-01')])).toEqual(['2025-08-01']);
   });
 
   it('is settled by the statement of the year before, or another payment waiting for one', () => {

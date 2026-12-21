@@ -13,11 +13,10 @@ import { pairTransfers, type TransferPair } from './transfers';
 import type { IsoDate, Issue, OpeningParcel, TaxActivity } from './types';
 
 /**
- * Days into a year (1 August to 30 September) a payment can still be for the period that ended with
- * the last one, as some managed funds pay then. July's is already put in that year, unless a record
- * date says otherwise.
+ * Days into a year (to 30 September) a payment can still be for the period that ended with the last
+ * one: listed trusts and some funds pay it in August or September. By then the year's statement is
+ * due too (ITAA 1997 s 276-455(2)). July's are already put in that year.
  */
-const FIRST_MONTH_DAYS = 31;
 const LATE_PAYMENT_DAYS = 92;
 
 /** Where a holding's units came from. */
@@ -108,7 +107,8 @@ function allBoughtAfter(
  * A beneficiary is assessed for the income year the distribution is for (ITAA 1936 s 97; AMIT
  * members ITAA 1997 s 276-80). A payment with no statement and no period end has its year estimated,
  * and its year's statement settles that, so there is nothing to ask. The exception is a payment
- * early in a year, unless the units were all bought since the year before, when that year has neither a
+ * early in a year with no record date, which would tell the two years apart (income.ts), unless the
+ * units were all bought since the year before, when that year has neither a
  * statement nor another payment waiting for one: its income could be left out with nothing said.
  */
 export function yearInDoubtIssues(
@@ -127,9 +127,10 @@ export function yearInDoubtIssues(
   ]);
   return income.flatMap((i): Issue[] => {
     if (!i.assetId || !isTrustStructure(i.structure) || i.fyStatus !== 'estimated') return [];
+    if (i.recordDate) return [];
     if (settled.has(key(i.accountId, i.assetId, i.fy - 1))) return [];
     const daysIn = daysBetween(fyRange(i.fy, fyStart).start, i.paymentDate);
-    if (daysIn < FIRST_MONTH_DAYS || daysIn >= LATE_PAYMENT_DAYS) return [];
+    if (daysIn < 0 || daysIn >= LATE_PAYMENT_DAYS) return [];
     const lastDay = fyRange(i.fy - 1, fyStart).end;
     const holding = { accountId: i.accountId, assetId: i.assetId };
     if (allBoughtAfter(lastDay, i.paymentDate, holding, { activities, pairs, openingParcels }))

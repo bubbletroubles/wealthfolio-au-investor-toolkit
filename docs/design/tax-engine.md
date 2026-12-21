@@ -101,12 +101,19 @@ Built (`src/engine/matching-locks.ts`, Settings → Locking past sales). Decided
   - The period ending 30 June 2026 belongs to FY 2025/26. A beneficiary is assessed on their share of the trust's net income for the income year (ITAA 1936 s 97; AMIT members ITAA 1997 s 276-80), and that year's AMMA statement includes the June-quarter distribution.
   - The record date does not decide the year: funds such as Vanguard set the June-quarter record date in early July and pay mid to late July.
 - **Missing period end:** the engine estimates the year, and the payment's details say how:
-  - record date in the first 15 days of July: prior FY, Estimated (a July record date relates to the June period);
+  - record date from 1 to 10 July: prior FY, Estimated (see "Where the dates come from");
   - other record date: FY of the record date, Estimated;
   - no record date, paid in July: prior FY, Estimated (the whole month, since June-quarter distributions are paid as late as 20 July or later);
   - no record date, paid in any other month: FY of the payment date, Estimated (the period ended the month before, in the same FY).
+- **Where the dates come from** (checked 21 Dec 2026):
+  - **The law sets the year, not the dates.** An AMIT member is assessed on what the fund's statement attributes to them for the income year (ITAA 1997 s 276-80, s 276-205), and another trust's beneficiary on income they were presently entitled to (ITAA 1936 s 97). Neither mentions a record or payment date. An AMIT must give its statement within 3 months of the year's end (s 276-455(2)), so by 30 September.
+  - **Issuers choose the dates**, so the rules above follow their notices. For periods ending 30 June 2026:
+    - record date 2 July: Vanguard, Betashares, iShares, abrdn, Milford and others, paid 9 to 23 July; 3 or 6 July: Global X, paid 16 or 17 July. iShares funds whose record dates are 10 to 17 days after other quarters end still use 2 July for June;
+    - record date 30 June or 1 July, paid in August or September: BWP Trust (27 August), Charter Hall Long WALE REIT (14 August), Regal Investment Fund (7 September).
+  - **A mid-July record date is the new year's:** JPMorgan's JEGA, whose record dates are mid-month, had one of 15 July 2025 and 16 July 2026 for its July distributions, both paid 13 August. An earlier version of these rules took record dates up to 15 July as the June period's, which put the first in the wrong year. 10 July is between the two groups.
+  - **Not certain:** JPMorgan's JEPI had a record date of 6 July 2026 for a distribution it calls July's, the same day as Global X's for June. So a year from a record date stays Estimated until the statement or a period end settles it.
 - **When Needs data asks for a period end** (decided 21 Dec 2026, `year-in-doubt.ts`): only when no statement would settle the year. The year's annual tax statement gives its payments their FY, so listing them as well asked for the same thing twice. It asks when all of these are true:
-  - the payment has no statement and no period end, and was paid in the second or third month of the year it was put in (August or September): some managed funds pay the June period that late;
+  - the payment has no statement, no period end and no record date, and was paid in August or September: listed trusts and some funds pay the June period that late. A record date tells the years apart, and a July payment without one is already put in the year before;
   - the units aren't all known to have been bought since the year before ended. Units transferred in are as new as the account of the user's they came from, or as their opening parcels say; without either, or with no purchase recorded, they may have been held. Units all sold more than a week before the year ended don't count, as they were off the register by its last record date;
   - the year before has no statement for that account and holding, and no other payment that asks for one. Otherwise that statement is where the payment is ticked.
 - **AMMA components and AMIT adjustments:** the FY on the statement.

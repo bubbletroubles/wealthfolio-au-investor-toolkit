@@ -107,8 +107,12 @@ export interface IncomeOptions {
   statementReasons?: ReviewReason[];
 }
 
-/** A July record date relates to the June period (design spec, "Missing period end"). */
-const EARLY_RECORD_DATE_DAYS = 15;
+/**
+ * The last day of July a record date is taken as the June period's. No law sets one: issuers' June
+ * periods have record dates of 30 June to 6 July, and mid-month funds' July distributions have them
+ * from 15 July (design spec, "Missing period end", has the notices).
+ */
+const EARLY_RECORD_DATE_DAYS = 10;
 
 const isTrust = (s: AssetStructure | 'unknown') => s === 'etf_amit' || s === 'managed_fund';
 

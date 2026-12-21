@@ -19,7 +19,11 @@ import type {
   TaxActivity,
 } from './types';
 
-/** Days after a year end a June-quarter record date can fall (design spec, "Missing period end"). */
+/**
+ * Days after a year end a June-quarter record date can fall. Longer than the days a record date
+ * decides the year for (income.ts): a statement can cover a payment whatever its record date, and
+ * units wrongly taken as steady would share its change wrongly with nothing said.
+ */
 const EARLY_JULY_RECORD_DAYS = 15;
 
 /**

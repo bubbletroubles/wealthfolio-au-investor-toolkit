@@ -30,6 +30,18 @@ describe('financial year attribution (design spec; ITAA 1936 s 97, ITAA 1997 s 2
     expect(r).toMatchObject({ fy: 2026, status: 'confirmed' });
     expect(r.note).toBeUndefined();
   });
+  it('no period end: a record date up to 10 July is the June period’s, a later one the new year’s', () => {
+    // Issuers' 30 June periods had record dates of 30 June to 6 July 2026. A mid-month fund's July
+    // distribution had one of 15 July 2025, paid 13 August 2025.
+    const fy = (recordDate: string, date: string) =>
+      attributeFy({ ...july, date }, 'etf_amit', { recordDate });
+    expect(fy('2026-07-06', '2026-07-17')).toMatchObject({ fy: 2026, status: 'estimated' });
+    expect(fy('2026-06-30', '2026-08-27')).toMatchObject({ fy: 2026, status: 'estimated' });
+    expect(fy('2026-07-10', '2026-07-20').fy).toBe(2026);
+    expect(fy('2026-07-11', '2026-07-20').fy).toBe(2027);
+    expect(fy('2025-07-15', '2025-08-13')).toMatchObject({ fy: 2026, status: 'estimated' });
+  });
+
   it('no period end, early-July record date: previous year, Estimated', () => {
     const r = attributeFy(july, 'etf_amit', { recordDate: '2026-07-02' });
     expect(r).toMatchObject({ fy: 2026, status: 'estimated' });
