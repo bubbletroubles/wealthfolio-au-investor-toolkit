@@ -88,6 +88,23 @@ describe('a date part cleared', () => {
   });
 });
 
+describe('a date picked in the calendar', () => {
+  it.each([['month'], ['day']] as const)(
+    'fills in a cleared %s, though it is the date it was before',
+    async (part) => {
+      render(<Example from="2025-06-15" />);
+      await clearDate(box(), [part]);
+      expect(held()).toBe(UNFINISHED_DATE);
+      fireEvent.click(box().parentElement!.querySelector('button')!);
+      fireEvent.click(await screen.findByRole('button', { name: /15 June 2025|June 15, 2025/ }));
+      await act(async () => {});
+      expect(held()).toBe('2025-06-15');
+      expect(dateIn(box())).toBe('2025-06-15');
+      expect(screen.queryByText('Finish this date, or clear it.')).toBeNull();
+    },
+  );
+});
+
 describe('a year that can’t be right', () => {
   it('is pointed out and not accepted', async () => {
     render(<Example />);

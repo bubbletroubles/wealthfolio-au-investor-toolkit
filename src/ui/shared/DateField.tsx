@@ -100,6 +100,12 @@ export function DateBox({ label, value, onChange, needed, invalid }: DateBoxProp
   const [moved, setMoved] = useState(false);
   // Out of the day, month and year: a change then is that move, and not one the user made.
   const outOfParts = useRef(true);
+  // Remakes Wealthfolio's field, which doesn't redraw a cleared part when given the date it had.
+  const [remade, setRemade] = useState(0);
+  useEffect(() => {
+    // The calendar's button had the focus, and was remade too.
+    if (remade > 0) box.current!.querySelector('button')?.focus();
+  }, [remade]);
   // Some regions show another calendar's years and months, which can't be checked this way.
   const locale = fieldLocale(useLocalizationSettings());
   const gregorian = new Intl.DateTimeFormat(locale).resolvedOptions().calendar === 'gregory';
@@ -189,7 +195,18 @@ export function DateBox({ label, value, onChange, needed, invalid }: DateBoxProp
           aria-label={label}
           isInvalid={invalid || problem != null}
           value={realDay(whole.current) ? whole.current : undefined}
-          onChange={(d) => tell(d ? iso(d.getFullYear(), d.getMonth() + 1, d.getDate()) : '')}
+          key={remade}
+          onChange={(d) => {
+            const next = d ? iso(d.getFullYear(), d.getMonth() + 1, d.getDate()) : '';
+            // Picked in the calendar as the date it was before a part was cleared.
+            if (
+              next !== '' &&
+              next === whole.current &&
+              box.current!.querySelector('[data-placeholder]')
+            )
+              setRemade((n) => n + 1);
+            tell(next);
+          }}
         />
       </div>
       {problem && <p className="text-destructive text-xs">{problem}</p>}

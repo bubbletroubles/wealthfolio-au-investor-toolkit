@@ -123,6 +123,15 @@ test('a date is typed, corrected and picked in Wealthfolio’s date field', asyn
   await page.getByRole('button', { name: /\b16 September 2025|September 16, 2025/ }).click();
   await expect(part('day')).toHaveText('16');
   await expect(sheet).toBeVisible();
+
+  // Picking the date it was before fills in a part that was cleared.
+  await part('month').click();
+  for (let i = 0; i < 2; i++) await page.keyboard.press('Backspace');
+  await expect(save).toBeDisabled();
+  await date.getByRole('button').click();
+  await page.getByRole('button', { name: /\b16 September 2025|September 16, 2025/ }).click();
+  await expect(part('month')).toHaveText(/^0?9$/);
+  await expect(save).toBeEnabled();
   await save.click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });

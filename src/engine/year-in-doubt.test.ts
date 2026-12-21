@@ -87,6 +87,30 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
     expect(asked([held, sold, later, august])).toEqual(['2025-08-20']);
   });
 
+  it('is asked about when a payment or cost base change shows units were held before', () => {
+    const later = buy('2025-07-20', 100, 10);
+    const change = act({
+      type: 'ADJUSTMENT',
+      subtype: 'RETURN_OF_CAPITAL',
+      date: '2024-06-30',
+      amount: 5,
+    });
+    for (const earlier of [paid('2024-02-20'), change])
+      expect(asked([earlier, later, paid('2025-08-20')])).toEqual(['2025-08-20']);
+  });
+
+  it('paid in July on units bought too late for the June period is asked about, not only its statement', () => {
+    const july = paid('2025-07-31');
+    expect(asked([buy('2025-07-14', 100, 10), july])).toEqual(['2025-07-31']);
+    expect(asked([buy('2025-07-05', 100, 10), july])).toEqual([]);
+    const { issues } = computeTax({
+      activities: [buy('2025-07-14', 100, 10), july],
+      annotations: [],
+      assetDefaults: [etf],
+    });
+    expect(issues.find((i) => i.code === CODE)!.message).toContain('it belongs to FY 2025/26');
+  });
+
   it('counts a purchase before a sale on the same day', () => {
     const sold = act({ type: 'SELL', date: '2025-07-20', quantity: 20, unitPrice: 11 });
     expect(asked([sold, buy('2025-07-20', 100, 10), paid('2025-08-20')])).toEqual([]);

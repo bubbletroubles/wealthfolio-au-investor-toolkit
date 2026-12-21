@@ -114,8 +114,9 @@ Built (`src/engine/matching-locks.ts`, Settings → Locking past sales). Decided
   - **Not certain:** JPMorgan's JEPI had a record date of 6 July 2026 for a distribution it calls July's, the same day as Global X's for June. So a year from a record date stays Estimated until the statement or a period end settles it.
 - **When Needs data asks for a period end** (decided 21 Dec 2026, `year-in-doubt.ts`): only when no statement would settle the year. The year's annual tax statement gives its payments their FY, so listing them as well asked for the same thing twice. It asks when all of these are true:
   - the payment has no statement, no period end and no record date, and was paid in August or September: listed trusts and some funds pay the June period that late. A record date tells the years apart, and a July payment without one is already put in the year before;
-  - the holding isn't plainly new. It is only when its records start with a purchase after 10 July, too late for a June-period record date, and no units were transferred in. Anything else is asked about rather than worked out (simplified 21 Dec 2026: following units through transfers, sales and splits went wrong more often than it saved a question);
+  - the holding isn't plainly new. It is only when its records, payments and cost base changes included, start with a purchase after 10 July, too late for a June-period record date, and no units were transferred in. Anything else is asked about rather than worked out (simplified 21 Dec 2026: following units through transfers, sales and splits went wrong more often than it saved a question);
   - the year before has no statement for that account and holding, and no other payment that asks for one. Otherwise that statement is where the payment is ticked.
+  - It also asks about a July payment with neither date, put in the year before, when the holding is plainly new: it was bought too late for the June period, so that year's statement will never come.
 - **AMMA components and AMIT adjustments:** the FY on the statement.
 
 ### AMIT apportionment across parcels
