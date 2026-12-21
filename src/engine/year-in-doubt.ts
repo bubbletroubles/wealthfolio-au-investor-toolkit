@@ -54,13 +54,14 @@ function allBoughtAfter(
   if (first.a.type !== 'BUY' && first.step !== 'transfer_in') return false;
   return moves
     .filter((m) => m.step === 'transfer_in')
-    .every(({ a, date }) => {
+    .every(({ a }) => {
       const pair = from.pairs.get(a.id);
       const source = pair && from.activities.find((x) => x.id === pair.outId);
+      // Up to the day they left: what reached that account since isn't among them.
       if (source)
         return allBoughtAfter(
           day,
-          date,
+          pair.outDate,
           { accountId: source.accountId, assetId: holding.assetId },
           from,
           seen,
@@ -92,7 +93,8 @@ export function yearInDoubtIssues(
   const settled = new Set([
     ...statements.map(({ statement: s }) => key(s.accountId, s.assetId, s.fy)),
     ...income
-      .filter((i) => i.assetId && isTrustStructure(i.structure))
+      // One on a statement counts only through it, above: it can be another account's.
+      .filter((i) => i.assetId && isTrustStructure(i.structure) && !i.onStatement)
       .map((i) => key(i.accountId, i.assetId!, i.fy)),
   ]);
   return income.flatMap((i): Issue[] => {

@@ -28,10 +28,13 @@ const trustAmounts = (i: Payment, statement: StatementTarget | undefined) =>
 /**
  * The statement a payment is on, else the one entered for its holding and year. The first can be
  * another account's, when the payment was moved in Wealthfolio since: that is the one to correct.
+ * On two (a restored backup), it is the last, as the engine takes its year from (compute.ts).
  */
 const statementFor = (i: Payment, statements: StatementResult[]): StatementTarget | undefined =>
   (
-    statements.find(({ statement: s }) => s.payments.some((p) => p.activityId === i.activityId)) ??
+    statements
+      .filter(({ statement: s }) => s.payments.some((p) => p.activityId === i.activityId))
+      .at(-1) ??
     statements.find(
       ({ statement: s }) => s.accountId === i.accountId && s.assetId === i.assetId && s.fy === i.fy,
     )

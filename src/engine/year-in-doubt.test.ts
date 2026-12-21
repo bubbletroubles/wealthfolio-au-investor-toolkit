@@ -101,6 +101,21 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
     expect(asked(activities('2025-07-02'))).toEqual([]);
   });
 
+  it('checks a transfer’s source only up to the day the units left it', () => {
+    const [b, c] = [{ accountId: 'acc2' }, { accountId: 'acc3' }];
+    const activities = (olderArrive: string) => [
+      buy('2024-01-10', 40, 10, c),
+      buy('2025-07-05', 100, 10),
+      act({ type: 'TRANSFER_OUT', date: '2025-07-10', quantity: 100 }),
+      act({ type: 'TRANSFER_IN', date: '2025-07-12', quantity: 100, ...b }),
+      act({ type: 'TRANSFER_OUT', date: olderArrive, quantity: 40, ...c }),
+      act({ type: 'TRANSFER_IN', date: olderArrive, quantity: 40 }),
+      paid('2025-08-20', b),
+    ];
+    expect(asked(activities('2025-07-11'))).toEqual([]);
+    expect(asked(activities('2025-07-09'))).toEqual(['2025-08-20']);
+  });
+
   it('follows units moved to another account and back', () => {
     const b = { accountId: 'acc2' };
     const thereAndBack = (bought: string) => [
@@ -151,6 +166,17 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
       paid('2025-08-20', other),
     ];
     expect(asked(activities)).toEqual(['2025-08-20']);
+  });
+
+  it('isn’t settled by a payment moved here that is still on another account’s statement', () => {
+    const other = { accountId: 'acc2' };
+    const june = paid('2025-07-16', { id: 'june' });
+    const activities = [
+      buy('2024-01-10', 5, 10, other),
+      { ...june, ...other },
+      paid('2025-08-20', other),
+    ];
+    expect(asked(activities, [amma([june], { fy: 2025 })])).toEqual(['2025-08-20']);
   });
 
   it('leaves every distribution with an estimated year Estimated', () => {

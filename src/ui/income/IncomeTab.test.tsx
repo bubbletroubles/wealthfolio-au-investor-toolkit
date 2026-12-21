@@ -26,6 +26,29 @@ describe('on a phone (design spec, "Narrow screens")', () => {
     expect(screen.getByText('45-day rule')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy();
   });
+
+  it('says when an ETF payment isn’t ticked on the statement entered for its year', () => {
+    const pays = ['2025-10-15', '2026-01-16'].map((date) =>
+      activity({ type: 'DIVIDEND', date, amount: 70 }),
+    );
+    const { years, statements } = computeTax({
+      activities: pays,
+      annotations: [amma([pays[1]!])],
+      assetDefaults: [etf],
+      asOf: '2026-12-21',
+    });
+    render(
+      <Income
+        income={years.flatMap((y) => y.income)}
+        statements={statements}
+        onEdit={vi.fn()}
+        onStatement={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Paid 2025-10-15/ }));
+    expect(screen.getByText('Not ticked on the annual tax statement')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'View statement' })).toBeTruthy();
+  });
 });
 
 const paid = activity({ id: 'paid', type: 'DIVIDEND', date: '2025-10-15', amount: 70 });
@@ -98,6 +121,22 @@ describe('where a payment’s figures are entered', () => {
       assetId: paid.assetId,
       fy: 2026,
     });
+  });
+
+  it('an ETF payment on two statements opens the one its year comes from', () => {
+    const { years, statements } = computeTax({
+      activities: [paid],
+      annotations: [amma([paid], { fy: 2025 }), amma([paid], { fy: 2026 })],
+      assetDefaults: [etf],
+      asOf: '2026-12-21',
+    });
+    const income = years.flatMap((y) => y.income);
+    const onStatement = vi.fn();
+    render(
+      <Income income={income} statements={statements} onEdit={vi.fn()} onStatement={onStatement} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'View statement' }));
+    expect(onStatement.mock.calls[0]![0].fy).toBe(income[0]!.fy);
   });
 
   it('an ETF payment in a year that hasn’t ended has no statement to enter, and says so', () => {
