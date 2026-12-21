@@ -215,6 +215,20 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
     expect(asked(activities(100))).toEqual(['2025-08-20']);
   });
 
+  it('may be the year before’s when a split has no usable ratio, so none left can’t be worked out', () => {
+    for (const amount of [0, null]) {
+      const activities = [
+        buy('2020-01-05', 100, 10),
+        act({ type: 'SPLIT', date: '2020-06-01', amount }),
+        buy('2020-07-01', 50, 10),
+        act({ type: 'SELL', date: '2021-01-10', quantity: 50, unitPrice: 11 }),
+        buy('2025-07-05', 100, 10),
+        paid('2025-08-20'),
+      ];
+      expect(asked(activities)).toEqual(['2025-08-20']);
+    }
+  });
+
   it('is its own account’s: another account’s statement doesn’t settle it', () => {
     const other = { accountId: 'acc2' };
     const activities = [

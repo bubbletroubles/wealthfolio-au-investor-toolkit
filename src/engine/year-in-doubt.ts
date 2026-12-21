@@ -33,8 +33,11 @@ const sameDayOrder = (step: Step) =>
 
 /** Units held after an activity, or NaN when it doesn't say how many it moved. */
 function unitsAfter(held: number, a: TaxActivity, step: Step): number {
-  // SPLIT carries its ratio in amount (parcels.ts).
-  if (step === 'split') return held * (a.amount ?? a.quantity ?? NaN);
+  if (step === 'split') {
+    // SPLIT carries its ratio in amount; one that isn't above zero can't be used (parcels.ts).
+    const ratio = a.amount ?? a.quantity ?? NaN;
+    return ratio > 0 ? held * ratio : NaN;
+  }
   const units = Math.abs(a.quantity ?? NaN);
   return step === 'sell' || step === 'transfer_out' ? held - units : held + units;
 }
