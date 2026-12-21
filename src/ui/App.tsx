@@ -27,7 +27,7 @@ import {
 import { FIRST_REPORT, ReportPicker, type ReportId, ReportsNotice } from './reports/ReportsBar';
 import { ReportsTab } from './reports/ReportsTab';
 import { LIST_TABS, NO_TOOLBAR_TABS, REPORT_YEAR_MODE, TAB_YEAR_MODE } from './shared/tab-scope';
-import { Sheets, useSheets } from './Sheets';
+import { sheetShown, Sheets, useSheets } from './Sheets';
 import { nameList } from './shared/names';
 import { useNarrow } from './shared/narrow';
 import { useSelection } from './shared/selection';
@@ -494,7 +494,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     total={issues.length}
                     view={inbox}
                     onView={setInbox}
-                    covered={sheets.anyOpen}
+                    covered={sheetShown(sheets, data)}
                     checkedAt={dataUpdatedAt}
                     checking={isFetching}
                     onRefresh={() => void refresh()}

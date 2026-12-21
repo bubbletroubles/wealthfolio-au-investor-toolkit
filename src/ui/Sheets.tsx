@@ -35,9 +35,33 @@ export function useSheets() {
     openPicker,
     viewingParcel,
     setViewingParcel,
-    /** One of them is open: Needs data's own sheet waits behind it. */
-    anyOpen: [editing, openingFor, picking, viewingParcel].some((x) => x != null),
   };
+}
+
+/**
+ * What each open sheet is about. None for one whose activity or parcel a reload no longer has: that
+ * sheet isn't drawn, though its id is still kept.
+ */
+function targets(sheets: ReturnType<typeof useSheets>, data: TaxData) {
+  const activity = (id: string | null | undefined) =>
+    id ? data.portfolio.activities.find((a) => a.id === id) : undefined;
+  const saleId = sheets.picking?.saleId;
+  const pickingPool = saleId ? data.result.salePools[saleId] : undefined;
+  return {
+    editingActivity: activity(sheets.editing),
+    openingActivity: activity(sheets.openingFor),
+    pickingSale: pickingPool && activity(saleId),
+    pickingPool,
+    viewedParcel: sheets.viewingParcel
+      ? data.result.parcels.find((p) => p.id === sheets.viewingParcel)
+      : undefined,
+  };
+}
+
+/** Whether one of them is on screen: Needs data's own sheet waits behind it. */
+export function sheetShown(sheets: ReturnType<typeof useSheets>, data: TaxData): boolean {
+  const t = targets(sheets, data);
+  return Boolean(t.editingActivity || t.openingActivity || t.pickingSale || t.viewedParcel);
 }
 
 export function Sheets(p: {
@@ -52,30 +76,11 @@ export function Sheets(p: {
   onOpenStatements: (fy: number | undefined) => void;
 }) {
   const { adapter, data, byActivity, fyStart } = p;
-  const {
-    editing,
-    setEditing,
-    openingFor,
-    setOpeningFor,
-    picking,
-    setPicking,
-    viewingParcel,
-    setViewingParcel,
-  } = p.sheets;
-  const pickingFor = picking?.saleId ?? null;
-  const editingActivity = editing
-    ? data.portfolio.activities.find((a) => a.id === editing)
-    : undefined;
-  const openingActivity = openingFor
-    ? data.portfolio.activities.find((a) => a.id === openingFor)
-    : undefined;
-  const pickingSale = pickingFor
-    ? data.portfolio.activities.find((a) => a.id === pickingFor)
-    : undefined;
-  const pickingPool = pickingFor ? data.result.salePools[pickingFor] : undefined;
-  const viewedParcel = viewingParcel
-    ? data.result.parcels.find((p) => p.id === viewingParcel)
-    : undefined;
+  const { setEditing, setOpeningFor, picking, setPicking, setViewingParcel } = p.sheets;
+  const { editingActivity, openingActivity, pickingSale, pickingPool, viewedParcel } = targets(
+    p.sheets,
+    data,
+  );
 
   return (
     <>

@@ -167,6 +167,40 @@ describe('the sheet of one kind', () => {
     expect(await screen.findByRole('dialog', { name: title })).toBeTruthy();
   });
 
+  it('still opens after a reload drops the payment whose editor was open', async () => {
+    let activities = [dividend('CO'), dividend('BHP')];
+    let updated = () => {};
+    await renderWith(
+      [],
+      async (s) => {
+        for (const assetId of ['CO', 'BHP'])
+          await s.saveAssetDefaults({ assetId, structure: 'ordinary_share' });
+      },
+      {
+        load: async () => ({
+          accounts: [{ id: 'acc1', name: 'Broker' }],
+          activities,
+          drafts: [],
+          timeZone: 'Australia/Sydney',
+          fyStart: '07-01',
+        }),
+        onPortfolioUpdated: async (handler: () => void) => {
+          updated = handler;
+          return () => undefined;
+        },
+      } as never,
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]!);
+    const editor = await screen.findByRole('dialog', { name: /· paid/ });
+    // Deleted in Wealthfolio while its editor is open here.
+    const symbol = /CO/.test(editor.textContent!) ? 'CO' : 'BHP';
+    activities = activities.filter((a) => a.symbol !== symbol);
+    updated();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await openItems(NO_FRANKING)).toBeTruthy();
+  });
+
   it('starts closed when Needs data is opened again', async () => {
     await renderWith([dividend('CO')]);
     const sheet = await openItems('Holdings without a type');
