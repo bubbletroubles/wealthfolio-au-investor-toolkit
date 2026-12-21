@@ -67,7 +67,9 @@ test('an annual tax statement opens for entry, from the payment too', async ({ p
   await expect(page.getByText(/annual tax statement · year ended 30 June 2026/)).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).first().click();
   await page.getByRole('tab', { name: 'Tax statements' }).click();
-  await page.getByRole('button', { name: 'Enter statement' }).click();
+  // In that view: the one left, with a button of the same name, stays a moment as it closes.
+  const statements = page.locator('#au-panel-statements');
+  await statements.getByRole('button', { name: 'Enter statement' }).click();
   await expect(page.getByText(/annual tax statement · year ended 30 June 2026/)).toBeVisible();
 });
 
