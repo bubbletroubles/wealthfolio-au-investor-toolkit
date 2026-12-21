@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // The date box every screen uses (design spec, "Dates").
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DateField, dateOk, isDate, UNFINISHED_DATE } from './DateField';
 import { clearDate, dateBox, dateIn, setDate } from './test-utils';
 
@@ -111,5 +111,71 @@ describe('a year that can’t be right', () => {
       false,
       false,
     ]);
+  });
+});
+
+describe('a day the month doesn’t have', () => {
+  it('is not accepted while typed, and once moved to the last day says so', async () => {
+    render(<Example from="2025-05-31" />);
+    // 31 May, then the month typed over: 31 September.
+    const month = box().querySelector<HTMLElement>('[data-type="month"]')!;
+    act(() => month.focus());
+    fireEvent(
+      month,
+      new InputEvent('beforeinput', {
+        data: '9',
+        inputType: 'insertText',
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await screen.findByText(UNFINISHED_DATE);
+    act(() => (document.activeElement as HTMLElement).blur());
+    await act(async () => {});
+    expect(held()).toBe('2025-09-30');
+    expect(dateIn(box())).toBe('2025-09-30');
+    expect(screen.getByText(/That month has no such day/)).toBeTruthy();
+    await setDate(box(), '2025-08-31');
+    expect(screen.queryByText(/That month has no such day/)).toBeNull();
+  });
+
+  it('still has an unlikely year pointed out', async () => {
+    render(<Example />);
+    await setDate(box(), '0205-09-31');
+    expect(held()).toBe('0205-09-30');
+    expect(screen.getByText('Check the year.')).toBeTruthy();
+  });
+});
+
+describe('a box that opens with something wrong', () => {
+  it('says so for a saved year that can’t be right', () => {
+    render(<Example from="0202-08-01" />);
+    expect(screen.getByText('Check the year.')).toBeTruthy();
+  });
+
+  it('is blank, as it looks, for what the box can’t show', async () => {
+    for (const from of [UNFINISHED_DATE, '20255-08-01']) {
+      const { unmount } = render(<Example from={from} />);
+      await act(async () => {});
+      expect(dateIn(box())).toBe('');
+      expect(held()).toBe('');
+      expect(screen.queryByText(/Finish this date|Check the year/)).toBeNull();
+      unmount();
+    }
+  });
+});
+
+describe('on an iPhone or iPad, where the parts have another role', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('a half cleared date is unfinished there too', async () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('iPhone');
+    render(<Example from="2025-06-30" />);
+    const year = box().querySelector<HTMLElement>('[data-type="year"]')!;
+    expect(year.getAttribute('role')).toBe('textbox');
+    act(() => year.focus());
+    for (let i = 0; i < 4; i++) fireEvent.keyDown(year, { key: 'Backspace' });
+    await act(async () => {});
+    expect(held()).toBe(UNFINISHED_DATE);
   });
 });

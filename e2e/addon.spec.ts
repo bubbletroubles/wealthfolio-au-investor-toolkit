@@ -109,6 +109,13 @@ test('a date is typed, corrected and picked in Wealthfolio’s date field', asyn
   await part('year').click();
   await page.keyboard.type('2025');
 
+  // 31 September: pressing Save straight away doesn't save the 30th it is moved to unseen.
+  await part('day').click();
+  await page.keyboard.type('31');
+  await save.click({ force: true });
+  await expect(sheet.getByText(/That month has no such day/)).toBeVisible();
+  await expect(sheet).toBeVisible();
+
   // The calendar opens over the sheet, and picking a day doesn't close it.
   await date.getByRole('button').click();
   await page.getByRole('button', { name: /\b16 September 2025|September 16, 2025/ }).click();

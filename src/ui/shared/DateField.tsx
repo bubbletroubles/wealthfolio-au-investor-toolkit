@@ -24,12 +24,20 @@ export function isDate(date: string): boolean {
 /** Blank, or a date that can be right. */
 export const dateOk = (date: string): boolean => date === '' || isDate(date);
 
-const toIso = (d: Date) =>
+const iso = (year: number, month: number, day: number) =>
   [
-    String(d.getFullYear()).padStart(4, '0'),
-    String(d.getMonth() + 1).padStart(2, '0'),
-    String(d.getDate()).padStart(2, '0'),
+    String(year).padStart(4, '0'),
+    String(month).padStart(2, '0'),
+    String(day).padStart(2, '0'),
   ].join('-');
+
+/** Whether the month has that day, in any four-digit year (`isDate` also wants a likely one). */
+function realDay(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const [year, month, day] = date.split('-').map(Number) as [number, number, number];
+  // Leap years repeat every 400 years; JavaScript takes a year under 100 as 19xx.
+  return day >= 1 && day <= new Date(Date.UTC(2000 + (year % 400), month, 0)).getUTCDate();
+}
 
 interface DateBoxProps {
   /** Said to screen readers, and what tests find it by. */
@@ -50,41 +58,68 @@ export function DateBox({ label, value, onChange, needed, invalid }: DateBoxProp
   // anything else then, it would clear what has been typed.
   const whole = useRef('');
   if (value !== UNFINISHED_DATE) whole.current = value;
-  const latest = useRef({ value, onChange });
-  latest.current = { value, onChange };
+
+  // Problems are said once the box is left, not while a date is first typed: every one is
+  // unfinished, then in the year 2, on the way. Then they stay until the date can be right: were
+  // they to go when the box is pressed, the page would move under the pointer, and a press on the
+  // calendar button be lost. A date that was saved wrong is said from the start.
+  const [left, setLeft] = useState(!dateOk(value));
+  // All parts typed, but the month has no such day (31 September). Wealthfolio's field says nothing,
+  // then moves it to the month's last day when left.
+  const noSuchDay = useRef(false);
+  const [moved, setMoved] = useState(false);
+
+  const tell = (next: string) => {
+    const inside = box.current!.contains(document.activeElement);
+    if (inside && dateOk(next)) setLeft(false);
+    setMoved(noSuchDay.current && !inside && isDate(next));
+    onChange(next);
+  };
 
   // Read from its parts, the only place a part typed date shows. However it was changed (keys, an
   // on-screen keyboard, the calendar), the parts change.
+  const read = () => {
+    // Not by role, which is different on an iPhone or iPad.
+    const parts = ['year', 'month', 'day'].map((type) =>
+      box.current!.querySelector(`[data-type="${type}"]`),
+    );
+    if (parts.some((p) => p == null)) return;
+    const blank = parts.filter((p) => p!.hasAttribute('data-placeholder')).length;
+    if (blank === parts.length) {
+      // Cleared before it was ever whole, shown again while unfinished, or saved as something the
+      // field can't show: the box is blank, so the value is.
+      noSuchDay.current = false;
+      if (value !== '') tell('');
+      return;
+    }
+    const [year, month, day] = parts.map((p) => Number(p!.textContent!.replace(/\D/g, '')));
+    const typed = blank > 0 ? null : iso(year!, month!, day!);
+    if (typed == null || !realDay(typed)) {
+      noSuchDay.current = typed != null;
+      if (value !== UNFINISHED_DATE) tell(UNFINISHED_DATE);
+      return;
+    }
+    // Finished as the date it was before: the field's own value hasn't changed, so it says nothing.
+    if (value === UNFINISHED_DATE && typed === whole.current) tell(typed);
+    noSuchDay.current = false;
+  };
+  const latest = useRef(read);
+  latest.current = read;
   useEffect(() => {
-    const read = () => {
-      const parts = [...box.current!.querySelectorAll('[role="spinbutton"]')];
-      const blank = parts.filter((p) => p.hasAttribute('data-placeholder')).length;
-      const { value: now, onChange: tell } = latest.current;
-      if (blank > 0 && blank < parts.length) {
-        if (now !== UNFINISHED_DATE) tell(UNFINISHED_DATE);
-      } else if (now === UNFINISHED_DATE) {
-        // Finished as the date it was before, or cleared before it was ever whole: the field
-        // reports neither, as its own value hasn't changed.
-        tell(blank === 0 ? whole.current : '');
-      }
-    };
-    const parts = new MutationObserver(read);
+    latest.current();
+    const parts = new MutationObserver(() => latest.current());
     parts.observe(box.current!, {
       subtree: true,
       childList: true,
+      characterData: true,
       attributes: true,
       attributeFilter: ['data-placeholder'],
     });
     return () => parts.disconnect();
   }, []);
 
-  // Said once the box is left, not while a date is first typed: every one is unfinished, then in
-  // the year 2, on the way. Then it stays until the date can be right: were it to go when the box is
-  // pressed, the page would move under the pointer, and a press on the calendar button be lost.
-  const [said, setSaid] = useState(false);
-  if (said && dateOk(value)) setSaid(false);
   const problem =
-    !said || dateOk(value)
+    !left || dateOk(value)
       ? null
       : value === UNFINISHED_DATE
         ? 'Finish this date, or clear it.'
@@ -93,8 +128,11 @@ export function DateBox({ label, value, onChange, needed, invalid }: DateBoxProp
     <div
       ref={box}
       className="space-y-1.5"
+      onFocus={() => {
+        if (dateOk(value)) setLeft(false);
+      }}
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) setSaid(!dateOk(value));
+        if (!e.currentTarget.contains(e.relatedTarget)) setLeft(true);
       }}
     >
       <div
@@ -109,11 +147,16 @@ export function DateBox({ label, value, onChange, needed, invalid }: DateBoxProp
         <DatePickerInput
           aria-label={label}
           isInvalid={invalid || problem != null}
-          value={whole.current || undefined}
-          onChange={(d) => onChange(d ? toIso(d) : '')}
+          value={realDay(whole.current) ? whole.current : undefined}
+          onChange={(d) => tell(d ? iso(d.getFullYear(), d.getMonth() + 1, d.getDate()) : '')}
         />
       </div>
       {problem && <p className="text-destructive text-xs">{problem}</p>}
+      {moved && !problem && (
+        <p className="text-warning text-xs">
+          That month has no such day, so this is now its last day. Check it.
+        </p>
+      )}
     </div>
   );
 }

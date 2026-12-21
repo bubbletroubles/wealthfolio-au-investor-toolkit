@@ -1,8 +1,18 @@
 // @vitest-environment jsdom
 // Income: dividends and distributions for the year. Synthetic fixtures only.
-import { fireEvent, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import { atPhoneWidth, PHONE_ACTIVITIES, renderWith } from '../shared/test-utils';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { computeTax } from '../../engine';
+import { act as activity, amma, etf } from '../../engine/test-helpers';
+import {
+  atPhoneWidth,
+  clearDate,
+  dateBox,
+  PHONE_ACTIVITIES,
+  renderWith,
+  setDate,
+} from '../shared/test-utils';
+import { Income } from './IncomeTab';
 
 describe('on a phone (design spec, "Narrow screens")', () => {
   atPhoneWidth();
@@ -15,5 +25,99 @@ describe('on a phone (design spec, "Narrow screens")', () => {
     fireEvent.click(row);
     expect(screen.getByText('45-day rule')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy();
+  });
+});
+
+const paid = activity({ id: 'paid', type: 'DIVIDEND', date: '2025-10-15', amount: 70 });
+const share = { assetId: 'VAS', structure: 'ordinary_share' } as const;
+const openIncome = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+
+describe('where a payment’s figures are entered', () => {
+  const row = async (date = '2025-10-15') =>
+    (await screen.findByRole('cell', { name: date })).closest('tr')!;
+  const STATEMENT = /annual tax statement · year ended 30 June 2026/;
+
+  it('an ETF payment opens its year’s statement', async () => {
+    await renderWith([paid], (s) => s.saveAssetDefaults(etf));
+    await openIncome();
+    expect(within(await row()).queryByRole('button', { name: 'Edit' })).toBeNull();
+    fireEvent.click(within(await row()).getByRole('button', { name: 'Enter statement' }));
+    expect(await screen.findByText(STATEMENT)).toBeTruthy();
+  });
+
+  it('an ETF payment’s own dates and notes are its payment details', async () => {
+    await renderWith([paid], (s) => s.saveAssetDefaults(etf));
+    await openIncome();
+    fireEvent.click(within(await row()).getByRole('button', { name: 'Payment details' }));
+    expect(await screen.findByRole('dialog', { name: /paid 15 Oct 2025/ })).toBeTruthy();
+    expect(screen.getByText(/the year is taken from the payment date/)).toBeTruthy();
+  });
+
+  it('an ETF payment on a statement views it', async () => {
+    await renderWith([paid], async (s) => {
+      await s.saveAssetDefaults(etf);
+      await s.save(amma([paid]), 2026);
+    });
+    await openIncome();
+    fireEvent.click(within(await row()).getByRole('button', { name: 'View statement' }));
+    expect(await screen.findByText(STATEMENT)).toBeTruthy();
+  });
+
+  it('an ETF payment in a year that hasn’t ended has no statement to enter, and says so', () => {
+    const { years } = computeTax({
+      activities: [{ ...paid, date: '2026-10-15' }],
+      annotations: [],
+      assetDefaults: [etf],
+      asOf: '2026-12-21',
+    });
+    render(<Income income={years[0]!.income} onEdit={vi.fn()} onStatement={vi.fn()} />);
+    expect(screen.getByText('Annual tax statement not issued yet')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /statement/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Payment details' })).toBeTruthy();
+  });
+
+  it('a company dividend is edited', async () => {
+    await renderWith([paid], (s) => s.saveAssetDefaults(share));
+    await openIncome();
+    const buttons = within(await row());
+    expect(buttons.getByRole('button', { name: 'Edit' })).toBeTruthy();
+    expect(buttons.queryByRole('button', { name: /statement|Payment details/ })).toBeNull();
+  });
+});
+
+describe('a date half cleared', () => {
+  const save = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+  const edit = async () => {
+    const { store } = await renderWith([paid], (s) => s.saveAssetDefaults(share));
+    await openIncome();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    await screen.findByLabelText('Franked amount');
+    return store;
+  };
+
+  it('can’t be saved as the date it was, only finished or cleared', async () => {
+    const store = await edit();
+    await setDate(dateBox('Ex-dividend date'), '2025-09-30');
+    expect(save().disabled).toBe(false);
+    await clearDate(dateBox('Ex-dividend date'), ['month']);
+    expect(save().disabled).toBe(true);
+    await setDate(dateBox('Ex-dividend date'), '2025-09-29');
+    fireEvent.click(save());
+    await waitFor(async () =>
+      expect((await store.loadAll()).find((a) => a.kind === 'dividend')).toMatchObject({
+        exDate: '2025-09-29',
+      }),
+    );
+  });
+
+  it('doesn’t stop the rest being saved once its box is hidden', async () => {
+    await edit();
+    await setDate(dateBox('Date on the document'), '2025-10-01');
+    await clearDate(dateBox('Date on the document'), ['day']);
+    expect(save().disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Where are these figures from?'), {
+      target: { value: 'estimate' },
+    });
+    expect(save().disabled).toBe(false);
   });
 });

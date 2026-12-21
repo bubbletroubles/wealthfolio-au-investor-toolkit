@@ -47,9 +47,18 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
     }
   });
 
-  it('can’t be the year before’s when no units were there by its end', () => {
+  it('can’t be the year before’s when the units were first bought after it', () => {
     expect(asked([buy('2025-07-10', 100, 10), paid('2025-08-20')])).toEqual([]);
     expect(asked([buy('2025-06-30', 100, 10), paid('2025-08-20')])).toEqual(['2025-08-20']);
+  });
+
+  it('may be the year before’s when the units were held before Wealthfolio’s records of them', () => {
+    const august = paid('2025-08-20');
+    const movedIn = act({ type: 'TRANSFER_IN', date: '2025-07-10', quantity: 100 });
+    expect(asked([movedIn, august])).toEqual(['2025-08-20']);
+    expect(asked([august])).toEqual(['2025-08-20']);
+    const reinvested = paid('2025-08-20', { subtype: 'DRIP', quantity: 1, unitPrice: 10 });
+    expect(asked([reinvested])).toEqual(['2025-08-20']);
   });
 
   it('is its own account’s: another account’s statement doesn’t settle it', () => {

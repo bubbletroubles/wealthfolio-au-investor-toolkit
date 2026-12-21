@@ -80,7 +80,7 @@ export interface UnitMoves {
 function moves({ activities, pairs = pairTransfers(activities) }: UnitMoves, h: HoldingRef) {
   return activities
     .filter((a) => a.accountId === h.accountId && a.assetId === h.assetId)
-    .map((a) => ({ step: stepOf(a), date: effectiveDate(a, pairs) }))
+    .map((a) => ({ type: a.type, step: stepOf(a), date: effectiveDate(a, pairs) }))
     .filter((m) => m.step !== 'ignore' && m.step !== 'cost');
 }
 
@@ -101,10 +101,16 @@ export function unitsChangedInYear(
   return moves(from, holding).some((m) => m.step !== 'split' && m.date >= start && m.date <= until);
 }
 
-/** Whether any units were bought, reinvested or moved in by the end of a day. */
-export function unitsAddedBy(from: UnitMoves, holding: HoldingRef, date: IsoDate): boolean {
-  return moves(from, holding).some(
-    (m) => (m.step === 'add' || m.step === 'transfer_in') && m.date <= date,
+/**
+ * Whether a holding is known to have started after a day: the first thing recorded for it is a
+ * purchase later than that. One that starts with a transfer in, a reinvestment or a sale, or has
+ * nothing recorded, was held before its records begin.
+ */
+export function startedAfter(from: UnitMoves, holding: HoldingRef, date: IsoDate): boolean {
+  const all = moves(from, holding);
+  const first = all.map((m) => m.date).sort()[0];
+  return (
+    first !== undefined && first > date && all.every((m) => m.date > first || m.type === 'BUY')
   );
 }
 

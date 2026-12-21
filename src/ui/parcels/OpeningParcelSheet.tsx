@@ -180,7 +180,7 @@ export function OpeningParcelSheet({
           )}
           {rows.map((r, i) => (
             <div key={r.key} className="space-y-3 rounded-md border p-3">
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <DateField
                   label="Bought on"
                   value={r.acquired}

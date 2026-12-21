@@ -3,7 +3,7 @@
 import { daysBetween, fyLabel, fyRange } from './dates';
 import { isTrustStructure } from './franking';
 import type { IncomeItem } from './income';
-import { type UnitMoves, unitsAddedBy } from './record-dates';
+import { startedAfter, type UnitMoves } from './record-dates';
 import type { StatementResult } from './statements';
 import type { Issue } from './types';
 
@@ -17,7 +17,7 @@ const LATE_PAYMENT_DAYS = 92;
  * A beneficiary is assessed for the income year the distribution is for (ITAA 1936 s 97; AMIT
  * members ITAA 1997 s 276-80). A payment with no statement and no period end has its year estimated,
  * and its year's statement settles that, so there is nothing to ask. The exception is a payment
- * early in a year, from units there by the end of the year before, when that year has neither a
+ * early in a year, unless the units were all bought since the year before, when that year has neither a
  * statement nor another payment waiting for one: its income could be left out with nothing said.
  */
 export function yearInDoubtIssues(
@@ -39,7 +39,7 @@ export function yearInDoubtIssues(
     const daysIn = daysBetween(fyRange(i.fy, fyStart).start, i.paymentDate);
     if (daysIn < 0 || daysIn >= LATE_PAYMENT_DAYS) return [];
     const lastDay = fyRange(i.fy - 1, fyStart).end;
-    if (!unitsAddedBy(from, { accountId: i.accountId, assetId: i.assetId }, lastDay)) return [];
+    if (startedAfter(from, { accountId: i.accountId, assetId: i.assetId }, lastDay)) return [];
     return [
       {
         code: 'trust_distribution_without_period_end',

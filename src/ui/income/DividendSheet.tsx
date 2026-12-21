@@ -273,7 +273,12 @@ export function DividendSheet(props: Props) {
     .filter(Boolean)
     .join(' · ');
 
-  const datesValid = [periodEnd, exDate, recordDate, statementDate].every(dateOk);
+  // Only the dates on screen: one left unfinished in a box since hidden isn't saved, and couldn't be
+  // put right.
+  const datesShown = trust
+    ? [recordDate, exDate, ...(statement ? [] : [periodEnd])]
+    : [exDate, ...(sourceDoc === 'estimate' ? [] : [statementDate])];
+  const datesValid = datesShown.every(dateOk);
   // Amounts: blank (work it out) or zero and up. Negative or garbled text can't be saved.
   const amountsValid = [franked, unfranked, credit].every(amountOk);
   const canSave = datesValid && !datesProblem && amountsValid && !saving && structure !== '';
