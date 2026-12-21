@@ -5,7 +5,7 @@ import { STEP_ORDER, type Step, stepOf } from './activity-steps';
 import { addDays, daysBetween, fyLabel, fyRange } from './dates';
 import { EX_DATE_WINDOW_DAYS } from './ex-dates';
 import { isTrustStructure } from './franking';
-import type { IncomeItem } from './income';
+import { EARLY_RECORD_DATE_DAYS, type IncomeItem } from './income';
 import type { StatementResult } from './statements';
 import { fingerprintMatches } from './fingerprint';
 import { isZeroUnits } from './money';
@@ -42,14 +42,15 @@ function unitsAfter(held: number, a: TaxActivity, step: Step): number {
 }
 
 /**
- * Whether every unit a holding had by the end of `until` is known to have been bought after a day. A
+ * Whether every unit a holding had by the end of `until` is known to have been bought too late for a
+ * record date of the year that ended on `yearEnd`, which can be in early July (income.ts). A
  * transfer in from another of the user's accounts is as new as the units there, and one from
  * elsewhere as its opening parcels say. Without them, or where the records start with something
  * other than a purchase, the units may have been held before. Records from before a holding was last
- * empty don't matter, if that was too long before the day for a record date around it to count them.
+ * empty don't matter, if that was too long before the year ended for a record date around it to count them.
  */
 function allBoughtAfter(
-  day: IsoDate,
+  yearEnd: IsoDate,
   until: IsoDate,
   holding: { accountId: string; assetId: string },
   from: Required<UnitHistory>,
@@ -65,7 +66,8 @@ function allBoughtAfter(
     .map((a) => ({ a, step: stepOf(a), date: effectiveDate(a, from.pairs) }))
     .filter((m) => m.step !== 'ignore' && m.step !== 'cost' && m.date <= until)
     .sort((x, y) => x.date.localeCompare(y.date) || sameDayOrder(x.step) - sameDayOrder(y.step));
-  const emptyBy = addDays(day, -EX_DATE_WINDOW_DAYS);
+  const emptyBy = addDays(yearEnd, -EX_DATE_WINDOW_DAYS);
+  const inTime = addDays(yearEnd, EARLY_RECORD_DATE_DAYS);
   let held = 0;
   let since = 0;
   all.forEach(({ a, step, date }, n) => {
@@ -77,7 +79,7 @@ function allBoughtAfter(
   });
   const moves = all.slice(since);
   const first = moves[0];
-  if (!first || first.date <= day) return false;
+  if (!first || first.date <= inTime) return false;
   if (first.a.type !== 'BUY' && first.step !== 'transfer_in') return false;
   return moves
     .filter((m) => m.step === 'transfer_in')
@@ -87,7 +89,7 @@ function allBoughtAfter(
       // Up to the day they left: what reached that account since isn't among them.
       if (source)
         return allBoughtAfter(
-          day,
+          yearEnd,
           pair.outDate,
           { accountId: source.accountId, assetId: holding.assetId },
           from,
@@ -98,7 +100,7 @@ function allBoughtAfter(
       return (
         parcels.length > 0 &&
         isZeroUnits(units - Math.abs(a.quantity ?? 0)) &&
-        parcels.every((p) => p.acquired > day && fingerprintMatches(a, p.fingerprint))
+        parcels.every((p) => p.acquired > inTime && fingerprintMatches(a, p.fingerprint))
       );
     });
 }

@@ -60,13 +60,17 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
   });
 
   it('can’t be the year before’s when the units were first bought after it', () => {
-    expect(asked([buy('2025-07-10', 100, 10), paid('2025-08-20')])).toEqual([]);
+    expect(asked([buy('2025-07-20', 100, 10), paid('2025-08-20')])).toEqual([]);
     expect(asked([buy('2025-06-30', 100, 10), paid('2025-08-20')])).toEqual(['2025-08-20']);
+    // In time for a June-period record date, which can be up to 10 July.
+    expect(asked([buy('2025-07-01', 100, 10), paid('2025-08-20')])).toEqual(['2025-08-20']);
+    expect(asked([buy('2025-07-10', 100, 10), paid('2025-08-20')])).toEqual(['2025-08-20']);
+    expect(asked([buy('2025-07-11', 100, 10), paid('2025-08-20')])).toEqual([]);
   });
 
   it('may be the year before’s when the units were held before Wealthfolio’s records of them', () => {
     const august = paid('2025-08-20');
-    const movedIn = act({ type: 'TRANSFER_IN', date: '2025-07-10', quantity: 100 });
+    const movedIn = act({ type: 'TRANSFER_IN', date: '2025-07-20', quantity: 100 });
     expect(asked([movedIn, august])).toEqual(['2025-08-20']);
     expect(asked([august])).toEqual(['2025-08-20']);
     const reinvested = paid('2025-08-20', { subtype: 'DRIP', quantity: 1, unitPrice: 10 });
@@ -77,11 +81,11 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
     const other = { accountId: 'acc2' };
     const moved = (bought: string) => [
       buy(bought, 100, 10),
-      act({ type: 'TRANSFER_OUT', date: '2025-07-20', quantity: 100 }),
-      act({ type: 'TRANSFER_IN', date: '2025-07-20', quantity: 100, ...other }),
+      act({ type: 'TRANSFER_OUT', date: '2025-07-30', quantity: 100 }),
+      act({ type: 'TRANSFER_IN', date: '2025-07-30', quantity: 100, ...other }),
       paid('2025-08-20', other),
     ];
-    expect(asked(moved('2025-07-10'))).toEqual([]);
+    expect(asked(moved('2025-07-20'))).toEqual([]);
     expect(asked(moved('2024-01-10'))).toEqual(['2025-08-20']);
   });
 
@@ -93,43 +97,43 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
     ];
     const activities = (cBought: string) => [
       buy(cBought, 100, 10, c),
-      buy('2025-07-05', 100, 10),
-      ...move('2025-07-10', {}, b),
-      // Units from the third account reach the first only after its first transfer out.
-      ...move('2025-07-15', c, {}),
+      buy('2025-07-15', 100, 10),
       ...move('2025-07-20', {}, b),
+      // Units from the third account reach the first only after its first transfer out.
+      ...move('2025-07-25', c, {}),
+      ...move('2025-07-30', {}, b),
       paid('2025-08-20', b),
     ];
     expect(asked(activities('2024-01-10'))).toEqual(['2025-08-20']);
-    expect(asked(activities('2025-07-02'))).toEqual([]);
+    expect(asked(activities('2025-07-12'))).toEqual([]);
   });
 
   it('checks a transfer’s source only up to the day the units left it', () => {
     const [b, c] = [{ accountId: 'acc2' }, { accountId: 'acc3' }];
     const activities = (olderArrive: string) => [
       buy('2024-01-10', 40, 10, c),
-      buy('2025-07-05', 100, 10),
-      act({ type: 'TRANSFER_OUT', date: '2025-07-10', quantity: 100 }),
-      act({ type: 'TRANSFER_IN', date: '2025-07-12', quantity: 100, ...b }),
+      buy('2025-07-15', 100, 10),
+      act({ type: 'TRANSFER_OUT', date: '2025-07-20', quantity: 100 }),
+      act({ type: 'TRANSFER_IN', date: '2025-07-22', quantity: 100, ...b }),
       act({ type: 'TRANSFER_OUT', date: olderArrive, quantity: 40, ...c }),
       act({ type: 'TRANSFER_IN', date: olderArrive, quantity: 40 }),
       paid('2025-08-20', b),
     ];
-    expect(asked(activities('2025-07-11'))).toEqual([]);
-    expect(asked(activities('2025-07-09'))).toEqual(['2025-08-20']);
+    expect(asked(activities('2025-07-21'))).toEqual([]);
+    expect(asked(activities('2025-07-19'))).toEqual(['2025-08-20']);
   });
 
   it('follows units moved to another account and back', () => {
     const b = { accountId: 'acc2' };
     const thereAndBack = (bought: string) => [
       buy(bought, 100, 10),
-      act({ type: 'TRANSFER_OUT', date: '2025-07-10', quantity: 100 }),
-      act({ type: 'TRANSFER_IN', date: '2025-07-10', quantity: 100, ...b }),
-      act({ type: 'TRANSFER_OUT', date: '2025-07-15', quantity: 100, ...b }),
-      act({ type: 'TRANSFER_IN', date: '2025-07-15', quantity: 100 }),
+      act({ type: 'TRANSFER_OUT', date: '2025-07-20', quantity: 100 }),
+      act({ type: 'TRANSFER_IN', date: '2025-07-20', quantity: 100, ...b }),
+      act({ type: 'TRANSFER_OUT', date: '2025-07-25', quantity: 100, ...b }),
+      act({ type: 'TRANSFER_IN', date: '2025-07-25', quantity: 100 }),
       paid('2025-08-20'),
     ];
-    expect(asked(thereAndBack('2025-07-05'))).toEqual([]);
+    expect(asked(thereAndBack('2025-07-15'))).toEqual([]);
     expect(asked(thereAndBack('2024-01-10'))).toEqual(['2025-08-20']);
   });
 
@@ -147,28 +151,28 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
       units,
     });
     const activities = [movedIn, paid('2025-08-20')];
-    expect(asked(activities, [parcel('2025-07-10')])).toEqual([]);
+    expect(asked(activities, [parcel('2025-07-20')])).toEqual([]);
     expect(asked(activities, [parcel('2020-07-10')])).toEqual(['2025-08-20']);
     // Not all of the units are accounted for.
-    expect(asked(activities, [parcel('2025-07-10', 40)])).toEqual(['2025-08-20']);
+    expect(asked(activities, [parcel('2025-07-20', 40)])).toEqual(['2025-08-20']);
     // New units bought first don't make old ones moved in later new.
-    expect(asked([buy('2025-07-05', 1, 10), ...activities])).toEqual(['2025-08-20']);
+    expect(asked([buy('2025-07-15', 1, 10), ...activities])).toEqual(['2025-08-20']);
   });
 
   it('counts a purchase before a sale on the same day', () => {
-    const sold = act({ type: 'SELL', date: '2025-07-10', quantity: 20, unitPrice: 11 });
-    expect(asked([sold, buy('2025-07-10', 100, 10), paid('2025-08-20')])).toEqual([]);
+    const sold = act({ type: 'SELL', date: '2025-07-20', quantity: 20, unitPrice: 11 });
+    expect(asked([sold, buy('2025-07-20', 100, 10), paid('2025-08-20')])).toEqual([]);
   });
 
   it('counts units moved in before those sold or moved on the same day', () => {
     const [b, c] = [{ accountId: 'acc2' }, { accountId: 'acc3' }];
     const move = (from: object, to: object) => [
-      act({ type: 'TRANSFER_OUT', date: '2025-07-10', quantity: 100, ...from }),
-      act({ type: 'TRANSFER_IN', date: '2025-07-10', quantity: 100, ...to }),
+      act({ type: 'TRANSFER_OUT', date: '2025-07-20', quantity: 100, ...from }),
+      act({ type: 'TRANSFER_IN', date: '2025-07-20', quantity: 100, ...to }),
     ];
-    const sold = act({ type: 'SELL', date: '2025-07-10', quantity: 20, unitPrice: 11, ...b });
+    const sold = act({ type: 'SELL', date: '2025-07-20', quantity: 20, unitPrice: 11, ...b });
     for (const [bought, expected] of [
-      ['2025-07-05', []],
+      ['2025-07-15', []],
       ['2024-01-10', ['2025-08-20']],
     ] as const) {
       const first = buy(bought, 100, 10);
@@ -183,7 +187,7 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
     const soldThenBought = (sold: string, units = 100) => [
       buy('2020-01-05', 100, 10),
       act({ type: 'SELL', date: sold, quantity: units, unitPrice: 11 }),
-      buy('2025-07-05', 100, 10),
+      buy('2025-07-15', 100, 10),
       paid('2025-08-20'),
     ];
     expect(asked(soldThenBought('2021-01-10'))).toEqual([]);
@@ -200,7 +204,7 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
       sell100('2020-01-10'),
       buy('2021-01-10', 200, 10),
       sell100('2022-01-10'),
-      buy('2025-07-05', 100, 10),
+      buy('2025-07-15', 100, 10),
       paid('2025-08-20'),
     ];
     expect(asked(activities)).toEqual(['2025-08-20']);
@@ -211,7 +215,7 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
       buy('2020-01-05', 100, 10),
       act({ type: 'SPLIT', date: '2020-06-01', amount: 2 }),
       act({ type: 'SELL', date: '2021-01-10', quantity: sold, unitPrice: 6 }),
-      buy('2025-07-05', 100, 10),
+      buy('2025-07-15', 100, 10),
       paid('2025-08-20'),
     ];
     expect(asked(activities(200))).toEqual([]);
@@ -225,7 +229,7 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
         act({ type: 'SPLIT', date: '2020-06-01', amount }),
         buy('2020-07-01', 50, 10),
         act({ type: 'SELL', date: '2021-01-10', quantity: 50, unitPrice: 11 }),
-        buy('2025-07-05', 100, 10),
+        buy('2025-07-15', 100, 10),
         paid('2025-08-20'),
       ];
       expect(asked(activities)).toEqual(['2025-08-20']);

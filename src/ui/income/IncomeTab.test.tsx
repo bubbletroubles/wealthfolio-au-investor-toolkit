@@ -126,6 +126,29 @@ describe('where a payment’s figures are entered', () => {
     });
   });
 
+  it('an ETF payment that isn’t on a statement entered before its year ended views it, unticked', () => {
+    const [october, november] = ['2026-10-15', '2026-11-16'].map((date) =>
+      activity({ type: 'DIVIDEND', date, amount: 70 }),
+    ) as [typeof paid, typeof paid];
+    const { years, statements } = computeTax({
+      activities: [october, november],
+      annotations: [amma([october], { fy: 2027 })],
+      assetDefaults: [etf],
+      asOf: '2026-12-21',
+    });
+    render(
+      <Income
+        income={years.flatMap((y) => y.income)}
+        statements={statements}
+        onEdit={vi.fn()}
+        onStatement={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText('Annual tax statement not issued yet')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'View statement' })).toHaveLength(2);
+    expect(screen.getAllByText('Not ticked on the annual tax statement')).toHaveLength(1);
+  });
+
   it('an ETF payment on two statements opens the one its year comes from', () => {
     const { years, statements } = computeTax({
       activities: [paid],

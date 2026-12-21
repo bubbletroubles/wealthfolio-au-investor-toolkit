@@ -21,10 +21,10 @@ const UNTICKED = 'Not ticked on the annual tax statement';
 const trustAmounts = (i: Payment, unticked: boolean) =>
   i.onStatement
     ? 'On the annual tax statement'
-    : i.statementNotDue
-      ? 'Annual tax statement not issued yet'
-      : unticked
-        ? UNTICKED
+    : unticked
+      ? UNTICKED
+      : i.statementNotDue
+        ? 'Annual tax statement not issued yet'
         : 'Annual tax statement not entered';
 
 /**
@@ -44,10 +44,7 @@ const statementFor = (i: Payment, statements: StatementResult[]): StatementTarge
 
 /** Its year's statement is entered, but doesn't cover it. */
 const isUnticked = (i: Payment, statements: StatementResult[]) =>
-  isTrustStructure(i.structure) &&
-  !i.onStatement &&
-  !i.statementNotDue &&
-  statementFor(i, statements) != null;
+  isTrustStructure(i.structure) && !i.onStatement && statementFor(i, statements) != null;
 
 export function Income({
   income,
@@ -76,8 +73,9 @@ export function Income({
   // A trust payment's amounts are entered on its year's statement, so that is its way in; what is
   // about the payment alone (its dates, notes and holding type) is separate.
   const statement = (i: Payment, variant: 'link' | 'outline') => {
-    if (!i.assetId || i.statementNotDue) return null;
     const entered = statementFor(i, statements);
+    // One can be entered before the year ends; otherwise there is nothing to enter until then.
+    if (!i.assetId || (i.statementNotDue && !entered)) return null;
     const { accountId, assetId, fy } = entered ?? { ...i, assetId: i.assetId };
     return (
       <Button

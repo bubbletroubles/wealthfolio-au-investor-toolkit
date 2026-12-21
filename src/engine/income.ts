@@ -112,7 +112,7 @@ export interface IncomeOptions {
  * periods have record dates of 30 June to 6 July, and mid-month funds' July distributions have them
  * from 15 July (design spec, "Missing period end", has the notices).
  */
-const EARLY_RECORD_DATE_DAYS = 10;
+export const EARLY_RECORD_DATE_DAYS = 10;
 
 const isTrust = (s: AssetStructure | 'unknown') => s === 'etf_amit' || s === 'managed_fund';
 
