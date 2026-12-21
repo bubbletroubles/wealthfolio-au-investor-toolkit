@@ -441,6 +441,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                         key={y.taxpayer.id}
                         income={y.income.filter((i) => shown(i.accountId, i.assetId))}
                         onEdit={setEditing}
+                        onStatement={setStatementTarget}
                       />
                     ))
                   )}

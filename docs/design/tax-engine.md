@@ -100,11 +100,15 @@ Built (`src/engine/matching-locks.ts`, Settings → Locking past sales). Decided
 - **Trust and ETF distributions:** FY of the **distribution period end** from the annotation (`periodEnd`).
   - The period ending 30 June 2026 belongs to FY 2025/26. A beneficiary is assessed on their share of the trust's net income for the income year (ITAA 1936 s 97; AMIT members ITAA 1997 s 276-80), and that year's AMMA statement includes the June-quarter distribution.
   - The record date does not decide the year: funds such as Vanguard set the June-quarter record date in early July and pay mid to late July.
-- **Missing period end:** the engine estimates it and lists the distribution in Needs data:
+- **Missing period end:** the engine estimates the year, and the payment's details say how:
   - record date in the first 15 days of July: prior FY, Estimated (a July record date relates to the June period);
   - other record date: FY of the record date, Estimated;
   - no record date, paid in July: prior FY, Estimated (the whole month, since June-quarter distributions are paid as late as 20 July or later);
   - no record date, paid in any other month: FY of the payment date, Estimated (the period ended the month before, in the same FY).
+- **When Needs data asks for a period end** (decided 21 Dec 2026, `year-in-doubt.ts`): only when no statement would settle the year. The year's annual tax statement gives its payments their FY, so listing them as well asked for the same thing twice. It asks when all of these are true:
+  - the payment has no statement and no period end, and was paid in the second or third month of the year it was put in (August or September): some managed funds pay the June period that late;
+  - units were there by the end of the year before;
+  - the year before has no statement for that account and holding, and no other payment that asks for one. Otherwise that statement is where the payment is ticked.
 - **AMMA components and AMIT adjustments:** the FY on the statement.
 
 ### AMIT apportionment across parcels

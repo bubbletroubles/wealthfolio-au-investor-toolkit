@@ -144,7 +144,7 @@ describe('what each panel opens from', () => {
     fireEvent.change(screen.getByLabelText(/^Net Cash Distribution/), { target: { value: '200' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(await screen.findByRole('tab', { name: 'Payments' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Payment details' }));
     const sheet = await screen.findByRole('dialog', { name: /^ETF · paid/ });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Needs review' }));
     expect(
@@ -162,7 +162,7 @@ describe('what each panel opens from', () => {
     fireEvent.change(screen.getByLabelText(/^Net Cash Distribution/), { target: { value: '200' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(await screen.findByRole('tab', { name: 'Payments' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Payment details' }));
     const sheet = await screen.findByRole('dialog', { name: /^ETF · paid/ });
     // A change not saved: going to the statement would close the editor and lose it.
     fireEvent.change(within(sheet).getByLabelText(/^Notes/), { target: { value: 'Checked.' } });

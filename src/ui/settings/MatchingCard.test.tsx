@@ -5,7 +5,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { activityFingerprint, defaultSettings, lockMatching } from '../../engine';
 import { buy, sell } from '../../engine/test-helpers';
-import { openView, renderWith } from '../shared/test-utils'; // also cleanup after each test
+import { dateBox, openView, renderWith, setDate } from '../shared/test-utils'; // also cleanup after each test
 
 const activities = [
   buy('2020-01-10', 100, 4, { id: 'b1' }),
@@ -31,7 +31,7 @@ const card = (title: string) => {
 };
 
 async function addChange(from: string, method: string) {
-  fireEvent.change(await screen.findByLabelText('From'), { target: { value: from } });
+  await setDate(await screen.findByRole('group', { name: 'From' }), from);
   fireEvent.change(screen.getByLabelText('Method'), { target: { value: method } });
   fireEvent.click(screen.getByRole('button', { name: 'Add change' }));
 }
@@ -107,9 +107,7 @@ describe('locking past sales', () => {
       s.saveSettings(defaultSettings(['acc1'])),
     );
     await openView('Settings');
-    fireEvent.change(await screen.findByLabelText('Lock sales up to'), {
-      target: { value: '2024-06-30' },
-    });
+    await setDate(await screen.findByRole('group', { name: 'Lock sales up to' }), '2024-06-30');
     fireEvent.click(screen.getByRole('button', { name: 'Lock' }));
     expect(await screen.findByText(/Locked up to 2024-06-30/)).toBeTruthy();
     expect((await store.loadSettings())?.matchingLocks?.[0]?.through).toBe('2024-06-30');
@@ -181,10 +179,10 @@ describe('locking past sales', () => {
     const { store } = await renderWith(activities, (s) => s.saveSettings(lockedAt()));
     await openView('Settings');
     const locks = card('Locking past sales');
-    const date = within(locks).getByLabelText('Lock sales up to');
-    fireEvent.change(date, { target: { value: '2023-06-30' } });
+    const date = dateBox('Lock sales up to', locks);
+    await setDate(date, '2023-06-30');
     fireEvent.click(within(locks).getByRole('button', { name: 'Lock' }));
-    fireEvent.change(date, { target: { value: '' } });
+    await setDate(date, '');
     const confirm = within(locks)
       .getByText(/Unlock Me's sales from 2023-06-30/)
       .closest('div')!.parentElement!;
@@ -221,9 +219,7 @@ describe('locking past sales', () => {
       ...twoTaxpayers(),
       matchingDefaults: [{ taxpayerId: 'default', method: 'lifo', from: '2020-01-01' }],
     });
-    fireEvent.change(within(locks).getByLabelText('Lock sales up to'), {
-      target: { value: '2024-06-30' },
-    });
+    await setDate(dateBox('Lock sales up to', locks), '2024-06-30');
     fireEvent.click(within(locks).getByRole('button', { name: 'Lock' }));
     expect(await within(locks).findByText(/The parcels changed meanwhile/)).toBeTruthy();
     expect((await store.loadSettings())?.matchingLocks ?? []).toEqual([]);

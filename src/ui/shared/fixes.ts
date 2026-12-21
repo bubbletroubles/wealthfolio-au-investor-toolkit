@@ -17,7 +17,7 @@ export const INBOX_TITLES: Record<IssueCode, string> = {
   dividend_without_franking: 'Dividends without franking details',
   dividend_amounts_mismatch: 'Dividends whose franked and unfranked amounts don’t add up',
   trust_distribution_without_period_end:
-    'Trust distributions without a period end (year is estimated)',
+    'Trust distributions that may belong to the year before (period end needed)',
   tax_field_unknown: 'Payments with tax withheld of an unknown kind',
   tax_field_inferred: 'Payments with tax taken out: confirm what it was',
   trust_statement_missing: 'Annual tax statements (AMMA) not entered',

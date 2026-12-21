@@ -1,0 +1,74 @@
+// Synthetic fixtures only (CLAUDE.md, "Data privacy").
+import { describe, expect, it } from 'vitest';
+import { computeTax } from './compute';
+import { act, amma, buy, divAnn, etf } from './test-helpers';
+import type { Annotation, TaxActivity } from './types';
+
+const CODE = 'trust_distribution_without_period_end';
+const paid = (date: string, extra: Partial<TaxActivity> = {}) =>
+  act({ type: 'DIVIDEND', date, amount: 10, ...extra });
+const held = buy('2024-01-10', 100, 10);
+const asked = (activities: TaxActivity[], annotations: Annotation[] = [], asOf = '2026-12-21') =>
+  computeTax({ activities, annotations, assetDefaults: [etf], asOf })
+    .issues.filter((i) => i.code === CODE)
+    .map((i) => activities.find((a) => a.id === i.activityId)!.date);
+
+describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997 s 276-80)', () => {
+  it('is not asked about when its year’s statement will settle it, entered or not due yet', () => {
+    expect(asked([held, paid('2025-10-15'), paid('2026-01-16'), paid('2026-04-16')])).toEqual([]);
+    expect(asked([held, paid('2026-10-15')])).toEqual([]);
+  });
+
+  it('paid in August or September is asked about, when nothing else asks about the year before', () => {
+    expect(asked([held, paid('2025-08-20')])).toEqual(['2025-08-20']);
+    expect(asked([held, paid('2025-09-30')])).toEqual(['2025-09-30']);
+    expect(asked([held, paid('2025-10-01')])).toEqual([]);
+    // Also while its own year hasn't ended, when no statement is asked for at all.
+    expect(asked([held, paid('2026-08-20')])).toEqual(['2026-08-20']);
+  });
+
+  it('is settled by the statement of the year before, or another payment waiting for one', () => {
+    const june = paid('2025-07-16');
+    const august = paid('2025-08-20');
+    expect(asked([held, june, august])).toEqual([]);
+    expect(asked([held, june, august], [amma([june], { fy: 2025 })])).toEqual([]);
+  });
+
+  it('is settled by its period end, in either year', () => {
+    const august = paid('2025-08-20', { id: 'aug' });
+    for (const [periodEnd, fy] of [
+      ['2025-06-30', 2025],
+      ['2025-07-31', 2026],
+    ] as const) {
+      const annotations = [divAnn('aug', { periodEnd })];
+      expect(asked([held, august], annotations)).toEqual([]);
+      const r = computeTax({ activities: [held, august], annotations, assetDefaults: [etf] });
+      expect(r.years.flatMap((y) => y.income)[0]!.fy).toBe(fy);
+    }
+  });
+
+  it('can’t be the year before’s when no units were there by its end', () => {
+    expect(asked([buy('2025-07-10', 100, 10), paid('2025-08-20')])).toEqual([]);
+    expect(asked([buy('2025-06-30', 100, 10), paid('2025-08-20')])).toEqual(['2025-08-20']);
+  });
+
+  it('is its own account’s: another account’s statement doesn’t settle it', () => {
+    const other = { accountId: 'acc2' };
+    const activities = [
+      held,
+      paid('2025-07-16'),
+      buy('2024-01-10', 5, 10, other),
+      paid('2025-08-20', other),
+    ];
+    expect(asked(activities)).toEqual(['2025-08-20']);
+  });
+
+  it('leaves every distribution with an estimated year Estimated', () => {
+    const r = computeTax({
+      activities: [held, paid('2025-10-15')],
+      annotations: [],
+      assetDefaults: [etf],
+    });
+    expect(r.years.flatMap((y) => y.income)[0]).toMatchObject({ fy: 2026, fyStatus: 'estimated' });
+  });
+});

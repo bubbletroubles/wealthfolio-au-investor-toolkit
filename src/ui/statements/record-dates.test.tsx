@@ -6,7 +6,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { activityFingerprint } from '../../engine';
 import { act, amma, buy, divAnn, etf, sell } from '../../engine/test-helpers';
 import type { AnnotationStore } from '../../store/annotations';
-import { openItems, openView, renderWith } from '../shared/test-utils';
+import {
+  clearDate,
+  dateBox,
+  dateIn,
+  openItems,
+  openView,
+  renderWith,
+  setDate,
+} from '../shared/test-utils';
 
 const pays = [
   act({ id: 'ui0', type: 'DIVIDEND', date: '2025-10-15', amount: 5 }),
@@ -25,8 +33,7 @@ const openStatement = async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
   await screen.findByText('Payments this statement covers');
 };
-const recordDate = (paid: string) =>
-  screen.getByLabelText(`Record date - required, paid ${paid}`) as HTMLInputElement;
+const recordDate = (paid: string) => dateBox(`Record date - required, paid ${paid}`);
 /** What the form says about record dates, above the payments. */
 const message = () =>
   screen.getByText(/^(Your units changed during|No record dates needed)/).textContent;
@@ -46,8 +53,8 @@ describe('the statement editor', () => {
       );
     });
     await openStatement();
-    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-10-01' } });
-    fireEvent.change(recordDate('2026-01-16'), { target: { value: '2026-01-02' } });
+    await setDate(recordDate('2025-10-15'), '2025-10-01');
+    await setDate(recordDate('2026-01-16'), '2026-01-02');
     fireEvent.click(saveButton());
     await waitFor(async () => {
       const saved = (await store.loadAll()).filter((a) => a.kind === 'dividend');
@@ -68,14 +75,16 @@ describe('the statement editor', () => {
     await renderWith([held, bought, ...pays], withStatement());
     await openStatement();
     expect(saveButton().disabled).toBe(false);
-    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-10-20' } });
+    await setDate(recordDate('2025-10-15'), '2025-10-20');
     expect(screen.getByText('The record date can’t be after the payment date.')).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
-    // A date input takes years of up to six digits.
-    const input = recordDate('2025-10-15');
-    input.type = 'text';
-    fireEvent.change(input, { target: { value: '20255-10-01' } });
-    expect(screen.getByText('Dates must be YYYY-MM-DD.')).toBeTruthy();
+    await setDate(recordDate('2025-10-15'), '0205-10-01');
+    expect(screen.getByText('Check the year.')).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+    // Half cleared: the date before isn't quietly kept.
+    await setDate(recordDate('2025-10-15'), '2025-10-01');
+    expect(saveButton().disabled).toBe(false);
+    await clearDate(recordDate('2025-10-15'), ['day']);
     expect(saveButton().disabled).toBe(true);
   });
 
@@ -84,10 +93,10 @@ describe('the statement editor', () => {
     await openStatement();
     const save = store.save.bind(store);
     vi.spyOn(store, 'save').mockRejectedValueOnce(new Error('Disk full')).mockImplementation(save);
-    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-10-01' } });
+    await setDate(recordDate('2025-10-15'), '2025-10-01');
     fireEvent.click(saveButton());
     expect(await screen.findByText(/Disk full/)).toBeTruthy();
-    fireEvent.change(recordDate('2025-10-15'), { target: { value: '' } });
+    await setDate(recordDate('2025-10-15'), '');
     fireEvent.click(saveButton());
     await screen.findByRole('button', { name: 'Open' });
     const saved = (await store.loadAll()).find((a) => a.kind === 'dividend')!;
@@ -104,10 +113,10 @@ describe('the statement editor', () => {
         throw new Error('Clean-up failed');
       })
       .mockImplementation(update);
-    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-10-01' } });
+    await setDate(recordDate('2025-10-15'), '2025-10-01');
     fireEvent.click(saveButton());
     expect(await screen.findByText(/Clean-up failed/)).toBeTruthy();
-    fireEvent.change(recordDate('2025-10-15'), { target: { value: '' } });
+    await setDate(recordDate('2025-10-15'), '');
     fireEvent.click(saveButton());
     await screen.findByRole('button', { name: 'Open' });
     const saved = (await store.loadAll()).find((a) => a.kind === 'dividend')!;
@@ -123,8 +132,8 @@ describe('the statement editor', () => {
     expect(
       screen.getByText(/Not ticked, but by its own dates it counts in FY 2025\/26/),
     ).toBeTruthy();
-    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-10-01' } });
-    fireEvent.change(recordDate('2026-01-16'), { target: { value: '2026-01-02' } });
+    await setDate(recordDate('2025-10-15'), '2025-10-01');
+    await setDate(recordDate('2026-01-16'), '2026-01-02');
     fireEvent.click(saveButton());
     await screen.findByRole('button', { name: 'Open' });
     const all = await store.loadAll();
@@ -139,7 +148,7 @@ describe('the statement editor', () => {
     expect(message()).toBe(
       'No record dates needed: you held the same units all through FY 2025/26, so the cost base change is shared the same way whatever the dates were.',
     );
-    expect(screen.queryByLabelText(/^Record date/)).toBeNull();
+    expect(screen.queryByRole('group', { name: /^Record date/ })).toBeNull();
   });
 
   it('follows an unticked payment to the year its typed record date puts it in', async () => {
@@ -150,18 +159,17 @@ describe('the statement editor', () => {
       await s.save(amma([], { amit: { shortfall: 30 } }), 2026);
     });
     await openStatement();
-    const type = (value: string) =>
-      fireEvent.change(recordDate('2026-07-20'), { target: { value } });
+    const type = (value: string) => setDate(recordDate('2026-07-20'), value);
     expect(
       screen.getByText(/Not ticked, but by its own dates it counts in FY 2025\/26/),
     ).toBeTruthy();
-    type('2026-06-30');
+    await type('2026-06-30');
     expect(message()).toBe(USED);
-    type('2026-07-16');
+    await type('2026-07-16');
     expect(screen.getByText(/By these dates it counts in FY 2026\/27/)).toBeTruthy();
     expect(message()).toBe(ASKS);
     // Its boxes stay, and what was typed is saved.
-    expect(recordDate('2026-07-20').value).toBe('2026-07-16');
+    expect(dateIn(recordDate('2026-07-20'))).toBe('2026-07-16');
     fireEvent.click(saveButton());
     await screen.findByRole('button', { name: 'Open' });
     expect((await store.loadAll()).find((a) => a.kind === 'dividend')).toMatchObject({
@@ -187,7 +195,7 @@ describe('the statement editor', () => {
     await openStatement();
     // On another device, the ex-date moves after the record date typed here.
     await store.save(details('2025-10-01'), 2026);
-    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-09-25' } });
+    await setDate(recordDate('2025-10-15'), '2025-09-25');
     fireEvent.click(saveButton());
     expect(await screen.findByText(/changed while this was open/)).toBeTruthy();
     expect(await stored()).toEqual({ recordDate: '2025-10-02', exDate: '2025-10-01' });
@@ -201,54 +209,51 @@ describe('the statement editor', () => {
   it('stops asking for record dates once the last one is entered, and asks again if one is cleared or can’t be right', async () => {
     await renderWith([held, bought, ...pays], withStatement());
     await openStatement();
-    const type = (paid: string, value: string) =>
-      fireEvent.change(recordDate(paid), { target: { value } });
+    const type = (paid: string, value: string) => setDate(recordDate(paid), value);
     expect(message()).toBe(ASKS);
-    type('2025-10-15', '2025-10-01');
+    await type('2025-10-15', '2025-10-01');
     expect(message()).toBe(ASKS);
-    type('2026-01-16', '2026-01-02');
+    await type('2026-01-16', '2026-01-02');
     expect(message()).toBe(USED);
-    type('2026-01-16', '');
+    await type('2026-01-16', '');
     expect(message()).toBe(ASKS);
     // After the payment, so it can't be right.
-    type('2026-01-16', '2026-01-20');
+    await type('2026-01-16', '2026-01-20');
     expect(message()).toBe(ASKS);
   });
 
   it('counts an ex-date it needs as missing until it is entered', async () => {
     await renderWith([held, bought, ...pays], withStatement());
     await openStatement();
-    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-10-01' } });
+    await setDate(recordDate('2025-10-15'), '2025-10-01');
     // Units were bought two days before this record date.
-    fireEvent.change(recordDate('2026-01-16'), { target: { value: '2025-12-03' } });
+    await setDate(recordDate('2026-01-16'), '2025-12-03');
     expect(message()).toBe(ASKS);
-    const exDate = screen.getByLabelText('Ex-distribution date, paid 2026-01-16');
-    fireEvent.change(exDate, { target: { value: '2025-12-02' } });
+    const exDate = dateBox('Ex-distribution date, paid 2026-01-16');
+    await setDate(exDate, '2025-12-02');
     expect(message()).toBe(USED);
-    fireEvent.change(exDate, { target: { value: '' } });
+    await setDate(exDate, '');
     expect(message()).toBe(ASKS);
   });
 
   it('asks for the ex-date only when units changed just before the record date', async () => {
     await renderWith([held, bought, ...pays], withStatement());
     await openStatement();
-    fireEvent.change(recordDate('2026-01-16'), { target: { value: '2026-01-02' } });
-    expect(screen.queryByLabelText(/^Ex-distribution date/)).toBeNull();
-    fireEvent.change(recordDate('2026-01-16'), { target: { value: '2025-12-03' } });
-    expect(screen.getByLabelText('Ex-distribution date, paid 2026-01-16')).toBeTruthy();
+    await setDate(recordDate('2026-01-16'), '2026-01-02');
+    expect(screen.queryByRole('group', { name: /^Ex-distribution date/ })).toBeNull();
+    await setDate(recordDate('2026-01-16'), '2025-12-03');
+    expect(dateBox('Ex-distribution date, paid 2026-01-16')).toBeTruthy();
   });
 
   it('offers the ex-date worked out from the record date, filled in only when chosen (ASX T+2 settlement)', async () => {
     await renderWith([held, bought, ...pays], withStatement());
     await openStatement();
-    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-10-01' } });
-    fireEvent.change(recordDate('2026-01-16'), { target: { value: '2025-12-03' } });
-    const exDate = screen.getByLabelText(
-      'Ex-distribution date, paid 2026-01-16',
-    ) as HTMLInputElement;
-    expect(exDate.value).toBe('');
+    await setDate(recordDate('2025-10-15'), '2025-10-01');
+    await setDate(recordDate('2026-01-16'), '2025-12-03');
+    const exDate = dateBox('Ex-distribution date, paid 2026-01-16');
+    expect(dateIn(exDate)).toBe('');
     fireEvent.click(screen.getByRole('button', { name: 'Use 2025-12-02' }));
-    expect(exDate.value).toBe('2025-12-02');
+    expect(dateIn(exDate)).toBe('2025-12-02');
     expect(message()).toBe(USED);
     expect(screen.queryByRole('button', { name: /^Use / })).toBeNull();
   });
@@ -261,27 +266,28 @@ describe('what is waiting on a record date', () => {
     const row = (await screen.findByText('2026-01-16')).closest('tr')!;
     fireEvent.click(within(row).getByRole('button', { name: 'Needs review' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Fix' }));
-    fireEvent.change(await screen.findByLabelText('Record date - required'), {
-      target: { value: '2025-12-03' },
-    });
-    const exDate = screen.getByLabelText('Ex-distribution date - needed') as HTMLInputElement;
-    expect(exDate.value).toBe('');
+    await setDate(
+      await screen.findByRole('group', { name: 'Record date - required' }),
+      '2025-12-03',
+    );
+    const exDate = dateBox('Ex-distribution date - needed');
+    expect(dateIn(exDate)).toBe('');
     fireEvent.click(screen.getByRole('button', { name: 'Use 2025-12-02' }));
-    expect(exDate.value).toBe('2025-12-02');
+    expect(dateIn(exDate)).toBe('2025-12-02');
   });
 
   it('a payment is Needs review, and its fix opens it with the record date required', async () => {
     await renderWith([held, bought, ...pays], withStatement());
     fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
     const row = (await screen.findByText('2025-10-15')).closest('tr')!;
-    expect(within(row).getByText('On the annual tax statement')).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'View statement' })).toBeTruthy();
     expect(within(row).queryByText('$0.00')).toBeNull();
     fireEvent.click(within(row).getByRole('button', { name: 'Needs review' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Fix' }));
     const sheet = await screen.findByRole('dialog', { name: /paid 15 Oct 2025/ });
-    const input = within(sheet).getByLabelText('Record date - required');
+    const input = dateBox('Record date - required', sheet);
     expect(within(sheet).queryByText('Confirmed')).toBeNull();
-    fireEvent.change(input, { target: { value: '2025-10-01' } });
+    await setDate(input, '2025-10-01');
     expect(within(sheet).getByText('Confirmed')).toBeTruthy();
   });
 
@@ -317,14 +323,12 @@ describe('a payment whose year is being corrected', () => {
     });
     fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
     const row = (await screen.findByText('2025-10-15')).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Payment details' }));
     const sheet = await screen.findByRole('dialog', { name: /paid 15 Oct 2025/ });
-    expect(within(sheet).getByLabelText('Record date - required')).toBeTruthy();
-    fireEvent.change(within(sheet).getByLabelText(/^Distribution period end/), {
-      target: { value: '2025-06-30' },
-    });
+    expect(dateBox('Record date - required', sheet)).toBeTruthy();
+    await setDate(dateBox(/^Distribution period end/, sheet), '2025-06-30');
     expect(within(sheet).getByText('FY 2024/25')).toBeTruthy();
-    expect(within(sheet).getByLabelText('Record date (not needed now)')).toBeTruthy();
+    expect(dateBox('Record date (not needed now)', sheet)).toBeTruthy();
   });
 });
 

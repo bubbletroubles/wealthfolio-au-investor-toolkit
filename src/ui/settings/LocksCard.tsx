@@ -14,7 +14,6 @@ import { useEffect, useState } from 'react';
 import {
   fyOf,
   fyRange,
-  isCalendarDate,
   holdingsChangedSinceLock,
   lockMatching,
   matchingLockFor,
@@ -22,7 +21,7 @@ import {
   type Settings,
   unlockMatching,
 } from '../../engine';
-import { Field } from '../shared/forms';
+import { DateField, isDate } from '../shared/DateField';
 import { type Props, useCardTaxpayer } from './shared';
 import { useSaveSettings } from '../shared/useSaveSettings';
 
@@ -76,7 +75,7 @@ export function LocksCard({
       ...salesChangedSinceLock(settings, taxpayerId, disposals, (d) => fyOf(d, fyStart)).keys(),
     ]),
   ].map((id) => symbols.get(id) ?? id);
-  const validDate = (d: string) => isCalendarDate(d) && d <= today;
+  const validDate = (d: string) => isDate(d) && d <= today;
   const name = settings.taxpayers.find((t) => t.id === taxpayerId)?.name ?? 'this taxpayer';
 
   // Saves are queued and applied to the settings as stored then: each change is refused if
@@ -146,14 +145,7 @@ export function LocksCard({
         )}
         <div className="flex flex-wrap items-end gap-2">
           <div className="w-44">
-            <Field label="Lock sales up to" htmlFor="au-lock-through">
-              <Input
-                id="au-lock-through"
-                type="date"
-                value={through}
-                onChange={(e) => setThrough(e.target.value)}
-              />
-            </Field>
+            <DateField label="Lock sales up to" value={through} onChange={setThrough} />
           </div>
           <Button
             variant="outline"

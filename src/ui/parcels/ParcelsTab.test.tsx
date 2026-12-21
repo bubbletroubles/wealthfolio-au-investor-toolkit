@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { activityFingerprint, assignAccount, defaultSettings } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import type { DataAdapter } from '../../sdk/adapter';
-import { atPhoneWidth, openView, PHONE_ACTIVITIES, renderWith } from '../shared/test-utils';
+import { atPhoneWidth, dateIn, openView, PHONE_ACTIVITIES, renderWith } from '../shared/test-utils';
 
 describe('Parcels page explains each parcel (design spec, "Parcel management")', () => {
   it('a parcel bought in a foreign currency shows its cost in AUD and the rate used', async () => {
@@ -225,9 +225,7 @@ describe('saved opening parcels can be reopened from Parcels', () => {
     });
     await openView('Parcels');
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    expect(((await screen.findByLabelText('Bought on')) as HTMLInputElement).value).toBe(
-      '2020-05-04',
-    );
+    expect(dateIn(await screen.findByRole('group', { name: 'Bought on' }))).toBe('2020-05-04');
     expect((screen.getByLabelText('Cost base (AUD)') as HTMLInputElement).value).toBe('1000');
   });
 
@@ -331,9 +329,7 @@ describe('saved opening parcels can be reopened from Parcels', () => {
     await openView('Parcels');
     expect(await screen.findByText('No open parcels.')).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    expect(((await screen.findByLabelText('Bought on')) as HTMLInputElement).value).toBe(
-      '2020-05-04',
-    );
+    expect(dateIn(await screen.findByRole('group', { name: 'Bought on' }))).toBe('2020-05-04');
   });
 });
 

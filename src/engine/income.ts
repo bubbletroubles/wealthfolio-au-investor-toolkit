@@ -30,6 +30,8 @@ export interface IncomeItem {
   recordDate: IsoDate | null;
   fy: number;
   fyStatus: Status;
+  /** How the year was estimated, while it is. */
+  fyNote?: string;
   structure: AssetStructure | 'unknown';
   /** Cash received, from the activity amount. */
   cashAud: number;
@@ -136,7 +138,7 @@ export function attributeFy(
     | (Pick<DividendAnnotation, 'periodEnd' | 'recordDate' | 'reasons'> & { status?: Status })
     | undefined,
   opts: IncomeOptions = {},
-): { fy: number; status: Status; reasons?: ReviewReason[]; issue?: Issue } {
+): { fy: number; status: Status; reasons?: ReviewReason[]; note?: string } {
   const fyStart = opts.fyStart ?? '07-01';
   if (!isTrust(structure)) return { fy: fyOf(a.date, fyStart), status: 'confirmed' };
   // The annual statement says which income year it covers.
@@ -156,15 +158,6 @@ export function attributeFy(
     const { m, d } = parseIsoDate(date);
     return m === startMonth && d <= maxDay;
   };
-  // The issue carries the estimated year, so the Needs data year filter shows it with the payment.
-  const issue = (message: string, fy: number): Issue => ({
-    code: 'trust_distribution_without_period_end',
-    activityId: a.id,
-    assetId: a.assetId,
-    fy,
-    message,
-  });
-
   const recordDate = annotation?.recordDate;
   if (recordDate) {
     const early = inFirstMonth(recordDate, EARLY_RECORD_DATE_DAYS);
@@ -172,12 +165,9 @@ export function attributeFy(
     return {
       fy,
       status: 'estimated',
-      issue: issue(
-        early
-          ? 'No distribution period end: an early-July record date is taken as the June period, so the previous year.'
-          : 'No distribution period end: the year is taken from the record date.',
-        fy,
-      ),
+      note: early
+        ? 'No distribution period end: an early-July record date is taken as the June period, so the previous year.'
+        : 'No distribution period end: the year is taken from the record date.',
     };
   }
 
@@ -187,12 +177,9 @@ export function attributeFy(
   return {
     fy: paidFy,
     status: 'estimated',
-    issue: issue(
-      paidFirstMonth
-        ? 'No distribution period end: paid in July, so taken as the June period of the previous year.'
-        : 'No distribution period end: the year is taken from the payment date.',
-      paidFy,
-    ),
+    note: paidFirstMonth
+      ? 'No distribution period end: paid in July, so taken as the June period of the previous year.'
+      : 'No distribution period end: the year is taken from the payment date.',
   };
 }
 
@@ -295,7 +282,6 @@ function incomeItemAud(
     });
   }
   const fy = attributeFy(a, structure, annotation, opts);
-  if (fy.issue) issues.push(fy.issue);
   const wh = withholding(a, annotation, defaults, structure, opts.resident ?? true);
   if (wh.issue) issues.push(wh.issue);
   const withholdingStatus: Status | undefined = wh.inferred ? 'estimated' : undefined;
@@ -311,6 +297,7 @@ function incomeItemAud(
     recordDate: annotation?.recordDate ?? null,
     fy: fy.fy,
     fyStatus: fy.status,
+    ...(fy.note && { fyNote: fy.note }),
     structure,
     cashAud: roundCents(cash),
     taxWithheldAud: roundCents(wh.taxField),

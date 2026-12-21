@@ -2,7 +2,7 @@
 // Importing this also sets up what Wealthfolio provides at run time (a translation instance) and
 // what jsdom lacks (matchMedia, scrollBy), and cleans up after each test.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import i18next from 'i18next';
 import type { ReactNode } from 'react';
 import { initReactI18next } from 'react-i18next';
@@ -315,4 +315,64 @@ export function withFixes(
   };
   render(<FixProvider value={value}>{ui}</FixProvider>);
   return opened;
+}
+
+/** A date box by its label (DateField.tsx). It is a group with a part each for day, month and year. */
+export const dateBox = (label: string | RegExp, from: HTMLElement = document.body) =>
+  within(from).getByRole('group', { name: label });
+
+const datePart = (box: HTMLElement, type: 'day' | 'month' | 'year') =>
+  box.querySelector<HTMLElement>(`[role="spinbutton"][data-type="${type}"]`)!;
+
+/** The date in a box as YYYY-MM-DD, with `-` for a blank part; '' when all of it is blank. */
+export function dateIn(box: HTMLElement): string {
+  const read = (type: 'day' | 'month' | 'year', length: number) => {
+    const part = datePart(box, type);
+    return part.hasAttribute('data-placeholder')
+      ? '-'
+      : part.getAttribute('aria-valuenow')!.padStart(length, '0');
+  };
+  const parts = [read('year', 4), read('month', 2), read('day', 2)];
+  return parts.every((p) => p === '-') ? '' : parts.join('-');
+}
+
+/** Clear parts of a date box with Backspace. */
+export async function clearDate(
+  box: HTMLElement,
+  parts: ('day' | 'month' | 'year')[] = ['day', 'month', 'year'],
+) {
+  for (const type of parts) {
+    act(() => datePart(box, type).focus());
+    for (let i = 0; i < 4 && !datePart(box, type).hasAttribute('data-placeholder'); i++)
+      fireEvent.keyDown(datePart(box, type), { key: 'Backspace' });
+  }
+  // The box notices what isn't a whole date once the page has settled.
+  await act(async () => {});
+}
+
+/** Type a date (YYYY-MM-DD) into a date box as a user does, or clear it (''), and leave the box. */
+export async function setDate(box: HTMLElement, date: string) {
+  await clearDate(box);
+  if (date !== '') {
+    const [year, month, day] = date.split('-') as [string, string, string];
+    for (const [type, digits] of [
+      ['day', day],
+      ['month', month],
+      ['year', year],
+    ] as const) {
+      act(() => datePart(box, type).focus());
+      for (const data of digits)
+        fireEvent(
+          datePart(box, type),
+          new InputEvent('beforeinput', {
+            data,
+            inputType: 'insertText',
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+    }
+  }
+  act(() => (document.activeElement as HTMLElement | null)?.blur());
+  await act(async () => {});
 }

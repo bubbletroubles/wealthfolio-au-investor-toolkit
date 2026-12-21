@@ -22,6 +22,7 @@ import {
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { formatUnits, StatusChip } from '../shared/bits';
+import { DateField, isDate } from '../shared/DateField';
 import { amountOk, amountText, Field, NativeSelect, parseAmount } from '../shared/forms';
 
 const SOURCE_OPTIONS = [
@@ -30,6 +31,8 @@ const SOURCE_OPTIONS = [
 ] as const;
 
 interface Row {
+  /** Tells the rows apart on screen, so removing one doesn't move what is typed in the others. */
+  key: number;
   /** Kept across saves: a sale's parcel selection refers to it. */
   parcelId?: string;
   acquired: string;
@@ -47,7 +50,6 @@ interface Props {
   onSaved: () => void;
 }
 
-const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 const unitsOk = (s: string) => {
   const n = parseAmount(s);
   return n != null && n > 0;
@@ -72,13 +74,14 @@ export function OpeningParcelSheet({
     existing.length
       ? [...existing]
           .sort((a, b) => a.acquired.localeCompare(b.acquired))
-          .map((p) => ({
+          .map((p, key) => ({
+            key,
             parcelId: p.parcelId,
             acquired: p.acquired,
             units: String(p.units),
             costBase: amountText(p.costBaseAud),
           }))
-      : [{ acquired: '', units: String(units), costBase: '' }],
+      : [{ key: 0, acquired: '', units: String(units), costBase: '' }],
   );
   const [sourceDoc, setSourceDoc] = useState<'holding_statement' | 'estimate'>(
     existing[0]?.status === 'estimated' ? 'estimate' : 'holding_statement',
@@ -176,16 +179,13 @@ export function OpeningParcelSheet({
             </Alert>
           )}
           {rows.map((r, i) => (
-            <div key={i} className="space-y-3 rounded-md border p-3">
+            <div key={r.key} className="space-y-3 rounded-md border p-3">
               <div className="grid gap-3 sm:grid-cols-3">
-                <Field label="Bought on" htmlFor={`au-op-date-${i}`}>
-                  <Input
-                    id={`au-op-date-${i}`}
-                    type="date"
-                    value={r.acquired}
-                    onChange={(e) => set(i, { acquired: e.target.value })}
-                  />
-                </Field>
+                <DateField
+                  label="Bought on"
+                  value={r.acquired}
+                  onChange={(acquired) => set(i, { acquired })}
+                />
                 <Field label="Units" htmlFor={`au-op-units-${i}`}>
                   <Input
                     id={`au-op-units-${i}`}
@@ -218,7 +218,7 @@ export function OpeningParcelSheet({
                   Remove this parcel
                 </Button>
               )}
-              {r.acquired && isDate(r.acquired) && r.acquired >= activity.date && (
+              {isDate(r.acquired) && r.acquired >= activity.date && (
                 <p className="text-destructive text-xs">
                   Bought on or after the day of the transfer: check the date.
                 </p>
@@ -228,7 +228,17 @@ export function OpeningParcelSheet({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setRows((rs) => [...rs, { acquired: '', units: '', costBase: '' }])}
+            onClick={() =>
+              setRows((rs) => [
+                ...rs,
+                {
+                  key: Math.max(...rs.map((r) => r.key)) + 1,
+                  acquired: '',
+                  units: '',
+                  costBase: '',
+                },
+              ])
+            }
           >
             Add another parcel
           </Button>

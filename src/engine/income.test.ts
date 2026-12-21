@@ -28,12 +28,12 @@ describe('financial year attribution (design spec; ITAA 1936 s 97, ITAA 1997 s 2
   it('trust distribution for the period ending 30 June 2026 is FY 2025/26 although record date and payment are in July', () => {
     const r = attributeFy(july, 'etf_amit', { periodEnd: '2026-06-30', recordDate: '2026-07-02' });
     expect(r).toMatchObject({ fy: 2026, status: 'confirmed' });
-    expect(r.issue).toBeUndefined();
+    expect(r.note).toBeUndefined();
   });
   it('no period end, early-July record date: previous year, Estimated', () => {
     const r = attributeFy(july, 'etf_amit', { recordDate: '2026-07-02' });
     expect(r).toMatchObject({ fy: 2026, status: 'estimated' });
-    expect(r.issue?.code).toBe('trust_distribution_without_period_end');
+    expect(r.note).toContain('taken as the June period');
   });
   it('no period end, later record date: year of the record date, Estimated', () => {
     const r = attributeFy(act({ type: 'DIVIDEND', date: '2026-10-16' }), 'etf_amit', {
@@ -230,11 +230,12 @@ describe('trust payment year', () => {
       attributeFy(a, 'etf_amit', { periodEnd: '2026-06-30', status: 'needs_review' }).status,
     ).toBe('needs_review');
   });
-  it('the missing-period-end item carries the estimated year', () => {
+  it('an estimated year says how it was estimated', () => {
     const a = act({ type: 'DIVIDEND', date: '2026-07-16', amount: 10 });
     const r = attributeFy(a, 'etf_amit', undefined);
     expect(r.fy).toBe(2026);
-    expect(r.issue?.fy).toBe(2026);
+    expect(r.note).toContain('paid in July');
+    expect(incomeItem(a, undefined, etf).fyNote).toBe(r.note);
   });
 });
 

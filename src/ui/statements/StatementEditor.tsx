@@ -26,6 +26,7 @@ import {
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { Money } from '../shared/bits';
+import { DateField, dateOk, isDate } from '../shared/DateField';
 import { amountText, Field, NativeSelect } from '../shared/forms';
 import { ISSUER_OPTIONS, nameOf } from '../shared/options';
 import { Line, parseSum, scrollToTop, sumOk } from './statement-form';
@@ -232,7 +233,7 @@ export function StatementEditor(props: Props) {
       fy,
       status: 'confirmed',
       sourceDoc: 'annual_statement',
-      ...(statementDate && { statementDate }),
+      ...(isDate(statementDate) && { statementDate }),
       ...(notes.trim() && { notes: notes.trim() }),
       updatedAt: new Date().toISOString(),
       labels,
@@ -423,14 +424,11 @@ export function StatementEditor(props: Props) {
                   placeholder="Choose…"
                 />
               </Field>
-              <Field label="Date on the statement" htmlFor="au-st-date">
-                <Input
-                  id="au-st-date"
-                  type="date"
-                  value={statementDate}
-                  onChange={(e) => setStatementDate(e.target.value)}
-                />
-              </Field>
+              <DateField
+                label="Date on the statement"
+                value={statementDate}
+                onChange={setStatementDate}
+              />
             </CardContent>
           </Card>
 
@@ -544,7 +542,9 @@ export function StatementEditor(props: Props) {
               </Button>
               <Button
                 onClick={save}
-                disabled={saving || !hasFigures || invalid.length > 0 || !datesOk}
+                disabled={
+                  saving || !hasFigures || invalid.length > 0 || !datesOk || !dateOk(statementDate)
+                }
               >
                 Save
               </Button>

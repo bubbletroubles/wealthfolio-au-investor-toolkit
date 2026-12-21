@@ -1,6 +1,6 @@
 // The payments an annual tax statement covers, ticked in its editor, with their record dates when
 // the statement's cost base change needs them (design spec, "AMMA statements").
-import { Card, CardContent, CardHeader, CardTitle, Checkbox, Input, Label } from '@wealthfolio/ui';
+import { Card, CardContent, CardHeader, CardTitle, Checkbox, Label } from '@wealthfolio/ui';
 import type { Dispatch, SetStateAction } from 'react';
 import {
   type DividendAnnotation,
@@ -10,6 +10,7 @@ import {
   unitsChangedNear,
 } from '../../engine';
 import { Money, StatusChip } from '../shared/bits';
+import { DateBox, dateOk } from '../shared/DateField';
 import { ExDateHelp } from '../shared/ExDateHelp';
 
 /** A payment's dates as typed: YYYY-MM-DD, or blank. */
@@ -146,22 +147,21 @@ export function StatementPayments({
 /** One payment's record date, and its ex-date when units changed just before it. */
 function Dates({ payment: a, entry }: { payment: TaxActivity; entry: DateEntry }) {
   const d = entry.of(a.id);
-  const problem = entry.problem(a);
+  // An unfinished date, or an unlikely year, says so under its own box.
+  const problem = dateOk(d.recordDate) && dateOk(d.exDate) ? entry.problem(a) : null;
   const saved = entry.annotations.get(a.id);
   const near = needsExDate(a, entry);
   const input = (key: keyof PaymentDates, label: string) => (
     <div className="space-y-1">
-      <Label htmlFor={`au-st-${key}-${a.id}`} className="text-xs">
+      <Label aria-hidden className="text-xs">
         {label}
       </Label>
-      <Input
-        id={`au-st-${key}-${a.id}`}
-        aria-label={`${label}, paid ${a.date}`}
-        type="date"
-        aria-invalid={problem != null || undefined}
-        className={problem ? 'border-destructive' : d[key] ? undefined : 'border-warning'}
+      <DateBox
+        label={`${label}, paid ${a.date}`}
+        invalid={problem != null}
+        needed={d[key] === ''}
         value={d[key]}
-        onChange={(e) => entry.set(a.id, { ...d, [key]: e.target.value })}
+        onChange={(date) => entry.set(a.id, { ...d, [key]: date })}
       />
     </div>
   );

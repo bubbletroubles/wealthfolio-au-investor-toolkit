@@ -44,7 +44,7 @@ export function yearNeedsRecordDates(
   );
 }
 
-/** A date being typed can be anything: a date input takes years of up to six digits. */
+/** A date being typed can be anything, such as one half entered. */
 const isIsoDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 
 /** One holding in one account: parcels, and so record dates, are per account. */
@@ -99,6 +99,13 @@ export function unitsChangedInYear(
   const { start, end } = fyRange(fy, fyStart);
   const until = addDays(end, EARLY_JULY_RECORD_DAYS);
   return moves(from, holding).some((m) => m.step !== 'split' && m.date >= start && m.date <= until);
+}
+
+/** Whether any units were bought, reinvested or moved in by the end of a day. */
+export function unitsAddedBy(from: UnitMoves, holding: HoldingRef, date: IsoDate): boolean {
+  return moves(from, holding).some(
+    (m) => (m.step === 'add' || m.step === 'transfer_in') && m.date <= date,
+  );
 }
 
 /**

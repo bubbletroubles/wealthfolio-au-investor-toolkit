@@ -7,7 +7,7 @@ import { act } from '../../engine/test-helpers';
 import type { DataAdapter } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { OpeningParcelSheet } from './OpeningParcelSheet';
-import '../shared/test-utils'; // matchMedia shim, and cleanup after each test
+import { dateBox, setDate } from '../shared/test-utils'; // also matchMedia, and cleanup after each test
 
 describe('opening parcel ids never move (a sale’s parcel selection refers to them)', () => {
   it('re-saving keeps each parcel’s id even when sorting by date changes the order, and a new row gets an id not used before', async () => {
@@ -39,9 +39,7 @@ describe('opening parcel ids never move (a sale’s parcel selection refers to t
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Add another parcel' }));
-    fireEvent.change(screen.getByLabelText('Bought on', { selector: '#au-op-date-2' }), {
-      target: { value: '2018-01-02' },
-    });
+    await setDate(screen.getAllByRole('group', { name: 'Bought on' })[2]!, '2018-01-02');
     fireEvent.change(screen.getByLabelText('Units', { selector: '#au-op-units-2' }), {
       target: { value: '10' },
     });
@@ -91,9 +89,7 @@ describe('opening parcel ids never move (a sale’s parcel selection refers to t
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Add another parcel' }));
-    fireEvent.change(screen.getByLabelText('Bought on', { selector: '#au-op-date-1' }), {
-      target: { value: '2018-01-02' },
-    });
+    await setDate(screen.getAllByRole('group', { name: 'Bought on' })[1]!, '2018-01-02');
     fireEvent.change(screen.getByLabelText('Units', { selector: '#au-op-units-1' }), {
       target: { value: '10' },
     });
@@ -112,7 +108,7 @@ describe('opening parcel ids never move (a sale’s parcel selection refers to t
 });
 
 describe('opening parcel dates', () => {
-  it('the day of the transfer itself cannot be the purchase date', () => {
+  it('the day of the transfer itself cannot be the purchase date', async () => {
     const transfer = act({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100 });
     const adapter = { store: new AnnotationStore(new MemoryStore()) } as unknown as DataAdapter;
     render(
@@ -125,11 +121,11 @@ describe('opening parcel dates', () => {
         onSaved={() => undefined}
       />,
     );
-    fireEvent.change(screen.getByLabelText('Bought on'), { target: { value: '2025-08-01' } });
+    await setDate(dateBox('Bought on'), '2025-08-01');
     fireEvent.change(screen.getByLabelText('Cost base (AUD)'), { target: { value: '100' } });
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
     expect(screen.getByText(/Bought on or after the day of the transfer/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Bought on'), { target: { value: '2025-07-31' } });
+    await setDate(dateBox('Bought on'), '2025-07-31');
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false);
   });
 });

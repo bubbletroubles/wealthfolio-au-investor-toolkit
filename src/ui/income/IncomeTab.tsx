@@ -5,6 +5,7 @@ import { isTrustStructure, paymentReview, type TaxYearResult } from '../../engin
 import { Empty, Money } from '../shared/bits';
 import { Details, ListRow, ListRows } from '../shared/ListRows';
 import { useNarrow } from '../shared/narrow';
+import type { StatementTarget } from '../shared/navigation';
 import { RecordTable } from '../shared/RecordTable';
 
 type Payment = TaxYearResult['income'][number];
@@ -20,9 +21,11 @@ const trustAmounts = (i: Payment) =>
 export function Income({
   income,
   onEdit,
+  onStatement,
 }: {
   income: TaxYearResult['income'];
   onEdit: (activityId: string) => void;
+  onStatement: (target: StatementTarget) => void;
 }) {
   const narrow = useNarrow();
   if (income.length === 0) return <Empty />;
@@ -36,9 +39,23 @@ export function Income({
       )}
     </>
   );
+  // A trust payment's amounts are entered on its year's statement, so that is its way in; what is
+  // about the payment alone (its dates, notes and holding type) is separate.
+  const statement = (i: Payment, variant: 'link' | 'outline') =>
+    i.assetId &&
+    !i.statementNotDue && (
+      <Button
+        variant={variant}
+        size={variant === 'link' ? 'xs' : 'sm'}
+        className={variant === 'link' ? 'h-auto p-0 text-xs underline' : undefined}
+        onClick={() => onStatement({ accountId: i.accountId, assetId: i.assetId!, fy: i.fy })}
+      >
+        {i.onStatement ? 'View statement' : 'Enter statement'}
+      </Button>
+    );
   const edit = (i: Payment) => (
     <Button variant="ghost" size="sm" onClick={() => onEdit(i.activityId)}>
-      Edit
+      {isTrustStructure(i.structure) ? 'Payment details' : 'Edit'}
     </Button>
   );
 
@@ -69,7 +86,10 @@ export function Income({
                   ]}
                 />
                 {i.creditNote && <p className="text-muted-foreground text-xs">{i.creditNote}</p>}
-                {edit(i)}
+                <div className="flex justify-end gap-2">
+                  {edit(i)}
+                  {isTrustStructure(i.structure) && statement(i, 'outline')}
+                </div>
               </>
             }
           />
@@ -92,8 +112,11 @@ export function Income({
               cell: (i) => (
                 <>
                   {i.symbol ?? i.assetId}
+                  {/* Here, not in the last column, which can be scrolled out of sight. */}
                   {isTrustStructure(i.structure) && (
-                    <div className="text-muted-foreground text-xs">{trustAmounts(i)}</div>
+                    <div className="text-muted-foreground text-xs">
+                      {statement(i, 'link') || trustAmounts(i)}
+                    </div>
                   )}
                 </>
               ),
