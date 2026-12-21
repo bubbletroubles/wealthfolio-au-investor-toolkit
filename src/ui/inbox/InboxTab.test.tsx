@@ -9,7 +9,7 @@ import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { DISCLAIMER_VERSION } from '../shared/bits';
 import { App } from '../App';
-import { renderApp, renderWith, openItems, openView } from '../shared/test-utils';
+import { renderApp, renderWith, openItems, openView, setDate } from '../shared/test-utils';
 
 describe('input checks and saved details', () => {
   async function mountWith(
@@ -144,9 +144,7 @@ describe('Opening parcels (design spec, "Onboarding existing holdings")', () => 
     const { store } = await renderWith([transfer]);
     await openItems('Transfers in with no purchase history');
     fireEvent.click(await screen.findByRole('button', { name: 'Add parcels' }));
-    fireEvent.change(await screen.findByLabelText('Bought on'), {
-      target: { value: '2020-05-04' },
-    });
+    await setDate(await screen.findByRole('group', { name: 'Bought on' }), '2020-05-04');
     fireEvent.change(screen.getByLabelText('Cost base (AUD)'), { target: { value: '1234.5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(async () => {
@@ -168,9 +166,7 @@ describe('Opening parcels (design spec, "Onboarding existing holdings")', () => 
     await renderWith([activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100 })]);
     await openItems('Transfers in with no purchase history');
     fireEvent.click(await screen.findByRole('button', { name: 'Add parcels' }));
-    fireEvent.change(await screen.findByLabelText('Bought on'), {
-      target: { value: '2025-09-01' },
-    });
+    await setDate(await screen.findByRole('group', { name: 'Bought on' }), '2025-09-01');
     fireEvent.change(screen.getByLabelText('Cost base (AUD)'), { target: { value: '100' } });
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
   });

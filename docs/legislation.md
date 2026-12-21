@@ -51,6 +51,8 @@ Status as at 21 December 2026. Links only; downloaded copies belong in `private/
 | s 112-155 to 112-185 | Deemed sale and reacquisition at 30 June 2027; apportioning method power |
 | s 112-155(1), s 112-160(3)-(5) | The deemed sale reaches an individual who held the asset from before 1 July 2027 to the end of 30 June 2027 and until a realisation event, with no 12-month condition; not a foreign or temporary resident (para (1)(d)). The deferred gain is a discount capital gain if the 12 months are met counting to the realisation event (para (3)(c)); a deferred loss is a capital loss (subs (4)) (checked against compilation 268, Vol 3) |
 | s 102-6 | Gain categories: deferred non-residential and deferred residential (from the deemed sale, subs (3)-(5)), non-residential and residential (checked against compilation 268, Vol 3) |
+| s 276-80, s 276-205(1) | An AMIT member is treated as having derived, for the income year, the member components shown on the fund's latest AMMA statement for that year: the statement sets the year, not a record or payment date (checked against compilation 268, Vol 6) |
+| s 276-455(2) | An AMMA statement must be given no later than 3 months after the end of the income year (checked against compilation 268, Vol 6) |
 | s 977-5 | A realisation event is any CGT event except E4, E10 and G1, so a return of capital never brings the deferred gain in (checked against compilation 268, Vol 10) |
 | s 114-10(9) | The deemed sale and reacquisition are disregarded for the 12 months indexation needs (EM para 1.56, example 1.1) |
 | s 115-100(aa), (ab) | 50% discount only for a gain from a CGT event before 1 July 2027 (individuals, trusts); the deemed sale is on 30 June 2027 (checked against compilation 268, Vol 3) |

@@ -17,10 +17,11 @@ export const INBOX_TITLES: Record<IssueCode, string> = {
   dividend_without_franking: 'Dividends without franking details',
   dividend_amounts_mismatch: 'Dividends whose franked and unfranked amounts don’t add up',
   trust_distribution_without_period_end:
-    'Trust distributions without a period end (year is estimated)',
+    'Trust distributions that may belong to the year before (period end needed)',
   tax_field_unknown: 'Payments with tax withheld of an unknown kind',
   tax_field_inferred: 'Payments with tax taken out: confirm what it was',
   trust_statement_missing: 'Annual tax statements (AMMA) not entered',
+  statement_net_cash_missing: 'Annual tax statements with no net cash entered',
   statement_does_not_add_up: 'Annual tax statements whose figures don’t add up',
   statement_payments_changed: 'Annual tax statements whose payments changed in Wealthfolio',
   amit_adjustment_not_posted: 'AMIT cost base changes not yet in Wealthfolio',
@@ -87,6 +88,7 @@ export const ISSUE_KINDS: Record<
   record_date_missing: { category: 'payments', leaves: 'needs_review' },
   amit_ex_date_estimated: { category: 'payments', leaves: 'estimated' },
   trust_statement_missing: { category: 'statements', leaves: 'needs_review' },
+  statement_net_cash_missing: { category: 'statements', leaves: 'needs_review' },
   statement_does_not_add_up: { category: 'statements', leaves: 'needs_review' },
   statement_payments_changed: { category: 'statements', leaves: 'needs_review' },
   statement_20f_unconfirmed: { category: 'statements', leaves: 'needs_review' },
@@ -145,6 +147,7 @@ export const DIVIDEND_CODES = new Set<IssueCode>([
 export const STATEMENT_CODES = new Set<IssueCode>([
   'trust_statement_missing',
   'statement_does_not_add_up',
+  'statement_net_cash_missing',
   'statement_payments_changed',
   'statement_20f_unconfirmed',
   'amit_record_dates_missing',

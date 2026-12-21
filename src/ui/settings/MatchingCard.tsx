@@ -31,6 +31,7 @@ import {
   type Settings,
   setMatchingDefault,
 } from '../../engine';
+import { DateField, isDate } from '../shared/DateField';
 import { Field, NativeSelect } from '../shared/forms';
 import { type Props, useCardTaxpayer } from './shared';
 import { useSaveSettings } from '../shared/useSaveSettings';
@@ -39,8 +40,6 @@ export const METHOD_OPTIONS = MATCHING_METHODS.map((m) => ({
   value: m,
   label: METHOD_TEXT[METHOD_LABEL[m]],
 }));
-
-const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 
 /** A change waiting for the user to confirm, because it re-matches sales already made. */
 interface Pending {
@@ -170,14 +169,7 @@ export function MatchingCard({
         </Table>
         <div className="flex flex-wrap items-end gap-2">
           <div className="w-44">
-            <Field label="From" htmlFor="au-matching-from">
-              <Input
-                id="au-matching-from"
-                type="date"
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-              />
-            </Field>
+            <DateField label="From" value={from} onChange={setFrom} />
           </div>
           <div className="w-60">
             <Field label="Method" htmlFor="au-matching-method">

@@ -61,7 +61,16 @@ Laid out so it fits a phone without hiding anything, following common practice f
   - **Columns** menu: every figure can be shown or hidden, except the name and the status. Performance starts with Capital returns and Foreign tax credits hidden while every amount in them is $0, so a hidden column never hides an amount by default. One that gains an amount, say over a longer period, comes into view; the filter, sorting and other columns stay as set.
   - **Status** filter, and headings that sort. The total is the first row and stays there. While the filter is on it adds up the rows shown and says so ("Total of 3 shown"); its status is theirs too.
   - Neither changes the CSV, which always has every row and column, nor the toolbar's filters, which also decide what the chart and the CSV cover.
-  - A trust payment on Income has "-" for its franked, unfranked and credit amounts, with where they are under its name.
+  - A trust payment on Income has "-" for its franked, unfranked and credit amounts, with the way to its statement under its name.
+
+### Dates
+
+Decided 21 Dec 2026. Every date is entered in Wealthfolio's own date field, through one component (`src/ui/shared/DateField.tsx`), so its day and month order follow Wealthfolio.
+
+- **Unfinished dates can't be saved.** Wealthfolio's field reports nothing while a date is half typed or half cleared and still holds the date before, so the component reads the parts itself and reports the date as unfinished.
+- **A day the month doesn't have** (31 September) can't be saved either. Wealthfolio's field moves it to the month's last day when the box is left, so the box says that it did. (Not checked where the region shows another calendar.)
+- **Years outside 1900 to 2100 can't be saved.** They are slips such as 0202.
+- These are said under the box once the user leaves it, not while typing, and stay until the date can be right, so the page doesn't move as the box is pressed.
 
 ### Why a figure needs review
 
@@ -135,7 +144,7 @@ On a screen under 768px wide (Wealthfolio's own phone breakpoint, `useIsMobile`)
 | --- | --- | --- | --- |
 | Dashboard | `/` | Year at a glance | Net capital gain, assessable dividends, franking credits, foreign offsets; Needs data count; Draft or Ready badge |
 | Capital gains | `/cgt` | CGT register for the year | Table of sales with parcels used, held days, discount flag, gain, and how the parcels were chosen; **Parcels sold** on each sale chooses the portfolio default, a method or the parcels for that sale (see "Parcel management"); unrealised gains tab with discount-eligible dates not built |
-| Income | `/income` | Dividends and distributions | Table per payment: record date, FY, cash or DRP, franked, unfranked, credit, withholding, source, status; inline edit of the annotation; 45-day result column. A trust payment says where its amounts are (on the annual tax statement, not issued yet, or not entered) instead of showing $0.00 |
+| Income | `/income` | Dividends and distributions | Table per payment: record date, FY, cash or DRP, franked, unfranked, credit, withholding, source, status; inline edit of the annotation; 45-day result column. A trust payment shows no amounts, since they are on the annual tax statement: under its name is **Enter statement** or **View statement**, which opens the statement the payment is on, else that holding's statement for the payment's year (**View statement** if one is entered, saying so when this payment isn't ticked on it), or that it isn't issued yet. **Payment details** opens what belongs to the payment alone: its dates, notes and holding type. A company dividend has **Edit** (decided 21 Dec 2026: one place to enter a trust's amounts) |
 | Needs data | `/inbox` | Everything blocking a confirmed report | One row per kind of item, opening a sheet of its items (see "Needs data"): dividends without franking, transfers without opening parcels, ETFs without AMMA for the year, stale or orphaned annotations, AMMA statements that do not reconcile, trust distributions without a distribution period end, AMMA adjustment drafts not yet posted. Every label that is Needs review has an item saying why, including year-level reasons: a year with franking credits and no related payments answer (answered in place, with the same checkbox the Summary shows), trust franking credits over $5,000 (45-day rule not checked for trust units), and a statement whose 20F no check confirms (Open goes to the statement) |
 | Reports | `/reports` | Exports | Four CSV files: tax return label summary, CGT schedule, income schedule, cost base register (JSON not built) |
 | Settings | `/settings` | Configuration and data | Entity type per account, which parcels a sale uses by default (per taxpayer, from the day it is changed), per-asset defaults, carried-forward losses, backup and restore, disclaimer |

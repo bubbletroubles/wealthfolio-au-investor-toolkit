@@ -26,6 +26,7 @@ import {
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { Money } from '../shared/bits';
+import { DateField, dateOk, isDate } from '../shared/DateField';
 import { amountText, Field, NativeSelect } from '../shared/forms';
 import { ISSUER_OPTIONS, nameOf } from '../shared/options';
 import { Line, parseSum, scrollToTop, sumOk } from './statement-form';
@@ -169,7 +170,8 @@ export function StatementEditor(props: Props) {
             a.subtype !== SUBTYPE_RETURN_OF_CAPITAL &&
             a.accountId === accountId &&
             a.assetId === assetId &&
-            !linkedElsewhere.has(a.id),
+            // One on both (a restored backup) shows on both, to be unticked on the wrong one.
+            (linkedHere.has(a.id) || !linkedElsewhere.has(a.id)),
         )
         // Payments this statement already covers stay listed even if their estimated year moved.
         .filter(
@@ -232,7 +234,7 @@ export function StatementEditor(props: Props) {
       fy,
       status: 'confirmed',
       sourceDoc: 'annual_statement',
-      ...(statementDate && { statementDate }),
+      ...(isDate(statementDate) && { statementDate }),
       ...(notes.trim() && { notes: notes.trim() }),
       updatedAt: new Date().toISOString(),
       labels,
@@ -274,7 +276,12 @@ export function StatementEditor(props: Props) {
   const editedPayments = candidates.filter(
     (a) => datedPayments.includes(a) || typedDates[a.id] != null,
   );
-  const datesOk = !datesNeeded || editedPayments.every((a) => !datesProblem(a));
+  const datesOk =
+    !datesNeeded ||
+    editedPayments.every((a) => {
+      const { recordDate, exDate } = datesFor(a.id);
+      return dateOk(recordDate) && dateOk(exDate) && !datesProblem(a);
+    });
 
   const checks = useMemo(() => checkStatement(draft, selectedPayments), [draft, selectedPayments]);
   const suspects = useMemo(() => suspectFields(checks), [checks]);
@@ -423,14 +430,11 @@ export function StatementEditor(props: Props) {
                   placeholder="Choose…"
                 />
               </Field>
-              <Field label="Date on the statement" htmlFor="au-st-date">
-                <Input
-                  id="au-st-date"
-                  type="date"
-                  value={statementDate}
-                  onChange={(e) => setStatementDate(e.target.value)}
-                />
-              </Field>
+              <DateField
+                label="Date on the statement"
+                value={statementDate}
+                onChange={setStatementDate}
+              />
             </CardContent>
           </Card>
 
@@ -491,6 +495,7 @@ export function StatementEditor(props: Props) {
             candidates={candidates}
             selected={selected}
             onSelect={setSelected}
+            netCash={hasFigures ? checks.find((c) => c.id === 'payments') : null}
             dates={
               amitChange
                 ? {
@@ -500,7 +505,12 @@ export function StatementEditor(props: Props) {
                     yearOf: ownFy,
                     activities: taxActivities,
                     of: datesFor,
-                    set: (id, d) => setTypedDates((cur) => ({ ...cur, [id]: d })),
+                    // Added to the dates as they are now: both boxes can report at once.
+                    set: (id, d) =>
+                      setTypedDates((cur) => ({
+                        ...cur,
+                        [id]: { ...(cur[id] ?? savedDates(id)), ...d },
+                      })),
                     problem: datesProblem,
                     annotations: dividendAnn,
                   }
@@ -544,7 +554,9 @@ export function StatementEditor(props: Props) {
               </Button>
               <Button
                 onClick={save}
-                disabled={saving || !hasFigures || invalid.length > 0 || !datesOk}
+                disabled={
+                  saving || !hasFigures || invalid.length > 0 || !datesOk || !dateOk(statementDate)
+                }
               >
                 Save
               </Button>

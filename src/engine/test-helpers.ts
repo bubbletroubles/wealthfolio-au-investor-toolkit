@@ -85,7 +85,8 @@ export const amma = (
   updatedAt: '',
   labels: { '13U': 10 },
   capitalGains: { discountedShownAs: 'grossed_up' },
-  cash: {},
+  // As printed: the total of the payments it covers.
+  cash: { net: payments.reduce((total, p) => total + Math.abs(p.amount ?? 0), 0) },
   amit: {},
   payments: payments.map((p) => ({ activityId: p.id, fingerprint: activityFingerprint(p) })),
   ...extra,

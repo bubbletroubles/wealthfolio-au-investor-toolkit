@@ -2,15 +2,15 @@
 // Synthetic fixtures only (CLAUDE.md, "Data privacy").
 // Tax statements: the statement editor and the AMIT cost base draft.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { defaultSettings } from '../../engine';
-import { act as activity } from '../../engine/test-helpers';
+import { act as activity, amma, etf } from '../../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { DISCLAIMER_VERSION } from '../shared/bits';
 import { App } from '../App';
-import { renderApp, openView } from '../shared/test-utils';
+import { renderApp, openView, renderWith } from '../shared/test-utils';
 
 describe('Statement editor navigation', () => {
   it('Cancel goes back to the Tax statements tab', async () => {
@@ -305,5 +305,85 @@ describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
     expect(await addCostBaseChange('posted')).toEqual([
       [expect.objectContaining({ subtype: 'NOTIONAL_DISTRIBUTION', amount: 5 }), 'posted'],
     ]);
+  });
+});
+
+describe('a payment on two statements, as a restored backup can have', () => {
+  const pay = activity({ id: 'twice', type: 'DIVIDEND', date: '2025-07-16', amount: 70 });
+  const openFromIncome = async () => {
+    const { store } = await renderWith([pay], async (s) => {
+      await s.saveAssetDefaults(etf);
+      await s.save(amma([pay], { fy: 2025 }), 2025);
+      await s.save(amma([pay], { fy: 2026 }), 2026);
+    });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'View statement' }));
+    await screen.findByText('Payments this statement covers');
+    return store;
+  };
+  const coveredBy = async (store: AnnotationStore) =>
+    (await store.loadAll()).flatMap((a) =>
+      a.kind === 'distribution' && a.payments.length > 0 ? [a.fy] : [],
+    );
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  it('stays on the one opened when something else on it is saved', async () => {
+    const store = await openFromIncome();
+    fireEvent.change(screen.getByLabelText(/^13U/), { target: { value: '20' } });
+    save();
+    await waitFor(() => expect(screen.queryByText('Payments this statement covers')).toBeNull());
+    expect((await coveredBy(store)).sort()).toEqual([2025, 2026]);
+  });
+
+  it('can be unticked on the wrong one, leaving it on the other', async () => {
+    const store = await openFromIncome();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Paid 2025-07-16/ }));
+    save();
+    await waitFor(async () => expect(await coveredBy(store)).toHaveLength(1));
+  });
+});
+
+describe('the ticked payments against the statement’s net cash', () => {
+  const pays = [
+    activity({ type: 'DIVIDEND', date: '2025-10-15', amount: 30 }),
+    activity({ type: 'DIVIDEND', date: '2026-01-16', amount: 50 }),
+  ];
+  const open = async () => {
+    await renderWith(pays, async (s) => {
+      await s.saveAssetDefaults(etf);
+      await s.save(amma(pays), 2026);
+    });
+    await openView('Tax statements');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    await screen.findByText('Payments this statement covers');
+  };
+  const netCash = (value: string) =>
+    fireEvent.change(screen.getByLabelText(/^Net Cash Distribution/i), { target: { value } });
+  const box = () => screen.getByRole<HTMLElement>('checkbox', { name: /Paid 2026-01-16/ });
+
+  it('says they add up, are short, are over, or can’t be checked', async () => {
+    await open();
+    expect(screen.getByText(/The ticked payments add up to the statement’s net cash/)).toBeTruthy();
+    netCash('100');
+    expect(screen.getByText(/The ticked payments add up to/).textContent).toBe(
+      'The ticked payments add up to $80.00, $20.00 less than the statement’s net cash. One it covers may not be ticked, or not be in Wealthfolio yet. Each payment advice says the period it is for.',
+    );
+    netCash('30');
+    expect(screen.getByText(/The ticked payments add up to/).textContent).toContain(
+      '$50.00 more than the statement’s net cash. One may belong to another year’s statement.',
+    );
+    netCash('');
+    expect(screen.getByText(/Enter the statement’s net cash/).textContent).toContain(
+      'Until then it stays Needs review',
+    );
+  });
+
+  it('never ticks or unticks any itself', async () => {
+    await open();
+    fireEvent.click(box());
+    expect(box().getAttribute('aria-checked')).toBe('false');
+    netCash('30');
+    netCash('80');
+    expect(box().getAttribute('aria-checked')).toBe('false');
   });
 });

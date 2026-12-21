@@ -34,6 +34,7 @@ import {
 import type { DataAdapter } from '../../sdk/adapter';
 import { Money, StatusChip } from '../shared/bits';
 import { FixProvider, useOptionalFixes } from '../shared/FixActions';
+import { DateField, dateOk, isDate } from '../shared/DateField';
 import { amountText, Field, NativeSelect, parseAmount, amountOk } from '../shared/forms';
 import {
   nameOf,
@@ -57,7 +58,6 @@ const RELATED_OPTIONS = [
 ] as const;
 
 const isTrust = (s: AssetStructure | '') => s === 'etf_amit' || s === 'managed_fund';
-const isDate = (s: string) => s === '' || /^\d{4}-\d{2}-\d{2}$/.test(s);
 const formatDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('en-AU', {
     day: 'numeric',
@@ -148,19 +148,19 @@ export function DividendSheet(props: Props) {
       // The status follows from the document (design spec, "Status and source").
       status: sourceDoc === 'estimate' ? 'estimated' : 'confirmed',
       ...(company && { sourceDoc }),
-      ...(company && statementDate && sourceDoc !== 'estimate' && { statementDate }),
+      ...(company && isDate(statementDate) && sourceDoc !== 'estimate' && { statementDate }),
       updatedAt: new Date().toISOString(),
       takenAs: ann?.takenAs ?? (activity.subtype === 'DRIP' ? 'drp' : 'cash'),
       ...(ann?.drpUnits != null && { drpUnits: ann.drpUnits }),
       ...(ann?.drpPrice != null && { drpPrice: ann.drpPrice }),
       ...(ann?.drpResidualAud != null && { drpResidualAud: ann.drpResidualAud }),
       ...(trust
-        ? recordDate && isDate(recordDate) && { recordDate }
+        ? isDate(recordDate) && { recordDate }
         : ann?.recordDate && { recordDate: ann.recordDate }),
       // Kept from the saved details: TFN withheld entered from a statement (no field for it here).
       ...(ann?.tfnWithheldAud != null && { tfnWithheldAud: ann.tfnWithheldAud }),
-      ...(trust && periodEnd && isDate(periodEnd) && { periodEnd }),
-      ...(exDate && { exDate }),
+      ...(trust && isDate(periodEnd) && { periodEnd }),
+      ...(isDate(exDate) && { exDate }),
       ...(company && parseAmount(franked) != null && { frankedAud: parseAmount(franked) }),
       ...(company && parseAmount(unfranked) != null && { unfrankedAud: parseAmount(unfranked) }),
       ...(company && parseAmount(credit) != null && { frankingCreditAud: parseAmount(credit) }),
@@ -214,7 +214,13 @@ export function DividendSheet(props: Props) {
   const recordDates =
     trust && datesNeeded
       ? recordDateReview(
-          { ...holding, activityId: activity.id, fy: preview.fy, recordDate, exDate },
+          {
+            ...holding,
+            activityId: activity.id,
+            fy: preview.fy,
+            recordDate: draft.recordDate,
+            exDate: draft.exDate,
+          },
           { activities },
         ).review
       : undefined;
@@ -262,13 +268,17 @@ export function DividendSheet(props: Props) {
   const sourceLabel = [
     nameOf(REGISTRY_OPTIONS, registry || undefined),
     SOURCE_DOC_LABEL[sourceDoc],
-    sourceDoc !== 'estimate' && statementDate ? formatDate(statementDate) : null,
+    sourceDoc !== 'estimate' && isDate(statementDate) ? formatDate(statementDate) : null,
   ]
     .filter(Boolean)
     .join(' · ');
 
-  const datesValid =
-    isDate(periodEnd) && isDate(exDate) && isDate(recordDate) && isDate(statementDate);
+  // Only the dates on screen: one left unfinished in a box since hidden isn't saved, and couldn't be
+  // put right.
+  const datesShown = trust
+    ? [recordDate, exDate, ...(statement ? [] : [periodEnd])]
+    : [exDate, ...(sourceDoc === 'estimate' ? [] : [statementDate])];
+  const datesValid = datesShown.every(dateOk);
   // Amounts: blank (work it out) or zero and up. Negative or garbled text can't be saved.
   const amountsValid = [franked, unfranked, credit].every(amountOk);
   const canSave = datesValid && !datesProblem && amountsValid && !saving && structure !== '';
@@ -395,14 +405,11 @@ export function DividendSheet(props: Props) {
                   />
                 </Field>
                 {sourceDoc !== 'estimate' && (
-                  <Field label="Date on the document" htmlFor="au-statement-date">
-                    <Input
-                      id="au-statement-date"
-                      type="date"
-                      value={statementDate}
-                      onChange={(e) => setStatementDate(e.target.value)}
-                    />
-                  </Field>
+                  <DateField
+                    label="Date on the document"
+                    value={statementDate}
+                    onChange={setStatementDate}
+                  />
                 )}
               </div>
 
@@ -436,18 +443,12 @@ export function DividendSheet(props: Props) {
                 </Field>
               </div>
 
-              <Field
+              <DateField
                 label="Ex-dividend date"
-                htmlFor="au-ex-date"
+                value={exDate}
+                onChange={setExDate}
                 help="From the payment advice. Needed for the 45-day holding period rule when your franking credits for the year are over $5,000, or you made a related payment."
-              >
-                <Input
-                  id="au-ex-date"
-                  type="date"
-                  value={exDate}
-                  onChange={(e) => setExDate(e.target.value)}
-                />
-              </Field>
+              />
 
               {taxTaken > 0 && (
                 <Field
@@ -543,6 +544,7 @@ export function DividendSheet(props: Props) {
                   <p className="text-muted-foreground text-xs">Source: {sourceLabel}</p>
                 </>
               )}
+              {preview.fyNote && <p className="text-muted-foreground text-xs">{preview.fyNote}</p>}
               {preview.issues.map((i) => (
                 <p key={i.code} className="text-xs text-amber-700 dark:text-amber-400">
                   {i.message}
@@ -551,7 +553,6 @@ export function DividendSheet(props: Props) {
             </div>
           )}
 
-          {!datesValid && <p className="text-destructive text-sm">Dates must be YYYY-MM-DD.</p>}
           {datesProblem && datesValid && <p className="text-destructive text-sm">{datesProblem}</p>}
           {!amountsValid && (
             <p className="text-destructive text-sm">

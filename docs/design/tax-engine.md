@@ -100,11 +100,23 @@ Built (`src/engine/matching-locks.ts`, Settings → Locking past sales). Decided
 - **Trust and ETF distributions:** FY of the **distribution period end** from the annotation (`periodEnd`).
   - The period ending 30 June 2026 belongs to FY 2025/26. A beneficiary is assessed on their share of the trust's net income for the income year (ITAA 1936 s 97; AMIT members ITAA 1997 s 276-80), and that year's AMMA statement includes the June-quarter distribution.
   - The record date does not decide the year: funds such as Vanguard set the June-quarter record date in early July and pay mid to late July.
-- **Missing period end:** the engine estimates it and lists the distribution in Needs data:
-  - record date in the first 15 days of July: prior FY, Estimated (a July record date relates to the June period);
+- **Missing period end:** the engine estimates the year, and the payment's details say how:
+  - record date from 1 to 10 July: prior FY, Estimated (see "Where the dates come from");
   - other record date: FY of the record date, Estimated;
   - no record date, paid in July: prior FY, Estimated (the whole month, since June-quarter distributions are paid as late as 20 July or later);
   - no record date, paid in any other month: FY of the payment date, Estimated (the period ended the month before, in the same FY).
+- **Where the dates come from** (checked 21 Dec 2026):
+  - **The law sets the year, not the dates.** An AMIT member is assessed on what the fund's statement attributes to them for the income year (ITAA 1997 s 276-80, s 276-205), and another trust's beneficiary on income they were presently entitled to (ITAA 1936 s 97). Neither mentions a record or payment date. An AMIT must give its statement within 3 months of the year's end (s 276-455(2)), so by 30 September.
+  - **Issuers choose the dates**, so the rules above follow their notices. For periods ending 30 June 2026:
+    - record date 2 July: Vanguard, Betashares, iShares, abrdn, Milford and others, paid 9 to 23 July; 3 or 6 July: Global X, paid 16 or 17 July. iShares funds whose record dates are 10 to 17 days after other quarters end still use 2 July for June;
+    - record date 30 June or 1 July, paid in August or September: BWP Trust (27 August), Charter Hall Long WALE REIT (14 August), Regal Investment Fund (7 September).
+  - **A mid-July record date is the new year's:** JPMorgan's JEGA, whose record dates are mid-month, had one of 15 July 2025 and 16 July 2026 for its July distributions, both paid 13 August. An earlier version of these rules took record dates up to 15 July as the June period's, which put the first in the wrong year. 10 July is between the two groups.
+  - **Not certain:** JPMorgan's JEPI had a record date of 6 July 2026 for a distribution it calls July's, the same day as Global X's for June. So a year from a record date stays Estimated until the statement or a period end settles it.
+- **When Needs data asks for a period end** (decided 21 Dec 2026, `year-in-doubt.ts`): only when no statement would settle the year. The year's annual tax statement gives its payments their FY, so listing them as well asked for the same thing twice. It asks when all of these are true:
+  - the payment has no statement, no period end and no record date, and was paid in August or September: listed trusts and some funds pay the June period that late. A record date tells the years apart, and a July payment without one is already put in the year before;
+  - the holding isn't plainly new. It is only when its records, payments and cost base changes included, start with a purchase after 10 July, too late for a June-period record date, and no units were transferred in. Anything else is asked about rather than worked out (simplified 21 Dec 2026: following units through transfers, sales and splits went wrong more often than it saved a question);
+  - the year before has no statement for that account and holding, and no other payment that asks for one. Otherwise that statement is where the payment is ticked.
+  - It also asks about a July payment with neither date, put in the year before, when the holding is plainly new: it was bought too late for the June period, so that year's statement will never come.
 - **AMMA components and AMIT adjustments:** the FY on the statement.
 
 ### AMIT apportionment across parcels
@@ -130,6 +142,7 @@ Built (`src/engine/matching-locks.ts`, Settings → Locking past sales). Decided
   - **When a worked-out ex-date matters:** it can be wrong (a substitute holiday, or an exchange closure no rule knows, such as the National Day of Mourning on 22 September 2022), but only matters when units changed (a trade, transfer or split) in the 7 calendar days before the record date.
     - With none, every candidate day sees the same units and the result is Confirmed.
     - With a change in that window, the worked-out ex-date is an estimate: the adjustment is Estimated, with a Needs data item on that payment to enter the ex-date.
+    - Where the ex-date is asked for, the worked-out date is offered with a button to use it, since payment advices often print only the record date. It is never filled in for the user, who is told to check it against the fund's distribution announcement, and it says so when an ASX holiday may fall in between.
   - **Why 7 days:** a judgement, not a rule. The worst calendar cases, a record date on the Tuesday after Easter or near Christmas and Boxing Day with a substitute holiday, put the ex-date 5 calendar days before the record date, and 7 adds a margin for one unforeseen closure; a trade earlier than that is before any possible ex-date.
   - **Weights:** a parcel's weight is the units it held at each record date; the total is the units held in the account at each record date.
     - The totals use the parcels' own figures (an unpaired transfer in counts its opening parcels' units, not the transfer's; a paired one moves parcels, so its own count), so the whole change is always shared out.
@@ -218,7 +231,9 @@ How discounted gains are shown is not asked: a gross-up amount means they are pr
     - "Included" is only read when 20E is at least 20F, since 20E can't contain a bigger credit.
   - The credit is never in 20O.
   - Not handled: an NZ supplementary dividend, which reduces the gross-up and offset (s 220-400, 220-405); statement figures are used as printed.
-- Net cash = the linked Wealthfolio payments.
+- Net cash = the linked Wealthfolio payments. An annual tax statement names its year but doesn't list its payments, so this is what shows the right ones are ticked, whatever their dates suggested (decided 21 Dec 2026).
+  - With payments ticked and no net cash entered, the statement is Needs review (`statement_net_cash_missing`).
+  - The editor says how far the ticked payments are from the net cash, and that one may be unticked, not in Wealthfolio yet, or another year's. It never picks the payments that would add up: with one missing, that would be a guess.
 - Optional: total foreign income = 20E + 19K (+ 20F when printed apart from 20E).
 - Optional: Part B Gross Amount, Attribution column = 13U + 13C + 18H + 19K + 20E + NANE + net exempt income (+ 20F when printed apart from 20E).
 - When 20F is entered: 20F is no more than 20E. The credit comes with an NZ dividend, which is in 20E, and is a fraction of it, so this holds however 20E is printed.
@@ -242,7 +257,7 @@ When a check fails, the figures it uses that no passing check confirms are marke
   - the attribution total, if the statement shows one (never asked for when the fund's layout has none)
   - the gross cash, or the AMIT excess or shortfall (0 if neither)
   - and, when 20F is entered but no check confirms it, whatever the check that would confirm it still needs (the AMIT balance's figures when 20E includes 20F, the total foreign income or the attribution total when 20F is printed apart, any of them while that can't be told).
-- **Status:** blank is often right, so these are notes, not failures, and they don't make the statement Needs review, with one exception: a 20F that no passing check confirms makes 20E, 20M and 20F Needs review in the year's results, since a wrong 20F changes 20E on the return. (A failing check never counts as confirming 20F.)
+- **Status:** blank is often right, so these are notes, not failures, and they don't make the statement Needs review, with two exceptions: payments ticked with no net cash to check them against (above), and a 20F that no passing check confirms makes 20E, 20M and 20F Needs review in the year's results, since a wrong 20F changes 20E on the return. (A failing check never counts as confirming 20F.)
 - **Heading:** while any check is skipped it reads "The figures that could be checked add up", never "The figures add up".
 - **When it shows:** as soon as any figure is entered, in Part A or Part B, even before a check can run, so every amber field has its line. Clicking a line goes to the first field it needs.
 - **Saving:** Save needs only one figure, in either part: a statement can be all Part B (a distribution that is entirely a return of capital), and the user decides when it is complete.

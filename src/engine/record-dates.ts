@@ -19,7 +19,11 @@ import type {
   TaxActivity,
 } from './types';
 
-/** Days after a year end a June-quarter record date can fall (design spec, "Missing period end"). */
+/**
+ * Days after a year end a June-quarter record date can fall. Longer than the days a record date
+ * decides the year for (income.ts): a statement can cover a payment whatever its record date, and
+ * units wrongly taken as steady would share its change wrongly with nothing said.
+ */
 const EARLY_JULY_RECORD_DAYS = 15;
 
 /**
@@ -44,7 +48,7 @@ export function yearNeedsRecordDates(
   );
 }
 
-/** A date being typed can be anything: a date input takes years of up to six digits. */
+/** A date being typed can be anything, such as one half entered. */
 const isIsoDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 
 /** One holding in one account: parcels, and so record dates, are per account. */
@@ -164,7 +168,7 @@ export function recordDateReview(
         code: 'amit_ex_date_estimated',
         ...ref(p),
         message:
-          'Units changed in the days before this record date, so the exact ex-date decides which units share the AMIT cost base change: enter the ex-date from the payment advice to confirm it.',
+          'Units changed in the days before this record date, so the exact ex-date decides which units share the AMIT cost base change: enter the ex-date to confirm it. It is usually one business day before the record date.',
       },
     };
   return { review: combine([saved, { status: 'confirmed' }]) };

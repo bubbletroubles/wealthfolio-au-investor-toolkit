@@ -1,15 +1,18 @@
 // The payments an annual tax statement covers, ticked in its editor, with their record dates when
 // the statement's cost base change needs them (design spec, "AMMA statements").
-import { Card, CardContent, CardHeader, CardTitle, Checkbox, Input, Label } from '@wealthfolio/ui';
+import { Card, CardContent, CardHeader, CardTitle, Checkbox, Label } from '@wealthfolio/ui';
 import type { Dispatch, SetStateAction } from 'react';
 import {
   type DividendAnnotation,
   fingerprintMatches,
   fyLabel,
+  type StatementCheck,
   type TaxActivity,
   unitsChangedNear,
 } from '../../engine';
 import { Money, StatusChip } from '../shared/bits';
+import { DateBox, dateOk } from '../shared/DateField';
+import { ExDateHelp } from '../shared/ExDateHelp';
 
 /** A payment's dates as typed: YYYY-MM-DD, or blank. */
 export interface PaymentDates {
@@ -28,7 +31,7 @@ interface DateEntry {
   yearOf: (a: TaxActivity) => number;
   activities: TaxActivity[];
   of: (activityId: string) => PaymentDates;
-  set: (activityId: string, dates: PaymentDates) => void;
+  set: (activityId: string, dates: Partial<PaymentDates>) => void;
   /** Why a payment's dates can't be right, or null. */
   problem: (a: TaxActivity) => string | null;
   annotations: Map<string, DividendAnnotation>;
@@ -58,6 +61,7 @@ export function StatementPayments({
   candidates,
   selected,
   onSelect,
+  netCash,
   dates,
 }: {
   symbol: string;
@@ -66,6 +70,8 @@ export function StatementPayments({
   candidates: TaxActivity[];
   selected: Set<string>;
   onSelect: Dispatch<SetStateAction<Set<string>>>;
+  /** The ticked payments against the statement's net cash: none while blank, null before any figure. */
+  netCash: StatementCheck | undefined | null;
   /** Only while the statement has a cost base change to share between parcels. */
   dates?: DateEntry;
 }) {
@@ -137,30 +143,62 @@ export function StatementPayments({
             </div>
           ))
         )}
+        {netCash !== null && selected.size > 0 && <NetCash check={netCash} />}
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Whether the ticked payments are the ones the statement covers. It only says: a payment can be
+ * missing from Wealthfolio, so which to tick is the user's to decide from the payment advices.
+ */
+function NetCash({ check }: { check: StatementCheck | undefined }) {
+  if (!check)
+    return (
+      <p className="text-xs">
+        Enter the statement’s net cash to check these are the payments it covers. Until then it
+        stays <StatusChip status="needs_review" />.
+      </p>
+    );
+  if (check.ok)
+    return (
+      <p className="text-muted-foreground text-xs">
+        ✓ The ticked payments add up to the statement’s net cash.
+      </p>
+    );
+  const short = check.actual < check.expected;
+  return (
+    <p className="text-warning text-xs">
+      The ticked payments add up to <Money value={check.actual} />,{' '}
+      <Money value={Math.abs(check.expected - check.actual)} /> {short ? 'less' : 'more'} than the
+      statement’s net cash.{' '}
+      {short
+        ? 'One it covers may not be ticked, or not be in Wealthfolio yet.'
+        : 'One may belong to another year’s statement.'}{' '}
+      Each payment advice says the period it is for.
+    </p>
   );
 }
 
 /** One payment's record date, and its ex-date when units changed just before it. */
 function Dates({ payment: a, entry }: { payment: TaxActivity; entry: DateEntry }) {
   const d = entry.of(a.id);
-  const problem = entry.problem(a);
+  // An unfinished date, or an unlikely year, says so under its own box.
+  const problem = dateOk(d.recordDate) && dateOk(d.exDate) ? entry.problem(a) : null;
   const saved = entry.annotations.get(a.id);
   const near = needsExDate(a, entry);
   const input = (key: keyof PaymentDates, label: string) => (
     <div className="space-y-1">
-      <Label htmlFor={`au-st-${key}-${a.id}`} className="text-xs">
+      <Label aria-hidden className="text-xs">
         {label}
       </Label>
-      <Input
-        id={`au-st-${key}-${a.id}`}
-        aria-label={`${label}, paid ${a.date}`}
-        type="date"
-        aria-invalid={problem != null || undefined}
-        className={problem ? 'border-destructive' : d[key] ? undefined : 'border-warning'}
+      <DateBox
+        label={`${label}, paid ${a.date}`}
+        invalid={problem != null}
+        needed={d[key] === ''}
         value={d[key]}
-        onChange={(e) => entry.set(a.id, { ...d, [key]: e.target.value })}
+        onChange={(date) => entry.set(a.id, { [key]: date })}
       />
     </div>
   );
@@ -170,8 +208,11 @@ function Dates({ payment: a, entry }: { payment: TaxActivity; entry: DateEntry }
       {(near || d.exDate !== '') && input('exDate', 'Ex-distribution date')}
       {near && d.exDate === '' && (
         <p className="text-muted-foreground text-xs">
-          Your units changed in the days before this record date, so the exact ex-date matters.
-          Without it, the cost base change is <StatusChip status="estimated" />.
+          <ExDateHelp
+            recordDate={d.recordDate}
+            exDate={d.exDate}
+            onUse={(exDate) => entry.set(a.id, { exDate })}
+          />
         </p>
       )}
       {problem && <p className="text-destructive text-xs">{problem}</p>}

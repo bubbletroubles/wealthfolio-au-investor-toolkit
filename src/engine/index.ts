@@ -16,6 +16,7 @@ export * from './franking';
 export * from './income';
 export * from './compute';
 export * from './labels';
+export * from './year-in-doubt';
 export * from './year-issues';
 export * from './foreign-currency';
 export * from './fingerprint';

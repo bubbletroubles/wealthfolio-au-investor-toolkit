@@ -60,12 +60,80 @@ test('a dividend is fixed from Needs data, and is no longer listed', async ({ pa
   await expect(page.getByText('Dividends without franking details')).toHaveCount(0);
 });
 
-test('an annual tax statement opens for entry', async ({ page }) => {
+test('an annual tax statement opens for entry, from the payment too', async ({ page }) => {
   await open(page);
   await page.getByRole('tab', { name: 'Income', exact: true }).click();
-  await page.getByRole('tab', { name: 'Tax statements' }).click();
   await page.getByRole('button', { name: 'Enter statement' }).click();
   await expect(page.getByText(/annual tax statement · year ended 30 June 2026/)).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).first().click();
+  await page.getByRole('tab', { name: 'Tax statements' }).click();
+  // In that view: the one left, with a button of the same name, stays a moment as it closes.
+  const statements = page.locator('#au-panel-statements');
+  await statements.getByRole('button', { name: 'Enter statement' }).click();
+  await expect(page.getByText(/annual tax statement · year ended 30 June 2026/)).toBeVisible();
+});
+
+test('a date is typed, corrected and picked in Wealthfolio’s date field', async ({ page }) => {
+  await open(page);
+  await page.getByRole('tab', { name: 'Income', exact: true }).click();
+  await page.getByRole('row', { name: /^CO/ }).getByRole('button', { name: 'Edit' }).click();
+  const sheet = page.getByRole('dialog', { name: /^CO · paid/ });
+  await sheet.getByLabel('Franked amount', { exact: true }).fill('70');
+  const date = sheet.getByRole('group', { name: 'Ex-dividend date' });
+  const save = sheet.getByRole('button', { name: 'Save', exact: true });
+  const part = (name: string) => date.getByRole('spinbutton', { name: new RegExp(`^${name}`) });
+
+  // Typed straight through, moving from part to part.
+  await date.getByRole('spinbutton').first().click();
+  const order = await date
+    .getByRole('spinbutton')
+    .evaluateAll((parts) => parts.map((p) => p.getAttribute('data-type')));
+  await page.keyboard.type(order[0] === 'day' ? '30092025' : '09302025');
+  await expect(part('year')).toHaveText('2025');
+  await expect(save).toBeEnabled();
+
+  // A fifth digit doesn't make a five-digit year, and Backspace takes back one digit at a time.
+  await page.keyboard.type('6');
+  await expect(part('year')).not.toHaveText(/\d{5}/);
+  await sheet.getByLabel('Notes').click();
+  await expect(sheet.getByText('Check the year.')).toBeVisible();
+  await expect(save).toBeDisabled();
+  await part('year').click();
+  await page.keyboard.type('2025');
+  await page.keyboard.press('Backspace');
+  await expect(part('year')).toHaveText(/^0*202$/);
+
+  // Half cleared, it can't be saved as the date it was.
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
+  await sheet.getByLabel('Notes').click();
+  await expect(sheet.getByText('Finish this date, or clear it.')).toBeVisible();
+  await expect(save).toBeDisabled();
+  await part('year').click();
+  await page.keyboard.type('2025');
+
+  // 31 September: pressing Save straight away doesn't save the 30th it is moved to unseen.
+  await part('day').click();
+  await page.keyboard.type('31');
+  await save.click({ force: true });
+  await expect(sheet.getByText(/That month has no such day/)).toBeVisible();
+  await expect(sheet).toBeVisible();
+
+  // The calendar opens over the sheet, and picking a day doesn't close it.
+  await date.getByRole('button').click();
+  await page.getByRole('button', { name: /\b16 September 2025|September 16, 2025/ }).click();
+  await expect(part('day')).toHaveText('16');
+  await expect(sheet).toBeVisible();
+
+  // Picking the date it was before fills in a part that was cleared.
+  await part('month').click();
+  for (let i = 0; i < 2; i++) await page.keyboard.press('Backspace');
+  await expect(save).toBeDisabled();
+  await date.getByRole('button').click();
+  await page.getByRole('button', { name: /\b16 September 2025|September 16, 2025/ }).click();
+  await expect(part('month')).toHaveText(/^0?9$/);
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('AU Reports starts, and every report opens', async ({ page }) => {

@@ -30,6 +30,7 @@ import {
   noDistributionsIssue,
 } from './record-dates';
 import { pairTransfers } from './transfers';
+import { yearInDoubtIssues } from './year-in-doubt';
 import { claimForForeignTax, EXCLUDED_TAXPAYER_ID, includedActivities } from './settings';
 import { AMIT_MATCH_MONTHS_AFTER } from './amit-adjustments';
 import { evaluateStatements, type StatementResult, trustGainItems } from './statements';
@@ -337,6 +338,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
     });
   }
 
+  const yearsInDoubt = yearInDoubtIssues(income, statements, activities, fyStart);
+
   const interest = activities.filter((a) => a.type === 'INTEREST');
   const interestIds = new Set(interest.map((a) => a.id));
 
@@ -361,7 +364,12 @@ export function computeTax(input: ComputeInput): ComputeResult {
     issues: transitionItems,
   };
   const disposals = applyPost2027Rules(locked.disposals, post2027);
-  const otherIssues = [...statementIssues, ...missing.values(), ...recordDateIssues];
+  const otherIssues = [
+    ...statementIssues,
+    ...missing.values(),
+    ...yearsInDoubt,
+    ...recordDateIssues,
+  ];
   // Group everything by taxpayer and FY.
   type Bucket = {
     disposals: Disposal[];
@@ -532,6 +540,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     ...integrity.issues,
     ...statementIssues,
     ...missing.values(),
+    ...yearsInDoubt,
     ...recordDateIssues,
     ...locked.issues,
     ...parcelResult.issues,

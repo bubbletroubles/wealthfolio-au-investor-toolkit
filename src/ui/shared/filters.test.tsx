@@ -118,7 +118,7 @@ describe('ticking years on Tax statements and Needs data', () => {
     await tickYears('FY 2025/26', 'FY 2023/24');
     expect(years()).toEqual(['FY 2023/24']);
     fireEvent.click(screen.getByRole('tab', { name: 'Payments' }));
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]!);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Payment details' }))[0]!);
     fireEvent.click(await screen.findByRole('button', { name: 'Go to Tax statements' }));
     await waitFor(() => expect(years()).toEqual(['FY 2025/26']));
   });
