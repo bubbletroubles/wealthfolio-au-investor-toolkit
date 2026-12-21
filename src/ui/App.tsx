@@ -233,6 +233,17 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     const itemFy = issueFy(i);
     return itemFy == null || isTicked(inboxTicks, itemFy);
   });
+  // Sales using their own parcel choice: a change of default method doesn't reach them. A
+  // saved choice that no longer fits falls back to the default, so it isn't one of them.
+  const chosenSaleIds = useMemo(
+    () =>
+      new Set(
+        Object.values(data?.result.salePools ?? {}).flatMap((p) =>
+          p.chosenForSale ? [p.activityId] : [],
+        ),
+      ),
+    [data],
+  );
   const needsAck = data != null && (data.ack == null || data.ack.textVersion < DISCLAIMER_VERSION);
   const reporting = page === 'reports';
   // Whether this page is still open, for a step that waits: it must not pull the user back.
@@ -485,6 +496,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     onOpenParcel={setViewingParcel}
                     today={localToday(data.portfolio.timeZone)}
                     holdings={chosenHoldings}
+                    rulesFor={data.result.post2027?.rulesFor}
                   />
                   <TransitionCard
                     key={data.result.transition.map((h) => h.assetId).join('|')}
@@ -535,6 +547,10 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     onSelectTaxpayer={selection.selectTaxpayer}
                     accounts={data.portfolio.accounts}
                     activities={data.portfolio.activities}
+                    chosenSaleIds={chosenSaleIds}
+                    openingParcels={data.result.parcelInput.openingParcels ?? []}
+                    disposals={data.result.years.flatMap((y) => y.disposals)}
+                    fyStart={fyStart}
                     assetDefaults={data.assetDefaults}
                     years={years}
                     ack={data.ack}

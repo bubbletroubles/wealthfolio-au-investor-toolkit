@@ -1,5 +1,6 @@
 // What computeTax takes and returns (moved out of compute.ts to keep it under 600 lines).
 import type { NetCapitalGainResult } from './cgt';
+import type { Post2027Context } from './cgt-2027-sales';
 import type { IncomeLine } from './franking';
 import type { ForeignExchange } from './foreign-currency';
 import type { IntegrityResult } from './integrity';
@@ -80,4 +81,6 @@ export interface ComputeResult {
   salePools: Record<string, SalePool>;
   /** What the parcels were built from, so a parcel choice can be previewed (previewSale). */
   parcelInput: ParcelInput;
+  /** The rules for CGT events from 1 July 2027 as applied, for a preview to apply them too. */
+  post2027: Post2027Context;
 }

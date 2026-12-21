@@ -272,6 +272,26 @@ export type MatchingLabel =
   | 'MINIMISE_CGT'
   | 'SPECIFIC';
 
+/**
+ * A lock on a taxpayer's sales up to a date (design spec, "Locking past sales"). `holdings`
+ * fingerprints each holding's activities up to `through` when it was locked, so a later
+ * edit or a backfilled activity in the locked period is noticed.
+ */
+export interface MatchingLock {
+  taxpayerId: string;
+  /** Last day locked; null records an unlock. */
+  through: IsoDate | null;
+  /** When the lock or unlock was made (ISO time). */
+  at: string;
+  holdings: { assetId: string; hash: string }[];
+  /**
+   * The parcels and units the locked sales used when locked (one hash per holding, with the
+   * years it had locked sales in), so a change from any cause is noticed. Only on the newest
+   * entry; missing on locks saved before it was recorded.
+   */
+  sales?: { assetId: string; hash: string; fys: number[] }[];
+}
+
 export interface Settings {
   schemaVersion: 1;
   taxpayers: Taxpayer[];
@@ -296,6 +316,12 @@ export interface Settings {
     /** The CGT discount those sales were ranked with (Minimise CGT), from the taxpayer then (s 115-100). */
     discountRate?: number;
   }[];
+  /**
+   * Locks on matching, newest last: sales on or before `through` keep the methods and parcels
+   * they have, for a year already lodged (design spec, "Locking past sales"). The latest entry
+   * for a taxpayer is in force; `through: null` records an unlock.
+   */
+  matchingLocks?: MatchingLock[];
   /**
    * Always record-date weighted. The old 'units_at_30_june' choice is gone: units at 30
    * June are used only when they give the same split (units steady all year).
@@ -350,7 +376,6 @@ export type IssueCode =
   | 'amit_adjustment_unmatched'
   | 'amit_share_unapplied'
   | 'amit_ex_date_estimated'
-  | 'post_2027_rules_required'
   | 'leap_day_anniversary'
   | 'non_aud_currency'
   | 'fx_rate_check'
@@ -378,7 +403,8 @@ export type IssueCode =
   | 'dividend_without_holding'
   | 'amit_record_dates_missing'
   | 'record_date_missing'
-  | 'transition_value_missing';
+  | 'transition_value_missing'
+  | 'locked_sales_changed';
 
 export interface ForeignTaxClaim {
   taxpayerId: string;
@@ -464,6 +490,30 @@ export interface Parcel {
   reasons?: ReviewReason[];
 }
 
+/**
+ * A CGT event from 1 July 2027, split into the categories of s 102-6. Shares and units are never
+ * residential dwellings, so each part is non-residential. The line's gainOrLoss is the two
+ * added together.
+ */
+export interface Post2027Parts {
+  /**
+   * The deferred gain (positive) or loss (negative) from the deemed sale at 30 June 2027
+   * (s 112-155, s 112-160): a deferred non-residential capital gain (s 102-6(3)). Null when
+   * there was no deemed sale, or the 30 June 2027 value isn't recorded.
+   */
+  deferred: number | null;
+  /** The deferred gain is a discount capital gain: 12 months from purchase to the sale (s 112-160(3)(a)(ii), (c)). */
+  deferredDiscountable: boolean;
+  /** The 30 June 2027 value of the units sold, when it was used. */
+  transitionValue: number | null;
+  /** The gain or loss from 1 July 2027 (or from purchase, if bought later): a non-residential capital gain (s 102-6(1)). */
+  gain: number;
+  /** The cost base that gain is worked from: the 30 June 2027 value, or the purchase cost, with later changes, indexed. */
+  costBase: number;
+  /** The indexation factor for the first amount of that cost base (s 960-275(1B)); null when not indexed. */
+  indexationFactor: number | null;
+}
+
 export type DisposalKind = 'sale' | 'capital_return_excess';
 
 /** One parcel's part in a CGT event: one CGT schedule line. */
@@ -488,6 +538,15 @@ export interface Disposal {
   matching: MatchingLabel | null;
   /** An E10 line made just before a sale (its activityId is the adjustment's): that sale's activity. */
   atSale?: string;
+  /**
+   * A sale line's cost base changes for the units sold, as the parcel had them at the sale
+   * (AMIT shares applied just before it included), and the parcel's splits: what the split of
+   * a gain at 30 June 2027 reads (design spec, "CGT changes from 1 July 2027").
+   */
+  adjustments?: CostAdjustment[];
+  splits?: { date: IsoDate; ratio: number }[];
+  /** For a CGT event from 1 July 2027: its gains by category (design spec, "CGT changes from 1 July 2027"). */
+  post2027?: Post2027Parts;
   status: Status;
   reasons?: ReviewReason[];
   notes: string[];
@@ -512,8 +571,12 @@ export interface SalePool {
   units: number;
   /** Capital proceeds per unit, net of brokerage. Null when the sale has no price or amount. */
   proceedsPerUnit: number | null;
-  /** The taxpayer's CGT discount for this sale (s 115-100); 0 from 1 July 2027 until the post-2027 rules are applied. */
+  /** The taxpayer's CGT discount for this sale (s 115-100); 0 from 1 July 2027 for individuals and trusts. */
   discountRate: number;
+  /** Whether the sale can get the discount (SaleContext.keepsDiscount). */
+  keepsDiscount: boolean;
+  /** Whether units held on 30 June 2027 make a deferred gain at this sale (s 112-155). */
+  deemedSale: boolean;
   /** The account's open parcels just before the sale, oldest first, each cost base including its share of any AMIT change applied just before the sale. */
   parcels: Parcel[];
   /** How the parcels were chosen this time. */
@@ -522,6 +585,8 @@ export interface SalePool {
   excess: Record<string, { perUnit: number; taxablePerUnit: number }>;
   /** Whether that came from a choice saved for this sale, rather than the portfolio default. */
   chosenForSale: boolean;
+  /** Whether the sale uses the parcels saved for it (they still fit); false when it has none. */
+  savedPicksFit?: boolean;
   /** Used when the sale has no selection (the taxpayer's default from its date, else FIFO). */
   defaultMethod: MatchingMethod;
 }

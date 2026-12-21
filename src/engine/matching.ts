@@ -54,6 +54,11 @@ export interface SaleContext {
   /** CGT discount for the taxpayer (s 115-100): 0.5 individual or trust, 1/3 super fund, 0 company. */
   discountRate: number;
   /**
+   * Whether a sale on this date can get the discount: false from 1 July 2027 for individuals
+   * and trusts (s 115-100(aa), (ab)). Absent: only before 1 July 2027.
+   */
+  keepsDiscount?: boolean;
+  /**
    * Per parcel id: the E10 gain per unit the parcel makes just before the sale, when a pending
    * AMIT excess is more than its cost base (s 104-107E), and what counts of it after the
    * discount, worked out at its own date (the sale, or the fund year end if earlier): its own
@@ -97,7 +102,8 @@ export function parcelOutcome(
         ? sale.proceedsPerUnit - reduced
         : 0;
   const discountEligible =
-    discountTest(p.acquired, sale.date).eligible && !requiresPost2027Rules(sale.date);
+    discountTest(p.acquired, sale.date).eligible &&
+    (sale.keepsDiscount ?? !requiresPost2027Rules(sale.date));
   const saleTaxable =
     gainPerUnit > 0 && discountEligible ? gainPerUnit * (1 - sale.discountRate) : gainPerUnit;
   // Selling the parcel also makes its E10 gain, discounted on its own test.

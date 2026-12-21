@@ -1,6 +1,7 @@
 // Default settings and small helpers for editing them (design spec, "Types").
 import { discountPercentage } from './cgt';
 import { defaultMethodFor, keptDiscountRate } from './matching';
+import { assertNotLocked, lockedThrough } from './matching-locks';
 import type { ForeignTaxClaim, IsoDate, MatchingMethod, Settings, Taxpayer } from './types';
 
 export const DEFAULT_TAXPAYER_ID = 'default';
@@ -109,8 +110,10 @@ export function updateTaxpayer(
  * Remove a taxpayer (never the last one). Their accounts move to the first
  * remaining taxpayer, keeping for sales before `today` the matching methods they had
  * (keepAccountMatching); their carried losses, declarations and matching defaults are dropped.
+ * Refused while their sales are locked.
  */
 export function removeTaxpayer(settings: Settings, id: string, today: IsoDate): Settings {
+  assertNoLock(settings, id, 'removing them');
   const remaining = settings.taxpayers.filter((t) => t.id !== id);
   if (remaining.length === 0 || remaining.length === settings.taxpayers.length) return settings;
   const to = remaining[0]!.id;
@@ -135,7 +138,23 @@ export function removeTaxpayer(settings: Settings, id: string, today: IsoDate): 
     ...(settings.matchingDefaults && {
       matchingDefaults: settings.matchingDefaults.filter((m) => m.taxpayerId !== id),
     }),
+    ...(settings.matchingLocks && {
+      matchingLocks: settings.matchingLocks.filter((l) => l.taxpayerId !== id),
+    }),
   };
+}
+
+/**
+ * Refused while the taxpayer has sales locked: the lock is theirs, so moving an account away
+ * or removing them would leave its lodged sales unlocked (design spec, "Locking past sales").
+ */
+function assertNoLock(settings: Settings, taxpayerId: string, doing: string): void {
+  const through = lockedThrough(settings, taxpayerId);
+  if (through == null) return;
+  const name = settings.taxpayers.find((t) => t.id === taxpayerId)?.name ?? 'This taxpayer';
+  throw new Error(
+    `${name}'s sales up to ${through} are locked. Unlock them in Locking past sales before ${doing}.`,
+  );
 }
 
 /**
@@ -152,6 +171,8 @@ export function assignAccount(
   const current =
     settings.accounts.find((a) => a.accountId === accountId)?.taxpayerId ??
     settings.taxpayers[0]?.id;
+  if (current !== taxpayerId && current != null)
+    assertNoLock(settings, current, 'moving their account');
   if (current !== taxpayerId) settings = keepAccountMatching(settings, accountId, today);
   return {
     ...settings,
@@ -162,9 +183,10 @@ export function assignAccount(
 }
 
 /**
- * Change a taxpayer's default matching method from `from` (today) on. Earlier entries stay,
- * so sales before today keep the method they were matched with; a change made again the
- * same day replaces that day's entry.
+ * Change a taxpayer's default matching method from `from` on, which can be a past date (to
+ * record the method used, or when backfilling history). Earlier entries stay; a change from
+ * the same day replaces that day's entry. Refused when `from` is in a locked period (design
+ * spec, "Locking past sales").
  */
 export function setMatchingDefault(
   settings: Settings,
@@ -172,6 +194,7 @@ export function setMatchingDefault(
   method: MatchingMethod,
   from: IsoDate,
 ): Settings {
+  assertNotLocked(settings, taxpayerId, from);
   const rest = (settings.matchingDefaults ?? []).filter(
     (m) => !(m.taxpayerId === taxpayerId && m.from === from),
   );
@@ -179,6 +202,24 @@ export function setMatchingDefault(
     ...settings,
     matchingDefaults: [...rest, { taxpayerId, method, from }].sort((a, b) =>
       a.from.localeCompare(b.from),
+    ),
+  };
+}
+
+/**
+ * Remove the change of default method made from `from`: the method before it then applies
+ * until the next change. Refused when `from` is in a locked period.
+ */
+export function removeMatchingDefault(
+  settings: Settings,
+  taxpayerId: string,
+  from: IsoDate,
+): Settings {
+  assertNotLocked(settings, taxpayerId, from);
+  return {
+    ...settings,
+    matchingDefaults: (settings.matchingDefaults ?? []).filter(
+      (m) => !(m.taxpayerId === taxpayerId && m.from === from),
     ),
   };
 }

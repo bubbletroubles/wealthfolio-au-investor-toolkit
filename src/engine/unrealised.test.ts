@@ -113,10 +113,27 @@ describe('unrealisedReport: from 1 July 2027 (Treasury Laws Amendment (Tax Refor
     expect(row.status).toBe('estimated');
   });
 
-  it('marks the post-2027 gain Needs review once indexation would apply (s 110-36(1A), s 960-275)', () => {
+  it('indexes the 30 June 2027 value, and takes a later return of capital off unindexed (s 960-275(1B))', () => {
+    const withReturn = parcelsOf([
+      buy('2025-01-10', 100, 10, { fee: 10 }),
+      act({ type: 'ADJUSTMENT', subtype: 'RETURN_OF_CAPITAL', date: '2027-08-01', amount: 100 }),
+    ]);
+    const cpi = { '2027-Q3': 100, '2028-Q1': 110 };
+    const row = unrealisedReport(
+      withReturn,
+      { VAS: [q('2027-06-30', 10), q('2028-03-01', 15)] },
+      '2028-03-01',
+      { ...individual, cpi },
+    ).rows[0]!;
+    // 1500 - (1000 x 1.1 - 100), not 1500 - (1000 - 100) x 1.1.
+    expect(row.post2027Gain).toBe(500);
+    expect(row.notes.join(' ')).not.toMatch(/not indexed/);
+  });
+
+  it('notes the post-2027 gain is not indexed while the CPI for the quarter is not in the add-on (s 110-36(1A), s 960-280)', () => {
     const row = unrealisedReport(held, prices(16, '2028-03-01'), '2028-03-01', individual).rows[0]!;
     expect(row.estimatedTaxableGain).toBe(345);
-    expect(row.status).toBe('needs_review');
+    expect(row.status).toBe('estimated');
     expect(row.notes.join(' ')).toMatch(/not indexed/);
   });
 
@@ -126,10 +143,18 @@ describe('unrealisedReport: from 1 July 2027 (Treasury Laws Amendment (Tax Refor
     expect(row.status).toBe('estimated');
   });
 
-  it('gives a foreign-resident individual no discount on the deferred gain, and does not say it applies (s 115-105, s 112-160)', () => {
+  it('gives a foreign-resident individual no deemed sale and no discount (s 112-155(1)(d), s 115-105)', () => {
     const opts = as('individual', { residency: 'foreign_resident' });
     const row = unrealisedReport(held, prices(16, '2027-08-15'), '2027-08-15', opts).rows[0]!;
-    expect(row.deferredGain).toBe(490);
+    expect(row.deferredGain).toBeNull();
+    expect(row.estimatedTaxableGain).toBe(590);
+    expect(row.discountEligibleNow).toBe(false);
+  });
+
+  it('gives a foreign-resident trust no discount from 1 July 2027 either (s 115-100(ab))', () => {
+    const opts = as('trust', { residency: 'foreign_resident' });
+    const row = unrealisedReport(held, prices(16, '2027-08-15'), '2027-08-15', opts).rows[0]!;
+    expect(row.rule).toBe('foreign_resident');
     expect(row.estimatedTaxableGain).toBe(590);
     expect(row.discountEligibleNow).toBe(false);
   });
@@ -161,11 +186,13 @@ describe('unrealisedReport: from 1 July 2027 (Treasury Laws Amendment (Tax Refor
     expect(row.notes.join(' ')).toMatch(/30 June 2027 value/);
   });
 
-  it('has no deemed sale for a parcel bought before 1 July 2027 but held under 12 months: no discount, no indexation (s 112-155(1)(b))', () => {
+  it('still has a deemed sale for a parcel held under 12 months, its deferred gain not discounted (s 112-155(1), s 112-160(3)(c))', () => {
     const recent = parcelsOf([buy('2027-03-01', 10, 10)]);
-    const row = unrealisedReport(recent, { VAS: [q('2027-09-01', 12)] }, '2027-09-01', individual)
-      .rows[0]!;
-    expect(row.rule).toBe('no_deemed_sale');
+    const quotes = { VAS: [q('2027-06-30', 11), q('2027-09-01', 12)] };
+    const row = unrealisedReport(recent, quotes, '2027-09-01', individual).rows[0]!;
+    expect(row.rule).toBe('deemed_sale');
+    expect(row.deferredGain).toBe(10);
+    expect(row.post2027Gain).toBe(10);
     expect(row.estimatedTaxableGain).toBe(20);
     expect(row.discountEligibleNow).toBe(false);
     expect(row.status).toBe('estimated');
@@ -181,7 +208,8 @@ describe('unrealisedReport: from 1 July 2027 (Treasury Laws Amendment (Tax Refor
     const old = unrealisedReport(later, { VAS: [q('2028-09-01', 12)] }, '2028-09-01', individual)
       .rows[0]!;
     expect(old.estimatedTaxableGain).toBe(20);
-    expect(old.status).toBe('needs_review');
+    expect(old.status).toBe('estimated');
+    expect(old.notes.join(' ')).toMatch(/not indexed/);
   });
 
   it('keeps the 33 1/3% discount for a super fund with no end date (s 115-100(b))', () => {
@@ -248,10 +276,10 @@ describe('unrealisedReport: pre-CGT parcels, bought before 20 September 1985 (s 
     expect(later.estimatedTaxableGain).toBe(66.67);
   });
 
-  it('gives an individual no discount from 1 July 2027 and notes the missing indexation after 12 months (s 115-100 as amended, s 110-36(1A))', () => {
+  it('gives an individual no discount from 1 July 2027 and notes the CPI it lacks for indexation (s 115-100 as amended, s 110-36(1A))', () => {
     const row = unrealisedReport(old, prices(16, '2028-08-01'), '2028-08-01', individual).rows[0]!;
     expect(row.estimatedTaxableGain).toBe(100);
-    expect(row.status).toBe('needs_review');
+    expect(row.status).toBe('estimated');
     expect(row.notes.join(' ')).toMatch(/not indexed/);
   });
 

@@ -276,6 +276,30 @@ export function foreignTaxPaid(income: IncomeLine[], statements: StatementResult
 const statusOfItems = (xs: { amountsStatus: Status }[]) =>
   worstStatus(...xs.map((x) => x.amountsStatus));
 
+/**
+ * The first income year whose return the ATO hasn't published yet, with the CGT changes from
+ * 1 July 2027 in it (Treasury Laws Amendment (Tax Reform No. 1) Act 2026). Raise it once the
+ * add-on is checked against that year's return and instructions.
+ */
+export const FIRST_UNPUBLISHED_RETURN_FY = 2028;
+
+/** Why 18H and 18A are Estimated for a year whose return isn't published. */
+export const NOTE_RETURN_NOT_PUBLISHED =
+  'The ATO has not published the tax return for this year yet. 18H and 18A follow the CGT rules from 1 July 2027 (deferred gains, no discount after 30 June 2027, indexation), but the return may ask for them differently.';
+
+/**
+ * 18H and 18A for a year from FIRST_UNPUBLISHED_RETURN_FY: at best Estimated, since the
+ * return they go in isn't published (design spec, "CGT changes from 1 July 2027").
+ */
+export function estimateUnpublishedLabels(labels: LabelLine[], fy: number): LabelLine[] {
+  if (fy < FIRST_UNPUBLISHED_RETURN_FY) return labels;
+  return labels.map((l) =>
+    l.label === '18H' || l.label === '18A'
+      ? { ...l, status: worstStatus(l.status, 'estimated') }
+      : l,
+  );
+}
+
 export interface LabelLine {
   label: string;
   description: string;

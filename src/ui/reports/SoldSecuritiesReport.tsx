@@ -4,6 +4,8 @@ import {
   soldSecuritiesCsv,
   soldSecuritiesReport,
   soldSecuritiesTotals,
+  type SoldSecuritiesReport as SoldReport,
+  type SoldSecurityRow,
   type TaxYearResult,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
@@ -27,7 +29,7 @@ export function SoldSecuritiesReport({ adapter, year, accounts, filter }: Props)
   return (
     <ReportCard
       title={`Sold securities - ${fyLabel(year.fy)}`}
-      description="Each sale in the year with its proceeds, cost base and gain or loss, before capital losses and the CGT discount. Gains that get the discount are shown apart: held 12 months or more, sold before 1 July 2027 (from then a deemed sale at 30 June 2027 decides it, and those sales are Needs review)."
+      description="Each sale in the year with its proceeds, cost base and gain or loss, before capital losses and the CGT discount. Gains that get the discount are shown apart: held 12 months or more and sold before 1 July 2027, or from then the deferred gain to 30 June 2027 on units held that day."
       onCsv={() => save(soldSecuritiesCsv(report, year, ctx, filter))}
       message={message}
     >
@@ -105,6 +107,19 @@ export function SoldSecuritiesReport({ adapter, year, accounts, filter }: Props)
               cell: (r) => <Figure value={r.loss} />,
               total: (t) => <Figure value={t.loss} />,
             },
+            // From 1 July 2027: how much of the gains is deferred from 30 June 2027 (s 102-6(3)).
+            ...(report.totals.deferredGain > 0
+              ? [
+                  {
+                    id: 'deferredGain',
+                    label: 'Of which deferred',
+                    right: true,
+                    sort: (r: SoldSecurityRow) => r.deferredGain,
+                    cell: (r: SoldSecurityRow) => <Figure value={r.deferredGain} />,
+                    total: (t: SoldReport['totals']) => <Figure value={t.deferredGain} />,
+                  },
+                ]
+              : []),
           ]}
         />
       )}

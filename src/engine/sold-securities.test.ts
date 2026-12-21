@@ -77,3 +77,28 @@ describe('soldSecuritiesReport: CGT events', () => {
     expect(report.rows.map((x) => x.parcels)).toEqual([1, 1]);
   });
 });
+
+describe('sold securities from 1 July 2027 (s 102-6, s 112-160)', () => {
+  it('puts the discounted deferred gain with the discountable gains, the gain after it with the others, and counts it apart', () => {
+    const r = computeTax({
+      activities: [buy('2020-01-10', 100, 10), sell('2027-08-01', 100, 15)],
+      annotations: [
+        {
+          kind: 'transition_snapshot',
+          assetId: 'VAS',
+          valuePerUnitAud: 12,
+          valuationSource: 'quote',
+          priceDate: '2027-06-30',
+          status: 'confirmed',
+          updatedAt: '2027-07-01T00:00:00Z',
+        },
+      ],
+      assetDefaults: [],
+      settings: settings(),
+    });
+    const year = r.years.find((y) => y.fy === 2028)!;
+    const t = soldSecuritiesReport(year).totals;
+    expect(t).toMatchObject({ discountableGain: 200, otherGain: 300, deferredGain: 200, loss: 0 });
+    expect(t.discountableGain + t.otherGain).toBe(year.cgt.totalCurrentYearGains);
+  });
+});

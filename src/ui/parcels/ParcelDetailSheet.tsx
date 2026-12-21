@@ -10,7 +10,10 @@ import {
 import type { ReactNode } from 'react';
 import {
   conversionText,
+  cgtRulesFor,
+  type CgtRules,
   discountEligibleFrom,
+  isPreCgt,
   fyLabel,
   requiresPost2027Rules,
   SUBTYPE_DRIP,
@@ -27,23 +30,57 @@ import {
 import { formatUnits, Money, StatusChip } from '../shared/bits';
 import type { StatementTarget } from '../shared/navigation';
 
+const INDIVIDUAL = cgtRulesFor({ entity: 'individual' });
+
 /**
- * Whether a sale of the parcel today gets the CGT discount: the 12-month test (s 115-25(1)),
- * and none from 1 July 2027, when sales fall under the new rules (indexation, s 110-36(1A),
- * and the 30 June 2027 value), which aren't applied yet (design spec, Phasing). A parcel that
- * reaches 12 months only from that day never gets it under the current rules.
+ * Whether a sale of the parcel today gets the CGT discount, by the rules of the account's
+ * taxpayer (cgtRulesFor): the 12-month test (s 115-25(1)). From 1 July 2027 an individual or
+ * trust gets it only on the deferred gain to 30 June 2027, for a parcel held that day and 12
+ * months to the sale (s 112-160(3)); the gain after it is indexed instead (s 110-36(1A)), and a
+ * foreign resident gets neither. Super funds keep the discount (s 115-100(b)); companies have
+ * none (s 115-10). A pre-CGT parcel's gain to 30 June 2027 is disregarded (s 112-175).
  */
 export function discountToday(
   acquired: string,
   today: string,
+  rules: CgtRules = INDIVIDUAL,
 ): { short: string; sentence: string } {
   const from = discountEligibleFrom(acquired);
-  if (requiresPost2027Rules(today) || requiresPost2027Rules(from)) {
+  const after2027 = requiresPost2027Rules(today) || requiresPost2027Rules(from);
+  if (isPreCgt(acquired)) {
+    if (!requiresPost2027Rules(today))
+      return {
+        short: 'Not needed (pre-CGT)',
+        sentence:
+          'Bought before 20 September 1985: a gain or loss on a sale before 1 July 2027 is disregarded (s 104-10(5)). From then its cost base is its value on 30 June 2027 (s 112-175).',
+      };
     return {
-      short: 'New rules from 1 July 2027',
-      sentence: requiresPost2027Rules(today)
-        ? 'Sales from 1 July 2027 fall under the new CGT rules (indexation instead of the discount), which aren’t applied yet.'
-        : `It reaches 12 months on ${from}, after the CGT discount ends: sales from 1 July 2027 fall under the new rules (indexation instead), which aren’t applied yet.`,
+      short: 'Reset at 30 June 2027',
+      sentence:
+        'Bought before 20 September 1985: the gain to 30 June 2027 is disregarded, and the cost base is its value that day (s 112-175).' +
+        (rules.indexation ? ' The gain after it is indexed (s 110-36(1A)).' : ''),
+    };
+  }
+  if (rules.discountRate === 0)
+    return { short: 'None', sentence: 'This taxpayer gets no CGT discount (s 115-10, s 115-105).' };
+  if (rules.post2027Regime && after2027) {
+    if (!rules.indexation)
+      return {
+        short: 'None from 1 July 2027',
+        sentence:
+          'A foreign resident gets no CGT discount and no indexation on a CGT event from 1 July 2027 (s 115-100, s 114-25).',
+      };
+    if (requiresPost2027Rules(acquired))
+      return {
+        short: 'Indexed instead',
+        sentence:
+          'Bought from 1 July 2027: no discount, and the cost base is indexed once held 12 months (s 110-36(1A)).',
+      };
+    return {
+      short: from <= today ? 'Gain to 30 June 2027' : `Gain to 30 June 2027, from ${from}`,
+      sentence:
+        (from <= today ? '' : `It reaches 12 months on ${from}. `) +
+        'From 1 July 2027 only the gain to 30 June 2027 (the deferred gain) gets the discount, once held 12 months; the gain after it is indexed instead (s 112-160, s 110-36(1A)).',
     };
   }
   return from <= today
@@ -72,7 +109,10 @@ export function ParcelDetailSheet({
   onOpenActivity,
   onOpenStatement,
   onClose,
+  rulesFor,
 }: {
+  /** The CGT rules of the account's taxpayer (cgtRulesFor), for the discount sentence. */
+  rulesFor?: (accountId: string) => CgtRules;
   parcel: Parcel;
   issues: Issue[];
   activities: Map<string, TaxActivity>;
@@ -128,7 +168,8 @@ export function ParcelDetailSheet({
           </SheetTitle>
           <SheetDescription>
             {formatUnits(parcel.units)} units held in {accountName(parcel.accountId)}, cost base{' '}
-            <Money value={parcel.costBase} />. {discountToday(parcel.acquired, today).sentence}
+            <Money value={parcel.costBase} />.{' '}
+            {discountToday(parcel.acquired, today, rulesFor?.(parcel.accountId)).sentence}
           </SheetDescription>
         </SheetHeader>
 

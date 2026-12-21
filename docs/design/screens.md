@@ -1,0 +1,183 @@
+# Design spec: UI and screens
+
+Part of the [design spec](../design-spec.md).
+
+## UI and screens
+
+Two sidebar entries (decided 6 Dec 2026; the SDK takes a list of routes and sidebar links):
+- **AU Investor** opens the add-on at `/addons/au-investor-toolkit/investor`, laid out as in Navigation below. It has its own path because Wealthfolio highlights every sidebar entry whose address the open page's address starts with: at `/addons/au-investor-toolkit` it would stay highlighted on AU Reports.
+- **AU Reports** (chart icon) opens the same app on the reports, at `/addons/au-investor-toolkit/reports` (route `au-investor-reports`). It only reports (decided 13 Dec 2026): nothing is entered or set there, so it has no Needs data, Settings or main tabs.
+  - **Top of the page:** no page header, like Wealthfolio's own pages. The first row has the reports (Performance, Taxable income, Sold securities, Unrealised CGT, Tax agent files) at the left and the filters straight after them, as on AU Investor, wrapping to the next line when there isn't room; it opens on Performance.
+  - **Under that row:** the disclaimer as one line, and, while anything needs data, how many items with **Open in AU Investor**, which opens Needs data there. Missing data is still in sight on every report, but is fixed in AU Investor.
+  - The app takes the page as a prop (`App page="reports"`), so both entries share the data, settings and toolbar, and keep the same taxpayer, year and filters chosen (see Taxpayers and filters).
+
+One toolbar, below the tabs, holds every control that decides what a tab shows, broad to narrow: Taxpayer, Year, Account, Holding (see Taxpayers and filters). The year defaults to the latest completed year.
+
+### Looks and works like Wealthfolio
+
+Decided 20 Dec 2026. The add-on should feel like part of Wealthfolio, not a separate app inside it.
+
+- **Use a `@wealthfolio/ui` component wherever one exists,** and copy the layout of the closest Wealthfolio page: Holdings for tables and phone lists, Activity for filters, the dashboard for charts.
+- **Only classes in Wealthfolio's stylesheet do anything** (the add-on ships no CSS). It has the direction-neutral ones (`text-end`, `ms-auto`, `end-3`), not `text-right`, `ml-auto` or `right-3`.
+- **Exceptions are listed here, with the reason:**
+  - The year tick boxes (`YearTicksMenu.tsx`) use Wealthfolio's dropdown menu, not its filter picker: in the picker nothing ticked means everything, and here it means no years.
+  - Column choices in a table last only while its screen is open: Wealthfolio's table saves them in browser storage, which it blocks in add-ons.
+
+### Navigation
+
+Laid out so it fits a phone without hiding anything, following common practice for tabs: a handful of main sections, one level of tabs, setup kept out of the main sections, and warnings in sight on every screen.
+
+- **Three main tabs** on AU Investor: Summary, Capital gains, Income. Reports has its own sidebar entry, AU Reports. On a screen too narrow even for these, the bar scrolls sideways and no tab is squeezed.
+- **A toggle inside a tab** with more than one view, underlined so it reads as a level below the main tabs: Capital gains has Gains | Parcels, Income has Payments | Tax statements. Each tab, and Settings, remembers the view last open in it.
+- **In AU Investor's page header:** **Needs data**, with its count, so missing figures are flagged on every screen, and a Settings button (gear). Settings has Settings | Diagnostics. While either is open, no main tab is selected. Both are hidden while the statement editor is open (it replaces the tabs until Save or Cancel) and while a load error shows.
+- Code: `src/ui/shared/sections.tsx`. The views keep their own names (`cgt`, `parcels`, `statements` …), so the toolbar rules below are per view.
+
+### Taxpayers and filters
+
+- **One tax return per taxpayer.**
+  - Settings → Taxpayers lists the people (or later, entities) whose accounts are in this Wealthfolio profile
+    - Settings → Accounts assigns each account to one of them or to "Not included in any tax return" (`taxpayerId: "excluded"`), whose activities are left out of every calculation (integrity checks still see them, so their saved details are not reported as orphaned).
+    - Settings → Holdings lists only holdings in included accounts, and counts only their payments. When that leaves some out, the card says so. Their saved defaults are kept, and come back when one of their accounts is included again.
+  - With more than one taxpayer, a taxpayer picker sits beside the year picker; every tab, the Needs data count, carried losses and the related payments answer follow it.
+  - Issues not tied to an account (a holding without a type) show for every taxpayer.
+- **A Wealthfolio profile per person** needs nothing: each profile is its own database with its own add-on storage.
+- **One toolbar, below the tabs,** holds Taxpayer, Year, Account and Holding, in that order. A tab's toggle (Gains | Parcels, Payments | Tax statements) goes first on the same row.
+  - **Layout:** a control that does not apply on a tab is dropped from the right end, so nothing to its left moves. It always shows (even with one taxpayer, account or holding) so the layout never changes, except on a phone (see Narrow screens) and on AU Reports, where the taxpayer shows only when there is more than one, to fit one row. The page header holds only Needs data and Settings (see Navigation), never a filter.
+  - **Year per tab:** one year required on Summary, Capital gains, Income and Reports (except Performance, which has range buttons instead, and Unrealised CGT, held now); a tick box per year on Tax statements (default the chosen year) and Needs data (default All years); "Held now" on Parcels, as plain text in the same slot since there is nothing to choose.
+  - **Ticking years** (decided 20 Dec 2026; `YearTicksMenu.tsx`, `year-ticks.ts`): an "All years" box ticks or unticks every year, and the closed control reads "All years", "FY 2025/26", "3 years" or "No years".
+    - All years is kept as such, not as a list, so a year that appears later is included. With nothing ticked the list is empty and says no years are chosen.
+    - Ticks belong to their tab: they never change the year the other tabs use. Tax statements follow that year until years are ticked there. Reset filters and a change of taxpayer go back to the defaults, as does a tab whose ticked years are all gone from the data. "Go to Tax statements" on a payment opens the payment's year.
+    - A Needs data item with no year shows whatever is ticked, and a year that only an item is in can be ticked too.
+  - **Controls:** Taxpayer and a single Year are Wealthfolio's `Select`; Account and Holding its `FacetedFilter`, as on its Activity page.
+  - **Account and Holding** show on the list tabs (Capital gains, Income, Tax statements, Parcels, Needs data).
+    - Any number can be picked, and none picked is all of them (decided 20 Dec 2026). Report headings and file names list up to three of each, then "and 2 more".
+    - Holding lists what any of the chosen accounts has activity in, holdings since sold included, as Gains and Income still list them. The list is the same on Parcels, so moving there keeps the chosen holdings; ones that have been sold say they have no open parcels.
+    - Changing the accounts leaves out holdings none of them has. They come back if an account that has them is picked while the holdings are left alone, so ticking accounts one at a time loses nothing. The choice is also checked wherever it is used (`possibleFilter`), so an impossible one is never applied on another tab or on AU Reports.
+  - **Reset filters** appears when anything differs from the tab's default and restores it, years included.
+  - **Kept for the session** (decided 13 Dec 2026): the taxpayer, year, Account and Holding filters and the Performance period are held outside the screens (`src/ui/shared/selection.ts`), because each sidebar entry mounts its own app. Moving between AU Investor and AU Reports keeps them, so a file saved in AU Reports is for the taxpayer and year just checked. They are not saved: restarting Wealthfolio or turning the add-on off goes back to the defaults. Changing taxpayer clears the Account and Holding filters.
+  - **No toolbar:** Settings and Diagnostics. Settings covers the whole profile, and its per-taxpayer card (carried-forward losses) has its own taxpayer picker when there is more than one taxpayer.
+- **Long tables** (decided 20 Dec 2026): Capital gains, Income, Parcels, Performance, Taxable income, Sold securities and Unrealised CGT all use Wealthfolio's `DataTable`, as its Holdings page does, through one wrapper (`src/ui/shared/RecordTable.tsx`).
+  - **The page never scrolls sideways.** The table sits in a box no taller than the window; what doesn't fit scrolls inside the box, with the headings staying at its top.
+  - **Columns** menu: every figure can be shown or hidden, except the name and the status. Performance starts with Capital returns and Foreign tax credits hidden while every amount in them is $0, so a hidden column never hides an amount by default. One that gains an amount, say over a longer period, comes into view; the filter, sorting and other columns stay as set.
+  - **Status** filter, and headings that sort. The total is the first row and stays there. While the filter is on it adds up the rows shown and says so ("Total of 3 shown"); its status is theirs too.
+  - Neither changes the CSV, which always has every row and column, nor the toolbar's filters, which also decide what the chart and the CSV cover.
+  - A trust payment on Income has "-" for its franked, unfranked and credit amounts, with where they are under its name.
+
+### Why a figure needs review
+
+Decided 19 Dec 2026. Every **Needs review** on every screen is a button. It opens a panel, "Why this needs review", that lists each reason the figure needs review, with a way to where it is fixed. Confirmed and Estimated stay plain labels.
+
+- **Everywhere:** figures in tables and lists, parcel and sale sheets, the Summary's labels, the reports and their totals, on AU Investor and AU Reports.
+- **In a sentence** (`<StatusChip>`), Needs review opens the panel when a figure is behind it: the count of Needs data items on AU Reports opens the items, and the Performance chart's note under it covers every bar of "Where it came from" (a bar's own tip can't be pressed, so its status is a plain label), and its notes on holdings left out or with gaps open their missing prices or exchange rates (`performanceSeries` `priceReasons`). A sentence that explains what a status means (the disclaimer, the report descriptions) or what a figure will be once saved (the statement and opening parcel editors) has no figure behind it, so its chip stays a plain label.
+- **Always the panel,** even with one reason, so a click always does the same thing and the reason is read before anything opens.
+- **Each reason is one of:**
+
+| Reason | Its button |
+| --- | --- |
+| A Needs data item (`Issue`) | Its fix, as in Needs data: the dividend editor, opening parcels, choosing parcels, the statement editor, Settings, or the question it asks. Opened from AU Reports, AU Investor opens on that fix. An item with no fix in the add-on opens Needs data on it. |
+| A missing price | Wealthfolio's page for the holding (`/holdings/<assetId>`), where its prices are |
+| A missing exchange rate | Wealthfolio's exchange rates, in its general settings |
+| Something the add-on can't work out or doesn't do yet (trust gain categories from 1 July 2027, a return of capital over the cost base from then, a foreign resident's discount to 8 May 2012, a 29 February purchase sold the day after the anniversary, foreign income) | None: the panel says what it is, so nothing looks like the user's to fix |
+
+- **Totals and labels** list the reasons of the figures in them, each once per holding, grouped by holding: a missing price, a missing exchange rate and a note with nothing to fix name their holding (`assetId`) when they are about one. With more than 10, the panel shows the first 10 and **Show all** lists the rest in the panel, since some (a missing price) aren't Needs data items.
+- **Opening a fix** closes the panel and any sheet it was opened from, so the fix isn't left behind them. In the dividend editor with unsaved changes, the panel says to save the payment first in place of each way to a fix, so nothing typed is lost and a fix never opens for a year worked out from a period end not saved.
+- **A franking credit waiting on an answer** (related payments, an ex-dividend date) lists what it waits on, and a foreign currency too, since the credit is in that currency. Its other amount reasons stay with the amounts (11T). The chip's clicks and keys stay on the chip, so in a row that opens on a click (a parcel) pressing it opens only the panel.
+- **Phone:** the panel opens as a sheet from the bottom of the screen. In a phone list, where the whole row is a button, the chip is drawn over the row rather than inside it, so pressing it opens the panel, not the row.
+- **A 30 June 2027 value** still to record opens Parcels, where the 30 June 2027 card records it; Needs data now offers the same button.
+- **Engine** (`review.ts`): a Needs review figure carries `reasons: ReviewReason[]` beside its status (`issue`, `no_price`, `no_rate` or `no_fix`), and `combine` replaces `worstStatus` wherever figures are combined, keeping the reasons of the inputs that need review, each once. Two reasons for one Needs data item are one: items are matched by the key Needs data lists them by (code, activity, saved detail, holding, account, year, taxpayer). The report notes stay as they are.
+  - **Never without a reason:** every test runs with `src/engine/review-setup.ts`, which checks what `computeTax` and the report functions return and fails the test on any Needs review figure without a reason. Each status is checked against its own reasons field (`amountsStatus` against `amountsReasons`, `creditStatus`, `trustCreditStatus`, `acquisitionStatus` and `datesStatus` likewise), since a label or report reads that field alone.
+  - **A new cause joins the reasons already there:** a parcel, sale, AMIT change or label that gains a cause keeps the reasons it had, and a sale that depends on several statements names each. Inputs (saved details, activities, Needs data items) aren't checked.
+  - **Each figure its own reasons:** a payment's `reasons` cover its year, amounts and franking credit, and `amountsReasons` and `creditReasons` each cover one, so a label made of amounts (11T, 11S) or of credits (11U) lists only what is wrong with that figure. A credit names the item it waits on (`creditAwaits`: its ex-dividend date, its related payments answer, or the year's question only when the payment has no answer of its own) and the reasons from the 45-day test, such as a transfer in with no purchase history (`acquisitionReasons`).
+  - **A payment's record date** is kept apart (`recordDates`), and only its row and editor add it in (`paymentReview`), so no income label takes it on.
+  - **Saved details whose activity changed** carry their `annotation_stale` item as their reason while the calculations use them (`reviewIfStale`); it is never saved.
+  - **New Needs data item:** a dividend whose saved franked and unfranked amounts don't add up to the cash plus tax taken out (`dividend_amounts_mismatch`) was Needs review with no item; it now has one, fixed in the dividend editor.
+  - **Reports:** Performance and Unrealised CGT take the Needs data items (`issues`), to link a row to the items for its activities or its 30 June 2027 value; without them the reason is the row's note. A missing close is `no_rate` when Wealthfolio has a price in another currency that day but no exchange rate, otherwise `no_price`.
+- **Code:** Needs data and the panel open fixes the same way.
+  - `StatusChip` takes the figure's `reasons`; Needs review with reasons is `ReviewChip` (`src/ui/shared/ReviewPanel.tsx`), and without them, or outside the app shell, a plain label. Performance and Unrealised CGT get the Needs data items from the app shell. Opening parcel sets have their reasons from `openingSetReview`.
+  - `src/ui/shared/fixes.ts` says which fix each Needs data item has (`fixesFor`, `groupFix`) and holds the item titles; `FixActions.tsx` draws its buttons (`IssueActions`) and in-place questions (`IssueQuestion`), and `useFixOpener.ts` opens a fix: the dividend editor, opening parcels, choosing parcels, the statement editor, Settings, or Needs data with every filter cleared and the item marked. The app shell provides them to every screen (`FixProvider`).
+  - **On AU Reports** a fix opens AU Investor on it: the link (`openInvestorOn`) carries the fix, not only the view, and AU Investor opens it once its data has loaded, that one time. A fix made in place (a question, an AMIT draft, deleting saved details) opens Needs data on the item instead, as AU Reports has no data entry.
+
+### Narrow screens
+
+On a screen under 768px wide (Wealthfolio's own phone breakpoint, `useIsMobile`), the first screen shows content, not controls; wide screens are unchanged. Code: `src/ui/shared/narrow.ts` (the one check every phone layout uses), `ListRows.tsx`, and a `compact` toolbar in `filters.tsx`.
+
+- **Lists instead of tables:** Capital gains, Income, Parcels (open parcels and opening parcels) and the four reports show one small card per item, as Wealthfolio's Holdings page does: the holding and the amount (gain, cash, cost base, units) first, then what else to scan (units, dates, account, discount) and the status.
+  - A capital gain or payment opens in place to show the other columns and its button (Parcels sold, Edit); a parcel opens the parcel sheet, and an opening parcel set its editor, as selecting them does on a wide screen.
+  - A report's card opens to every figure, including those hidden in its table, and the total is the first card.
+- **No card frame or heading row:** the Capital gains total is a line above the list.
+- **Toolbar:** the year stays in view; Account and Holding sit behind a **Filters** button that counts what is picked and opens a sheet from the bottom (`FilterSheet.tsx`), as on Wealthfolio's Holdings page. Reset filters stays in view whenever anything differs from the tab's default, years included, so a changed toolbar is always visible. The taxpayer picker shows only with more than one taxpayer.
+- **Disclaimer:** one line, "Not tax or financial advice · Full notice", once the notice has been accepted (the first-run dialog, the full notice and the export footer are unchanged).
+- **Page header:** the subtitle is left out, since it would be cut off.
+- **Filters narrow lists, never totals.**
+  - The Summary labels always cover the whole taxpayer, because carried losses, the CGT discount (s 102-5) and the $5,000 small shareholder threshold (former ITAA 1936 s 160APHT, applied by s 207-145) apply across all holdings.
+  - A filtered Capital gains list shows the shown rows' gains less losses, labelled as before losses and the discount.
+- **Joint accounts** are not split yet (`ownershipPct` stays 100); the user assigns a joint account to one person. Splitting by percentage is Phase 3.
+- **Minors:** a child under 18 is a separate taxpayer. Their labels are correct, but the special rates for minors (ITAA 1936 Div 6AA) are not applied; Settings says so.
+- Transfers between accounts: units leave the source account on the earlier of the two dates and arrive on the later, so a sale in the source account in between can't use them.
+- Transfers between an included and an excluded account: the included side has no parcels from the other; the existing transfer handling applies.
+
+| Page | Route | Purpose | Key elements |
+| --- | --- | --- | --- |
+| Dashboard | `/` | Year at a glance | Net capital gain, assessable dividends, franking credits, foreign offsets; Needs data count; Draft or Ready badge |
+| Capital gains | `/cgt` | CGT register for the year | Table of sales with parcels used, held days, discount flag, gain, and how the parcels were chosen; **Parcels sold** on each sale chooses the portfolio default, a method or the parcels for that sale (see "Parcel management"); unrealised gains tab with discount-eligible dates not built |
+| Income | `/income` | Dividends and distributions | Table per payment: record date, FY, cash or DRP, franked, unfranked, credit, withholding, source, status; inline edit of the annotation; 45-day result column. A trust payment says where its amounts are (on the annual tax statement, not issued yet, or not entered) instead of showing $0.00 |
+| Needs data | `/inbox` | Everything blocking a confirmed report | Grouped by type: dividends without franking, transfers without opening parcels, ETFs without AMMA for the year, stale or orphaned annotations, AMMA statements that do not reconcile, trust distributions without a distribution period end, AMMA adjustment drafts not yet posted. Every label that is Needs review has an item saying why, including year-level reasons: a year with franking credits and no related payments answer (answered in place, with the same checkbox the Summary shows), trust franking credits over $5,000 (45-day rule not checked for trust units), and a statement whose 20F no check confirms (Open goes to the statement) |
+| Reports | `/reports` | Exports | Four CSV files: tax return label summary, CGT schedule, income schedule, cost base register (JSON not built) |
+| Settings | `/settings` | Configuration and data | Entity type per account, which parcels a sale uses by default (per taxpayer, from the day it is changed), per-asset defaults, carried-forward losses, backup and restore, disclaimer |
+
+**Flows**
+
+1. **First run** (on AU Reports, accepting the notice opens Settings in AU Investor): disclaimer acknowledgement → choose entity type for each account → enter prior-year carried-forward losses → Needs data inbox.
+2. **Fix a dividend:** inbox item → side panel with the dividend from Wealthfolio (read-only) and the annotation form (franked, unfranked, credit, ex-date) → Save marks it Confirmed.
+3. **AMMA import:** Income → Enter AMMA (a form laid out like the statement) → match rows to assets and distributions → preview of income and cost base changes → confirm.
+4. **Choose parcels for a sale:** Capital gains → sale row → Parcels sold → a method or the parcels, with the sale's gain shown → Save as Parcel selection (or back to the portfolio default).
+
+**States**
+
+- Every figure carries a status chip: Confirmed, Estimated, Needs review.
+- A year with any Estimated or Needs review item shows a **Draft** badge and "DRAFT" on its exports.
+- **Matching an existing adjustment:** before drafting, the add-on searches core for an existing adjustment that could be the same one (imported history often already contains it): same account and asset, same subtype, same amount to the cent, dated in or soon after the statement's fund year, POSTED or DRAFT.
+  - A single candidate is shown for the user to confirm and is linked in `coreActivityIds` instead of drafting a duplicate; several candidates or a near miss keep the AMMA at Needs review until the user picks one or chooses to create a new draft.
+  - An adjustment already linked to another AMMA is never reused.
+  - **Built:** a matching activity must be an `ADJUSTMENT`, dated from the start of the statement's year to 6 months after its end; statements are matched oldest year first and each activity counts for one statement only.
+    - A statement with both an excess and a shortfall fails a check, since the AMIT cost base net amount is one net figure under s 104-107B, and drafts nothing.
+    - A failed create refreshes, so a retry never repeats a side already created.
+- **Sales dated before the adjustment:** a sale after the statement's year that is dated before the matched adjustment still takes its share of the change (see "As built" under AMIT cost base adjustments), so the adjustment's date in Wealthfolio doesn't need to change.
+- **From FY 2027/28:** trust capital gains are not discounted and are Needs review, since the add-on doesn't read the gain categories (s 115-235) from statements yet.
+- **13Q and 20F** follow the company franking rules, and both count toward the $5,000 threshold (Part 3-6 applies to an NZ franking company as if it were an Australian resident, ITAA 1997 s 220-25, so its credits are grossed up and give a tax offset through a trust under s 207-35 and 207-45, subject to the qualified person rules in s 207-145 and 207-150): above the $5,000 threshold, or without a related payments declaration, it is Needs review.
+- **Missing or unfinished statements:** while a trust payment has no statement, 18H, 18A and 18V are Needs review too, and so is the loss carried into the next year, since the missing gains could use it up. The same applies while any of the year's statements is in review (for example its figures don't add up).
+- **One statement per payment:** a payment covers one statement only; if a restored backup links one payment to two statements, both are Needs review with an item to untick it on the wrong one.
+- **Re-saving an AMMA with linked adjustments.** For each subtype the add-on compares the amount the statement now requires with the total of its linked adjustments that are not VOID.
+  - **Equal** (including an unchanged re-save): nothing is drafted and the links stay.
+  - **Different:** the AMMA goes to Needs review.
+    - The user either edits the linked activity in Wealthfolio to the corrected amount, or voids it, after which the add-on drafts a fresh adjustment for the full corrected amount.
+    - Core then recalculates the cost base and any excess gain from the corrected original.
+    - The holding's CGT results cannot be confirmed until the linked adjustments equal the corrected amount, so the cost base never carries the old and new amounts together.
+  - **Why no partial correction:** the add-on never drafts one for the difference, because a later opposite-subtype entry would not undo the original: a reduction that exceeded the cost base has already produced a gain in core, and the per-subtype comparison would keep seeing the original amount.
+- A CGT result for a holding with an AMMA adjustment not yet posted in Wealthfolio stays Needs review, and the year cannot be marked confirmed: sales are never reported from an unadjusted cost base.
+- Stale annotation (activity changed in Wealthfolio since it was saved): amber row, "Activity changed, check this" with a link to the activity.
+- Orphaned annotation (activity deleted): listed in the inbox with Delete or Keep.
+- Loading and calculation errors (for example `getHoldings` failing while Wealthfolio recalculates) show a retry banner, never stale numbers.
+
+**When the tax rules are reviewed:**
+
+- update `RULES_REVIEWED` in `src/ui/shared/bits.tsx` (the review date and the financial year the rules cover) in the same change, so the disclaimer's "Tax rules last reviewed" line stays true.
+- A new date alone does not bump `DISCLAIMER_VERSION`, because what the user agrees to is unchanged; any change to the disclaimer's other wording does.
+
+**Disclaimer placement:** first-run acknowledgement dialog, a one-line banner on every page (plain text on AU Reports, under its filters), footer on every export, full text in Settings.
+
+- **Banner:** reads "Not tax or financial advice. Check every figure against your statements and a registered tax agent before you lodge. · Full notice". "Full notice" opens the notice in a dialog, word for word as in the first-run dialog (same title and text), ending "You accepted this on 29 Nov 2026 (notice v5)." with the date and text version from the acceptance record.
+- **The text (version 5) says:**
+  - general information only from a free tool;
+  - the authors are not registered tax agents (TPB) and hold no AFS licence;
+  - not tax or financial product advice;
+  - no lodging or sending anything to the ATO;
+  - not affiliated with or endorsed by the ATO;
+  - personal circumstances not considered and no buy/sell/hold recommendations;
+  - figures only as good as the data and the rules as written, with the date the tax rules were last reviewed and the financial year (`RULES_REVIEWED` in `src/ui/shared/bits.tsx`, update it with each rules review);
+  - what each status means;
+  - the user is legally responsible for their return, should check every figure and get advice from a registered tax agent (registration checkable at tpb.gov.au);
+  - provided as is without warranty, liability excluded to the extent the law allows.
+- **Acceptance:** once per text version (`DISCLAIMER_VERSION`, 5 since the rename to Australian Investor Toolkit), recorded with its date and shown in Settings; there is no periodic re-prompt, because the banner and export footer keep the reminder in view.
+
+**Look:** built with `@wealthfolio/ui` components and the host theme, so it matches Wealthfolio. Charts use host-provided recharts.

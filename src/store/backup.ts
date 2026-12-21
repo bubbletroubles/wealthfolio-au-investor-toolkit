@@ -93,6 +93,26 @@ function validSettings(v: Record<string, unknown>): boolean {
       true,
     ) &&
     list(
+      v.matchingLocks,
+      (l) =>
+        isStr(l.taxpayerId) &&
+        (l.through === null || isDate(l.through)) &&
+        typeof l.at === 'string' &&
+        Array.isArray(l.holdings) &&
+        l.holdings.every((h) => isObj(h) && isStr(h.assetId) && typeof h.hash === 'string') &&
+        (l.sales === undefined ||
+          (Array.isArray(l.sales) &&
+            l.sales.every(
+              (x) =>
+                isObj(x) &&
+                isStr(x.assetId) &&
+                typeof x.hash === 'string' &&
+                Array.isArray(x.fys) &&
+                x.fys.every(isNum),
+            ))),
+      true,
+    ) &&
+    list(
       v.accountMatching,
       (m) =>
         isStr(m.accountId) &&

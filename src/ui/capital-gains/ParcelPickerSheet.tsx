@@ -31,7 +31,12 @@ import {
   METHOD_TEXT,
   parcelOutcome,
   previewSale,
+  applyPost2027Rules,
+  gainParts,
+  type Post2027Context,
   requiresPost2027Rules,
+  isPreCgt,
+  POST_2027_START,
   suggestPicks,
   combine,
   type MatchingMethod,
@@ -39,10 +44,14 @@ import {
   type ParcelSelection,
   type SalePool,
   type TaxActivity,
+  isSaleLocked,
+  lockedThrough,
+  taxpayerOfAccount,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { formatUnits, Money, StatusChip } from '../shared/bits';
 import { Field, NativeSelect, parseAmount } from '../shared/forms';
+import { inSettingsQueue } from '../shared/useSaveSettings';
 
 interface Props {
   adapter: DataAdapter;
@@ -51,6 +60,8 @@ interface Props {
   pool: SalePool;
   existing: ParcelSelection | undefined;
   parcelInput: ParcelInput;
+  /** The rules for sales from 1 July 2027, so the preview splits the gain as the saved sale will. */
+  post2027?: Post2027Context;
   accountName: string;
   fyStart: string;
   onClose: () => void;
@@ -64,8 +75,9 @@ type Choice = 'default' | MatchingMethod | 'specific';
 /**
  * How one sale picks its parcels (design spec, "Parcel management"): the portfolio default
  * (Settings), a method for this sale, or the parcels themselves (specific identification),
- * which the ATO accepts when the records show which units were sold (Guide to capital gains
- * tax, "Identifying shares or units sold"). Saved as the sale's parcel selection;
+ * Where the records can't show which units were sold, the ATO accepts first in, first out or
+ * the taxpayer's own selection, kept on record (TD 33 paras 3 and 4; Guide to capital gains
+ * tax 2026, "Identifying shares or units sold"). Saved as the sale's parcel selection;
  * Wealthfolio's activity is not changed.
  */
 export function ParcelPickerSheet({
@@ -74,6 +86,7 @@ export function ParcelPickerSheet({
   pool,
   existing,
   parcelInput,
+  post2027,
   accountName,
   fyStart,
   onClose,
@@ -85,6 +98,7 @@ export function ParcelPickerSheet({
     date: pool.date,
     proceedsPerUnit,
     discountRate: pool.discountRate,
+    keepsDiscount: pool.keepsDiscount,
     excess: pool.excess,
   };
   // Units as text: six decimal places unless that would change the value, so a prefilled
@@ -102,7 +116,7 @@ export function ParcelPickerSheet({
       ]),
     );
   // Whether the saved choice is what the sale uses: the engine checks it fits the parcels held and the units sold.
-  const savedFits = existing != null && pool.chosenForSale;
+  const savedFits = existing != null && pool.savedPicksFit === true;
   const [choice, setChoice] = useState<Choice>(
     existing?.method ?? (existing ? 'specific' : 'default'),
   );
@@ -151,15 +165,21 @@ export function ParcelPickerSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [choice, JSON.stringify(picks), allRowsOk, adds, parcelInput, sale.id],
   );
-  const lines = preview?.applied ? preview.disposals : [];
+  const lines = preview?.applied
+    ? post2027
+      ? applyPost2027Rules(preview.disposals, post2027)
+      : preview.disposals
+    : [];
   const total = lines.reduce((t, d) => t + d.gainOrLoss, 0);
-  const discountGains = lines
-    .filter((d) => d.gainOrLoss > 0 && d.discountEligible)
-    .reduce((t, d) => t + d.gainOrLoss, 0);
-  const otherGains = lines
-    .filter((d) => d.gainOrLoss > 0 && !d.discountEligible)
-    .reduce((t, d) => t + d.gainOrLoss, 0);
-  const losses = lines.filter((d) => d.gainOrLoss < 0).reduce((t, d) => t + d.gainOrLoss, 0);
+  // From 1 July 2027 the deferred gain and the gain after it count apart (s 112-160).
+  const parts = lines.flatMap(gainParts);
+  const discountGains = parts
+    .filter((x) => x.amount > 0 && x.discountable)
+    .reduce((t, x) => t + x.amount, 0);
+  const otherGains = parts
+    .filter((x) => x.amount > 0 && !x.discountable)
+    .reduce((t, x) => t + x.amount, 0);
+  const losses = parts.filter((x) => x.amount < 0).reduce((t, x) => t + x.amount, 0);
   const stale = existing != null && !fingerprintMatches(sale, existing.fingerprint);
   // `sale` is as entered in Wealthfolio; the parcels were built from it in Australian dollars.
   const converted = parcelInput.activities.find((a) => a.id === sale.id)?.converted;
@@ -189,27 +209,45 @@ export function ParcelPickerSheet({
   };
 
   const save = () =>
-    run(async () => {
-      // The portfolio default is no saved choice at all.
-      if (choice === 'default') {
-        if (existing) await adapter.store.remove(annotationKeyOf(existing));
-        return;
-      }
-      const selection: ParcelSelection = {
-        kind: 'parcel_selection',
-        activityId: sale.id,
-        fingerprint: activityFingerprint(sale),
-        // With a method, the parcels it picks now are recorded too: the record of the sale.
-        ...(method ? { method, picks } : { picks }),
-        status: 'confirmed',
-        updatedAt: new Date().toISOString(),
-      };
-      await adapter.store.save(selection, fyOf(sale.date, fyStart));
-    });
+    run(() =>
+      // In the settings queue, checked against the lock as stored now: a lock saved after
+      // this sheet opened still refuses the change (design spec, "Locking past sales").
+      inSettingsQueue(async () => {
+        const current = (await adapter.store.loadSettings()) ?? parcelInput.settings;
+        if (isSaleLocked(current, sale.accountId, sale.date))
+          throw new Error(
+            'This sale is now in a locked period, so its parcels can’t change. Unlock it in Settings to amend a return.',
+          );
+        await writeChoice();
+      }),
+    );
+  const writeChoice = async () => {
+    // The portfolio default is no saved choice at all.
+    if (choice === 'default') {
+      if (existing) await adapter.store.remove(annotationKeyOf(existing));
+      return;
+    }
+    const selection: ParcelSelection = {
+      kind: 'parcel_selection',
+      activityId: sale.id,
+      fingerprint: activityFingerprint(sale),
+      // With a method, the parcels it picks now are recorded too: the record of the sale.
+      ...(method ? { method, picks } : { picks }),
+      status: 'confirmed',
+      updatedAt: new Date().toISOString(),
+    };
+    await adapter.store.save(selection, fyOf(sale.date, fyStart));
+  };
 
   const held = pool.parcels.reduce((t, p) => t + p.units, 0);
+  // A locked sale keeps the parcels it has (design spec, "Locking past sales").
+  const locked = isSaleLocked(parcelInput.settings, sale.accountId, sale.date);
+  const lockedThroughDate = locked
+    ? lockedThrough(parcelInput.settings, taxpayerOfAccount(parcelInput.settings, sale.accountId))
+    : null;
   const canSave =
-    choice === 'default' || (method ? adds : allRowsOk && adds && preview?.applied === true);
+    !locked &&
+    (choice === 'default' || (method ? adds : allRowsOk && adds && preview?.applied === true));
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -232,6 +270,14 @@ export function ParcelPickerSheet({
         </SheetHeader>
 
         <div className="space-y-4 px-4">
+          {locked && (
+            <Alert variant="warning">
+              <AlertDescription>
+                Sales up to {lockedThroughDate} are locked in Settings, so this sale keeps its
+                parcels. Unlock them there to change it, for example to amend a lodged return.
+              </AlertDescription>
+            </Alert>
+          )}
           {stale && (
             <Alert variant="warning">
               <AlertDescription>
@@ -264,13 +310,22 @@ export function ParcelPickerSheet({
             </Field>
           </div>
 
+          {requiresPost2027Rules(pool.date) && (
+            <p className="text-muted-foreground text-sm">
+              Gains in the table are from each parcel's cost base, as the methods rank them. The
+              gain on this sale below applies the rules from 1 July 2027 (the 30 June 2027 value and
+              indexation), so it can differ.
+            </p>
+          )}
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Bought</TableHead>
                 <TableHead className="text-end">Units held</TableHead>
                 <TableHead className="text-end">Cost base</TableHead>
-                <TableHead className="text-end">Gain if all sold</TableHead>
+                <TableHead className="text-end">
+                  {requiresPost2027Rules(pool.date) ? 'Gain from cost base' : 'Gain if all sold'}
+                </TableHead>
                 <TableHead>Discount</TableHead>
                 <TableHead className="text-end">Units sold</TableHead>
               </TableRow>
@@ -282,7 +337,13 @@ export function ParcelPickerSheet({
                   proceedsPerUnit != null
                     ? parcelOutcome(p, { ...context, proceedsPerUnit })
                     : null;
-                const eligibleFrom = discountEligibleFrom(p.acquired);
+                // A pre-CGT parcel sold from 1 July 2027 was reacquired that day (s 112-175):
+                // a super fund's 12 months for the discount start then.
+                const eligibleFrom = discountEligibleFrom(
+                  isPreCgt(p.acquired) && requiresPost2027Rules(pool.date)
+                    ? POST_2027_START
+                    : p.acquired,
+                );
                 return (
                   <TableRow key={p.id}>
                     <TableCell>{p.acquired}</TableCell>
@@ -294,10 +355,17 @@ export function ParcelPickerSheet({
                       {o ? <Money value={o.gainPerUnit * p.units} /> : '-'}
                     </TableCell>
                     <TableCell className="text-sm">
-                      {eligibleFrom <= pool.date && !requiresPost2027Rules(pool.date)
-                        ? 'Yes'
-                        : eligibleFrom > pool.date
+                      {/* From 1 July 2027 an individual's or trust's discount is only on the
+                          deferred gain to 30 June 2027 (s 112-160(3)); a super fund keeps its own. */}
+                      {pool.keepsDiscount && pool.discountRate > 0
+                        ? eligibleFrom > pool.date
                           ? `From ${eligibleFrom}`
+                          : 'Yes'
+                        : pool.deemedSale &&
+                            !isPreCgt(p.acquired) &&
+                            !requiresPost2027Rules(p.acquired) &&
+                            eligibleFrom <= pool.date
+                          ? 'Deferred gain'
                           : 'No'}
                     </TableCell>
                     <TableCell className="text-end">
@@ -363,11 +431,12 @@ export function ParcelPickerSheet({
           </div>
 
           <p className="text-muted-foreground text-xs">
-            The ATO accepts your choice of parcels when your records show which units you sold: keep
-            a record made at the time of the sale, such as this saved choice
-            {existing ? ` (saved ${existing.updatedAt.slice(0, 10)})` : ''}. Any choice other than
-            first in, first out changes the parcels left for later sales, and won’t match
-            Wealthfolio’s own cost basis, which sells the oldest first.
+            When your records can’t show which units you sold, the ATO accepts first in, first out
+            or your own choice of parcels. Keep a record of the choice, such as this saved one
+            {existing ? ` (saved ${existing.updatedAt.slice(0, 10)})` : ''}, so your return can be
+            supported if it is checked. Any choice other than first in, first out changes the
+            parcels left for later sales, and won’t match Wealthfolio’s own cost basis, which sells
+            the oldest first.
           </p>
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
         </div>

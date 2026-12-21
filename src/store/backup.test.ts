@@ -1,7 +1,7 @@
 // Backup export, restore and validation, and the backup reminder (design spec, "Integrity").
 // Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
-import { divAnn } from '../engine/test-helpers';
+import { divAnn, settings } from '../engine/test-helpers';
 import { AnnotationStore, KEYS, MemoryStore, backupReminderDue, parseBackup } from './annotations';
 
 describe('backup and restore (design spec, "Integrity": Settings → Export / Import)', () => {
@@ -34,6 +34,41 @@ describe('backup and restore (design spec, "Integrity": Settings → Export / Im
     expect((await store.loadAll()).map((a) => ('activityId' in a ? a.activityId : ''))).toEqual([
       'd1',
     ]);
+  });
+
+  it('writes settings (and their locks) last, so a restore that stops part way keeps the old ones', async () => {
+    const { store: source } = await seed();
+    await source.saveSettings(
+      settings({ carriedLosses: [{ taxpayerId: 'me', fy: 2025, amountAud: 9 }] }),
+    );
+    const backup = await source.exportBackup();
+    const { kv } = await seed();
+    await new AnnotationStore(kv).saveSettings(settings());
+    const written: string[] = [];
+    const failing = new AnnotationStore({
+      get: (k) => kv.get(k),
+      delete: (k) => kv.delete(k),
+      set: async (k, v) => {
+        written.push(k);
+        if (k === KEYS.assetDefaults) throw new Error('write failed');
+        return kv.set(k, v);
+      },
+    });
+    await expect(failing.importBackup(JSON.stringify(backup))).rejects.toThrow();
+    expect((await new AnnotationStore(kv).loadSettings())?.carriedLosses).toEqual([]);
+    // And a complete restore writes them, as the last key.
+    const order: string[] = [];
+    const ok = new AnnotationStore({
+      get: (k) => kv.get(k),
+      delete: (k) => kv.delete(k),
+      set: async (k, v) => {
+        order.push(k);
+        return kv.set(k, v);
+      },
+    });
+    await ok.importBackup(JSON.stringify(backup));
+    expect(order.at(-1)).toBe(KEYS.settings);
+    expect((await ok.loadSettings())?.carriedLosses).toHaveLength(1);
   });
 
   it('rejects a file that is not a backup, or has foreign keys, before writing anything', async () => {
@@ -174,6 +209,37 @@ describe('backup validation of nested fields', () => {
       parseBackup(
         file({
           [KEYS.settings]: { ...goodSettings, matchingDefaults: [{ ...ok, from: 'today' }] },
+        }),
+      ),
+    ).toThrow(/damaged/);
+  });
+
+  it('accepts locks and unlocks of past sales, and rejects a lock with a bad date', () => {
+    const lock = {
+      taxpayerId: 'me',
+      through: '2025-06-30',
+      at: '2026-12-21T00:00:00Z',
+      holdings: [{ assetId: 'VAS', hash: 'abc' }],
+    };
+    const unlock = { ...lock, through: null, holdings: [] };
+    expect(() =>
+      parseBackup(file({ [KEYS.settings]: { ...goodSettings, matchingLocks: [lock, unlock] } })),
+    ).not.toThrow();
+    expect(() =>
+      parseBackup(
+        file({
+          [KEYS.settings]: { ...goodSettings, matchingLocks: [{ ...lock, through: 'June' }] },
+        }),
+      ),
+    ).toThrow(/damaged/);
+    const withSales = { ...lock, sales: [{ assetId: 'VAS', hash: 'def', fys: [2025] }] };
+    expect(() =>
+      parseBackup(file({ [KEYS.settings]: { ...goodSettings, matchingLocks: [withSales] } })),
+    ).not.toThrow();
+    expect(() =>
+      parseBackup(
+        file({
+          [KEYS.settings]: { ...goodSettings, matchingLocks: [{ ...lock, sales: [{ hash: 1 }] }] },
         }),
       ),
     ).toThrow(/damaged/);

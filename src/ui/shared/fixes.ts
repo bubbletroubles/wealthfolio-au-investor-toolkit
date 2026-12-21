@@ -45,6 +45,7 @@ export const INBOX_TITLES: Partial<Record<IssueCode, string>> = {
   bad_parcel_selection: 'Sales whose chosen parcels no longer fit: choose them again',
   parcel_choice_changed: 'Sales whose method would now pick other parcels: check and save again',
   amit_record_dates_missing: 'Sales waiting on record dates for that year’s AMIT cost base change',
+  locked_sales_changed: 'Locked sales whose transactions changed: check them, then lock again',
 };
 
 /** Codes fixed in the dividend editor. */
@@ -148,5 +149,7 @@ export function fixesFor(i: Issue, a: TaxActivity | undefined): FixButton[] {
 export function groupFix(code: IssueCode): FixButton | undefined {
   return code === 'asset_structure_unknown'
     ? { label: 'Set holding types in Settings', fix: { kind: 'settings' } }
-    : undefined;
+    : code === 'locked_sales_changed'
+      ? { label: 'Open Settings', fix: { kind: 'settings' } }
+      : undefined;
 }

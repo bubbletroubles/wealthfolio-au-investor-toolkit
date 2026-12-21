@@ -22,7 +22,7 @@ import type { UnrealisedReport, UnrealisedRule } from './unrealised';
 export const RULE_TEXT: Record<UnrealisedRule, string> = {
   current: 'Current rules',
   deemed_sale: 'Deemed sale at 30 June 2027',
-  no_deemed_sale: 'No deemed sale (under 12 months)',
+  foreign_resident: 'Foreign resident: no deemed sale',
   post_2027_purchase: 'Bought from 1 July 2027',
   pre_cgt: 'Pre-CGT (bought before 20 September 1985)',
 };
@@ -175,7 +175,7 @@ export function unrealisedCsv(
     ],
     [],
     [
-      'Estimated taxable gain is for each parcel sold on this date, before capital losses from other parcels. From 1 July 2027 an individual or trust gets the deemed sale at 30 June 2027 (Subdiv 112-E): the deferred gain keeps the discount where the taxpayer is entitled to one (not a foreign resident), the post-2027 gain gets none and is not indexed here. A parcel bought before 20 September 1985 (pre-CGT) has its gain to 30 June 2027 disregarded (s 104-10(5), s 112-175).',
+      'Estimated taxable gain is for each parcel sold on this date, before capital losses from other parcels. From 1 July 2027 an individual or trust that is not a foreign resident gets the deemed sale at 30 June 2027 (Subdiv 112-E): the deferred gain keeps the discount if the parcel was held 12 months, and the gain after it gets none but is indexed by the CPI once held 12 months, where the CPI quarters are published. A foreign resident has no deemed sale and gets no discount on a CGT event from then (s 112-155(1)(d), s 115-100). A super fund keeps its discount. A parcel bought before 20 September 1985 (pre-CGT) has its gain to 30 June 2027 disregarded (s 104-10(5), s 112-175).',
     ],
     ...portfolioFooter(ctx),
   ];
@@ -247,6 +247,10 @@ export function soldSecuritiesCsv(
 ): CsvReport {
   const unconfirmed = report.rows.filter((r) => r.status !== 'confirmed').length;
   const t = report.totals;
+  // From 1 July 2027: the deferred gains among the gains (s 102-6(3)); earlier years keep their columns.
+  const deferred = report.rows.some((r) => r.deferredGain > 0);
+  const ofWhich = (x: { deferredGain: number }): Cell[] =>
+    deferred ? [money(x.deferredGain)] : [];
   const rows: Cell[][] = [
     ...header('Sold securities', year, unconfirmed, filter),
     [
@@ -261,6 +265,7 @@ export function soldSecuritiesCsv(
       'discountable_gain',
       'other_gain',
       'loss',
+      ...(deferred ? ['deferred_gain'] : []),
       'matching',
       'status',
     ],
@@ -276,6 +281,7 @@ export function soldSecuritiesCsv(
       money(r.discountableGain),
       money(r.otherGain),
       money(r.loss),
+      ...ofWhich(r),
       r.matching,
       STATUS_TEXT[r.status],
     ]),
@@ -291,12 +297,16 @@ export function soldSecuritiesCsv(
       money(t.discountableGain),
       money(t.otherGain),
       money(t.loss),
+      ...ofWhich(t),
       null,
       STATUS_TEXT[t.status],
     ],
     [],
     [
-      'Gains are before capital losses and the CGT discount. Capital gains distributed by trusts are in the taxable income report; the label summary has the net capital gain.',
+      'Gains are before capital losses and the CGT discount. Capital gains distributed by trusts are in the taxable income report; the label summary has the net capital gain.' +
+        (deferred
+          ? ' From 1 July 2027 a sale of units held on 30 June 2027 makes a deferred gain or loss to that day (deferred_gain, among the gains) and another after it.'
+          : ''),
     ],
     ...footer(ctx, year),
   ];

@@ -1,5 +1,6 @@
 // Capital gains: the CGT register for the year (design spec, "UI and screens").
 import { Button, Card, CardContent, CardHeader, CardTitle } from '@wealthfolio/ui';
+import type { ReactNode } from 'react';
 import { type Disposal, METHOD_TEXT, type TaxYearResult } from '../../engine';
 import { Empty, formatUnits, Money } from '../shared/bits';
 import { Details, ListRow, ListRows } from '../shared/ListRows';
@@ -47,7 +48,29 @@ export function CapitalGains({
       The net capital gain for the year is on the Summary.
     </p>
   );
-  const discount = (d: Disposal) => (d.discountEligible ? `Yes (${d.heldDays} days)` : 'No');
+  const discount = (d: Disposal) =>
+    d.discountEligible
+      ? `Yes (${d.heldDays} days)`
+      : d.post2027?.deferredDiscountable
+        ? `Deferred gain (${d.heldDays} days)`
+        : 'No';
+  // From 1 July 2027 (s 102-6): the deferred gain to 30 June 2027 and the gain after it.
+  const post2027 = disposals.some((d) => d.post2027);
+  const deferred = (d: Disposal) =>
+    d.post2027?.deferred == null ? '-' : <Money value={d.post2027.deferred} />;
+  const after = (d: Disposal) =>
+    d.post2027 ? (
+      <>
+        <Money value={d.post2027.gain} />
+        {d.post2027.indexationFactor != null && (
+          <div className="text-muted-foreground text-xs">
+            Indexed by {d.post2027.indexationFactor}
+          </div>
+        )}
+      </>
+    ) : (
+      '-'
+    );
   const method = (d: Disposal) => (
     <>
       {d.kind === 'sale' && d.matching ? METHOD_TEXT[d.matching] : '-'}
@@ -88,6 +111,12 @@ export function CapitalGains({
                       ['Disposed', d.disposed],
                       ['Cost base', <Money value={d.costBase} />],
                       ['Proceeds', <Money value={d.proceeds} />],
+                      ...(d.post2027
+                        ? [
+                            ['Deferred gain', deferred(d)] as [string, ReactNode],
+                            ['Gain from 1 July 2027', after(d)] as [string, ReactNode],
+                          ]
+                        : []),
                       ['Discount', discount(d)],
                       ['Parcels', method(d)],
                     ]}
@@ -161,10 +190,29 @@ export function CapitalGains({
               sort: (r) => r.gainOrLoss,
               cell: (r) => <Money value={r.gainOrLoss} />,
             },
+            ...(post2027
+              ? [
+                  {
+                    id: 'deferred',
+                    label: 'Deferred gain',
+                    right: true,
+                    sort: (d: Disposal) => d.post2027?.deferred ?? 0,
+                    cell: deferred,
+                  },
+                  {
+                    id: 'after2027',
+                    label: 'Gain from 1 July 2027',
+                    right: true,
+                    sort: (d: Disposal) => d.post2027?.gain ?? 0,
+                    cell: after,
+                  },
+                ]
+              : []),
             {
               id: 'discount',
               label: 'Discount',
-              sort: (d) => (d.discountEligible ? d.heldDays : -1),
+              sort: (d) =>
+                d.discountEligible || d.post2027?.deferredDiscountable ? d.heldDays : -1,
               cell: discount,
             },
             {

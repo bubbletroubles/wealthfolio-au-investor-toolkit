@@ -23,10 +23,10 @@ import {
 } from './matching';
 import { isZeroAmount, isZeroUnits } from './money';
 import { datingReasons, weightedReview } from './parcel-reasons';
-import { becauseOf, combine, type Reviewed, uniqueReasons, withReasons } from './review';
+import { becauseOf, combine, type Reviewed, withReasons } from './review';
 import { effectiveDate, orderActivities } from './activity-order';
 import { unitsChangedNear } from './record-dates';
-import { applyPreCgt } from './cgt-1985';
+import { applyPreCgt, isPreCgt } from './cgt-1985';
 import { pairTransfers } from './transfers';
 import type {
   CostAdjustment,
@@ -51,7 +51,10 @@ export interface ParcelInput {
   parcelSelections?: ParcelSelection[];
   openingParcels?: OpeningParcel[];
   settings?: Partial<
-    Pick<Settings, 'accounts' | 'taxpayers' | 'matchingDefaults' | 'accountMatching'>
+    Pick<
+      Settings,
+      'accounts' | 'taxpayers' | 'matchingDefaults' | 'accountMatching' | 'matchingLocks'
+    >
   >;
   /**
    * AMIT cost base adjustments (ADJUSTMENT activity id → fund year and record dates),
@@ -105,6 +108,28 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     const tp = tps.find((t) => t.id === taxpayerOf.get(accountId)) ?? tps[0];
     return discountPercentage(tp?.entity ?? 'individual');
   };
+  const taxpayerOfAccount = (accountId: string) => {
+    const tps = input.settings?.taxpayers ?? [];
+    return tps.find((t) => t.id === taxpayerOf.get(accountId)) ?? tps[0];
+  };
+  /**
+   * Whether a CGT event on `date` can get the discount. Individuals and trusts lose it from
+   * 1 July 2027 (s 115-100(aa), (ab)); super funds and companies keep their rules. Where the
+   * account's methods were kept on a move or an entity change, the discount kept with them
+   * decides: 50% is only ever an individual's or trust's (s 115-100), so the sale ranks as it
+   * did when reported.
+   */
+  const keepsDiscountOn = (accountId: string, date: IsoDate) => {
+    if (!requiresPost2027Rules(date)) return true;
+    const kept = keptDiscountRate(input.settings, accountId, date);
+    if (kept != null) return kept !== 0.5;
+    const tp = taxpayerOfAccount(accountId);
+    return tp != null && tp.entity !== 'individual' && tp.entity !== 'trust';
+  };
+  /** A sale from 1 July 2027 makes a deferred gain on units held on 30 June 2027 (s 112-155(1)(d)). */
+  const deemedSaleFor = (accountId: string, date: IsoDate) =>
+    !keepsDiscountOn(accountId, date) &&
+    taxpayerOfAccount(accountId)?.residency !== 'foreign_resident';
   const salePools: Record<string, SalePool> = {};
   const pairs = pairTransfers(activities);
 
@@ -763,7 +788,6 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     });
     if (!isZeroAmount(excess)) {
       const dt = discountTest(p.acquired, eventDate);
-      const post2027 = requiresPost2027Rules(eventDate);
       disposals.push({
         activityId: a.id,
         kind: 'capital_return_excess',
@@ -779,12 +803,11 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         reducedCostBase: 0,
         gainOrLoss: excess,
         heldDays: dt.heldDays,
-        discountEligible: dt.eligible && !post2027,
+        // From 1 July 2027 the taxpayer's rules decide (applyPost2027Rules).
+        discountEligible: dt.eligible,
         // Not part of a sale: no parcels were matched.
         matching: null,
-        ...withReasons(
-          combine([review, p, ...p.adjustments], datingReasons(post2027, dt, p.assetId)),
-        ),
+        ...withReasons(combine([review, p, ...p.adjustments], datingReasons(dt, p.assetId))),
         notes: ['Return of capital exceeded the cost base'],
       });
     }
@@ -845,15 +868,6 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     // (s 110-25(2)); netting it off proceeds gives the same gain, as the ATO shows it.
     const proceedsTotal = (unitsValue(a) ?? 0) - feeOutsideValue(a);
     const post2027 = requiresPost2027Rules(a.date);
-    const post2027Rules =
-      post2027 &&
-      flag({
-        code: 'post_2027_rules_required',
-        activityId: a.id,
-        assetId,
-        message:
-          'Sale on or after 1 July 2027 requires the post-2027 CGT rules, which are not applied yet.',
-      });
 
     const list = holding(a.accountId, assetId);
     // The parcels as the sale sees them: each with its share of any AMIT cost base change
@@ -883,7 +897,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         const whenRate =
           keptDiscountRate(input.settings, a.accountId, when) ?? discountRateOf(a.accountId);
         taxable +=
-          discountTest(p.acquired, when).eligible && !requiresPost2027Rules(when)
+          discountTest(p.acquired, when).eligible && keepsDiscountOn(a.accountId, when)
             ? -cost * (1 - whenRate)
             : -cost;
         cost = 0;
@@ -905,10 +919,12 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     let picks: { parcel: Parcel; units: number }[] | null = null;
     // No selection: the taxpayer's default method from the date it was chosen, else FIFO
     // (design spec, "Parcel management").
+    const keepsDiscount = keepsDiscountOn(a.accountId, a.date);
     const saleContext = {
       date: a.date,
       proceedsPerUnit: proceedsKnown ? proceedsTotal / units : null,
-      discountRate: post2027 ? 0 : taxpayerRate,
+      discountRate: keepsDiscount ? taxpayerRate : 0,
+      keepsDiscount,
       excess,
     };
     // A gain-based method needs the proceeds; without them, oldest first (effectiveMethod).
@@ -926,6 +942,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       units,
       proceedsPerUnit: saleContext.proceedsPerUnit,
       discountRate: saleContext.discountRate,
+      keepsDiscount,
+      deemedSale: deemedSaleFor(a.accountId, a.date),
       parcels: atSale,
       matching,
       excess,
@@ -956,6 +974,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         matching = selMethod ? METHOD_LABEL[selMethod] : 'SPECIFIC';
         selection = sel;
         pool.chosenForSale = true;
+        pool.savedPicksFit = true;
         // The method would now take other parcels: an earlier activity or choice changed.
         if (
           methodPicks &&
@@ -977,8 +996,10 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           );
         }
       } else if (methodPicks) {
+        // Still on the sale's own method, so a change of default doesn't reach it.
         picks = methodPicks;
         matching = METHOD_LABEL[selMethod!];
+        pool.chosenForSale = true;
         selection = combine(
           [],
           flag({
@@ -1005,9 +1026,20 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       matching = METHOD_LABEL[selMethod!];
       selection = sel;
       pool.chosenForSale = true;
+      pool.savedPicksFit = true;
     }
 
     pool.matching = matching;
+    // From 1 July 2027 Minimise CGT ranks on the gain from the purchase cost with no discount,
+    // not the deferred gain (discounted) and the indexed gain after it, so the parcels it picks
+    // may not give the least CGT (design spec, "Parcel management").
+    // A pre-CGT parcel sold from then ranks on its purchase cost too, not its 30 June 2027 value
+    // (s 112-175), for every kind of taxpayer.
+    const roughRanking =
+      matching === 'MINIMISE_CGT' &&
+      (!keepsDiscount || (post2027 && list.some((p) => isPreCgt(p.acquired))))
+        ? { status: 'estimated' as const }
+        : undefined;
     // The portfolio default within the account (design spec, "Matching sales to parcels").
     if (!picks) picks = pick(method);
 
@@ -1020,16 +1052,26 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       // It happens just before the sale, or at the end of the fund year if that was earlier.
       let costBase = p.costBase * fraction;
       let reducedCostBase = p.reducedCostBase * fraction;
+      // Each share as applied, the cost base stopping at nil, for the line's adjustments.
+      const amitApplied: CostAdjustment[] = [];
       for (const sh of amit.shares) {
+        const was = costBase;
         costBase += sh.amount;
         reducedCostBase = Math.max(0, reducedCostBase + sh.amount);
+        const applied = Math.max(costBase, 0) - was;
+        amitApplied.push({
+          activityId: sh.x.activity.id,
+          ...adjustmentDates(sh.x.activity.date, a.date < sh.x.w.fyEnd ? a.date : sh.x.w.fyEnd),
+          amountAud: applied,
+          ...(isZeroAmount(applied - sh.amount) ? {} : { requestedAud: sh.amount }),
+          ...withReasons(sh.x.review),
+        });
         if (costBase >= 0) continue;
         const gain = -costBase;
         costBase = 0;
         if (isZeroAmount(gain)) continue;
         const when = a.date < sh.x.w.fyEnd ? a.date : sh.x.w.fyEnd;
         const dt = discountTest(p.acquired, when);
-        const post2027 = requiresPost2027Rules(when);
         disposals.push({
           activityId: sh.x.activity.id,
           kind: 'capital_return_excess',
@@ -1045,17 +1087,18 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           reducedCostBase: 0,
           gainOrLoss: gain,
           heldDays: dt.heldDays,
-          discountEligible: dt.eligible && !post2027,
+          discountEligible: dt.eligible,
           // Part of this sale, so its parcels were chosen the same way.
           matching,
           atSale: a.id,
-          ...withReasons(combine([sh.x.review, p], datingReasons(post2027, dt, assetId))),
+          ...withReasons(combine([sh.x.review, p], datingReasons(dt, assetId))),
           notes: ['AMIT excess exceeded the cost base of the units sold'],
         });
       }
       const proceeds = (proceedsTotal * take) / units;
       const dt = discountTest(p.acquired, a.date);
       const notes: string[] = [...amit.notes];
+      if (roughRanking) notes.push(NOTE_ROUGH_RANKING);
       if (p.converted) notes.push(`Cost: ${conversionText(p.converted)}`);
       if (a.converted) notes.push(`Proceeds: ${conversionText(a.converted)}`);
       if (dt.leapDayAmbiguous)
@@ -1075,12 +1118,19 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         reducedCostBase,
         gainOrLoss: gainOrLoss(proceeds, costBase, reducedCostBase),
         heldDays: dt.heldDays,
-        discountEligible: dt.eligible && !post2027,
+        discountEligible: dt.eligible,
         matching,
+        ...(post2027 && {
+          adjustments: [
+            ...p.adjustments.map((adj) => scaleAdjustment(adj, fraction)),
+            ...amitApplied,
+          ],
+          ...(p.splits && { splits: p.splits }),
+        }),
         ...withReasons(
           combine(
-            [base, p, selection, amit.review, ...p.adjustments],
-            post2027Rules || datingReasons(false, dt, assetId),
+            [base, p, selection, amit.review, roughRanking, ...p.adjustments],
+            datingReasons(dt, assetId),
           ),
         ),
         notes,
@@ -1119,8 +1169,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         heldDays: 0,
         discountEligible: false,
         matching,
-        // The new rules apply to these units too, as to the matched ones.
-        ...withReasons(combine([base], uniqueReasons(oversold, post2027Rules || undefined))),
+        ...withReasons(combine([base], oversold)),
         notes: ['No parcel found for these units'],
       });
     }
@@ -1238,6 +1287,9 @@ export function previewSale(
     applied: !r.issues.some((i) => i.code === 'bad_parcel_selection' && i.activityId === saleId),
   };
 }
+
+const NOTE_ROUGH_RANKING =
+  'Minimise CGT ranked these parcels on the gain from the purchase cost, without the deferred gain at 30 June 2027, the 30 June 2027 value of a pre-CGT parcel, or indexation: other parcels may give less CGT.';
 
 /** An adjustment's dates: `effective` only when it takes effect on another day. */
 function adjustmentDates(

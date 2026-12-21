@@ -342,15 +342,16 @@ export function trustGainItems(
   const ref = `AMMA ${s.assetId} ${s.fy}`;
   const items: GainItem[] = [];
   const discounted = grossedUpDiscounted(s);
-  // Income years from 1 July 2027 fall under the post-2027 CGT rules, not applied
-  // yet: no 50% discount, and Needs review (as for sales on or after that date).
+  // Income years from 1 July 2027: the trustee reports gains in the categories of s 102-6
+  // (s 115-235), which the add-on doesn't read from statements yet. No 50% discount, and
+  // Needs review until it does (design spec, "Trusts and ETFs").
   const post2027 = s.fy >= FIRST_POST_2027_FY;
   const item = withReasons(
     combine(
       [review],
       post2027 &&
         noFix(
-          'Capital gains for income years from 1 July 2027 fall under the new CGT rules, which the add-on does not apply yet.',
+          'From 1 July 2027 trust statements give capital gains in categories (deferred gains, which keep the discount, and others), which the add-on does not read yet: check them with your tax agent.',
         ),
     ),
   );

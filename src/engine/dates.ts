@@ -10,6 +10,14 @@ export function parseIsoDate(date: IsoDate): { y: number; m: number; d: number }
   return { y: Number(match[1]), m: Number(match[2]), d: Number(match[3]) };
 }
 
+/** Whether `date` is a real calendar day written YYYY-MM-DD (2023-02-30 is not). */
+export function isCalendarDate(date: string): boolean {
+  if (!ISO_RE.test(date)) return false;
+  const { y, m, d } = parseIsoDate(date);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+
 function toUtcMs(date: IsoDate): number {
   const { y, m, d } = parseIsoDate(date);
   return Date.UTC(y, m - 1, d);

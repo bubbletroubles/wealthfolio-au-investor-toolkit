@@ -2,6 +2,7 @@
 import { BackupCard, CoreWritesCard, DisclaimerCard } from './DataCards';
 import { HoldingsCard } from './HoldingsCard';
 import { LossesCard } from './LossesCard';
+import { LocksCard } from './LocksCard';
 import { MatchingCard } from './MatchingCard';
 import { AccountsCard, TaxpayersCard } from './TaxpayersCard';
 import type { Props } from './shared';
@@ -14,6 +15,7 @@ export function SettingsTab(props: Props) {
       <HoldingsCard {...props} />
       <LossesCard {...props} />
       <MatchingCard {...props} />
+      <LocksCard {...props} />
       <CoreWritesCard {...props} />
       <BackupCard {...props} />
       <DisclaimerCard ack={props.ack} />

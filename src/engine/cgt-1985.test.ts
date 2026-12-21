@@ -105,13 +105,12 @@ describe('choosing parcels when one is pre-CGT (s 104-10(5)(a))', () => {
 });
 
 describe('a pre-CGT parcel sold from 1 July 2027 (s 112-175)', () => {
-  it('counts the gain, since the asset stopped being pre-CGT on 30 June 2027, and is Needs review for the reset cost base', () => {
+  it('counts the gain, since the asset stopped being pre-CGT on 30 June 2027, leaving the reset cost base to applyPost2027Rules', () => {
     const r = buildParcels({
       activities: [buy('1980-03-01', 100, 2), sell('2027-09-01', 100, 50)],
     });
     const d = r.disposals[0]!;
     expect(d.gainOrLoss).toBeCloseTo(4800);
-    expect(d.status).toBe('needs_review');
-    expect(d.notes.join(' ')).toMatch(/s 112-175/);
+    expect(d.notes.join(' ')).not.toMatch(/disregarded/);
   });
 });

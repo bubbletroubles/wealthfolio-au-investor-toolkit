@@ -16,7 +16,9 @@ const reviewed = (rules2027: string) =>
 /** Footer on every export (CLAUDE.md, "Not tax advice"; design spec, "Disclaimer placement"). */
 export const EXPORT_FOOTER = [
   DISCLAIMER,
-  reviewed('The CGT rules that start on 1 July 2027 are not applied yet.'),
+  reviewed(
+    'The CGT rules that start on 1 July 2027 are applied, indexing by the CPI quarters the add-on has; capital gain categories on trust statements from then are not read yet.',
+  ),
   STATUS_MEANING,
 ];
 
@@ -24,7 +26,7 @@ export const EXPORT_FOOTER = [
 export const UNREALISED_FOOTER = [
   DISCLAIMER,
   reviewed(
-    'For dates from 1 July 2027 the CGT rules that start then are applied, except CPI indexation of post-2027 gains.',
+    'For dates from 1 July 2027 the CGT rules that start then are applied, indexing by the CPI quarters the add-on has.',
   ),
   STATUS_MEANING,
 ];

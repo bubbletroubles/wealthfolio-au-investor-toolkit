@@ -10,10 +10,12 @@ import {
   FOREIGN_RESIDENT_DISCOUNT_END,
   isForeignResidentIndividual,
   resetCostBase,
+  laterAdjustments,
   splitPost2027Gain,
   unitsAtTransition,
 } from './cgt-2027';
 import { isPreCgt, NOTE_PRE_CGT_K6 } from './cgt-1985';
+import { indexedCostBase } from './cpi';
 import { POST_2027_START } from './dates';
 import { discountEligibleFrom, discountTest, requiresPost2027Rules } from './discount';
 import { roundCents, UNIT_EPSILON } from './money';
@@ -27,16 +29,27 @@ import {
 import { becauseOf, combine, noFix, reasonsOf, uniqueReasons, withReasons } from './review';
 import { worstStatus } from './status';
 import { TRANSITION_DATE } from './transition';
-import type { IsoDate, Issue, Parcel, ReviewReason, Status, Taxpayer } from './types';
+import type {
+  CostAdjustment,
+  IsoDate,
+  Issue,
+  Parcel,
+  ReviewReason,
+  Status,
+  Taxpayer,
+} from './types';
 
 /** Which CGT rules decide a parcel's estimated taxable gain. */
 export type UnrealisedRule =
   /** Sale before 1 July 2027, or a taxpayer the 2027 changes don't reach (super funds, companies). */
   | 'current'
-  /** Bought before 1 July 2027, held 12 months or more: deemed sale at 30 June 2027 (Subdiv 112-E). */
+  /**
+   * Held at 30 June 2027 by an individual or trust: deemed sale that day (Subdiv 112-E), the
+   * deferred gain discounted if held 12 months to the sale.
+   */
   | 'deemed_sale'
-  /** Bought before 1 July 2027, held under 12 months: no deemed sale, no discount, no indexation. */
-  | 'no_deemed_sale'
+  /** From 1 July 2027, a foreign-resident individual: no deemed sale (s 112-155(1)(d)), no discount, no indexation. */
+  | 'foreign_resident'
   /** Bought on or after 1 July 2027: no discount; indexed after 12 months (s 110-36(1A)). */
   | 'post_2027_purchase'
   /**
@@ -97,6 +110,8 @@ export interface UnrealisedOptions {
   issues?: Issue[];
   /** 30 June 2027 values per unit saved in the Parcels tab, by asset id (Subdiv 112-E). */
   transitionValues?: Record<string, { valuePerUnitAud: number; status: Status }>;
+  /** CPI index numbers by quarter (CPI_INDEX, the bundled table, when left out). */
+  cpi?: Readonly<Record<string, number>>;
 }
 
 const NOTE_NO_PRICE = (asOf: IsoDate) =>
@@ -108,7 +123,27 @@ export const NOTE_NO_TRANSITION_PRE_CGT =
 const NOTE_FOREIGN_RESIDENT =
   'Bought by 8 May 2012: a foreign resident keeps part of the discount for the gain up to then (s 115-115), which needs the 8 May 2012 value; no discount is applied here.';
 const NOTE_INDEXATION =
-  'The post-2027 gain is not indexed yet (s 110-36(1A) needs the ABS CPI), so it is overstated.';
+  'The CPI for this quarter is not in the add-on yet, so the gain after 1 July 2027 is not indexed (s 110-36(1A)) and may be too high.';
+
+/**
+ * The gain over a cost base indexed to `asOf` (indexedCostBase: the first amount from the
+ * quarter of `from`, each later increase from its own, reductions not indexed). A loss is
+ * worked out on the unindexed `cost` (s 110-36(1A) is for working out a gain).
+ */
+function indexedGain(
+  value: number,
+  cost: number,
+  first: number,
+  from: IsoDate,
+  adjustments: readonly CostAdjustment[],
+  asOf: IsoDate,
+  full: boolean,
+  cpi: Readonly<Record<string, number>> | undefined,
+) {
+  const ix = indexedCostBase(first, from, adjustments, asOf, full, cpi);
+  const gain = value > ix.costBase ? value - ix.costBase : value < cost ? value - cost : 0;
+  return { gain, known: ix.known, costBase: ix.costBase };
+}
 
 /** Open parcels valued on a date (design spec, "Unrealised CGT report"). */
 export function unrealisedReport(
@@ -252,14 +287,28 @@ function row(
       };
     }
     if (saved) savedReview(saved);
-    const post2027Gain = marketValue - resetCostBase(p, unitsAtTransition(p) * valuePerUnit);
+    const transitionValue = unitsAtTransition(p) * valuePerUnit;
+    const resetBase = resetCostBase(p, transitionValue);
     const twelveMonths = discountTest(POST_2027_START, asOf).eligible;
-    // Individuals and trusts: no discount for an asset acquired from 1 July 2027, indexed
-    // after 12 months (s 115-100 as amended, s 110-36(1A)). Super funds keep the discount
+    // Individuals and trusts: no discount for an asset acquired from 1 July 2027, and the
+    // reset cost base indexed from 1 July 2027 (s 115-100 as amended, s 110-36(1A)); held since
+    // 1985, so 12 months' ownership is met (s 114-10(9)). Super funds keep the discount
     // (s 115-100(b)); companies get neither.
     const discountNow = !rules.post2027Regime && rules.discountRate > 0 && twelveMonths;
-    if (rules.indexation && twelveMonths && post2027Gain > 0)
-      flag(NOTE_INDEXATION, noFix(NOTE_INDEXATION, p.assetId));
+    const ix = rules.indexation
+      ? indexedGain(
+          marketValue,
+          resetBase,
+          transitionValue,
+          POST_2027_START,
+          laterAdjustments(p),
+          asOf,
+          true,
+          options.cpi,
+        )
+      : { gain: marketValue - resetBase, known: true };
+    if (!ix.known && ix.gain > 0) notes.push(NOTE_INDEXATION);
+    const post2027Gain = ix.gain;
     return {
       ...base,
       // Reacquired on 1 July 2027 (s 112-175(2)(b), note 4).
@@ -275,14 +324,18 @@ function row(
   }
 
   // Before 1 July 2027, and always for super funds and companies: s 115-100 as it stands.
-  if (!requiresPost2027Rules(asOf) || !rules.post2027Regime) {
+  // A foreign resident has no deemed sale (s 112-155(1)(d)).
+  const foreign = requiresPost2027Rules(asOf) && rules.post2027Regime && !rules.indexation;
+  if (!requiresPost2027Rules(asOf) || !rules.post2027Regime || foreign) {
+    // A foreign resident, individual or trust, gets no discount from 1 July 2027 (s 115-100(aa), (ab)).
+    const discountNow = !foreign && heldTwelveMonths && rules.discountRate > 0;
     return {
       ...base,
-      discountEligibleNow: heldTwelveMonths && rules.discountRate > 0,
-      rule: 'current',
+      discountEligibleNow: discountNow,
+      rule: foreign ? 'foreign_resident' : 'current',
       deferredGain: null,
       post2027Gain: null,
-      estimatedTaxableGain: roundCents(heldTwelveMonths ? discounted(gain) : gain),
+      estimatedTaxableGain: roundCents(discountNow ? discounted(gain) : gain),
       ...withReasons({ status, reasons }),
       notes,
     };
@@ -291,37 +344,36 @@ function row(
   // Bought on or after 1 July 2027: no discount (s 115-100 as amended); indexed after 12
   // months from the quarter of purchase (s 110-36(1A), s 114-10).
   if (requiresPost2027Rules(p.acquired)) {
-    if (rules.indexation && heldTwelveMonths && gain > 0)
-      flag(NOTE_INDEXATION, noFix(NOTE_INDEXATION, p.assetId));
+    const ix =
+      rules.indexation && heldTwelveMonths
+        ? indexedGain(
+            marketValue,
+            p.costBase,
+            p.costBase - p.adjustments.reduce((t, a) => t + a.amountAud, 0),
+            p.acquired,
+            p.adjustments,
+            asOf,
+            false,
+            options.cpi,
+          )
+        : { gain, known: true };
+    if (!ix.known && ix.gain > 0) notes.push(NOTE_INDEXATION);
     return {
       ...base,
       discountEligibleNow: false,
       rule: 'post_2027_purchase',
       deferredGain: null,
       post2027Gain: null,
-      estimatedTaxableGain: roundCents(gain),
-      ...withReasons({ status, reasons }),
-      notes,
-    };
-  }
-
-  // Bought before 1 July 2027 and held under 12 months at the sale: no deemed sale, so the
-  // whole gain is neither discounted nor indexed (s 112-155(1)(b); design spec table).
-  if (!heldTwelveMonths) {
-    return {
-      ...base,
-      discountEligibleNow: false,
-      rule: 'no_deemed_sale',
-      deferredGain: null,
-      post2027Gain: null,
-      estimatedTaxableGain: roundCents(gain),
+      estimatedTaxableGain: roundCents(ix.gain),
       ...withReasons({ status, reasons }),
       notes,
     };
   }
 
   // Deemed sale and reacquisition at 30 June 2027 (s 112-155, s 112-165): a deferred gain
-  // that keeps the discount (s 112-160) and a post-2027 gain that is indexed.
+  // (s 112-160) and a post-2027 gain. Both need 12 months' ownership, counted from the
+  // purchase: the deferred gain for the discount (s 112-160(3)(c)), the other for indexation
+  // (s 114-10(9)).
   const saved = options.transitionValues?.[p.assetId];
   const valuePerUnit = saved?.valuePerUnitAud ?? transitionClose();
   if (valuePerUnit == null) {
@@ -338,12 +390,23 @@ function row(
     };
   }
   if (saved) savedReview(saved);
-  const split = splitPost2027Gain(p, valuePerUnit, marketValue, rules.discountRate);
-  if (rules.indexation && split.post2027Gain > 0 && split.indexationNeeded(asOf))
-    flag(NOTE_INDEXATION, noFix(NOTE_INDEXATION, p.assetId));
+  const ix =
+    rules.indexation && heldTwelveMonths
+      ? indexedCostBase(
+          unitsAtTransition(p) * valuePerUnit,
+          POST_2027_START,
+          laterAdjustments(p),
+          asOf,
+          true,
+          options.cpi,
+        )
+      : { costBase: undefined, known: true };
+  const discountRate = heldTwelveMonths ? rules.discountRate : 0;
+  const split = splitPost2027Gain(p, valuePerUnit, marketValue, discountRate, ix.costBase);
+  if (!ix.known && split.post2027Gain > 0) notes.push(NOTE_INDEXATION);
   return {
     ...base,
-    discountEligibleNow: split.deferredGain > 0 && rules.discountRate > 0,
+    discountEligibleNow: split.deferredGain > 0 && discountRate > 0,
     rule: 'deemed_sale',
     deferredGain: roundCents(split.deferredGain),
     post2027Gain: roundCents(split.post2027Gain),

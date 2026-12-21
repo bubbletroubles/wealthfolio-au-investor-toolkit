@@ -8,7 +8,8 @@ A [Wealthfolio](https://wealthfolio.app) add-on for Australian investors in shar
 
 - **Performance:** capital gain, dividends and franking credits for each holding, with charts of your return or portfolio value over time
 - **Parcels and cost bases:** built from your transactions, including splits, dividend reinvestment and transfers between accounts. You can add opening parcels for holdings transferred in without a purchase history
-- **Capital gains:** sales matched first in, first out, or by the method you choose (last in, first out, maximise gain, minimise gain or minimise CGT), or pick the exact parcels for a sale. Covers the 50% discount and carried-forward losses
+- **Capital gains:** sales matched first in, first out, or by the method you choose (last in, first out, maximise gain, minimise gain or minimise CGT), or pick the exact parcels for a sale. You can record the method used in past years, and lock the years you've lodged so their methods and parcel choices can't change. If transactions in a locked year change later, such as purchases you add, the sales they affect are marked Needs review for you to check. Covers the 50% discount and carried-forward losses
+- **The CGT rules from 1 July 2027:** each holding's 30 June 2027 value, and for each sale from then of a parcel held on 30 June 2027, the gain to that day and the gain after it. For a parcel held 12 months, the first keeps the discount and the second is indexed to inflation (CPI); a parcel bought later is indexed once held 12 months. Foreign residents get neither, and super funds keep their discount
 - **Dividends and franking credits:** with the 45-day holding period rule and the small shareholder exemption
 - **ETF and managed fund annual tax statements (AMMA):** forms that follow the iShares, Betashares and Vanguard statements, and a general form for other funds. Your entries are checked against the payments you received, and the add-on can apply the statement's AMIT cost base change to your parcels
 - **Foreign currency purchases and sales:** converted to Australian dollars, with the exchange rate and where it came from shown
@@ -40,8 +41,9 @@ The add-on starts with every account included, under one taxpayer. In **AU Inves
 2. **Settings → Taxpayers** and **Accounts:** if this Wealthfolio profile has more than one person's accounts, add a taxpayer for each person and assign their accounts. You can also leave an account out of every figure.
 3. **Settings → Carried-forward capital losses:** enter any loss carried forward from your last lodged return.
 4. **Income → Tax statements:** enter the annual tax statement for each ETF or managed fund when it arrives, usually in July or August.
-5. **Needs data**, at the top of the page: work through anything else the add-on needs from you.
-6. **Settings → Backup and restore:** export a backup.
+5. **Settings → Locking past sales:** once a return is lodged, check that its sales use the method and parcels you reported (record past methods in **Settings → Matching**, or choose the parcels for a sale), then lock them.
+6. **Needs data**, at the top of the page: work through anything else the add-on needs from you.
+7. **Settings → Backup and restore:** export a backup.
 
 Then open **AU Reports** to see your reports.
 
@@ -57,7 +59,7 @@ Download the zip from the [latest release](https://github.com/bubbletroubles/wea
 
 ## Not supported yet
 
-**Planned: the CGT rules that start on 1 July 2027.** Until they're added, sales from that date stay Needs review. From 1 July 2027 you can already record each holding's 30 June 2027 value, which the new rules use.
+**The CGT rules from 1 July 2027:** inflation figures (CPI) are added in each update once they're published, so a sale that needs indexing is Estimated until the add-on has the CPI for its quarter (a sale in the September 2027 quarter needs none). Update the add-on before you lodge. 18H and 18A are Estimated for 2027-28 until the ATO publishes that year's return. Planned: the 30% minimum tax on capital gains, and the new capital gain categories on ETF and managed fund statements (until then their capital gains from 2027-28 stay Needs review).
 
 Also not covered:
 

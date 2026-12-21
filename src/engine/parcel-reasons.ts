@@ -6,30 +6,20 @@ import { isAudCode } from './foreign-currency';
 import type { ReviewReason, TaxActivity } from './types';
 
 /**
- * Why a CGT event's date makes it Needs review: from 1 July 2027 the new CGT rules apply, which
- * aren't built yet; acquired on 29 February and sold the day after the 28 February anniversary,
- * whether it was held 12 months (s 115-25(1)) is unclear. Each names the holding it is about.
+ * Why a CGT event's date makes it Needs review: acquired on 29 February and sold the day after
+ * the 28 February anniversary, whether it was held 12 months (s 115-25(1)) is unclear. It names
+ * the holding it is about.
  */
 export function datingReasons(
-  post2027: boolean,
   dt: { leapDayAmbiguous?: boolean },
   assetId: string,
 ): ReviewReason[] | undefined {
-  const out = [
-    ...(post2027
-      ? noFix(
-          'From 1 July 2027 the new CGT rules apply, which the add-on does not apply yet.',
-          assetId,
-        )
-      : []),
-    ...(dt.leapDayAmbiguous
-      ? noFix(
-          'Acquired on 29 February and sold the day after the 28 February anniversary: whether it was held for 12 months, for the discount, needs checking with your tax agent.',
-          assetId,
-        )
-      : []),
-  ];
-  return out.length ? out : undefined;
+  return dt.leapDayAmbiguous
+    ? noFix(
+        'Acquired on 29 February and sold the day after the 28 February anniversary: whether it was held for 12 months, for the discount, needs checking with your tax agent.',
+        assetId,
+      )
+    : undefined;
 }
 
 /**

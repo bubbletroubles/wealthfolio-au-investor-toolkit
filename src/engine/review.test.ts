@@ -79,10 +79,10 @@ describe('capital gains say why they need review', () => {
     ]);
   });
 
-  it('a sale from 1 July 2027: its item, as the new CGT rules are not applied yet', () => {
+  it('a sale from 1 July 2027 of units held on 30 June 2027 with no value for that day: its item (s 112-155)', () => {
     const r = compute([buy('2024-01-10', 10, 10), sell('2027-08-01', 10, 12)]);
     const sale = r.years.find((y) => y.fy === 2028)!.disposals[0]!;
-    expect(codes(sale.reasons)).toEqual(['post_2027_rules_required']);
+    expect(codes(sale.reasons)).toEqual(['transition_value_missing']);
   });
 
   it('a transfer in with no history: the item asking for its opening parcels', () => {

@@ -6,10 +6,12 @@ import {
   activityFingerprint,
   convertTrades,
   buildParcels,
+  cgtRulesFor,
+  lockMatching,
   type ParcelInput,
   type ParcelSelection,
 } from '../../engine';
-import { buy, sell } from '../../engine/test-helpers';
+import { buy, sell, settings } from '../../engine/test-helpers';
 import type { DataAdapter } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { ParcelPickerSheet } from './ParcelPickerSheet';
@@ -186,6 +188,22 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     expect(unitsBox('2020-01-10').value).toBe('80');
   });
 
+  it('saved parcels that no longer fit on a method of its own: warned, though the sale keeps its method', () => {
+    setup({
+      kind: 'parcel_selection',
+      activityId: 's1',
+      fingerprint: activityFingerprint(sale),
+      method: 'lifo',
+      picks: [{ parcelId: 'p_gone', units: 100 }],
+      status: 'confirmed',
+      updatedAt: '2026-06-01T10:00:00Z',
+    });
+    expect(screen.getByText(/no longer add up to the units sold/)).toBeTruthy();
+    choose('specific');
+    // Not the stale picks: what LIFO takes now.
+    expect(unitsBox('2026-01-10').value).toBe('100');
+  });
+
   it('choosing by hand after a method was saved starts from the parcels that method picks', () => {
     setup({
       kind: 'parcel_selection',
@@ -344,5 +362,145 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
       updatedAt: '2026-06-01T10:00:00Z',
     });
     expect(screen.getByText(/This sale changed in Wealthfolio/)).toBeTruthy();
+  });
+});
+
+describe('a sale in a locked period (design spec, "Locking past sales")', () => {
+  it('a lock saved after the sheet opened still refuses the change when saving', async () => {
+    const store = setup(undefined, { ...input, settings: settings() });
+    await store.saveSettings(
+      lockMatching(settings(), 'me', '2026-06-30', '2026-12-21T00:00:00Z', [old, recent, sale]),
+    );
+    choose('minimise_cgt');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/now in a locked period/)).toBeTruthy();
+    expect(await selections(store)).toEqual([]);
+  });
+
+  it('keeps its parcels: Save is off and the sheet says why', () => {
+    const locks = lockMatching(
+      settings(),
+      'me',
+      '2026-06-30',
+      '2026-12-01T00:00:00Z',
+      input.activities,
+    );
+    setup(undefined, { ...input, settings: locks });
+    expect(screen.getByText(/Sales up to 2026-06-30 are locked in Settings/)).toBeTruthy();
+    choose('lifo');
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
+  it('counts the deferred gain to 30 June 2027 as discount-eligible and the gain after it as not', () => {
+    const later = sell('2028-01-10', 100, 10, { id: 's2' });
+    const parcelInput: ParcelInput = { activities: [old, later] };
+    const pool = buildParcels(parcelInput).salePools['s2']!;
+    render(
+      <ParcelPickerSheet
+        adapter={{ store: new AnnotationStore(new MemoryStore()) } as unknown as DataAdapter}
+        sale={later}
+        pool={pool}
+        existing={undefined}
+        parcelInput={parcelInput}
+        post2027={{
+          rulesFor: () => cgtRulesFor({ entity: 'individual' }),
+          transitionValues: new Map([['VAS', { valuePerUnitAud: 6, status: 'confirmed' }]]),
+          issues: [],
+        }}
+        accountName="Broker"
+        fyStart="07-01"
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+    // $400 cost, $600 on 30 June 2027, $1,000 proceeds.
+    expect(screen.getByText(/Discount-eligible gains/).textContent).toMatch(
+      /Discount-eligible gains \$200\.00 · other gains \$400\.00/,
+    );
+  });
+
+  // A super fund keeps its discount from 1 July 2027 (s 115-100(b)); an individual's sale has
+  // it only on the deferred gain to 30 June 2027 (s 112-160(3)).
+  const fundSale = sell('2028-08-01', 1, 20, { id: 's3' });
+  const fundActivities = [
+    buy('2025-01-01', 1, 10, { id: 'f-old' }),
+    buy('2027-07-01', 1, 12, { id: 'f-new' }),
+    fundSale,
+  ];
+  const renderFor = (entity: 'smsf' | 'individual' | 'company', activities = fundActivities) => {
+    const parcelInput: ParcelInput = {
+      activities,
+      settings: settings({ taxpayers: [{ id: 'me', name: 'Me', entity }] }),
+    };
+    const pool = buildParcels(parcelInput).salePools['s3']!;
+    render(
+      <ParcelPickerSheet
+        adapter={{ store: new AnnotationStore(new MemoryStore()) } as unknown as DataAdapter}
+        sale={activities[activities.length - 1]!}
+        pool={pool}
+        existing={undefined}
+        parcelInput={parcelInput}
+        accountName="Broker"
+        fyStart="07-01"
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+  };
+
+  it('labels the Discount column by the taxpayer: a super fund keeps it on both parcels', () => {
+    renderFor('smsf');
+    expect(screen.getAllByText('Yes')).toHaveLength(2);
+    expect(screen.queryByText('Deferred gain')).toBeNull();
+  });
+
+  it('labels the Discount column by the taxpayer: an individual has it only on the deferred gain', () => {
+    renderFor('individual');
+    expect(screen.getByText('Deferred gain')).toBeTruthy();
+    // From 1 July 2027 the table's gains are from the cost base; the sale's own gain differs.
+    expect(screen.getByText('Gain from cost base')).toBeTruthy();
+    expect(screen.getByText('No')).toBeTruthy();
+  });
+
+  it('labels the Discount column by the taxpayer: a company has none', () => {
+    renderFor('company');
+    expect(screen.getAllByText('No')).toHaveLength(2);
+  });
+
+  it("a super fund's pre-CGT parcel sold from 1 July 2027 counts its 12 months from then (s 112-175)", () => {
+    // Sold on 1 September 2027 (the sale id the sheet opens is s3).
+    renderFor('smsf', [
+      buy('1980-03-01', 1, 1, { id: 'f-1980' }),
+      sell('2027-09-01', 1, 20, { id: 's3' }),
+    ]);
+    expect(screen.getByText('From 2028-07-02')).toBeTruthy();
+  });
+
+  it('a super fund on Minimise CGT ranks with its discount, as the saved sale does', () => {
+    // Older: $10 gain, a third off = $6.67; newer: $8, held under 12 months at 2027-08-01.
+    const early = sell('2027-08-01', 1, 20, { id: 's4' });
+    const parcelInput: ParcelInput = {
+      activities: [...fundActivities.slice(0, 2), early],
+      settings: settings({ taxpayers: [{ id: 'me', name: 'Me', entity: 'smsf' }] }),
+    };
+    const pool = buildParcels(parcelInput).salePools['s4']!;
+    render(
+      <ParcelPickerSheet
+        adapter={{ store: new AnnotationStore(new MemoryStore()) } as unknown as DataAdapter}
+        sale={early}
+        pool={pool}
+        existing={undefined}
+        parcelInput={parcelInput}
+        accountName="Broker"
+        fyStart="07-01"
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+    choose('minimise_cgt');
+    expect(unitsBox('2025-01-01').textContent).toBe('1');
+    expect(unitsBox('2027-07-01').textContent).toBe('-');
   });
 });

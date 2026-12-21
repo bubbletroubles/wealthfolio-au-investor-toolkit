@@ -1,6 +1,6 @@
 # Legislation and sources
 
-Status as at 28 November 2026. Links only; downloaded copies belong in `private/` (some, such as the Bills Digests, are licensed CC BY-NC-ND and should not be committed).
+Status as at 21 December 2026. Links only; downloaded copies belong in `private/` (some, such as the Bills Digests, are licensed CC BY-NC-ND and should not be committed).
 
 ## Enacted law
 
@@ -22,8 +22,10 @@ Status as at 28 November 2026. Links only; downloaded copies belong in `private/
 
 | Source | Use |
 | --- | --- |
-| Explanatory Memorandum, Tax Reform No. 1 Bills | Worked examples for golden tests (Jasper, Otis, XYZ trust, JTS Trust, Asher); indexation quarter rule |
-| Bills Digest No. 67, 2025-26 (Tax Reform No. 1) | Overview; super funds excluded from indexation |
+| Explanatory Memorandum, Treasury Laws Amendment (Tax Reform No. 1) Bill 2026 and Income Tax Rates Amendment (Tax Reform No. 1) Bill 2026 | Chapter 1, CGT adjustments: worked examples 1.1 to 1.19 for golden tests (indexing shares 1.7, the net capital gain 1.9, the deemed sale 1.10, cost base after the deemed sale 1.11 and 1.12, minimum tax 1.16 and 1.17, pre-CGT assets 1.18 and 1.19); indexation quarter rule |
+| Bills Digest No. 67, 2025-26 (Tax Reform No. 1, 17 June 2026) | Overview; super funds excluded from indexation |
+| Taxation Determination TD 33 (19 December 1991, consolidated 29 September 1994, with its addendum) | Identifying shares or units sold from a holding of identical ones: where they can't be told apart, the taxpayer decides which were sold and keeps records to support it; the ATO accepts first in, first out or the taxpayer's selection (paras 3 and 4); average cost only for shares bought on the same day with identical rights (para 5 as amended by the addendum). Used for the matching methods, choosing parcels for a sale and locking past sales |
+| ATO, Guide to capital gains tax 2026, "Identifying shares or units sold" (with Example 22) | The same rule as TD 33 in the ATO's guide: identify the units from records if you can; otherwise the ATO accepts your selection, or first in, first out; average cost only for same-day purchases |
 | Bills Digest No. 24, 2026-27 (Tax Reform No. 3) | Schedule 4 summary (AMITs, residency, exemptions) — [APH](https://www.aph.gov.au/Parliamentary_Business/Bills_Legislation/bd/bd2627/27bd024) |
 | Treasury explanatory material, apportioning method | Scope (listed shares excluded) and formula |
 | ATO, Individual supplementary tax return 2026 instructions, question 20 (updated 30 May 2026) | Part E: NZ franking company dividends, including through a trust, go at E, but not the Australian franking credits on them; Part G: those credits (direct or through a trust, less any you aren't entitled to under the holding period or related payments rules, reduced by a supplementary dividend) go at label F — [ato.gov.au](https://www.ato.gov.au/forms-and-instructions/individual-supplementary-tax-return-2026-instructions/income-questions-13-24-supplementary-tax-return-2026/20-foreign-source-income-and-foreign-assets-or-property-2026) |
@@ -47,6 +49,11 @@ Status as at 28 November 2026. Links only; downloaded copies belong in `private/
 | s 109-5(2) | An asset acquired under a contract (event A1) is acquired when the contract is entered into: the trade date, so also the date of the exchange rate |
 | s 110-36(1A) | Indexation for individuals and trusts, CGT events from 1 Jul 2027 |
 | s 112-155 to 112-185 | Deemed sale and reacquisition at 30 June 2027; apportioning method power |
+| s 112-155(1), s 112-160(3)-(5) | The deemed sale reaches an individual who held the asset from before 1 July 2027 to the end of 30 June 2027 and until a realisation event, with no 12-month condition; not a foreign or temporary resident (para (1)(d)). The deferred gain is a discount capital gain if the 12 months are met counting to the realisation event (para (3)(c)); a deferred loss is a capital loss (subs (4)) (checked against compilation 268, Vol 3) |
+| s 102-6 | Gain categories: deferred non-residential and deferred residential (from the deemed sale, subs (3)-(5)), non-residential and residential (checked against compilation 268, Vol 3) |
+| s 977-5 | A realisation event is any CGT event except E4, E10 and G1, so a return of capital never brings the deferred gain in (checked against compilation 268, Vol 10) |
+| s 114-10(9) | The deemed sale and reacquisition are disregarded for the 12 months indexation needs (EM para 1.56, example 1.1) |
+| s 115-100(aa), (ab) | 50% discount only for a gain from a CGT event before 1 July 2027 (individuals, trusts); the deemed sale is on 30 June 2027 (checked against compilation 268, Vol 3) |
 | s 112-175, s 112-180 | Pre-CGT asset held at 30 June 2027 and until a realisation event from 1 July 2027: deemed sold just before 1 July 2027 at market value (the gain disregarded, s 104-10(5)) and reacquired on 1 July 2027 for that amount, so it stops being pre-CGT and its cost base resets; any entity. A K6 gain from the deemed sale is deferred to the real sale (s 112-180) (checked against compilation 268, Vol 3) |
 | s 149-10 | A pre-CGT asset is one last acquired before 20 September 1985; note 2: it stops being one on 1 July 2027 (s 112-175) (checked against compilation 268, Vol 4) |
 | s 114-5, 114-10 | When indexation applies; 12-month ownership |
@@ -64,4 +71,4 @@ Status as at 28 November 2026. Links only; downloaded copies belong in `private/
 | s 770-10(1) | Tax offset for foreign income tax paid "in respect of an amount that is all or part of an amount included in your assessable income for the year" (checked against compilation 268, Vol 9) |
 | s 770-75(1), (2) | The offset is capped at the offset limit, the greater of $1,000 and the tax worked out under (2)(b); Note 1: no need to work out (2)(b) when claiming no more than $1,000. Used to make 20O Needs review above $1,000 until the taxpayer claims $1,000 or enters a worked-out limit (checked against compilation 268, Vol 9) |
 | s 770-130(1), (3) | You are treated as having paid foreign income tax paid on an amount that reaches you through a trust (ITAA 1936 s 6B); the Act's example is a beneficiary of a trust paid a foreign dividend with withholding tax (checked against compilation 268, Vol 9) |
-| s 960-270 to 960-280 | Indexation factor: All Groups CPI (8 capitals), quarterly ratio, 3 decimal places |
+| s 960-270 to 960-280 | Indexation factor: All Groups CPI (8 capitals), quarterly ratio, 3 decimal places; s 960-275(1B): for expenditure from 1 July 2027, index for the quarter of the event over the quarter it was incurred (the reset cost base on 1 July 2027); s 960-270(2): nothing indexed at a factor of 1 or less (checked against compilation 268, Vol 10) |

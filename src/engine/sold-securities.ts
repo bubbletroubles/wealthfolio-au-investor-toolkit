@@ -2,6 +2,7 @@
 // events per sale, built from the same disposals as the CGT
 // schedule (one line per parcel there, one per sale here).
 import type { TaxYearResult } from './compute';
+import { gainParts } from './cgt-2027-sales';
 import { roundCents } from './money';
 import { combine, withReasons } from './review';
 import type { DisposalKind, IsoDate, MatchingLabel, ReviewReason, Status } from './types';
@@ -9,12 +10,17 @@ import type { DisposalKind, IsoDate, MatchingLabel, ReviewReason, Status } from 
 export interface SoldSecuritiesFigures {
   proceeds: number;
   costBase: number;
-  /** Gains on parcels held long enough for the discount (s 115-25), before the discount. */
+  /**
+   * Gains on parcels held long enough for the discount (s 115-25), before the discount. From
+   * 1 July 2027 only a deferred gain from the deemed sale at 30 June 2027 (s 112-160(3)).
+   */
   discountableGain: number;
-  /** Gains that get no discount: held under 12 months, or sold from 1 July 2027. */
+  /** Gains that get no discount: held under 12 months, or made from 1 July 2027. */
   otherGain: number;
   /** Capital losses (as a positive number). */
   loss: number;
+  /** Of the gains, the deferred gains from the deemed sale at 30 June 2027 (s 102-6(3)). */
+  deferredGain: number;
 }
 
 export interface SoldSecurityRow extends SoldSecuritiesFigures {
@@ -66,6 +72,7 @@ export function soldSecuritiesReport(year: TaxYearResult): SoldSecuritiesReport 
         discountableGain: 0,
         otherGain: 0,
         loss: 0,
+        deferredGain: 0,
       };
       rows.set(id, r);
     }
@@ -73,10 +80,14 @@ export function soldSecuritiesReport(year: TaxYearResult): SoldSecuritiesReport 
     r.parcels += 1;
     r.proceeds += d.proceeds;
     r.costBase += d.costBase;
-    if (d.gainOrLoss > 0) {
-      if (d.discountEligible) r.discountableGain += d.gainOrLoss;
-      else r.otherGain += d.gainOrLoss;
-    } else r.loss += -d.gainOrLoss;
+    // From 1 July 2027 a sale can make a deferred gain or loss and another after it.
+    for (const p of gainParts(d)) {
+      if (p.amount > 0) {
+        if (p.discountable) r.discountableGain += p.amount;
+        else r.otherGain += p.amount;
+        if (p.deferred) r.deferredGain += p.amount;
+      } else r.loss += -p.amount;
+    }
     Object.assign(r, withReasons(combine([r, d])));
   }
   const keys: (keyof SoldSecuritiesFigures)[] = [
@@ -85,6 +96,7 @@ export function soldSecuritiesReport(year: TaxYearResult): SoldSecuritiesReport 
     'discountableGain',
     'otherGain',
     'loss',
+    'deferredGain',
   ];
   const list = [...rows.values()]
     .map((r) => {
@@ -108,6 +120,7 @@ export function soldSecuritiesTotals(rows: SoldSecurityRow[]): SoldSecuritiesRep
     discountableGain: total('discountableGain'),
     otherGain: total('otherGain'),
     loss: total('loss'),
+    deferredGain: total('deferredGain'),
     ...withReasons(combine(rows)),
   };
 }

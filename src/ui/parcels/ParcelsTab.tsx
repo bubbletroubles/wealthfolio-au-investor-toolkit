@@ -14,6 +14,7 @@ import {
 } from '@wealthfolio/ui';
 import {
   type Annotation,
+  type CgtRules,
   type OpeningParcel,
   openingSetReview,
   type Parcel,
@@ -75,7 +76,10 @@ export function Parcels({
   onOpenParcel,
   today,
   holdings,
+  rulesFor,
 }: {
+  /** The CGT rules of an account's taxpayer (cgtRulesFor), for the discount column. */
+  rulesFor?: (accountId: string) => CgtRules;
   today: string;
   /** The holdings the list is narrowed to, if any: they may have been sold. */
   holdings: string[];
@@ -96,7 +100,13 @@ export function Parcels({
             : `${nameList(holdings)} ${holdings.length === 1 ? 'has' : 'have'} no open parcels.`}
         </p>
       ) : (
-        <OpenParcels parcels={parcels} accounts={accounts} today={today} onOpen={onOpenParcel} />
+        <OpenParcels
+          parcels={parcels}
+          accounts={accounts}
+          today={today}
+          onOpen={onOpenParcel}
+          rulesFor={rulesFor}
+        />
       )}
       {openingSets.length > 0 && (
         <Card>
@@ -179,7 +189,9 @@ export function OpenParcels({
   accounts,
   today,
   onOpen,
+  rulesFor,
 }: {
+  rulesFor?: (accountId: string) => CgtRules;
   parcels: Parcel[];
   accounts: { id: string; name: string }[];
   today: string;
@@ -211,7 +223,7 @@ export function OpenParcels({
               key={p.id}
               title={p.symbol ?? p.assetId}
               amount={<Money value={p.costBase} />}
-              meta={`${formatUnits(p.units)} units · ${accountName(p.accountId)} · bought ${p.acquired} · ${discountToday(p.acquired, today).short}`}
+              meta={`${formatUnits(p.units)} units · ${accountName(p.accountId)} · bought ${p.acquired} · ${discountToday(p.acquired, today, rulesFor?.(p.accountId)).short}`}
               {...parcelReview(p)}
               onSelect={() => onOpen(p.id)}
             />
@@ -260,8 +272,8 @@ export function OpenParcels({
             {
               id: 'discount',
               label: 'Discount',
-              sort: (p) => discountToday(p.acquired, today).short,
-              cell: (p) => discountToday(p.acquired, today).short,
+              sort: (p) => discountToday(p.acquired, today, rulesFor?.(p.accountId)).short,
+              cell: (p) => discountToday(p.acquired, today, rulesFor?.(p.accountId)).short,
             },
             {
               id: 'units',
