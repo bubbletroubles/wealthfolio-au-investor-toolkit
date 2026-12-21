@@ -107,7 +107,7 @@ Built (`src/engine/matching-locks.ts`, Settings → Locking past sales). Decided
   - no record date, paid in any other month: FY of the payment date, Estimated (the period ended the month before, in the same FY).
 - **When Needs data asks for a period end** (decided 21 Dec 2026, `year-in-doubt.ts`): only when no statement would settle the year. The year's annual tax statement gives its payments their FY, so listing them as well asked for the same thing twice. It asks when all of these are true:
   - the payment has no statement and no period end, and was paid in the second or third month of the year it was put in (August or September): some managed funds pay the June period that late;
-  - the units aren't all known to have been bought since the year before ended. Units transferred in are as new as the account of the user's they came from, or as their opening parcels say; without either, or with no purchase recorded, they may have been held;
+  - the units aren't all known to have been bought since the year before ended. Units transferred in are as new as the account of the user's they came from, or as their opening parcels say; without either, or with no purchase recorded, they may have been held. Units all sold more than a week before the year ended don't count, as they were off the register by its last record date;
   - the year before has no statement for that account and holding, and no other payment that asks for one. Otherwise that statement is where the payment is ticked.
 - **AMMA components and AMIT adjustments:** the FY on the statement.
 

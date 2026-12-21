@@ -15,14 +15,16 @@ import { RecordTable } from '../shared/RecordTable';
 
 type Payment = TaxYearResult['income'][number];
 
+const UNTICKED = 'Not ticked on the annual tax statement';
+
 /** Where a trust payment's amounts are: never on the payment, so it shows no $0.00 for them. */
-const trustAmounts = (i: Payment, statement: StatementTarget | undefined) =>
+const trustAmounts = (i: Payment, unticked: boolean) =>
   i.onStatement
     ? 'On the annual tax statement'
     : i.statementNotDue
       ? 'Annual tax statement not issued yet'
-      : statement
-        ? 'Not ticked on the annual tax statement'
+      : unticked
+        ? UNTICKED
         : 'Annual tax statement not entered';
 
 /**
@@ -39,6 +41,13 @@ const statementFor = (i: Payment, statements: StatementResult[]): StatementTarge
       ({ statement: s }) => s.accountId === i.accountId && s.assetId === i.assetId && s.fy === i.fy,
     )
   )?.statement;
+
+/** Its year's statement is entered, but doesn't cover it. */
+const isUnticked = (i: Payment, statements: StatementResult[]) =>
+  isTrustStructure(i.structure) &&
+  !i.onStatement &&
+  !i.statementNotDue &&
+  statementFor(i, statements) != null;
 
 export function Income({
   income,
@@ -107,7 +116,7 @@ export function Income({
                       ? [
                           [
                             'Franked, unfranked, credit',
-                            trustAmounts(i, statementFor(i, statements)),
+                            trustAmounts(i, isUnticked(i, statements)),
                           ] as [string, ReactNode],
                         ]
                       : ([
@@ -148,7 +157,9 @@ export function Income({
                   {/* Here, not in the last column, which can be scrolled out of sight. */}
                   {isTrustStructure(i.structure) && (
                     <div className="text-muted-foreground text-xs">
-                      {statement(i, 'link') || trustAmounts(i, statementFor(i, statements))}
+                      {statement(i, 'link') || trustAmounts(i, false)}
+                      {/* The link alone would look the same as for a payment that is ticked. */}
+                      {isUnticked(i, statements) && <div>{UNTICKED}</div>}
                     </div>
                   )}
                 </>

@@ -55,6 +55,20 @@ const shown = (part: Element, locale: string) => {
   return /^[0-9]+$/.test(latin) ? Number(latin) : NaN;
 };
 
+/**
+ * The locale Wealthfolio's field shows dates in: the interface's language with the region's
+ * settings, as its FormattingProvider (which doesn't export it) works out. English in Thailand
+ * shows Gregorian years, where Thai doesn't.
+ */
+function fieldLocale({ locale, uiLocale }: { locale: string; uiLocale: string }): string {
+  const { region, calendar, numberingSystem } = new Intl.Locale(locale);
+  return new Intl.Locale(uiLocale, {
+    ...(region && { region }),
+    ...(calendar && { calendar }),
+    ...(numberingSystem && { numberingSystem }),
+  }).toString();
+}
+
 interface DateBoxProps {
   /** Said to screen readers, and what tests find it by. */
   label: string;
@@ -84,13 +98,15 @@ export function DateBox({ label, value, onChange, needed, invalid }: DateBoxProp
   // then moves it to the month's last day when left: the date held here.
   const movesTo = useRef<string | null>(null);
   const [moved, setMoved] = useState(false);
+  // Out of the day, month and year: a change then is that move, and not one the user made.
+  const outOfParts = useRef(true);
   // Some regions show another calendar's years and months, which can't be checked this way.
-  const { locale } = useLocalizationSettings();
+  const locale = fieldLocale(useLocalizationSettings());
   const gregorian = new Intl.DateTimeFormat(locale).resolvedOptions().calendar === 'gregory';
 
   const tell = (next: string) => {
     if (dateOk(next) && box.current!.contains(document.activeElement)) setLeft(false);
-    setMoved(next === movesTo.current);
+    setMoved(outOfParts.current && next === movesTo.current);
     onChange(next);
   };
 
@@ -146,6 +162,13 @@ export function DateBox({ label, value, onChange, needed, invalid }: DateBoxProp
     <div
       ref={box}
       className="space-y-1.5"
+      // Captured, so these are known before Wealthfolio's field acts on the same event.
+      onFocusCapture={(e) => {
+        outOfParts.current = !e.target.hasAttribute('data-type');
+      }}
+      onBlurCapture={() => {
+        outOfParts.current = true;
+      }}
       onFocus={() => {
         if (dateOk(value)) setLeft(false);
       }}

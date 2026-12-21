@@ -157,6 +157,52 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
     expect(asked([sold, buy('2025-07-10', 100, 10), paid('2025-08-20')])).toEqual([]);
   });
 
+  it('counts units moved in before those sold or moved on the same day', () => {
+    const [b, c] = [{ accountId: 'acc2' }, { accountId: 'acc3' }];
+    const move = (from: object, to: object) => [
+      act({ type: 'TRANSFER_OUT', date: '2025-07-10', quantity: 100, ...from }),
+      act({ type: 'TRANSFER_IN', date: '2025-07-10', quantity: 100, ...to }),
+    ];
+    const sold = act({ type: 'SELL', date: '2025-07-10', quantity: 20, unitPrice: 11, ...b });
+    for (const [bought, expected] of [
+      ['2025-07-05', []],
+      ['2024-01-10', ['2025-08-20']],
+    ] as const) {
+      const first = buy(bought, 100, 10);
+      expect(asked([first, sold, ...move({}, b), paid('2025-08-20', b)])).toEqual(expected);
+      expect(asked([first, ...move({}, b), ...move(b, c), paid('2025-08-20', c)])).toEqual(
+        expected,
+      );
+    }
+  });
+
+  it('can’t be the year before’s when all units held then had been sold before its last record date', () => {
+    const soldThenBought = (sold: string, units = 100) => [
+      buy('2020-01-05', 100, 10),
+      act({ type: 'SELL', date: sold, quantity: units, unitPrice: 11 }),
+      buy('2025-07-05', 100, 10),
+      paid('2025-08-20'),
+    ];
+    expect(asked(soldThenBought('2021-01-10'))).toEqual([]);
+    // Some were kept.
+    expect(asked(soldThenBought('2021-01-10', 60))).toEqual(['2025-08-20']);
+    // So near 30 June that they may still have been on the register at the record date.
+    expect(asked(soldThenBought('2025-06-28'))).toEqual(['2025-08-20']);
+    expect(asked(soldThenBought('2025-07-02'))).toEqual(['2025-08-20']);
+  });
+
+  it('counts a split when working out whether all units were sold', () => {
+    const activities = (sold: number) => [
+      buy('2020-01-05', 100, 10),
+      act({ type: 'SPLIT', date: '2020-06-01', amount: 2 }),
+      act({ type: 'SELL', date: '2021-01-10', quantity: sold, unitPrice: 6 }),
+      buy('2025-07-05', 100, 10),
+      paid('2025-08-20'),
+    ];
+    expect(asked(activities(200))).toEqual([]);
+    expect(asked(activities(100))).toEqual(['2025-08-20']);
+  });
+
   it('is its own account’s: another account’s statement doesn’t settle it', () => {
     const other = { accountId: 'acc2' };
     const activities = [

@@ -142,6 +142,25 @@ describe('a day the month doesn’t have', () => {
   });
 });
 
+describe('a day the month doesn’t have, put right by the user', () => {
+  it('isn’t said to have been moved, even to the month’s last day', async () => {
+    render(<Example from="2025-05-31" />);
+    const month = box().querySelector<HTMLElement>('[data-type="month"]')!;
+    act(() => month.focus());
+    typeInto(month, '9');
+    await screen.findByText(UNFINISHED_DATE);
+    const day = box().querySelector<HTMLElement>('[data-type="day"]')!;
+    act(() => day.focus());
+    fireEvent.keyDown(day, { key: 'ArrowDown' });
+    await act(async () => {});
+    expect(held()).toBe('2025-09-30');
+    act(() => (document.activeElement as HTMLElement).blur());
+    await act(async () => {});
+    expect(held()).toBe('2025-09-30');
+    expect(screen.queryByText(/That month has no such day/)).toBeNull();
+  });
+});
+
 describe('leaving for another window', () => {
   it('says the day was moved then too, though the box is still the page’s focus', async () => {
     render(<Example from="2025-05-31" />);
@@ -176,6 +195,27 @@ describe('in a region with other digits or another calendar', () => {
       for (const digit of was) typeInto(day, digit);
       await act(async () => {});
       expect(held()).toBe('2024-02-29');
+    },
+  );
+});
+
+describe('in English, in a region whose own language has another calendar', () => {
+  it.each(['th-TH', 'fa-IR'])(
+    '%s: a day the month doesn’t have is caught, as its dates are Gregorian',
+    async (locale) => {
+      render(
+        <FormattingProvider locale={locale} uiLocale="en">
+          <Example from="2025-05-31" />
+        </FormattingProvider>,
+      );
+      const month = box().querySelector<HTMLElement>('[data-type="month"]')!;
+      act(() => month.focus());
+      typeInto(month, '9');
+      await screen.findByText(UNFINISHED_DATE);
+      act(() => (document.activeElement as HTMLElement).blur());
+      await act(async () => {});
+      expect(held()).toBe('2025-09-30');
+      expect(screen.getByText(/That month has no such day/)).toBeTruthy();
     },
   );
 });

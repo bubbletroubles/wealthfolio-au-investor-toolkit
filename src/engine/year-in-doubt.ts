@@ -1,8 +1,9 @@
 // Trust distributions that may belong to the year before the one they were put in, when nothing
 // else would ask (design spec, "Financial year attribution").
 import { effectiveDate } from './activity-order';
-import { STEP_ORDER, stepOf } from './activity-steps';
-import { daysBetween, fyLabel, fyRange } from './dates';
+import { STEP_ORDER, type Step, stepOf } from './activity-steps';
+import { addDays, daysBetween, fyLabel, fyRange } from './dates';
+import { EX_DATE_WINDOW_DAYS } from './ex-dates';
 import { isTrustStructure } from './franking';
 import type { IncomeItem } from './income';
 import type { StatementResult } from './statements';
@@ -26,11 +27,24 @@ export interface UnitHistory {
   openingParcels?: OpeningParcel[];
 }
 
+/** Units moved in on a day come before that day's sales and transfers out, which can be of them. */
+const sameDayOrder = (step: Step) =>
+  step === 'transfer_in' ? STEP_ORDER.split + 0.5 : STEP_ORDER[step];
+
+/** Units held after an activity, or NaN when it doesn't say how many it moved. */
+function unitsAfter(held: number, a: TaxActivity, step: Step): number {
+  // SPLIT carries its ratio in amount (parcels.ts).
+  if (step === 'split') return held * (a.amount ?? a.quantity ?? NaN);
+  const units = Math.abs(a.quantity ?? NaN);
+  return step === 'sell' || step === 'transfer_out' ? held - units : held + units;
+}
+
 /**
  * Whether every unit a holding had by the end of `until` is known to have been bought after a day. A
  * transfer in from another of the user's accounts is as new as the units there, and one from
  * elsewhere as its opening parcels say. Without them, or where the records start with something
- * other than a purchase, the units may have been held before.
+ * other than a purchase, the units may have been held before. Records from before a holding was last
+ * empty don't matter, if that was too long before the day for a record date around it to count them.
  */
 function allBoughtAfter(
   day: IsoDate,
@@ -44,11 +58,20 @@ function allBoughtAfter(
   const visit = `${holding.accountId}|${until}`;
   if (seen.has(visit)) return true;
   seen.add(visit);
-  const moves = from.activities
+  const all = from.activities
     .filter((a) => a.accountId === holding.accountId && a.assetId === holding.assetId)
     .map((a) => ({ a, step: stepOf(a), date: effectiveDate(a, from.pairs) }))
     .filter((m) => m.step !== 'ignore' && m.step !== 'cost' && m.date <= until)
-    .sort((x, y) => x.date.localeCompare(y.date) || STEP_ORDER[x.step] - STEP_ORDER[y.step]);
+    .sort((x, y) => x.date.localeCompare(y.date) || sameDayOrder(x.step) - sameDayOrder(y.step));
+  const emptyBy = addDays(day, -EX_DATE_WINDOW_DAYS);
+  let held = 0;
+  let since = 0;
+  all.forEach(({ a, step, date }, n) => {
+    held = unitsAfter(held, a, step);
+    const left = step === 'sell' || step === 'transfer_out';
+    if (left && isZeroUnits(held) && date < emptyBy) since = n + 1;
+  });
+  const moves = all.slice(since);
   const first = moves[0];
   if (!first || first.date <= day) return false;
   if (first.a.type !== 'BUY' && first.step !== 'transfer_in') return false;

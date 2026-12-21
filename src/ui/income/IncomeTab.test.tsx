@@ -94,6 +94,9 @@ describe('where a payment’s figures are entered', () => {
     });
     await openIncome();
     expect(within(await row()).queryByRole('button', { name: 'Enter statement' })).toBeNull();
+    const UNTICKED = 'Not ticked on the annual tax statement';
+    expect(within(await row()).getByText(UNTICKED)).toBeTruthy();
+    expect(within(await row('2026-01-16')).queryByText(UNTICKED)).toBeNull();
     fireEvent.click(within(await row()).getByRole('button', { name: 'View statement' }));
     expect(await screen.findByText(STATEMENT)).toBeTruthy();
   });
