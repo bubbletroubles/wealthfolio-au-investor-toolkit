@@ -8,7 +8,7 @@ import { act as activity } from '../../engine/test-helpers';
 import type { AnnotationStore } from '../../store/annotations';
 import { Inbox } from '../inbox/InboxTab';
 import { IssueActions } from './FixActions';
-import { fixesFor } from './fixes';
+import { fixesFor, ISSUE_KINDS, severityOf } from './fixes';
 import { openInvestorOn } from './sections';
 import { renderWith, withFixes } from './test-utils';
 
@@ -52,12 +52,25 @@ describe('the buttons that open a fix', () => {
         issues={[noFranking, relatedPayments]}
         activities={[dividend]}
         settings={defaultSettings(['acc1'])}
-        focus={issueKey(noFranking)}
+        view={{ code: noFranking.code, focus: issueKey(noFranking) }}
+        onView={() => undefined}
+        checkedAt={0}
+        onRefresh={() => undefined}
       />,
     );
-    const marked = document.querySelectorAll('tr[aria-current="true"]');
+    const marked = document.querySelectorAll('li[aria-current="true"]');
     expect(marked).toHaveLength(1);
     expect(marked[0]!.textContent).toContain('No franking details.');
+  });
+});
+
+describe('how serious an item is', () => {
+  it('is a warning only when a figure is Needs review until it is fixed', () => {
+    expect(severityOf('dividend_without_franking')).toBe('warning');
+    expect(severityOf('tax_field_inferred')).toBe('info');
+    // Saved details for a deleted activity: no figure reads them.
+    expect(ISSUE_KINDS.annotation_orphaned.leaves).toBe('none');
+    expect(severityOf('annotation_orphaned')).toBe('info');
   });
 });
 

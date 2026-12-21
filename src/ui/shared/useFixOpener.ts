@@ -2,13 +2,24 @@
 // editor, Settings, or Needs data on the item. AU Reports has no data entry, so there AU
 // Investor opens on the fix instead, once its data has loaded.
 import { useEffect, useState } from 'react';
-import type { TaxActivity } from '../../engine';
+import { issueKey, type IssueCode, type TaxActivity } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import type { FixContextValue } from './FixActions';
-import type { Fix } from './fixes';
+import type { Fix, Severity } from './fixes';
 import type { StatementTarget } from './navigation';
 import { type AddonPage, FIX_VIEW, requestedFix, type View } from './sections';
 import type { TaxData } from './useTaxData';
+
+/**
+ * What Needs data shows: the kind of item whose sheet is open, the item marked in it, and the
+ * severity the list is narrowed to. Kept by the app shell, so the sheet is still open after a fix
+ * that replaces the page (the statement editor).
+ */
+export interface InboxView {
+  code?: IssueCode;
+  focus?: string;
+  severity?: Severity;
+}
 
 const ids = new WeakMap<TaxData, Map<string, TaxActivity>>();
 /** The activities by id, worked out once per load. */
@@ -36,15 +47,19 @@ export function useFixOpener(p: {
     setViewingParcel: (parcelId: string | null) => void;
   };
   setStatementTarget: (t: StatementTarget) => void;
-}): { fixes: FixContextValue | null; inboxFocus: string | null } {
+}): {
+  fixes: FixContextValue | null;
+  inbox: InboxView;
+  setInbox: (v: InboxView) => void;
+} {
   const { data, tab } = p;
   const reporting = p.page === 'reports';
   // Read on the first render, before the request is cleared (App, openInvestorOn(null)).
   const [pendingFix, setPendingFix] = useState(() => (reporting ? null : requestedFix()));
-  // The Needs data item a figure's panel opened, marked there until another view is shown.
-  const [inboxFocus, setInboxFocus] = useState<string | null>(null);
+  // Starts afresh each time Needs data is opened.
+  const [inbox, setInbox] = useState<InboxView>({});
   useEffect(() => {
-    if (tab !== 'inbox') setInboxFocus(null);
+    if (tab !== 'inbox') setInbox({});
   }, [tab]);
 
   const open = (fix: Fix) => {
@@ -81,7 +96,10 @@ export function useFixOpener(p: {
       case 'inbox':
         // Every filter cleared, so the item is in the list.
         p.resetFilters();
-        setInboxFocus(fix.key ?? null);
+        setInbox({
+          code: data?.result.issues.find((i) => issueKey(i) === fix.key)?.code,
+          focus: fix.key,
+        });
         p.setTab('inbox');
         break;
     }
@@ -111,5 +129,5 @@ export function useFixOpener(p: {
         reporting,
       }
     : null;
-  return { fixes, inboxFocus };
+  return { fixes, inbox, setInbox };
 }

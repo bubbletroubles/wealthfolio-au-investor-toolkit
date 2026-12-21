@@ -93,13 +93,17 @@ describe('ticking years on Tax statements and Needs data', () => {
       await s.save(divAnn('gone'), 2026);
     });
     await openView('Needs data');
-    const rows = () => screen.queryAllByRole('row').map((r) => r.textContent ?? '');
+    const rows = () =>
+      screen
+        .queryAllByRole('button', { name: /^(Warning|Info): .+/ })
+        .filter((b) => !b.hasAttribute('aria-pressed'))
+        .map((r) => r.textContent ?? '');
     const all = rows().length;
     expect(all).toBeGreaterThan(1);
     await tickYears('All years');
     expect(yearTicks().textContent).toBe('No years');
     expect(rows()).toHaveLength(1);
-    expect(rows()[0]).toContain('gone');
+    expect(rows()[0]).toContain('no longer exist');
     cleanup();
     await openTicks();
     await openView('Needs data');
@@ -166,7 +170,7 @@ describe('ticking years on Tax statements and Needs data', () => {
     expect(yearTicks().textContent).toBe('FY 2023/24');
     change(THREE_YEARS.slice(1));
     await waitFor(() => expect(yearTicks().textContent).toBe('All years'));
-    expect(screen.queryByText('Nothing needs attention.')).toBeNull();
+    expect(screen.queryByText('Nothing needs data')).toBeNull();
     await openView('Tax statements');
     expect(years()).toEqual(['FY 2025/26']);
     // Dropped, not only hidden: the year coming back doesn't bring the old choice back.

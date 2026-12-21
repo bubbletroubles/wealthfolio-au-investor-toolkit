@@ -74,6 +74,20 @@ describe('Needs review opens why', () => {
     await waitFor(() => expect(screen.queryByText(PANEL)).toBeNull());
   });
 
+  it('a missing price also opens Wealthfolio’s Data Health, which lists every one', async () => {
+    const openDataHealth = vi.fn(async () => undefined);
+    await renderWith(
+      [activity({ type: 'BUY', date: '2024-01-10', quantity: 10, unitPrice: 10, amount: 100 })],
+      undefined,
+      { quoteHistory: async () => [], openDataHealth },
+      'reports',
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Needs review' }))[0]!);
+    fireEvent.click(await screen.findByRole('button', { name: 'See all in Data Health' }));
+    expect(openDataHealth).toHaveBeenCalledTimes(1);
+  });
+
   it('on AU Reports, a fix opens AU Investor on it', async () => {
     const openInvestor = vi.fn(async () => undefined);
     await renderWith([dividend], shares, { openInvestor }, 'reports');
@@ -215,14 +229,17 @@ describe('what each panel opens from', () => {
             issues={[...items]}
             activities={[]}
             settings={defaultSettings(['acc1'])}
-            focus={issueKey(items[1]!)}
+            view={{ code: items[1]!.code, focus: issueKey(items[1]!) }}
+            onView={() => undefined}
+            checkedAt={0}
+            onRefresh={() => undefined}
           />
         </>
       );
     }
     withFixes(<Redrawn />);
-    fireEvent.click(screen.getByRole('button', { name: 'Redraw' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Redraw' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Redraw', hidden: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Redraw', hidden: true }));
     expect(scrolled).toHaveBeenCalledTimes(1);
   });
 });

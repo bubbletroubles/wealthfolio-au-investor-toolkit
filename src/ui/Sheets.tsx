@@ -35,6 +35,8 @@ export function useSheets() {
     openPicker,
     viewingParcel,
     setViewingParcel,
+    /** One of them is open: Needs data's own sheet waits behind it. */
+    anyOpen: [editing, openingFor, picking, viewingParcel].some((x) => x != null),
   };
 }
 

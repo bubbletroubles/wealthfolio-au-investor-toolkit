@@ -160,6 +160,17 @@ export async function openView(name: 'Parcels' | 'Tax statements' | 'Needs data'
   fireEvent.click(await screen.findByRole('tab', { name }));
 }
 
+/** Open Needs data, then the sheet of one kind of item, by the start of its title. */
+export async function openItems(title: string) {
+  await openView('Needs data');
+  const row = (b: HTMLElement) => b.textContent!.replace(/^(Warning|Info): /, '').startsWith(title);
+  await waitFor(() => {
+    if (!screen.getAllByRole('button').some(row)) throw new Error(`No ${title} in Needs data`);
+  });
+  fireEvent.click(screen.getAllByRole('button').find(row)!);
+  return screen.findByRole('dialog', { name: new RegExp(`^${title.replace(/[()$]/g, '\\$&')}`) });
+}
+
 /**
  * Render the tests in the calling describe block at a phone's width (design spec, "Narrow
  * screens"): Wealthfolio's useIsMobile reads the window width, under 768px being a phone.

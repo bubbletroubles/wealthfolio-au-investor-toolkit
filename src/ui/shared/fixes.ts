@@ -1,10 +1,18 @@
 // What fixes a Needs data item and where (design spec, "Why a figure needs review"), shared by
 // Needs data and the panel that says why a figure needs review.
-import type { Issue, IssueCode, TaxActivity } from '../../engine';
+import type { Issue, IssueCode, Status, TaxActivity } from '../../engine';
 import type { StatementTarget } from './navigation';
 
 /** Group titles for the Needs data inbox (design spec, "UI and screens"). */
-export const INBOX_TITLES: Partial<Record<IssueCode, string>> = {
+export const INBOX_TITLES: Record<IssueCode, string> = {
+  oversold: 'Sales and transfers out of more units than the account holds',
+  transfer_unpaired: 'Transfers out with no matching transfer in',
+  transfer_between_taxpayers: 'Transfers between accounts of different taxpayers',
+  split_without_ratio: 'Splits with no usable ratio',
+  cost_adjustment_without_parcels: 'Cost base changes with no units to apply to',
+  leap_day_anniversary: 'Sales on the anniversary of a 29 February purchase',
+  cost_base_unknown: 'Purchases with no price or amount',
+  proceeds_unknown: 'Sales with no price or amount',
   asset_structure_unknown: 'Holdings without a type (company share, ETF or managed fund)',
   dividend_without_franking: 'Dividends without franking details',
   dividend_amounts_mismatch: 'Dividends whose franked and unfranked amounts don’t add up',
@@ -47,6 +55,75 @@ export const INBOX_TITLES: Partial<Record<IssueCode, string>> = {
   amit_record_dates_missing: 'Sales waiting on record dates for that year’s AMIT cost base change',
   locked_sales_changed: 'Locked sales whose transactions changed: check them, then lock again',
 };
+
+/** What an item is about, shown on its row in Needs data. */
+export type IssueCategory =
+  | 'holdings'
+  | 'payments'
+  | 'statements'
+  | 'parcels'
+  | 'prices'
+  | 'saved'
+  | 'year';
+
+/**
+ * Each kind of item's category, and the status it leaves a figure with until it is fixed ('none'
+ * when it touches no figure). Every code is here, so a new one can't be left out.
+ */
+export const ISSUE_KINDS: Record<
+  IssueCode,
+  { category: IssueCategory; leaves: Exclude<Status, 'confirmed'> | 'none' }
+> = {
+  asset_structure_unknown: { category: 'holdings', leaves: 'needs_review' },
+  dividend_without_franking: { category: 'payments', leaves: 'needs_review' },
+  dividend_amounts_mismatch: { category: 'payments', leaves: 'needs_review' },
+  trust_distribution_without_period_end: { category: 'payments', leaves: 'estimated' },
+  tax_field_unknown: { category: 'payments', leaves: 'needs_review' },
+  tax_field_inferred: { category: 'payments', leaves: 'estimated' },
+  ex_date_missing: { category: 'payments', leaves: 'needs_review' },
+  related_payment_unsure: { category: 'payments', leaves: 'needs_review' },
+  holding_period_no_units: { category: 'payments', leaves: 'needs_review' },
+  dividend_without_holding: { category: 'payments', leaves: 'needs_review' },
+  record_date_missing: { category: 'payments', leaves: 'needs_review' },
+  amit_ex_date_estimated: { category: 'payments', leaves: 'estimated' },
+  trust_statement_missing: { category: 'statements', leaves: 'needs_review' },
+  statement_does_not_add_up: { category: 'statements', leaves: 'needs_review' },
+  statement_payments_changed: { category: 'statements', leaves: 'needs_review' },
+  statement_20f_unconfirmed: { category: 'statements', leaves: 'needs_review' },
+  oversold: { category: 'parcels', leaves: 'needs_review' },
+  missing_opening_parcel: { category: 'parcels', leaves: 'needs_review' },
+  opening_parcel_units_mismatch: { category: 'parcels', leaves: 'needs_review' },
+  transfer_unpaired: { category: 'parcels', leaves: 'needs_review' },
+  transfer_between_taxpayers: { category: 'parcels', leaves: 'needs_review' },
+  split_without_ratio: { category: 'parcels', leaves: 'needs_review' },
+  bad_parcel_selection: { category: 'parcels', leaves: 'needs_review' },
+  parcel_choice_changed: { category: 'parcels', leaves: 'needs_review' },
+  locked_sales_changed: { category: 'parcels', leaves: 'needs_review' },
+  cost_adjustment_without_parcels: { category: 'parcels', leaves: 'needs_review' },
+  cost_adjustment_by_units: { category: 'parcels', leaves: 'estimated' },
+  amit_adjustment_not_posted: { category: 'parcels', leaves: 'needs_review' },
+  amit_adjustment_unmatched: { category: 'parcels', leaves: 'estimated' },
+  // Named for what it would be with record dates; without any it is Needs review (parcel-reasons.ts).
+  amit_apportionment_estimated: { category: 'parcels', leaves: 'needs_review' },
+  amit_share_unapplied: { category: 'parcels', leaves: 'needs_review' },
+  amit_record_dates_missing: { category: 'parcels', leaves: 'needs_review' },
+  leap_day_anniversary: { category: 'parcels', leaves: 'needs_review' },
+  transition_value_missing: { category: 'parcels', leaves: 'needs_review' },
+  cost_base_unknown: { category: 'prices', leaves: 'needs_review' },
+  proceeds_unknown: { category: 'prices', leaves: 'needs_review' },
+  non_aud_currency: { category: 'prices', leaves: 'needs_review' },
+  fx_rate_check: { category: 'prices', leaves: 'needs_review' },
+  annotation_stale: { category: 'saved', leaves: 'needs_review' },
+  annotation_orphaned: { category: 'saved', leaves: 'none' },
+  related_payments_undeclared: { category: 'year', leaves: 'needs_review' },
+  trust_credits_over_threshold: { category: 'year', leaves: 'needs_review' },
+  foreign_tax_over_limit: { category: 'year', leaves: 'needs_review' },
+};
+
+/** As on Wealthfolio's Data Health: a warning makes a figure Needs review, the rest are info. */
+export type Severity = 'warning' | 'info';
+export const severityOf = (code: IssueCode): Severity =>
+  ISSUE_KINDS[code].leaves === 'needs_review' ? 'warning' : 'info';
 
 /** Codes fixed in the dividend editor. */
 export const DIVIDEND_CODES = new Set<IssueCode>([
