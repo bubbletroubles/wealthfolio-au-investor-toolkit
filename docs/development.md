@@ -73,6 +73,6 @@ Tests are organised by feature: a test goes in the file for the area it covers (
 
 **Browser test** (`e2e/`, Playwright): `host.tsx` stands in for Wealthfolio, starting the packaged `dist/addon.js` with made-up transactions, and `addon.spec.ts` opens every screen. It fails on any error the page logs. Keep it to what jsdom can't show, such as the package starting and how browser controls behave; what a screen says belongs in its screen test. It doesn't replace trying the zip in Wealthfolio before a release: it has none of the host's own code, theme or saved data.
 
-- First time: `pnpm exec playwright install --only-shell chromium`.
+- First time: `pnpm exec playwright install chromium`. This is the full browser, which the trace viewer below needs; CI installs only the part the tests use.
 - When the add-on uses more of the SDK, the test page says what it is missing; add it to `host.tsx`.
 - When it fails in CI, the run has a `browser-test-traces` download: open one with `pnpm exec playwright show-trace <file>`.

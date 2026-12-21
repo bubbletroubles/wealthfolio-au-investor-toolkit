@@ -55,7 +55,9 @@ jobs:
       # The same tests, also recording which lines they reach.
       - if: matrix.timezone == 'UTC'
         run: pnpm test:coverage
+      # Information only, so a problem showing it doesn't fail the tests.
       - if: matrix.timezone == 'UTC'
+        continue-on-error: true
         run: node scripts/coverage-table.mjs >> "$GITHUB_STEP_SUMMARY"
 
   browser:

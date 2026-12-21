@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 // Git lists files with forward slashes on every system, Windows included.
 import { dirname, join, normalize } from 'node:path/posix';
+import ts from 'typescript';
 
 const MAX_LINES = 600;
 /** One pass that doesn't split cleanly (CLAUDE.md, "File size and layout"). */
@@ -17,15 +18,11 @@ const problems = [];
 const lineAt = (text, index) => text.slice(0, index).split('\n').length;
 const report = (file, line, message) => problems.push({ file, line, message });
 
-/** Every module a file imports or re-exports, as written, and where. */
-function importsOf(text) {
-  const pattern =
-    /(?:^|\n)\s*(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]/g;
-  return [...text.matchAll(pattern)].map((m) => ({
-    from: m[1] ?? m[2] ?? m[3],
-    line: lineAt(text, m.index + m[0].length),
-  }));
-}
+/** Every module a file imports or re-exports, as written, and where. Comments and text don't count. */
+const importsOf = (text) =>
+  ts
+    .preProcessFile(text, true, true)
+    .importedFiles.map(({ fileName, pos }) => ({ from: fileName, line: lineAt(text, pos) }));
 
 const isTest = (file) => /\.test\.tsx?$/.test(file) || file === 'src/ui/shared/test-utils.tsx';
 
@@ -51,9 +48,10 @@ function checkImports(file, text) {
   }
 }
 
-// Tracked files, and new ones not ignored, so it can be run before committing.
-const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard'], { encoding: 'utf8' })
-  .split('\n')
+// Tracked files, and new ones not ignored, so it can be run before committing. With -z, Git gives
+// names with accents and the like as they are, not quoted.
+const files = execFileSync('git', ['ls-files', '-coz', '--exclude-standard'], { encoding: 'utf8' })
+  .split('\0')
   .filter((f) => TEXT.test(f) && existsSync(f));
 
 for (const file of files) {
