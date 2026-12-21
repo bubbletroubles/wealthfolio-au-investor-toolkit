@@ -55,6 +55,8 @@ export function Inbox({
   // A severity with nothing left shows every row again, not an empty list.
   const severity = view.severity && counts[view.severity] > 0 ? view.severity : undefined;
   const shown = severity ? rows(severity) : SEVERITIES.flatMap(rows);
+  // By the toolbar, whatever severity is chosen here.
+  const hidden = total - issues.length;
 
   return (
     <div className="space-y-4">
@@ -104,12 +106,17 @@ export function Inbox({
           <p className="text-muted-foreground p-6 text-sm">
             {noYears
               ? NO_YEARS_TICKED
-              : `Nothing here with these filters. ${total} ${total === 1 ? 'item is' : 'items are'} hidden by them.`}
+              : `Nothing here with these filters. ${hidden} ${hidden === 1 ? 'item is' : 'items are'} hidden by them.`}
           </p>
         ) : (
           <NothingNeeded />
         )}
       </div>
+      {shown.length > 0 && hidden > 0 && (
+        <p className="text-muted-foreground text-xs">
+          {`${hidden} more ${hidden === 1 ? 'item is' : 'items are'} hidden by the filters.`}
+        </p>
+      )}
       {view.code && opened && (
         <InboxSheet
           key={view.code}

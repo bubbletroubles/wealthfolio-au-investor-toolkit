@@ -108,7 +108,7 @@ Built in 1.2.0 (planned 19 Dec 2026). Add-ons can't add checks to Wealthfolio's 
   - **A fix opened from it** covers it, and closing the fix brings it back on that item, so a list can be worked through without reopening it. The app shell keeps which sheet is open, since the statement editor replaces the page.
   - **It closes** when its last item is fixed, or another view is opened.
 - **Updated** says when the figures were last worked out, with a button to read the transactions again.
-- **Nothing to list:** "Nothing needs data" only when there are no items at all, without calling the figures right. When the toolbar hides some, it says how many.
+- **Nothing to list:** "Nothing needs data" only when there are no items at all, without calling the figures right. When the toolbar hides some, it says how many, also under a list it only shortens.
 - **No dismissing** (decided 21 Dec 2026), unlike Data Health: a dismissed item would still keep its figures Needs review, so hiding it would mislead.
 - **Code:** `src/ui/inbox/` has the list, row and sheet, and `items.ts` the filtering and grouping. `ISSUE_KINDS` in `src/ui/shared/fixes.ts` gives every item code its category and the status it leaves a figure with, and `INBOX_TITLES` its title; the type check fails for a code left out of either.
 

@@ -67,6 +67,18 @@ describe('the list', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('says how many items the toolbar hides beside those it leaves, whatever the severity', async () => {
+    await open();
+    await openView('Needs data');
+    expect(screen.queryByText(/hidden by the filters/)).toBeNull();
+    fireEvent.click(chip('Info'));
+    expect(screen.queryByText(/hidden by the filters/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await pickFilter('Holding', 'CO');
+    expect(row(NO_FRANKING)!.textContent).toContain(`${NO_FRANKING}1`);
+    expect(screen.getByText('1 more item is hidden by the filters.')).toBeTruthy();
+  });
+
   it('says what the items are about when their own words differ', () => {
     const item = (assetId: string, message: string): Issue => ({
       code: 'cost_adjustment_by_units',
