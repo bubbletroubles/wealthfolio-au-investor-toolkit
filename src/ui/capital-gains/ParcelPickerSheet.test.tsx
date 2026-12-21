@@ -459,6 +459,8 @@ describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
   it('labels the Discount column by the taxpayer: an individual has it only on the deferred gain', () => {
     renderFor('individual');
     expect(screen.getByText('Deferred gain')).toBeTruthy();
+    // From 1 July 2027 the table's gains are from the cost base; the sale's own gain differs.
+    expect(screen.getByText('Gain from cost base')).toBeTruthy();
     expect(screen.getByText('No')).toBeTruthy();
   });
 

@@ -310,13 +310,22 @@ export function ParcelPickerSheet({
             </Field>
           </div>
 
+          {requiresPost2027Rules(pool.date) && (
+            <p className="text-muted-foreground text-sm">
+              Gains in the table are from each parcel's cost base, as the methods rank them. The
+              gain on this sale below applies the rules from 1 July 2027 (the 30 June 2027 value and
+              indexation), so it can differ.
+            </p>
+          )}
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Bought</TableHead>
                 <TableHead className="text-end">Units held</TableHead>
                 <TableHead className="text-end">Cost base</TableHead>
-                <TableHead className="text-end">Gain if all sold</TableHead>
+                <TableHead className="text-end">
+                  {requiresPost2027Rules(pool.date) ? 'Gain from cost base' : 'Gain if all sold'}
+                </TableHead>
                 <TableHead>Discount</TableHead>
                 <TableHead className="text-end">Units sold</TableHead>
               </TableRow>
