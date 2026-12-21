@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { activityFingerprint } from '../../engine';
 import { act, amma, buy, divAnn, etf, sell } from '../../engine/test-helpers';
 import type { AnnotationStore } from '../../store/annotations';
-import { openView, renderWith } from '../shared/test-utils';
+import { openItems, openView, renderWith } from '../shared/test-utils';
 
 const pays = [
   act({ id: 'ui0', type: 'DIVIDEND', date: '2025-10-15', amount: 5 }),
@@ -272,7 +272,7 @@ describe('what is waiting on a record date', () => {
     });
     // Sold within the year, all of it: no units are left at 30 June to take a share.
     await renderWith([held, sell('2026-02-16', 100, 12), ...pays, change], withStatement());
-    await openView('Needs data');
+    await openItems('Sales waiting on record dates');
     fireEvent.click(await screen.findByRole('button', { name: 'Enter record dates' }));
     await screen.findByText('Payments this statement covers');
     expect(recordDate('2025-10-15')).toBeTruthy();
@@ -309,8 +309,7 @@ describe('a cost base change with no statement entered', () => {
     await renderWith([held, sell('2026-02-16', 100, 12), ...pays, change], (s) =>
       s.saveAssetDefaults(etf),
     );
-    await openView('Needs data');
-    expect(await screen.findByText(/^Trust distributions needing a record date/)).toBeTruthy();
+    await openItems('Trust distributions needing a record date');
     expect(screen.queryByRole('button', { name: 'Enter record dates' })).toBeNull();
   });
 });

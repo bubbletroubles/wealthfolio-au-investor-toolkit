@@ -179,6 +179,11 @@ export class DataAdapter {
     await this.ctx.api.navigation.navigate('/settings/general');
   }
 
+  /** Open Wealthfolio's Data Health page, which lists missing prices and exchange rates. */
+  async openDataHealth(): Promise<void> {
+    await this.ctx.api.navigation.navigate('/health');
+  }
+
   log(message: string): void {
     this.ctx.api.logger.info(`[au-investor-toolkit] ${message}`);
   }

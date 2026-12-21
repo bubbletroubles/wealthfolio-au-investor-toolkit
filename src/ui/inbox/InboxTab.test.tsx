@@ -9,7 +9,7 @@ import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { DISCLAIMER_VERSION } from '../shared/bits';
 import { App } from '../App';
-import { renderApp, renderWith, openView } from '../shared/test-utils';
+import { renderApp, renderWith, openItems, openView } from '../shared/test-utils';
 
 describe('input checks and saved details', () => {
   async function mountWith(
@@ -142,7 +142,7 @@ describe('Opening parcels (design spec, "Onboarding existing holdings")', () => 
       id: 'tin',
     });
     const { store } = await renderWith([transfer]);
-    await openView('Needs data');
+    await openItems('Transfers in with no purchase history');
     fireEvent.click(await screen.findByRole('button', { name: 'Add parcels' }));
     fireEvent.change(await screen.findByLabelText('Bought on'), {
       target: { value: '2020-05-04' },
@@ -166,7 +166,7 @@ describe('Opening parcels (design spec, "Onboarding existing holdings")', () => 
 
   it('a date after the transfer cannot be saved', async () => {
     await renderWith([activity({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100 })]);
-    await openView('Needs data');
+    await openItems('Transfers in with no purchase history');
     fireEvent.click(await screen.findByRole('button', { name: 'Add parcels' }));
     fireEvent.change(await screen.findByLabelText('Bought on'), {
       target: { value: '2025-09-01' },
@@ -186,10 +186,7 @@ describe('the related payments question is asked where the franking credits are 
         2026,
       );
     });
-    await openView('Needs data');
-    expect(
-      await screen.findByText('Years with no answer on related payments (franking credits)'),
-    ).toBeTruthy();
+    await openItems('Years with no answer on related payments');
     fireEvent.click(
       screen.getByRole('checkbox', { name: 'No related payments were made in FY 2025/26' }),
     );
@@ -231,10 +228,9 @@ describe('the foreign tax claim over $1,000 is asked in Needs data and on the Su
 
   it('claiming $1,000 in Needs data clears the item', async () => {
     await renderWith([div()], setup);
-    await openView('Needs data');
     const title = 'Years with over $1,000 of foreign tax (offset limit to work out)';
-    expect(await screen.findByText(title)).toBeTruthy();
-    expect(screen.getByText(/is \$1,500\.00, over \$1,000/)).toBeTruthy();
+    await openItems(title);
+    expect(screen.getAllByText(/is \$1,500\.00, over \$1,000/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Claim $1,000' }));
     await waitFor(() => expect(screen.queryByText(title)).toBeNull());
   });

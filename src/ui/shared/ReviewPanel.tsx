@@ -170,6 +170,12 @@ function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => v
     onLeave();
     void go();
   };
+  // Wealthfolio lists missing prices and exchange rates across every holding there.
+  const dataHealth = (
+    <Button variant="link" size="sm" onClick={() => leave(() => f.adapter.openDataHealth())}>
+      See all in Data Health
+    </Button>
+  );
   switch (r.kind) {
     case 'issue': {
       const i = r.issue;
@@ -179,7 +185,7 @@ function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => v
       const nowhere = !INLINE_CODES.has(i.code) && !group && fixesFor(i, a).length === 0;
       return (
         <>
-          <p className="font-medium">{INBOX_TITLES[i.code] ?? i.message}</p>
+          <p className="font-medium">{INBOX_TITLES[i.code]}</p>
           <p className="text-muted-foreground text-xs">
             {a && `${a.date} ${a.symbol ?? ''} · `}
             {i.message}
@@ -217,7 +223,7 @@ function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => v
           {f.unsaved ? (
             <Unsaved note={f.unsaved} />
           ) : (
-            <div className="pt-1">
+            <div className="flex flex-wrap gap-2 pt-1">
               <Button
                 variant="outline"
                 size="sm"
@@ -225,6 +231,7 @@ function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => v
               >
                 Open the holding in Wealthfolio
               </Button>
+              {dataHealth}
             </div>
           )}
         </>
@@ -237,7 +244,7 @@ function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => v
           {f.unsaved ? (
             <Unsaved note={f.unsaved} />
           ) : (
-            <div className="pt-1">
+            <div className="flex flex-wrap gap-2 pt-1">
               <Button
                 variant="outline"
                 size="sm"
@@ -245,6 +252,7 @@ function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => v
               >
                 Open exchange rates in Wealthfolio
               </Button>
+              {dataHealth}
             </div>
           )}
         </>

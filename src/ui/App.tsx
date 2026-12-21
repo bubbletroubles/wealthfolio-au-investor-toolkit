@@ -27,17 +27,11 @@ import {
 import { FIRST_REPORT, ReportPicker, type ReportId, ReportsNotice } from './reports/ReportsBar';
 import { ReportsTab } from './reports/ReportsTab';
 import { LIST_TABS, NO_TOOLBAR_TABS, REPORT_YEAR_MODE, TAB_YEAR_MODE } from './shared/tab-scope';
-import { Sheets, useSheets } from './Sheets';
+import { sheetShown, Sheets, useSheets } from './Sheets';
 import { nameList } from './shared/names';
 import { useNarrow } from './shared/narrow';
 import { useSelection } from './shared/selection';
-import {
-  isTicked,
-  type TickedYears,
-  ticksKept,
-  ticksOnOffer,
-  type YearTicks,
-} from './shared/year-ticks';
+import { type TickedYears, ticksKept, ticksOnOffer, type YearTicks } from './shared/year-ticks';
 import {
   HeaderActions,
   MainTabs,
@@ -59,6 +53,7 @@ import { localToday, useRefresh, useTaxData } from './shared/useTaxData';
 import { CapitalGains } from './capital-gains/CapitalGainsTab';
 import { Diagnostics } from './diagnostics/DiagnosticsTab';
 import { Inbox } from './inbox/InboxTab';
+import { itemsShown, yearsWithItems } from './inbox/items';
 import { FixProvider } from './shared/FixActions';
 import { useFixOpener } from './shared/useFixOpener';
 import type { Fix } from './shared/fixes';
@@ -69,7 +64,7 @@ import { Summary } from './summary/SummaryTab';
 
 /** The add-on's page; `page` says which sidebar entry opened it (AU Investor or AU Reports). */
 export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: AddonPage }) {
-  const { data, error, isLoading, refetch } = useTaxData(adapter);
+  const { data, error, isLoading, isFetching, dataUpdatedAt, refetch } = useTaxData(adapter);
   const refresh = useRefresh();
   const narrow = useNarrow();
   // A link on AU Reports opens AU Investor on a view once; after that it opens as usual.
@@ -196,14 +191,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     (tab === 'reports' ? REPORT_YEAR_MODE[report] : TAB_YEAR_MODE[tab]) ?? 'none';
   // The tax agent files always cover the whole taxpayer, so they offer no list filters.
   const showListFilters = LIST_TABS.has(tab) && !(tab === 'reports' && report === 'files');
-  const issueFy = (i: (typeof issues)[number]) => {
-    const a = i.activityId ? byActivity.get(i.activityId) : undefined;
-    return i.fy ?? (a ? fyOf(a.date, fyStart) : undefined);
-  };
-  // An item can be in a year with no results: that year can be ticked too.
-  const inboxYears = [...new Set([...years, ...issues.map(issueFy).filter((y) => y != null)])].sort(
-    (a, b) => b - a,
-  );
+  const inboxYears = yearsWithItems(years, issues, byActivity, fyStart);
   const ticks = ticksKept(ticked, taxpayerId, { statements: years, inbox: inboxYears });
   if (data && ticks !== ticked) setTicked(ticks);
   // Tax statements show the toolbar's year until years are ticked there; Needs data, all years.
@@ -221,18 +209,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     setFilter(NO_FILTER);
     setTicked(null);
   };
-  // Needs data, narrowed by the filter bar. An item with no account, holding or year shows whatever is chosen.
-  const inboxIssues = issues.filter((i) => {
-    const a = i.activityId ? byActivity.get(i.activityId) : undefined;
-    const accountId = i.accountId ?? a?.accountId;
-    const assetId = i.assetId ?? a?.assetId;
-    if (accountId != null && !matchesFilter({ ...filter, assetIds: [] }, accountId, null))
-      return false;
-    if (assetId != null && filter.assetIds.length > 0 && !filter.assetIds.includes(assetId))
-      return false;
-    const itemFy = issueFy(i);
-    return itemFy == null || isTicked(inboxTicks, itemFy);
-  });
+  const inboxIssues = itemsShown(issues, { byActivity, fyStart, filter, ticks: inboxTicks });
   // Sales using their own parcel choice: a change of default method doesn't reach them. A
   // saved choice that no longer fits falls back to the default, so it isn't one of them.
   const chosenSaleIds = useMemo(
@@ -258,7 +235,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     openInvestorOn({ view, fix });
     return adapter.openInvestor();
   };
-  const { fixes, inboxFocus } = useFixOpener({
+  const { fixes, inbox, setInbox } = useFixOpener({
     adapter,
     data: data && !error && !needsAck ? data : null,
     page,
@@ -514,7 +491,13 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     noYears={inboxTicks.length === 0}
                     activities={data.portfolio.activities}
                     settings={data.settings}
-                    focus={inboxFocus}
+                    total={issues.length}
+                    view={inbox}
+                    onView={setInbox}
+                    covered={sheetShown(sheets, data)}
+                    checkedAt={dataUpdatedAt}
+                    checking={isFetching}
+                    onRefresh={() => void refresh()}
                   />
                 </ViewPanel>
                 <ViewPanel view="reports" className="space-y-3">

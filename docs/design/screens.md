@@ -75,8 +75,8 @@ Decided 19 Dec 2026. Every **Needs review** on every screen is a button. It open
 | Reason | Its button |
 | --- | --- |
 | A Needs data item (`Issue`) | Its fix, as in Needs data: the dividend editor, opening parcels, choosing parcels, the statement editor, Settings, or the question it asks. Opened from AU Reports, AU Investor opens on that fix. An item with no fix in the add-on opens Needs data on it. |
-| A missing price | Wealthfolio's page for the holding (`/holdings/<assetId>`), where its prices are |
-| A missing exchange rate | Wealthfolio's exchange rates, in its general settings |
+| A missing price | Wealthfolio's page for the holding (`/holdings/<assetId>`), where its prices are, and **See all in Data Health** (`/health`), which lists them for every holding |
+| A missing exchange rate | Wealthfolio's exchange rates, in its general settings, and **See all in Data Health** |
 | Something the add-on can't work out or doesn't do yet (trust gain categories from 1 July 2027, a return of capital over the cost base from then, a foreign resident's discount to 8 May 2012, a 29 February purchase sold the day after the anniversary, foreign income) | None: the panel says what it is, so nothing looks like the user's to fix |
 
 - **Totals and labels** list the reasons of the figures in them, each once per holding, grouped by holding: a missing price, a missing exchange rate and a note with nothing to fix name their holding (`assetId`) when they are about one. With more than 10, the panel shows the first 10 and **Show all** lists the rest in the panel, since some (a missing price) aren't Needs data items.
@@ -94,8 +94,23 @@ Decided 19 Dec 2026. Every **Needs review** on every screen is a button. It open
   - **Reports:** Performance and Unrealised CGT take the Needs data items (`issues`), to link a row to the items for its activities or its 30 June 2027 value; without them the reason is the row's note. A missing close is `no_rate` when Wealthfolio has a price in another currency that day but no exchange rate, otherwise `no_price`.
 - **Code:** Needs data and the panel open fixes the same way.
   - `StatusChip` takes the figure's `reasons`; Needs review with reasons is `ReviewChip` (`src/ui/shared/ReviewPanel.tsx`), and without them, or outside the app shell, a plain label. Performance and Unrealised CGT get the Needs data items from the app shell. Opening parcel sets have their reasons from `openingSetReview`.
-  - `src/ui/shared/fixes.ts` says which fix each Needs data item has (`fixesFor`, `groupFix`) and holds the item titles; `FixActions.tsx` draws its buttons (`IssueActions`) and in-place questions (`IssueQuestion`), and `useFixOpener.ts` opens a fix: the dividend editor, opening parcels, choosing parcels, the statement editor, Settings, or Needs data with every filter cleared and the item marked. The app shell provides them to every screen (`FixProvider`).
+  - `src/ui/shared/fixes.ts` says which fix each Needs data item has (`fixesFor`, `groupFix`) and holds the item titles; `FixActions.tsx` draws its buttons (`IssueActions`) and in-place questions (`IssueQuestion`), and `useFixOpener.ts` opens a fix: the dividend editor, opening parcels, choosing parcels, the statement editor, Settings, or Needs data with every filter cleared, on the sheet that has the item, which is marked. The app shell provides them to every screen (`FixProvider`).
   - **On AU Reports** a fix opens AU Investor on it: the link (`openInvestorOn`) carries the fix, not only the view, and AU Investor opens it once its data has loaded, that one time. A fix made in place (a question, an AMIT draft, deleting saved details) opens Needs data on the item instead, as AU Reports has no data entry.
+
+### Needs data
+
+Built in 1.2.0 (planned 19 Dec 2026). Add-ons can't add checks to Wealthfolio's Data Health page (its checks are built into core with fixed categories, and the SDK has no health API), so Needs data stays the add-on's own health page in AU Investor's header, and takes Data Health's look so the two read as the same kind of page.
+
+- **Rows:** one per kind of item, warnings first: a severity dot, the title and count, one line, and a category badge (hidden on a phone). The line is the items' own message when they all say the same, else the holdings they are about, since one item's words would be wrong for the others.
+- **Severity:** Warning for an item that can make a figure Needs review; Info for one that leaves it Estimated, or that no figure uses (saved details for a deleted activity). Chips above the list narrow it to one severity, and count kinds of item, as Data Health's do.
+- **Categories:** Holdings, Dividends and distributions, Annual tax statements, Parcels and sales, Prices and exchange rates, Saved details, Year questions.
+- **Sheet:** selecting a row opens its items, each with its fix, from the right on a wide screen and the bottom on a phone.
+  - **A fix opened from it** covers it, and closing the fix brings it back on that item, so a list can be worked through without reopening it. The app shell keeps which sheet is open, since the statement editor replaces the page.
+  - **It closes** when its last item is fixed, or another view is opened.
+- **Updated** says when the figures were last worked out, with a button to read the transactions again.
+- **Nothing to list:** "Nothing needs data" only when there are no items at all, without calling the figures right. When the toolbar hides some, it says how many, also under a list it only shortens.
+- **No dismissing** (decided 21 Dec 2026), unlike Data Health: a dismissed item would still keep its figures Needs review, so hiding it would mislead.
+- **Code:** `src/ui/inbox/` has the list, row and sheet, and `items.ts` the filtering and grouping. `ISSUE_KINDS` in `src/ui/shared/fixes.ts` gives every item code its category and the status it leaves a figure with, and `INBOX_TITLES` its title; the type check fails for a code left out of either.
 
 ### Narrow screens
 
@@ -121,7 +136,7 @@ On a screen under 768px wide (Wealthfolio's own phone breakpoint, `useIsMobile`)
 | Dashboard | `/` | Year at a glance | Net capital gain, assessable dividends, franking credits, foreign offsets; Needs data count; Draft or Ready badge |
 | Capital gains | `/cgt` | CGT register for the year | Table of sales with parcels used, held days, discount flag, gain, and how the parcels were chosen; **Parcels sold** on each sale chooses the portfolio default, a method or the parcels for that sale (see "Parcel management"); unrealised gains tab with discount-eligible dates not built |
 | Income | `/income` | Dividends and distributions | Table per payment: record date, FY, cash or DRP, franked, unfranked, credit, withholding, source, status; inline edit of the annotation; 45-day result column. A trust payment says where its amounts are (on the annual tax statement, not issued yet, or not entered) instead of showing $0.00 |
-| Needs data | `/inbox` | Everything blocking a confirmed report | Grouped by type: dividends without franking, transfers without opening parcels, ETFs without AMMA for the year, stale or orphaned annotations, AMMA statements that do not reconcile, trust distributions without a distribution period end, AMMA adjustment drafts not yet posted. Every label that is Needs review has an item saying why, including year-level reasons: a year with franking credits and no related payments answer (answered in place, with the same checkbox the Summary shows), trust franking credits over $5,000 (45-day rule not checked for trust units), and a statement whose 20F no check confirms (Open goes to the statement) |
+| Needs data | `/inbox` | Everything blocking a confirmed report | One row per kind of item, opening a sheet of its items (see "Needs data"): dividends without franking, transfers without opening parcels, ETFs without AMMA for the year, stale or orphaned annotations, AMMA statements that do not reconcile, trust distributions without a distribution period end, AMMA adjustment drafts not yet posted. Every label that is Needs review has an item saying why, including year-level reasons: a year with franking credits and no related payments answer (answered in place, with the same checkbox the Summary shows), trust franking credits over $5,000 (45-day rule not checked for trust units), and a statement whose 20F no check confirms (Open goes to the statement) |
 | Reports | `/reports` | Exports | Four CSV files: tax return label summary, CGT schedule, income schedule, cost base register (JSON not built) |
 | Settings | `/settings` | Configuration and data | Entity type per account, which parcels a sale uses by default (per taxpayer, from the day it is changed), per-asset defaults, carried-forward losses, backup and restore, disclaimer |
 
