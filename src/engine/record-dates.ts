@@ -164,7 +164,7 @@ export function recordDateReview(
         code: 'amit_ex_date_estimated',
         ...ref(p),
         message:
-          'Units changed in the days before this record date, so the exact ex-date decides which units share the AMIT cost base change: enter the ex-date from the payment advice to confirm it.',
+          'Units changed in the days before this record date, so the exact ex-date decides which units share the AMIT cost base change: enter the ex-date to confirm it. It is usually one business day before the record date.',
       },
     };
   return { review: combine([saved, { status: 'confirmed' }]) };

@@ -237,9 +237,39 @@ describe('the statement editor', () => {
     fireEvent.change(recordDate('2026-01-16'), { target: { value: '2025-12-03' } });
     expect(screen.getByLabelText('Ex-distribution date, paid 2026-01-16')).toBeTruthy();
   });
+
+  it('offers the ex-date worked out from the record date, filled in only when chosen (ASX T+2 settlement)', async () => {
+    await renderWith([held, bought, ...pays], withStatement());
+    await openStatement();
+    fireEvent.change(recordDate('2025-10-15'), { target: { value: '2025-10-01' } });
+    fireEvent.change(recordDate('2026-01-16'), { target: { value: '2025-12-03' } });
+    const exDate = screen.getByLabelText(
+      'Ex-distribution date, paid 2026-01-16',
+    ) as HTMLInputElement;
+    expect(exDate.value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Use 2025-12-02' }));
+    expect(exDate.value).toBe('2025-12-02');
+    expect(message()).toBe(USED);
+    expect(screen.queryByRole('button', { name: /^Use / })).toBeNull();
+  });
 });
 
 describe('what is waiting on a record date', () => {
+  it('a payment offers the worked-out ex-date when units changed just before its record date', async () => {
+    await renderWith([held, bought, ...pays], withStatement());
+    fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+    const row = (await screen.findByText('2026-01-16')).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Needs review' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fix' }));
+    fireEvent.change(await screen.findByLabelText('Record date - required'), {
+      target: { value: '2025-12-03' },
+    });
+    const exDate = screen.getByLabelText('Ex-distribution date - needed') as HTMLInputElement;
+    expect(exDate.value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Use 2025-12-02' }));
+    expect(exDate.value).toBe('2025-12-02');
+  });
+
   it('a payment is Needs review, and its fix opens it with the record date required', async () => {
     await renderWith([held, bought, ...pays], withStatement());
     fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));

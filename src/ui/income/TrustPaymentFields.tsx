@@ -3,6 +3,7 @@
 import { Button, Input } from '@wealthfolio/ui';
 import { fyLabel, type StatementResult } from '../../engine';
 import { StatusChip } from '../shared/bits';
+import { ExDateHelp } from '../shared/ExDateHelp';
 import { Field } from '../shared/forms';
 
 export function TrustPaymentFields({
@@ -100,13 +101,9 @@ export function TrustPaymentFields({
         htmlFor="au-ex-date"
         help={
           datesNeeded && exDateNeeded ? (
-            <>
-              From the payment advice. Your units changed in the days before the record date, so the
-              exact ex-date matters. Without it, the cost base change is{' '}
-              <StatusChip status="estimated" />.
-            </>
+            <ExDateHelp recordDate={recordDate} exDate={exDate} onUse={onExDate} />
           ) : (
-            'From the payment advice. Without it, the day before the record date is used, skipping weekends and ASX holidays.'
+            'The first day a buyer doesn’t get this distribution. Without it, one business day before the record date is used, skipping weekends and ASX holidays.'
           )
         }
       >

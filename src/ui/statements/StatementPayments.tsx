@@ -10,6 +10,7 @@ import {
   unitsChangedNear,
 } from '../../engine';
 import { Money, StatusChip } from '../shared/bits';
+import { ExDateHelp } from '../shared/ExDateHelp';
 
 /** A payment's dates as typed: YYYY-MM-DD, or blank. */
 export interface PaymentDates {
@@ -170,8 +171,11 @@ function Dates({ payment: a, entry }: { payment: TaxActivity; entry: DateEntry }
       {(near || d.exDate !== '') && input('exDate', 'Ex-distribution date')}
       {near && d.exDate === '' && (
         <p className="text-muted-foreground text-xs">
-          Your units changed in the days before this record date, so the exact ex-date matters.
-          Without it, the cost base change is <StatusChip status="estimated" />.
+          <ExDateHelp
+            recordDate={d.recordDate}
+            exDate={d.exDate}
+            onUse={(exDate) => entry.set(a.id, { ...d, exDate })}
+          />
         </p>
       )}
       {problem && <p className="text-destructive text-xs">{problem}</p>}
