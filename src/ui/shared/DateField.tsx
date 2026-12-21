@@ -1,6 +1,6 @@
 // A date to type or pick, in Wealthfolio's own date field (design spec, "Dates"). The browser's
 // takes six-digit years and orders the day and month by its own language, not Wealthfolio's setting.
-import { DatePickerInput, Label } from '@wealthfolio/ui';
+import { DatePickerInput, Label, useLocalizationSettings } from '@wealthfolio/ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { isCalendarDate } from '../../engine';
 
@@ -31,13 +31,24 @@ const iso = (year: number, month: number, day: number) =>
     String(day).padStart(2, '0'),
   ].join('-');
 
+/** The month's last day. Leap years repeat every 400 years; JavaScript takes a year under 100 as 19xx. */
+const lastDay = (year: number, month: number) =>
+  new Date(Date.UTC(2000 + (year % 400), month, 0)).getUTCDate();
+
 /** Whether the month has that day, in any four-digit year (`isDate` also wants a likely one). */
 function realDay(date: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
   const [year, month, day] = date.split('-').map(Number) as [number, number, number];
-  // Leap years repeat every 400 years; JavaScript takes a year under 100 as 19xx.
-  return day >= 1 && day <= new Date(Date.UTC(2000 + (year % 400), month, 0)).getUTCDate();
+  return day >= 1 && day <= lastDay(year, month);
 }
+
+/** The number a part shows, or NaN. On an iPhone or iPad it has only its text. */
+const shown = (part: Element) => {
+  const value = part.getAttribute('aria-valuenow');
+  if (value != null) return Number(value);
+  const text = part.textContent!.replace(/[\u200e\u200f\u2066-\u2069]/g, '');
+  return /^[0-9]+$/.test(text) ? Number(text) : NaN;
+};
 
 interface DateBoxProps {
   /** Said to screen readers, and what tests find it by. */
@@ -65,14 +76,16 @@ export function DateBox({ label, value, onChange, needed, invalid }: DateBoxProp
   // calendar button be lost. A date that was saved wrong is said from the start.
   const [left, setLeft] = useState(!dateOk(value));
   // All parts typed, but the month has no such day (31 September). Wealthfolio's field says nothing,
-  // then moves it to the month's last day when left.
-  const noSuchDay = useRef(false);
+  // then moves it to the month's last day when left: the date held here.
+  const movesTo = useRef<string | null>(null);
   const [moved, setMoved] = useState(false);
+  // Some regions show another calendar's years and months, which can't be checked this way.
+  const { locale } = useLocalizationSettings();
+  const gregorian = new Intl.DateTimeFormat(locale).resolvedOptions().calendar === 'gregory';
 
   const tell = (next: string) => {
-    const inside = box.current!.contains(document.activeElement);
-    if (inside && dateOk(next)) setLeft(false);
-    setMoved(noSuchDay.current && !inside && isDate(next));
+    if (dateOk(next) && box.current!.contains(document.activeElement)) setLeft(false);
+    setMoved(next === movesTo.current);
     onChange(next);
   };
 
@@ -80,28 +93,28 @@ export function DateBox({ label, value, onChange, needed, invalid }: DateBoxProp
   // on-screen keyboard, the calendar), the parts change.
   const read = () => {
     // Not by role, which is different on an iPhone or iPad.
-    const parts = ['year', 'month', 'day'].map((type) =>
-      box.current!.querySelector(`[data-type="${type}"]`),
+    const parts = ['year', 'month', 'day'].flatMap(
+      (type) => box.current!.querySelector(`[data-type="${type}"]`) ?? [],
     );
-    if (parts.some((p) => p == null)) return;
-    const blank = parts.filter((p) => p!.hasAttribute('data-placeholder')).length;
+    if (parts.length < 3) return;
+    const blank = parts.filter((p) => p.hasAttribute('data-placeholder')).length;
     if (blank === parts.length) {
       // Cleared before it was ever whole, shown again while unfinished, or saved as something the
       // field can't show: the box is blank, so the value is.
-      noSuchDay.current = false;
+      movesTo.current = null;
       if (value !== '') tell('');
       return;
     }
-    const [year, month, day] = parts.map((p) => Number(p!.textContent!.replace(/\D/g, '')));
-    const typed = blank > 0 ? null : iso(year!, month!, day!);
-    if (typed == null || !realDay(typed)) {
-      noSuchDay.current = typed != null;
+    const [year, month, day] = parts.map(shown) as [number, number, number];
+    const last = lastDay(year, month);
+    const noSuchDay = blank === 0 && gregorian && day > last;
+    movesTo.current = noSuchDay ? iso(year, month, last) : null;
+    if (blank > 0 || noSuchDay) {
       if (value !== UNFINISHED_DATE) tell(UNFINISHED_DATE);
-      return;
+    } else if (value === UNFINISHED_DATE) {
+      // Finished as the date it was before: the field's own value hasn't changed, so it says nothing.
+      tell(whole.current);
     }
-    // Finished as the date it was before: the field's own value hasn't changed, so it says nothing.
-    if (value === UNFINISHED_DATE && typed === whole.current) tell(typed);
-    noSuchDay.current = false;
   };
   const latest = useRef(read);
   latest.current = read;

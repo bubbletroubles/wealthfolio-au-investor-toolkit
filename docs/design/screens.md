@@ -68,7 +68,7 @@ Laid out so it fits a phone without hiding anything, following common practice f
 Decided 21 Dec 2026. Every date is entered in Wealthfolio's own date field, through one component (`src/ui/shared/DateField.tsx`), so its day and month order follow Wealthfolio.
 
 - **Unfinished dates can't be saved.** Wealthfolio's field reports nothing while a date is half typed or half cleared and still holds the date before, so the component reads the parts itself and reports the date as unfinished.
-- **A day the month doesn't have** (31 September) can't be saved either. Wealthfolio's field moves it to the month's last day when the box is left, so the box says that it did.
+- **A day the month doesn't have** (31 September) can't be saved either. Wealthfolio's field moves it to the month's last day when the box is left, so the box says that it did. (Not checked where the region shows another calendar.)
 - **Years outside 1900 to 2100 can't be saved.** They are slips such as 0202.
 - These are said under the box once the user leaves it, not while typing, and stay until the date can be right, so the page doesn't move as the box is pressed.
 

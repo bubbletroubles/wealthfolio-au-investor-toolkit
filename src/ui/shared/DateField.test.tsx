@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The date box every screen uses (design spec, "Dates").
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { FormattingProvider } from '@wealthfolio/ui';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DateField, dateOk, isDate, UNFINISHED_DATE } from './DateField';
@@ -19,6 +20,16 @@ function Example({ from = '' }: { from?: string }) {
     </>
   );
 }
+const typeInto = (part: Element, data: string) =>
+  fireEvent(
+    part,
+    new InputEvent('beforeinput', {
+      data,
+      inputType: 'insertText',
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
 const held = () => screen.getByRole('status').textContent;
 const box = () => dateBox('Bought on');
 
@@ -70,15 +81,7 @@ describe('a date part cleared', () => {
 
   it('is blank when the rest is cleared, though it was never a whole date', async () => {
     render(<Example />);
-    fireEvent(
-      box().querySelector('[data-type="day"]')!,
-      new InputEvent('beforeinput', {
-        data: '3',
-        inputType: 'insertText',
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
+    typeInto(box().querySelector('[data-type="day"]')!, '3');
     await screen.findByText(UNFINISHED_DATE);
     await clearDate(box());
     expect(held()).toBe('');
@@ -120,15 +123,7 @@ describe('a day the month doesn’t have', () => {
     // 31 May, then the month typed over: 31 September.
     const month = box().querySelector<HTMLElement>('[data-type="month"]')!;
     act(() => month.focus());
-    fireEvent(
-      month,
-      new InputEvent('beforeinput', {
-        data: '9',
-        inputType: 'insertText',
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
+    typeInto(month, '9');
     await screen.findByText(UNFINISHED_DATE);
     act(() => (document.activeElement as HTMLElement).blur());
     await act(async () => {});
@@ -145,6 +140,44 @@ describe('a day the month doesn’t have', () => {
     expect(held()).toBe('0205-09-30');
     expect(screen.getByText('Check the year.')).toBeTruthy();
   });
+});
+
+describe('leaving for another window', () => {
+  it('says the day was moved then too, though the box is still the page’s focus', async () => {
+    render(<Example from="2025-05-31" />);
+    const month = box().querySelector<HTMLElement>('[data-type="month"]')!;
+    act(() => month.focus());
+    typeInto(month, '9');
+    await screen.findByText(UNFINISHED_DATE);
+    const focused = document.activeElement!;
+    fireEvent.blur(focused);
+    await act(async () => {});
+    expect(document.activeElement).toBe(focused);
+    expect(held()).toBe('2025-09-30');
+    expect(screen.getByText(/That month has no such day/)).toBeTruthy();
+  });
+});
+
+describe('in a region with other digits or another calendar', () => {
+  it.each(['ar-EG', 'th-TH', 'fa-IR'])(
+    '%s: dates open, clear and finish as usual',
+    async (locale) => {
+      render(
+        <FormattingProvider locale={locale} uiLocale={locale.slice(0, 2)}>
+          <Example from="2024-02-29" />
+        </FormattingProvider>,
+      );
+      await act(async () => {});
+      expect(held()).toBe('2024-02-29');
+      const day = box().querySelector<HTMLElement>('[data-type="day"]')!;
+      const was = day.getAttribute('aria-valuenow')!;
+      await clearDate(box(), ['day']);
+      expect(held()).toBe(UNFINISHED_DATE);
+      for (const digit of was) typeInto(day, digit);
+      await act(async () => {});
+      expect(held()).toBe('2024-02-29');
+    },
+  );
 });
 
 describe('a box that opens with something wrong', () => {

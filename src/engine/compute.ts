@@ -338,7 +338,12 @@ export function computeTax(input: ComputeInput): ComputeResult {
     });
   }
 
-  const yearsInDoubt = yearInDoubtIssues(income, statements, unitMoves, fyStart);
+  const yearsInDoubt = yearInDoubtIssues(
+    income,
+    statements,
+    { ...unitMoves, openingParcels },
+    fyStart,
+  );
 
   const interest = activities.filter((a) => a.type === 'INTEREST');
   const interestIds = new Set(interest.map((a) => a.id));

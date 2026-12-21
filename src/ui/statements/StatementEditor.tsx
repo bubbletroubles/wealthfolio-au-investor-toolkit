@@ -498,7 +498,12 @@ export function StatementEditor(props: Props) {
                     yearOf: ownFy,
                     activities: taxActivities,
                     of: datesFor,
-                    set: (id, d) => setTypedDates((cur) => ({ ...cur, [id]: d })),
+                    // Added to the dates as they are now: both boxes can report at once.
+                    set: (id, d) =>
+                      setTypedDates((cur) => ({
+                        ...cur,
+                        [id]: { ...(cur[id] ?? savedDates(id)), ...d },
+                      })),
                     problem: datesProblem,
                     annotations: dividendAnn,
                   }

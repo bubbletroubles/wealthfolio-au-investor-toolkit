@@ -1,6 +1,7 @@
 // Synthetic fixtures only (CLAUDE.md, "Data privacy").
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
+import { activityFingerprint } from './fingerprint';
 import { act, amma, buy, divAnn, etf } from './test-helpers';
 import type { Annotation, TaxActivity } from './types';
 
@@ -59,6 +60,45 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
     expect(asked([august])).toEqual(['2025-08-20']);
     const reinvested = paid('2025-08-20', { subtype: 'DRIP', quantity: 1, unitPrice: 10 });
     expect(asked([reinvested])).toEqual(['2025-08-20']);
+  });
+
+  it('follows units moved between the user’s own accounts to when they were bought', () => {
+    const other = { accountId: 'acc2' };
+    const moved = (bought: string) => [
+      buy(bought, 100, 10),
+      act({ type: 'TRANSFER_OUT', date: '2025-07-20', quantity: 100 }),
+      act({ type: 'TRANSFER_IN', date: '2025-07-20', quantity: 100, ...other }),
+      paid('2025-08-20', other),
+    ];
+    expect(asked(moved('2025-07-10'))).toEqual([]);
+    expect(asked(moved('2024-01-10'))).toEqual(['2025-08-20']);
+  });
+
+  it('follows units from elsewhere to when their opening parcels were bought', () => {
+    const movedIn = act({ type: 'TRANSFER_IN', date: '2025-08-01', quantity: 100, id: 'in' });
+    const parcel = (acquired: string, units = 100): Annotation => ({
+      kind: 'opening_parcel',
+      activityId: 'in',
+      parcelId: 'in:1',
+      fingerprint: activityFingerprint(movedIn),
+      status: 'confirmed',
+      updatedAt: '',
+      acquired,
+      costBaseAud: 1000,
+      units,
+    });
+    const activities = [movedIn, paid('2025-08-20')];
+    expect(asked(activities, [parcel('2025-07-10')])).toEqual([]);
+    expect(asked(activities, [parcel('2020-07-10')])).toEqual(['2025-08-20']);
+    // Not all of the units are accounted for.
+    expect(asked(activities, [parcel('2025-07-10', 40)])).toEqual(['2025-08-20']);
+    // New units bought first don't make old ones moved in later new.
+    expect(asked([buy('2025-07-05', 1, 10), ...activities])).toEqual(['2025-08-20']);
+  });
+
+  it('counts a purchase before a sale on the same day', () => {
+    const sold = act({ type: 'SELL', date: '2025-07-10', quantity: 20, unitPrice: 11 });
+    expect(asked([sold, buy('2025-07-10', 100, 10), paid('2025-08-20')])).toEqual([]);
   });
 
   it('is its own account’s: another account’s statement doesn’t settle it', () => {

@@ -30,7 +30,7 @@ interface DateEntry {
   yearOf: (a: TaxActivity) => number;
   activities: TaxActivity[];
   of: (activityId: string) => PaymentDates;
-  set: (activityId: string, dates: PaymentDates) => void;
+  set: (activityId: string, dates: Partial<PaymentDates>) => void;
   /** Why a payment's dates can't be right, or null. */
   problem: (a: TaxActivity) => string | null;
   annotations: Map<string, DividendAnnotation>;
@@ -161,7 +161,7 @@ function Dates({ payment: a, entry }: { payment: TaxActivity; entry: DateEntry }
         invalid={problem != null}
         needed={d[key] === ''}
         value={d[key]}
-        onChange={(date) => entry.set(a.id, { ...d, [key]: date })}
+        onChange={(date) => entry.set(a.id, { [key]: date })}
       />
     </div>
   );
@@ -174,7 +174,7 @@ function Dates({ payment: a, entry }: { payment: TaxActivity; entry: DateEntry }
           <ExDateHelp
             recordDate={d.recordDate}
             exDate={d.exDate}
-            onUse={(exDate) => entry.set(a.id, { ...d, exDate })}
+            onUse={(exDate) => entry.set(a.id, { exDate })}
           />
         </p>
       )}

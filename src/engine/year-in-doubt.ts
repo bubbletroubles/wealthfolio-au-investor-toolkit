@@ -1,17 +1,74 @@
 // Trust distributions that may belong to the year before the one they were put in, when nothing
 // else would ask (design spec, "Financial year attribution").
+import { effectiveDate } from './activity-order';
+import { STEP_ORDER, stepOf } from './activity-steps';
 import { daysBetween, fyLabel, fyRange } from './dates';
 import { isTrustStructure } from './franking';
 import type { IncomeItem } from './income';
-import { startedAfter, type UnitMoves } from './record-dates';
 import type { StatementResult } from './statements';
-import type { Issue } from './types';
+import { fingerprintMatches } from './fingerprint';
+import { isZeroUnits } from './money';
+import { pairTransfers, type TransferPair } from './transfers';
+import type { IsoDate, Issue, OpeningParcel, TaxActivity } from './types';
 
 /**
  * Days into a year (to 30 September) a payment can still be for the period that ended with the last
  * one. July's are already put in that year; some managed funds pay in August or September.
  */
 const LATE_PAYMENT_DAYS = 92;
+
+/** Where a holding's units came from. */
+export interface UnitHistory {
+  activities: TaxActivity[];
+  pairs?: Map<string, TransferPair>;
+  openingParcels?: OpeningParcel[];
+}
+
+/**
+ * Whether every unit a holding had by the end of `until` is known to have been bought after a day. A
+ * transfer in from another of the user's accounts is as new as the units there, and one from
+ * elsewhere as its opening parcels say. Without them, or where the records start with something
+ * other than a purchase, the units may have been held before.
+ */
+function allBoughtAfter(
+  day: IsoDate,
+  until: IsoDate,
+  holding: { accountId: string; assetId: string },
+  from: Required<UnitHistory>,
+  seen = new Set<string>(),
+): boolean {
+  if (seen.has(holding.accountId)) return true;
+  seen.add(holding.accountId);
+  const moves = from.activities
+    .filter((a) => a.accountId === holding.accountId && a.assetId === holding.assetId)
+    .map((a) => ({ a, step: stepOf(a), date: effectiveDate(a, from.pairs) }))
+    .filter((m) => m.step !== 'ignore' && m.step !== 'cost' && m.date <= until)
+    .sort((x, y) => x.date.localeCompare(y.date) || STEP_ORDER[x.step] - STEP_ORDER[y.step]);
+  const first = moves[0];
+  if (!first || first.date <= day) return false;
+  if (first.a.type !== 'BUY' && first.step !== 'transfer_in') return false;
+  return moves
+    .filter((m) => m.step === 'transfer_in')
+    .every(({ a, date }) => {
+      const pair = from.pairs.get(a.id);
+      const source = pair && from.activities.find((x) => x.id === pair.outId);
+      if (source)
+        return allBoughtAfter(
+          day,
+          date,
+          { accountId: source.accountId, assetId: holding.assetId },
+          from,
+          seen,
+        );
+      const parcels = from.openingParcels.filter((p) => p.activityId === a.id);
+      const units = parcels.reduce((total, p) => total + p.units, 0);
+      return (
+        parcels.length > 0 &&
+        isZeroUnits(units - Math.abs(a.quantity ?? 0)) &&
+        parcels.every((p) => p.acquired > day && fingerprintMatches(a, p.fingerprint))
+      );
+    });
+}
 
 /**
  * A beneficiary is assessed for the income year the distribution is for (ITAA 1936 s 97; AMIT
@@ -23,7 +80,7 @@ const LATE_PAYMENT_DAYS = 92;
 export function yearInDoubtIssues(
   income: IncomeItem[],
   statements: StatementResult[],
-  from: UnitMoves,
+  { activities, pairs = pairTransfers(activities), openingParcels = [] }: UnitHistory,
   fyStart = '07-01',
 ): Issue[] {
   const key = (accountId: string, assetId: string, fy: number) => `${accountId}|${assetId}|${fy}`;
@@ -39,7 +96,9 @@ export function yearInDoubtIssues(
     const daysIn = daysBetween(fyRange(i.fy, fyStart).start, i.paymentDate);
     if (daysIn < 0 || daysIn >= LATE_PAYMENT_DAYS) return [];
     const lastDay = fyRange(i.fy - 1, fyStart).end;
-    if (startedAfter(from, { accountId: i.accountId, assetId: i.assetId }, lastDay)) return [];
+    const holding = { accountId: i.accountId, assetId: i.assetId };
+    if (allBoughtAfter(lastDay, i.paymentDate, holding, { activities, pairs, openingParcels }))
+      return [];
     return [
       {
         code: 'trust_distribution_without_period_end',

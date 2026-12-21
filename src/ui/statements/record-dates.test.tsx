@@ -88,6 +88,23 @@ describe('the statement editor', () => {
     expect(saveButton().disabled).toBe(true);
   });
 
+  it('dates half typed when their boxes are hidden are blank when shown again, and don’t stop Save', async () => {
+    await renderWith([held, bought, ...pays], withStatement());
+    await openStatement();
+    await setDate(recordDate('2026-01-16'), '2025-12-03');
+    const exDate = () => dateBox('Ex-distribution date, paid 2026-01-16');
+    await setDate(exDate(), '2025-12-02');
+    await clearDate(exDate(), ['day']);
+    await clearDate(recordDate('2026-01-16'), ['day']);
+    expect(saveButton().disabled).toBe(true);
+    const shortfall = screen.getByLabelText(/shortfall/i);
+    fireEvent.change(shortfall, { target: { value: '' } });
+    expect(screen.queryByRole('group', { name: /^Record date/ })).toBeNull();
+    fireEvent.change(shortfall, { target: { value: '30' } });
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    expect(dateIn(recordDate('2026-01-16'))).toBe('');
+  });
+
   it('saves what the form shows when an earlier Save failed partway', async () => {
     const { store } = await renderWith([held, bought, ...pays], withStatement());
     await openStatement();
