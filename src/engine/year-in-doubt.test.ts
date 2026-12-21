@@ -28,6 +28,14 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
     expect(asked([held, paid('2026-08-20')])).toEqual(['2026-08-20']);
   });
 
+  it('paid in July is not asked about, even when its record date puts it in the new year', () => {
+    const recorded = (date: string) => [divAnn('p', { recordDate: date })];
+    expect(asked([held, paid('2025-07-31', { id: 'p' })], recorded('2025-07-20'))).toEqual([]);
+    expect(asked([held, paid('2025-08-01', { id: 'p' })], recorded('2025-07-20'))).toEqual([
+      '2025-08-01',
+    ]);
+  });
+
   it('is settled by the statement of the year before, or another payment waiting for one', () => {
     const june = paid('2025-07-16');
     const august = paid('2025-08-20');
@@ -72,6 +80,39 @@ describe('a trust distribution whose year is in doubt (ITAA 1936 s 97, ITAA 1997
     ];
     expect(asked(moved('2025-07-10'))).toEqual([]);
     expect(asked(moved('2024-01-10'))).toEqual(['2025-08-20']);
+  });
+
+  it('checks each transfer from the same account up to its own day', () => {
+    const [b, c] = [{ accountId: 'acc2' }, { accountId: 'acc3' }];
+    const move = (date: string, from: object, to: object) => [
+      act({ type: 'TRANSFER_OUT', date, quantity: 100, ...from }),
+      act({ type: 'TRANSFER_IN', date, quantity: 100, ...to }),
+    ];
+    const activities = (cBought: string) => [
+      buy(cBought, 100, 10, c),
+      buy('2025-07-05', 100, 10),
+      ...move('2025-07-10', {}, b),
+      // Units from the third account reach the first only after its first transfer out.
+      ...move('2025-07-15', c, {}),
+      ...move('2025-07-20', {}, b),
+      paid('2025-08-20', b),
+    ];
+    expect(asked(activities('2024-01-10'))).toEqual(['2025-08-20']);
+    expect(asked(activities('2025-07-02'))).toEqual([]);
+  });
+
+  it('follows units moved to another account and back', () => {
+    const b = { accountId: 'acc2' };
+    const thereAndBack = (bought: string) => [
+      buy(bought, 100, 10),
+      act({ type: 'TRANSFER_OUT', date: '2025-07-10', quantity: 100 }),
+      act({ type: 'TRANSFER_IN', date: '2025-07-10', quantity: 100, ...b }),
+      act({ type: 'TRANSFER_OUT', date: '2025-07-15', quantity: 100, ...b }),
+      act({ type: 'TRANSFER_IN', date: '2025-07-15', quantity: 100 }),
+      paid('2025-08-20'),
+    ];
+    expect(asked(thereAndBack('2025-07-05'))).toEqual([]);
+    expect(asked(thereAndBack('2024-01-10'))).toEqual(['2025-08-20']);
   });
 
   it('follows units from elsewhere to when their opening parcels were bought', () => {

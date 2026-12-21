@@ -275,7 +275,12 @@ export function StatementEditor(props: Props) {
   const editedPayments = candidates.filter(
     (a) => datedPayments.includes(a) || typedDates[a.id] != null,
   );
-  const datesOk = !datesNeeded || editedPayments.every((a) => !datesProblem(a));
+  const datesOk =
+    !datesNeeded ||
+    editedPayments.every((a) => {
+      const { recordDate, exDate } = datesFor(a.id);
+      return dateOk(recordDate) && dateOk(exDate) && !datesProblem(a);
+    });
 
   const checks = useMemo(() => checkStatement(draft, selectedPayments), [draft, selectedPayments]);
   const suspects = useMemo(() => suspectFields(checks), [checks]);

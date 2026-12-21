@@ -63,6 +63,43 @@ describe('where a payment’s figures are entered', () => {
     expect(await screen.findByText(STATEMENT)).toBeTruthy();
   });
 
+  it('an ETF payment its year’s statement leaves unticked views that statement', async () => {
+    const ticked = activity({ id: 'ticked', type: 'DIVIDEND', date: '2026-01-16', amount: 70 });
+    await renderWith([paid, ticked], async (s) => {
+      await s.saveAssetDefaults(etf);
+      await s.save(amma([ticked]), 2026);
+    });
+    await openIncome();
+    expect(within(await row()).queryByRole('button', { name: 'Enter statement' })).toBeNull();
+    fireEvent.click(within(await row()).getByRole('button', { name: 'View statement' }));
+    expect(await screen.findByText(STATEMENT)).toBeTruthy();
+  });
+
+  it('an ETF payment moved to another account opens the statement it is on', () => {
+    const moved = { ...paid, accountId: 'acc2' };
+    const { years, statements } = computeTax({
+      activities: [moved],
+      annotations: [amma([paid])],
+      assetDefaults: [etf],
+      asOf: '2026-12-21',
+    });
+    const onStatement = vi.fn();
+    render(
+      <Income
+        income={years.flatMap((y) => y.income)}
+        statements={statements}
+        onEdit={vi.fn()}
+        onStatement={onStatement}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'View statement' }));
+    expect(onStatement).toHaveBeenCalledWith({
+      accountId: paid.accountId,
+      assetId: paid.assetId,
+      fy: 2026,
+    });
+  });
+
   it('an ETF payment in a year that hasn’t ended has no statement to enter, and says so', () => {
     const { years } = computeTax({
       activities: [{ ...paid, date: '2026-10-15' }],
@@ -70,7 +107,9 @@ describe('where a payment’s figures are entered', () => {
       assetDefaults: [etf],
       asOf: '2026-12-21',
     });
-    render(<Income income={years[0]!.income} onEdit={vi.fn()} onStatement={vi.fn()} />);
+    render(
+      <Income income={years[0]!.income} statements={[]} onEdit={vi.fn()} onStatement={vi.fn()} />,
+    );
     expect(screen.getByText('Annual tax statement not issued yet')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /statement/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Payment details' })).toBeTruthy();

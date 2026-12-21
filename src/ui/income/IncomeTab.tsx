@@ -1,7 +1,12 @@
 // Income: dividends and distributions for the year (design spec, "UI and screens").
 import { Button, Card, CardContent } from '@wealthfolio/ui';
 import type { ReactNode } from 'react';
-import { isTrustStructure, paymentReview, type TaxYearResult } from '../../engine';
+import {
+  isTrustStructure,
+  paymentReview,
+  type StatementResult,
+  type TaxYearResult,
+} from '../../engine';
 import { Empty, Money } from '../shared/bits';
 import { Details, ListRow, ListRows } from '../shared/ListRows';
 import { useNarrow } from '../shared/narrow';
@@ -11,19 +16,36 @@ import { RecordTable } from '../shared/RecordTable';
 type Payment = TaxYearResult['income'][number];
 
 /** Where a trust payment's amounts are: never on the payment, so it shows no $0.00 for them. */
-const trustAmounts = (i: Payment) =>
+const trustAmounts = (i: Payment, statement: StatementTarget | undefined) =>
   i.onStatement
     ? 'On the annual tax statement'
     : i.statementNotDue
       ? 'Annual tax statement not issued yet'
-      : 'Annual tax statement not entered';
+      : statement
+        ? 'Not ticked on the annual tax statement'
+        : 'Annual tax statement not entered';
+
+/**
+ * The statement a payment is on, else the one entered for its holding and year. The first can be
+ * another account's, when the payment was moved in Wealthfolio since: that is the one to correct.
+ */
+const statementFor = (i: Payment, statements: StatementResult[]): StatementTarget | undefined =>
+  (
+    statements.find(({ statement: s }) => s.payments.some((p) => p.activityId === i.activityId)) ??
+    statements.find(
+      ({ statement: s }) => s.accountId === i.accountId && s.assetId === i.assetId && s.fy === i.fy,
+    )
+  )?.statement;
 
 export function Income({
   income,
+  statements,
   onEdit,
   onStatement,
 }: {
   income: TaxYearResult['income'];
+  /** All statements, whatever the filters: a payment can be on another account's. */
+  statements: StatementResult[];
   onEdit: (activityId: string) => void;
   onStatement: (target: StatementTarget) => void;
 }) {
@@ -41,18 +63,21 @@ export function Income({
   );
   // A trust payment's amounts are entered on its year's statement, so that is its way in; what is
   // about the payment alone (its dates, notes and holding type) is separate.
-  const statement = (i: Payment, variant: 'link' | 'outline') =>
-    i.assetId &&
-    !i.statementNotDue && (
+  const statement = (i: Payment, variant: 'link' | 'outline') => {
+    if (!i.assetId || i.statementNotDue) return null;
+    const entered = statementFor(i, statements);
+    const { accountId, assetId, fy } = entered ?? { ...i, assetId: i.assetId };
+    return (
       <Button
         variant={variant}
         size={variant === 'link' ? 'xs' : 'sm'}
         className={variant === 'link' ? 'h-auto p-0 text-xs underline' : undefined}
-        onClick={() => onStatement({ accountId: i.accountId, assetId: i.assetId!, fy: i.fy })}
+        onClick={() => onStatement({ accountId, assetId, fy })}
       >
-        {i.onStatement ? 'View statement' : 'Enter statement'}
+        {entered ? 'View statement' : 'Enter statement'}
       </Button>
     );
+  };
   const edit = (i: Payment) => (
     <Button variant="ghost" size="sm" onClick={() => onEdit(i.activityId)}>
       {isTrustStructure(i.structure) ? 'Payment details' : 'Edit'}
@@ -76,7 +101,12 @@ export function Income({
                   items={[
                     ['Period end', i.periodEnd ?? '-'],
                     ...(isTrustStructure(i.structure)
-                      ? [['Franked, unfranked, credit', trustAmounts(i)] as [string, ReactNode]]
+                      ? [
+                          [
+                            'Franked, unfranked, credit',
+                            trustAmounts(i, statementFor(i, statements)),
+                          ] as [string, ReactNode],
+                        ]
                       : ([
                           ['Franked', <Money value={i.frankedAud} />],
                           ['Unfranked', <Money value={i.unfrankedAud} />],
@@ -115,7 +145,7 @@ export function Income({
                   {/* Here, not in the last column, which can be scrolled out of sight. */}
                   {isTrustStructure(i.structure) && (
                     <div className="text-muted-foreground text-xs">
-                      {statement(i, 'link') || trustAmounts(i)}
+                      {statement(i, 'link') || trustAmounts(i, statementFor(i, statements))}
                     </div>
                   )}
                 </>

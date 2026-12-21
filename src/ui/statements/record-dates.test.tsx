@@ -88,6 +88,20 @@ describe('the statement editor', () => {
     expect(saveButton().disabled).toBe(true);
   });
 
+  it('can’t be saved with a year no payment’s details accept, however close to the payment', async () => {
+    const early = act({ id: 'early', type: 'DIVIDEND', date: '1900-01-05', amount: 5 });
+    await renderWith([buy('1899-08-01', 100, 10), early], async (s) => {
+      await s.saveAssetDefaults(etf);
+      await s.save(amma([early], { fy: 1900, amit: { shortfall: 30 } }), 1900);
+    });
+    await openStatement();
+    await setDate(recordDate('1900-01-05'), '1899-12-31');
+    expect(screen.getByText('Check the year.')).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+    await setDate(recordDate('1900-01-05'), '1900-01-02');
+    expect(saveButton().disabled).toBe(false);
+  });
+
   it('dates half typed when their boxes are hidden are blank when shown again, and don’t stop Save', async () => {
     await renderWith([held, bought, ...pays], withStatement());
     await openStatement();

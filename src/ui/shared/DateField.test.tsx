@@ -211,4 +211,22 @@ describe('on an iPhone or iPad, where the parts have another role', () => {
     await act(async () => {});
     expect(held()).toBe(UNFINISHED_DATE);
   });
+
+  it.each(['en-AU', 'ar-EG'])('%s: says when a day was moved to the last one', async (locale) => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('iPhone');
+    render(
+      <FormattingProvider locale={locale} uiLocale={locale.slice(0, 2)}>
+        <Example from="2025-05-31" />
+      </FormattingProvider>,
+    );
+    const month = box().querySelector<HTMLElement>('[data-type="month"]')!;
+    expect(month.hasAttribute('aria-valuenow')).toBe(false);
+    act(() => month.focus());
+    typeInto(month, '9');
+    await screen.findByText(UNFINISHED_DATE);
+    act(() => (document.activeElement as HTMLElement).blur());
+    await act(async () => {});
+    expect(held()).toBe('2025-09-30');
+    expect(screen.getByText(/That month has no such day/)).toBeTruthy();
+  });
 });

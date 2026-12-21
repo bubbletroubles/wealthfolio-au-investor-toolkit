@@ -12,9 +12,11 @@ import { pairTransfers, type TransferPair } from './transfers';
 import type { IsoDate, Issue, OpeningParcel, TaxActivity } from './types';
 
 /**
- * Days into a year (to 30 September) a payment can still be for the period that ended with the last
- * one. July's are already put in that year; some managed funds pay in August or September.
+ * Days into a year (1 August to 30 September) a payment can still be for the period that ended with
+ * the last one, as some managed funds pay then. July's is already put in that year, unless a record
+ * date says otherwise.
  */
+const FIRST_MONTH_DAYS = 31;
 const LATE_PAYMENT_DAYS = 92;
 
 /** Where a holding's units came from. */
@@ -37,8 +39,11 @@ function allBoughtAfter(
   from: Required<UnitHistory>,
   seen = new Set<string>(),
 ): boolean {
-  if (seen.has(holding.accountId)) return true;
-  seen.add(holding.accountId);
+  // Already checked, or being checked now (units moved there and back the same day). By day too: a
+  // later transfer from the same account can bring units that reached it since the earlier one.
+  const visit = `${holding.accountId}|${until}`;
+  if (seen.has(visit)) return true;
+  seen.add(visit);
   const moves = from.activities
     .filter((a) => a.accountId === holding.accountId && a.assetId === holding.assetId)
     .map((a) => ({ a, step: stepOf(a), date: effectiveDate(a, from.pairs) }))
@@ -94,7 +99,7 @@ export function yearInDoubtIssues(
     if (!i.assetId || !isTrustStructure(i.structure) || i.fyStatus !== 'estimated') return [];
     if (settled.has(key(i.accountId, i.assetId, i.fy - 1))) return [];
     const daysIn = daysBetween(fyRange(i.fy, fyStart).start, i.paymentDate);
-    if (daysIn < 0 || daysIn >= LATE_PAYMENT_DAYS) return [];
+    if (daysIn < FIRST_MONTH_DAYS || daysIn >= LATE_PAYMENT_DAYS) return [];
     const lastDay = fyRange(i.fy - 1, fyStart).end;
     const holding = { accountId: i.accountId, assetId: i.assetId };
     if (allBoughtAfter(lastDay, i.paymentDate, holding, { activities, pairs, openingParcels }))

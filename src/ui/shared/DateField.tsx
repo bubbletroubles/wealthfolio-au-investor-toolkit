@@ -42,12 +42,17 @@ function realDay(date: string): boolean {
   return day >= 1 && day <= lastDay(year, month);
 }
 
-/** The number a part shows, or NaN. On an iPhone or iPad it has only its text. */
-const shown = (part: Element) => {
+/** The number a part shows, or NaN. On an iPhone or iPad it has only its text, in the region's digits. */
+const shown = (part: Element, locale: string) => {
   const value = part.getAttribute('aria-valuenow');
   if (value != null) return Number(value);
   const text = part.textContent!.replace(/[\u200e\u200f\u2066-\u2069]/g, '');
-  return /^[0-9]+$/.test(text) ? Number(text) : NaN;
+  const digits = new Intl.NumberFormat(locale, { useGrouping: false });
+  const latin = Array.from({ length: 10 }, (_, n) => n).reduce(
+    (t, n) => t.replaceAll(digits.format(n), String(n)),
+    text,
+  );
+  return /^[0-9]+$/.test(latin) ? Number(latin) : NaN;
 };
 
 interface DateBoxProps {
@@ -105,7 +110,7 @@ export function DateBox({ label, value, onChange, needed, invalid }: DateBoxProp
       if (value !== '') tell('');
       return;
     }
-    const [year, month, day] = parts.map(shown) as [number, number, number];
+    const [year, month, day] = parts.map((p) => shown(p, locale)) as [number, number, number];
     const last = lastDay(year, month);
     const noSuchDay = blank === 0 && gregorian && day > last;
     movesTo.current = noSuchDay ? iso(year, month, last) : null;
