@@ -366,6 +366,17 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
 });
 
 describe('a sale in a locked period (design spec, "Locking past sales")', () => {
+  it('a lock saved after the sheet opened still refuses the change when saving', async () => {
+    const store = setup(undefined, { ...input, settings: settings() });
+    await store.saveSettings(
+      lockMatching(settings(), 'me', '2026-06-30', '2026-12-21T00:00:00Z', [old, recent, sale]),
+    );
+    choose('minimise_cgt');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/now in a locked period/)).toBeTruthy();
+    expect(await selections(store)).toEqual([]);
+  });
+
   it('keeps its parcels: Save is off and the sheet says why', () => {
     const locks = lockMatching(
       settings(),

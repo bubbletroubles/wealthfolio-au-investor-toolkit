@@ -387,12 +387,20 @@ export class AnnotationStore {
     const backup = parseBackup(text);
     const before = await this.allKeys();
     const entries = Object.entries(backup.values);
+    // Settings (which hold the locks on past sales) go last, after the saved details are
+    // replaced: a restore that stops part way leaves the old settings and lock in force, whose
+    // record of the parcels used flags the mixed details as Needs review, and never publishes
+    // the backup's lock over details it hasn't restored yet (design spec, "Locking past sales").
     const ordered = [
-      ...entries.filter(([k]) => k !== KEYS.index),
+      ...entries.filter(([k]) => k !== KEYS.index && k !== KEYS.settings),
       ...entries.filter(([k]) => k === KEYS.index),
     ];
     for (const [key, value] of ordered) await this.kv.set(key, JSON.stringify(value));
-    for (const key of before) if (!(key in backup.values)) await this.kv.delete(key);
+    for (const key of before)
+      if (!(key in backup.values) && key !== KEYS.settings) await this.kv.delete(key);
+    if (KEYS.settings in backup.values)
+      await this.kv.set(KEYS.settings, JSON.stringify(backup.values[KEYS.settings]));
+    else await this.kv.delete(KEYS.settings);
     return { keys: entries.length };
   }
 

@@ -51,6 +51,7 @@ import {
 import type { DataAdapter } from '../../sdk/adapter';
 import { formatUnits, Money, StatusChip } from '../shared/bits';
 import { Field, NativeSelect, parseAmount } from '../shared/forms';
+import { inSettingsQueue } from '../shared/useSaveSettings';
 
 interface Props {
   adapter: DataAdapter;
@@ -208,23 +209,35 @@ export function ParcelPickerSheet({
   };
 
   const save = () =>
-    run(async () => {
-      // The portfolio default is no saved choice at all.
-      if (choice === 'default') {
-        if (existing) await adapter.store.remove(annotationKeyOf(existing));
-        return;
-      }
-      const selection: ParcelSelection = {
-        kind: 'parcel_selection',
-        activityId: sale.id,
-        fingerprint: activityFingerprint(sale),
-        // With a method, the parcels it picks now are recorded too: the record of the sale.
-        ...(method ? { method, picks } : { picks }),
-        status: 'confirmed',
-        updatedAt: new Date().toISOString(),
-      };
-      await adapter.store.save(selection, fyOf(sale.date, fyStart));
-    });
+    run(() =>
+      // In the settings queue, checked against the lock as stored now: a lock saved after
+      // this sheet opened still refuses the change (design spec, "Locking past sales").
+      inSettingsQueue(async () => {
+        const current = (await adapter.store.loadSettings()) ?? parcelInput.settings;
+        if (isSaleLocked(current, sale.accountId, sale.date))
+          throw new Error(
+            'This sale is now in a locked period, so its parcels can’t change. Unlock it in Settings to amend a return.',
+          );
+        await writeChoice();
+      }),
+    );
+  const writeChoice = async () => {
+    // The portfolio default is no saved choice at all.
+    if (choice === 'default') {
+      if (existing) await adapter.store.remove(annotationKeyOf(existing));
+      return;
+    }
+    const selection: ParcelSelection = {
+      kind: 'parcel_selection',
+      activityId: sale.id,
+      fingerprint: activityFingerprint(sale),
+      // With a method, the parcels it picks now are recorded too: the record of the sale.
+      ...(method ? { method, picks } : { picks }),
+      status: 'confirmed',
+      updatedAt: new Date().toISOString(),
+    };
+    await adapter.store.save(selection, fyOf(sale.date, fyStart));
+  };
 
   const held = pool.parcels.reduce((t, p) => t + p.units, 0);
   // A locked sale keeps the parcels it has (design spec, "Locking past sales").
