@@ -2,7 +2,8 @@
 // screens may import, the file size limit, and hyphens rather than en dashes.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, normalize } from 'node:path';
+// Git lists files with forward slashes on every system, Windows included.
+import { dirname, join, normalize } from 'node:path/posix';
 
 const MAX_LINES = 600;
 /** One pass that doesn't split cleanly (CLAUDE.md, "File size and layout"). */
