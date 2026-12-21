@@ -285,10 +285,11 @@ export interface MatchingLock {
   at: string;
   holdings: { assetId: string; hash: string }[];
   /**
-   * The parcels and units each locked sale used when locked (one hash per sale), so a change
-   * to them from any cause is noticed. Missing on locks saved before it was recorded.
+   * The parcels and units the locked sales used when locked (one hash per holding, with the
+   * years it had locked sales in), so a change from any cause is noticed. Only on the newest
+   * entry; missing on locks saved before it was recorded.
    */
-  sales?: { activityId: string; hash: string }[];
+  sales?: { assetId: string; hash: string; fys: number[] }[];
 }
 
 export interface Settings {
@@ -584,6 +585,8 @@ export interface SalePool {
   excess: Record<string, { perUnit: number; taxablePerUnit: number }>;
   /** Whether that came from a choice saved for this sale, rather than the portfolio default. */
   chosenForSale: boolean;
+  /** Whether the sale uses the parcels saved for it (they still fit); false when it has none. */
+  savedPicksFit?: boolean;
   /** Used when the sale has no selection (the taxpayer's default from its date, else FIFO). */
   defaultMethod: MatchingMethod;
 }

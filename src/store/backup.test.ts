@@ -197,7 +197,7 @@ describe('backup validation of nested fields', () => {
         }),
       ),
     ).toThrow(/damaged/);
-    const withSales = { ...lock, sales: [{ activityId: 's1', hash: 'def' }] };
+    const withSales = { ...lock, sales: [{ assetId: 'VAS', hash: 'def', fys: [2025] }] };
     expect(() =>
       parseBackup(file({ [KEYS.settings]: { ...goodSettings, matchingLocks: [withSales] } })),
     ).not.toThrow();

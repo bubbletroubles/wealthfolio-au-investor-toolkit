@@ -26,6 +26,10 @@ import { Field } from '../shared/forms';
 import { type Props, useCardTaxpayer } from './shared';
 import { useSaveSettings } from '../shared/useSaveSettings';
 
+/** The settings that decide which parcels a sale uses (Settings → matching and taxpayers). */
+const matchingInputs = (s: Settings) =>
+  JSON.stringify([s.matchingDefaults ?? [], s.accountMatching ?? [], s.taxpayers, s.accounts]);
+
 /** "21 Dec 2026", in the user's local time. */
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -42,6 +46,7 @@ export function LocksCard({
   activities,
   openingParcels,
   disposals,
+  fyStart,
   today,
   onSaved,
 }: Props) {
@@ -65,13 +70,10 @@ export function LocksCard({
   const ask = (kind: 'unlock' | 'shorten') =>
     lock && setConfirm({ kind, taxpayerId, lockAt: lock.at, through });
   const symbols = new Map(activities.map((a) => [a.assetId, a.symbol ?? a.assetId]));
-  const assetOfSale = new Map(activities.map((a) => [a.id, a.assetId]));
   const changedNames = [
     ...new Set([
       ...holdingsChangedSinceLock(settings, taxpayerId, activities, openingParcels),
-      ...[...salesChangedSinceLock(settings, taxpayerId, disposals)].flatMap(
-        (id) => assetOfSale.get(id) ?? [],
-      ),
+      ...salesChangedSinceLock(settings, taxpayerId, disposals, (d) => fyOf(d, fyStart)).keys(),
     ]),
   ].map((id) => symbols.get(id) ?? id);
   const validDate = (d: string) => isCalendarDate(d) && d <= today;
@@ -89,7 +91,17 @@ export function LocksCard({
     const at = new Date().toISOString();
     const ok = await save((s) => {
       sameLock(s, who, expected);
-      return lockMatching(s, who, to, at, activities, openingParcels, disposals);
+      // The sales recorded were worked out from the settings this card was drawn with: a
+      // change to how parcels are matched since then (a save just before) makes them stale.
+      if (matchingInputs(s) !== matchingInputs(settings))
+        throw new Error(
+          'The parcels changed meanwhile. Wait for the figures to update, then lock.',
+        );
+      return lockMatching(s, who, to, at, activities, {
+        openings: openingParcels,
+        disposals,
+        fyOf: (d) => fyOf(d, fyStart),
+      });
     });
     if (ok) setConfirm(null);
   };

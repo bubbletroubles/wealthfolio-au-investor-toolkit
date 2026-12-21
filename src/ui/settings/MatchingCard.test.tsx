@@ -113,10 +113,10 @@ describe('locking past sales', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lock' }));
     expect(await screen.findByText(/Locked up to 2024-06-30/)).toBeTruthy();
     expect((await store.loadSettings())?.matchingLocks?.[0]?.through).toBe('2024-06-30');
-    // The parcels each locked sale uses are recorded with it.
-    expect(
-      (await store.loadSettings())?.matchingLocks?.[0]?.sales?.map((x) => x.activityId),
-    ).toEqual(['s1']);
+    // The parcels the locked sales use are recorded with it, per holding.
+    expect((await store.loadSettings())?.matchingLocks?.[0]?.sales?.map((x) => x.assetId)).toEqual([
+      'VAS',
+    ]);
     await addChange('2023-07-01', 'lifo');
     expect(await screen.findByText(/Sales up to 2024-06-30 are locked/)).toBeTruthy();
     expect((await store.loadSettings())?.matchingDefaults ?? []).toEqual([]);
@@ -209,5 +209,23 @@ describe('locking past sales', () => {
     fireEvent.click(within(confirm).getByRole('button', { name: 'Unlock' }));
     expect(await within(locks).findByText(/The lock changed meanwhile/)).toBeTruthy();
     expect((await store.loadSettings())?.matchingLocks?.at(-1)?.through).toBe('2025-06-30');
+  });
+
+  it('a lock is refused if how parcels are matched changed after the figures it records were worked out', async () => {
+    const { store } = await renderWith(activities, (s) => s.saveSettings(twoTaxpayers()));
+    await openView('Settings');
+    await screen.findByText('Locking past sales');
+    const locks = card('Locking past sales');
+    // A method change saved just before (another save in the queue).
+    await store.saveSettings({
+      ...twoTaxpayers(),
+      matchingDefaults: [{ taxpayerId: 'default', method: 'lifo', from: '2020-01-01' }],
+    });
+    fireEvent.change(within(locks).getByLabelText('Lock sales up to'), {
+      target: { value: '2024-06-30' },
+    });
+    fireEvent.click(within(locks).getByRole('button', { name: 'Lock' }));
+    expect(await within(locks).findByText(/The parcels changed meanwhile/)).toBeTruthy();
+    expect((await store.loadSettings())?.matchingLocks ?? []).toEqual([]);
   });
 });

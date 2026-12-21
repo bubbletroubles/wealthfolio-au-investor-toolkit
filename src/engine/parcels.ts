@@ -26,7 +26,7 @@ import { datingReasons, weightedReview } from './parcel-reasons';
 import { becauseOf, combine, type Reviewed, withReasons } from './review';
 import { effectiveDate, orderActivities } from './activity-order';
 import { unitsChangedNear } from './record-dates';
-import { applyPreCgt } from './cgt-1985';
+import { applyPreCgt, isPreCgt } from './cgt-1985';
 import { pairTransfers } from './transfers';
 import type {
   CostAdjustment,
@@ -974,6 +974,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         matching = selMethod ? METHOD_LABEL[selMethod] : 'SPECIFIC';
         selection = sel;
         pool.chosenForSale = true;
+        pool.savedPicksFit = true;
         // The method would now take other parcels: an earlier activity or choice changed.
         if (
           methodPicks &&
@@ -1025,14 +1026,20 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       matching = METHOD_LABEL[selMethod!];
       selection = sel;
       pool.chosenForSale = true;
+      pool.savedPicksFit = true;
     }
 
     pool.matching = matching;
     // From 1 July 2027 Minimise CGT ranks on the gain from the purchase cost with no discount,
     // not the deferred gain (discounted) and the indexed gain after it, so the parcels it picks
     // may not give the least CGT (design spec, "Parcel management").
+    // A pre-CGT parcel sold from then ranks on its purchase cost too, not its 30 June 2027 value
+    // (s 112-175), for every kind of taxpayer.
     const roughRanking =
-      !keepsDiscount && matching === 'MINIMISE_CGT' ? { status: 'estimated' as const } : undefined;
+      matching === 'MINIMISE_CGT' &&
+      (!keepsDiscount || (post2027 && list.some((p) => isPreCgt(p.acquired))))
+        ? { status: 'estimated' as const }
+        : undefined;
     // The portfolio default within the account (design spec, "Matching sales to parcels").
     if (!picks) picks = pick(method);
 
@@ -1282,7 +1289,7 @@ export function previewSale(
 }
 
 const NOTE_ROUGH_RANKING =
-  'Minimise CGT ranked these parcels on the gain from the purchase cost, without the deferred gain at 30 June 2027 or indexation: other parcels may give less CGT.';
+  'Minimise CGT ranked these parcels on the gain from the purchase cost, without the deferred gain at 30 June 2027, the 30 June 2027 value of a pre-CGT parcel, or indexation: other parcels may give less CGT.';
 
 /** An adjustment's dates: `effective` only when it takes effect on another day. */
 function adjustmentDates(

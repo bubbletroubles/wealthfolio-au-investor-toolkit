@@ -29,6 +29,8 @@ export interface Props {
   openingParcels: OpeningParcel[];
   /** Every sale line as worked out now: a lock records the parcels each locked sale uses. */
   disposals: Disposal[];
+  /** First day of the financial year (MM-DD): which year a locked sale belongs to. */
+  fyStart: string;
   /** Today in the profile's time zone: the date a change of default matching method starts on, until changed. */
   today: string;
   onSaved: () => void;

@@ -406,7 +406,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
         carried = entered.amountAud;
         carriedReview = { status: 'confirmed' };
       }
-      const cgt = netCapitalGain({
+      const gains = netCapitalGain({
         disposals: b.disposals,
         priorYearLosses: carried,
         priorYearLossesStatus: carriedReview.status,
@@ -414,6 +414,13 @@ export function computeTax(input: ComputeInput): ComputeResult {
         entity: taxpayer.entity,
         trustGains: b.statements.flatMap((st) => trustGainItems(st.statement, st)),
       });
+      // A locked sale deleted since the lock has no line to carry its item: the year's capital
+      // gains carry it instead (design spec, "Locking past sales").
+      const lockGone = b.issues.filter(
+        (i) => i.code === 'locked_sales_changed' && i.activityId == null,
+      );
+      const cgt =
+        lockGone.length > 0 ? { ...gains, ...combine([gains], becauseOf(...lockGone)) } : gains;
       carried = cgt.lossesCarriedForward;
       // Trust gains not yet entered could use up this year's losses, so what carries forward
       // can't be Confirmed while a trust payment has no statement.

@@ -10,6 +10,7 @@ import {
   holdingsChangedSinceLock,
   isSaleLocked,
   lockedThrough,
+  lockedSales,
   lockMatching,
   salesChangedSinceLock,
   salesRematched,
@@ -22,7 +23,7 @@ import {
   setMatchingDefault,
 } from './settings';
 import { act, buy, sell, settings } from './test-helpers';
-import type { OpeningParcel } from './types';
+import type { Disposal, OpeningParcel } from './types';
 
 const AT = '2026-12-21T00:00:00Z';
 const b1 = buy('2020-01-10', 100, 4, { id: 'b1' });
@@ -170,16 +171,12 @@ describe('locking past sales once a return is lodged (TD 33 para 3: records supp
       assetDefaults: [],
       settings: settings(),
     });
-    const s = lockMatching(
-      settings(),
-      'me',
-      '2025-06-30',
-      AT,
-      activities,
-      [],
-      before.years.flatMap((y) => y.disposals),
-    );
-    expect(s.matchingLocks?.at(-1)?.sales?.map((x) => x.activityId)).toEqual(['s1']);
+    const s = lockMatching(settings(), 'me', '2025-06-30', AT, activities, {
+      disposals: before.years.flatMap((y) => y.disposals),
+    });
+    expect(s.matchingLocks?.at(-1)?.sales).toEqual([
+      { assetId: 'VAS', hash: expect.any(String), fys: [2024] },
+    ]);
     const same = computeTax({ activities, annotations: [], assetDefaults: [], settings: s });
     expect(same.issues.some((i) => i.code === 'locked_sales_changed')).toBe(false);
     const other = computeTax({
@@ -198,9 +195,57 @@ describe('locking past sales once a return is lodged (TD 33 para 3: records supp
       settings: s,
     });
     const issue = other.issues.find((i) => i.code === 'locked_sales_changed');
-    expect(issue?.message).toMatch(/the parcels a sale uses changed/);
+    expect(issue?.message).toMatch(/the parcels its sales use changed/);
     const sale = other.years.flatMap((y) => y.disposals).filter((d) => d.activityId === 's1');
     expect(sale.every((d) => d.status === 'needs_review')).toBe(true);
+  });
+
+  const lockWithSales = () =>
+    lockMatching(settings(), 'me', '2025-06-30', AT, activities, {
+      disposals: computeTax({
+        activities,
+        annotations: [],
+        assetDefaults: [],
+        settings: settings(),
+      }).years.flatMap((y) => y.disposals),
+    });
+
+  it('a year whose only locked sale was deleted has its capital gains Needs review, with an item for the year', () => {
+    const r = computeTax({
+      activities: [b1, b2, s2],
+      annotations: [],
+      assetDefaults: [],
+      settings: lockWithSales(),
+    });
+    const gone = r.issues.find((i) => i.code === 'locked_sales_changed' && i.fy === 2024);
+    expect(gone?.activityId).toBeUndefined();
+    expect(gone?.message).toMatch(/no longer there/);
+    expect(r.years.find((y) => y.fy === 2024)?.cgt.status).toBe('needs_review');
+  });
+
+  it('records units at full precision, so picks differing past six decimal places differ', () => {
+    const line = (units: number) =>
+      ({
+        kind: 'sale',
+        activityId: 's1',
+        assetId: 'VAS',
+        accountId: 'acc1',
+        parcelId: 'p1',
+        disposed: '2024-03-01',
+        units,
+      }) as Disposal;
+    const hash = (u: number[]) => lockedSales(settings(), 'me', u.map(line), '2025-06-30')[0]!.hash;
+    expect(hash([0.5000001, 0.4999999])).not.toBe(hash([0.5000002, 0.4999998]));
+  });
+
+  it('keeps the fingerprints on the newest entry only, so the history stays small', () => {
+    const twice = lockMatching(lockWithSales(), 'me', '2025-06-30', AT, activities, {
+      disposals: [],
+    });
+    const [older, newest] = twice.matchingLocks!;
+    expect(older!.holdings).toEqual([]);
+    expect(older!.sales).toBeUndefined();
+    expect(newest!.holdings.length).toBeGreaterThan(0);
   });
 
   it('a lock saved before the parcels were recorded checks the transactions only', () => {
@@ -284,7 +329,7 @@ describe('locking past sales once a return is lodged (TD 33 para 3: records supp
       updatedAt: '',
     };
     const all = [...activities, tin];
-    const s = lockMatching(settings(), 'me', '2025-06-30', AT, all, [op]);
+    const s = lockMatching(settings(), 'me', '2025-06-30', AT, all, { openings: [op] });
     expect(holdingsChangedSinceLock(s, 'me', all, [op]).size).toBe(0);
     expect([
       ...holdingsChangedSinceLock(s, 'me', all, [{ ...op, acquired: '2019-01-01' }]),

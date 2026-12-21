@@ -115,7 +115,7 @@ export function ParcelPickerSheet({
       ]),
     );
   // Whether the saved choice is what the sale uses: the engine checks it fits the parcels held and the units sold.
-  const savedFits = existing != null && pool.chosenForSale;
+  const savedFits = existing != null && pool.savedPicksFit === true;
   const [choice, setChoice] = useState<Choice>(
     existing?.method ?? (existing ? 'specific' : 'default'),
   );

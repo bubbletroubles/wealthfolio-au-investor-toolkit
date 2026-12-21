@@ -188,6 +188,22 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     expect(unitsBox('2020-01-10').value).toBe('80');
   });
 
+  it('saved parcels that no longer fit on a method of its own: warned, though the sale keeps its method', () => {
+    setup({
+      kind: 'parcel_selection',
+      activityId: 's1',
+      fingerprint: activityFingerprint(sale),
+      method: 'lifo',
+      picks: [{ parcelId: 'p_gone', units: 100 }],
+      status: 'confirmed',
+      updatedAt: '2026-06-01T10:00:00Z',
+    });
+    expect(screen.getByText(/no longer add up to the units sold/)).toBeTruthy();
+    choose('specific');
+    // Not the stale picks: what LIFO takes now.
+    expect(unitsBox('2026-01-10').value).toBe('100');
+  });
+
   it('choosing by hand after a method was saved starts from the parcels that method picks', () => {
     setup({
       kind: 'parcel_selection',

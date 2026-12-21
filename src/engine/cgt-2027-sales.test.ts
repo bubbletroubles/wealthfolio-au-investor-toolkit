@@ -295,6 +295,16 @@ describe('choosing parcels by gain for a sale from 1 July 2027', () => {
     expect(r.disposals[0]!.notes.join(' ')).not.toMatch(/Minimise CGT ranked/);
   });
 
+  it('a super fund on Minimise CGT with a pre-CGT parcel is Estimated: the ranking uses its purchase cost, not its 30 June 2027 value (s 112-175)', () => {
+    const r = buildParcels({
+      activities: [buy('1980-03-01', 100, 1), ...activities],
+      settings: withDefault('smsf'),
+    });
+    const d = r.disposals[0]!;
+    expect(d.status).toBe('estimated');
+    expect(d.notes.join(' ')).toMatch(/Minimise CGT ranked/);
+  });
+
   it('an individual on Minimise CGT is Estimated, as the ranking leaves out the deferred gain and indexation', () => {
     const r = buildParcels({ activities, settings: withDefault('individual') });
     const d = r.disposals[0]!;

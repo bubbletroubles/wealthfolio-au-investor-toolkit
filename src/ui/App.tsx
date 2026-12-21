@@ -550,6 +550,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     chosenSaleIds={chosenSaleIds}
                     openingParcels={data.result.parcelInput.openingParcels ?? []}
                     disposals={data.result.years.flatMap((y) => y.disposals)}
+                    fyStart={fyStart}
                     assetDefaults={data.assetDefaults}
                     years={years}
                     ack={data.ack}
