@@ -342,3 +342,48 @@ describe('a payment on two statements, as a restored backup can have', () => {
     await waitFor(async () => expect(await coveredBy(store)).toHaveLength(1));
   });
 });
+
+describe('the ticked payments against the statement’s net cash', () => {
+  const pays = [
+    activity({ type: 'DIVIDEND', date: '2025-10-15', amount: 30 }),
+    activity({ type: 'DIVIDEND', date: '2026-01-16', amount: 50 }),
+  ];
+  const open = async () => {
+    await renderWith(pays, async (s) => {
+      await s.saveAssetDefaults(etf);
+      await s.save(amma(pays), 2026);
+    });
+    await openView('Tax statements');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    await screen.findByText('Payments this statement covers');
+  };
+  const netCash = (value: string) =>
+    fireEvent.change(screen.getByLabelText(/^Net Cash Distribution/i), { target: { value } });
+  const box = () => screen.getByRole<HTMLElement>('checkbox', { name: /Paid 2026-01-16/ });
+
+  it('says they add up, are short, are over, or can’t be checked', async () => {
+    await open();
+    expect(screen.getByText(/The ticked payments add up to the statement’s net cash/)).toBeTruthy();
+    netCash('100');
+    expect(screen.getByText(/The ticked payments add up to/).textContent).toBe(
+      'The ticked payments add up to $80.00, $20.00 less than the statement’s net cash. One it covers may not be ticked, or not be in Wealthfolio yet. Each payment advice says the period it is for.',
+    );
+    netCash('30');
+    expect(screen.getByText(/The ticked payments add up to/).textContent).toContain(
+      '$50.00 more than the statement’s net cash. One may belong to another year’s statement.',
+    );
+    netCash('');
+    expect(screen.getByText(/Enter the statement’s net cash/).textContent).toContain(
+      'Until then it stays Needs review',
+    );
+  });
+
+  it('never ticks or unticks any itself', async () => {
+    await open();
+    fireEvent.click(box());
+    expect(box().getAttribute('aria-checked')).toBe('false');
+    netCash('30');
+    netCash('80');
+    expect(box().getAttribute('aria-checked')).toBe('false');
+  });
+});

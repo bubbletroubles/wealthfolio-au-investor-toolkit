@@ -323,13 +323,20 @@ export function statement20fIssue(
   };
 }
 
-/** Saved status, downgraded to Needs review when any check fails. */
+/**
+ * Payments are ticked with no net cash entered. The statement names its year but not its payments
+ * (ITAA 1997 s 276-460), so its net cash, their total, is all that shows they are the right ones.
+ */
+export const netCashMissing = (s: DistributionAnnotation): boolean =>
+  s.payments.length > 0 && s.cash.net == null;
+
+/** Saved status, downgraded to Needs review when any check fails or its payments can't be checked. */
 export function statementStatus(
   s: DistributionAnnotation,
   checks: StatementCheck[],
   paymentsChanged: boolean,
 ): Status {
-  if (paymentsChanged || checks.some((c) => !c.ok)) return 'needs_review';
+  if (paymentsChanged || netCashMissing(s) || checks.some((c) => !c.ok)) return 'needs_review';
   return s.status;
 }
 
@@ -440,6 +447,15 @@ export function evaluateStatements(
           message: title + 'some figures do not add up.',
         });
       }
+      if (netCashMissing(s)) {
+        issues.push({
+          code: 'statement_net_cash_missing',
+          ...ref,
+          message:
+            title +
+            'enter its net cash, which shows whether the payments ticked are the ones it covers.',
+        });
+      }
       const nz = statement20fIssue(s, key, checks);
       if (nz) issues.push(nz);
       if (paymentsChanged) {
@@ -468,7 +484,9 @@ export function evaluateStatements(
       const own = issues.filter(
         (i) =>
           i.annotationKey === key &&
-          (i.code === 'statement_does_not_add_up' || i.code === 'statement_payments_changed'),
+          (i.code === 'statement_does_not_add_up' ||
+            i.code === 'statement_net_cash_missing' ||
+            i.code === 'statement_payments_changed'),
       );
       return {
         key,

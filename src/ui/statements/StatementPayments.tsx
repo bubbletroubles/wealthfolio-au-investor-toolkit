@@ -6,6 +6,7 @@ import {
   type DividendAnnotation,
   fingerprintMatches,
   fyLabel,
+  type StatementCheck,
   type TaxActivity,
   unitsChangedNear,
 } from '../../engine';
@@ -60,6 +61,7 @@ export function StatementPayments({
   candidates,
   selected,
   onSelect,
+  netCash,
   dates,
 }: {
   symbol: string;
@@ -68,6 +70,8 @@ export function StatementPayments({
   candidates: TaxActivity[];
   selected: Set<string>;
   onSelect: Dispatch<SetStateAction<Set<string>>>;
+  /** The ticked payments against the statement's net cash: none while blank, null before any figure. */
+  netCash: StatementCheck | undefined | null;
   /** Only while the statement has a cost base change to share between parcels. */
   dates?: DateEntry;
 }) {
@@ -139,8 +143,41 @@ export function StatementPayments({
             </div>
           ))
         )}
+        {netCash !== null && selected.size > 0 && <NetCash check={netCash} />}
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Whether the ticked payments are the ones the statement covers. It only says: a payment can be
+ * missing from Wealthfolio, so which to tick is the user's to decide from the payment advices.
+ */
+function NetCash({ check }: { check: StatementCheck | undefined }) {
+  if (!check)
+    return (
+      <p className="text-xs">
+        Enter the statement’s net cash to check these are the payments it covers. Until then it
+        stays <StatusChip status="needs_review" />.
+      </p>
+    );
+  if (check.ok)
+    return (
+      <p className="text-muted-foreground text-xs">
+        ✓ The ticked payments add up to the statement’s net cash.
+      </p>
+    );
+  const short = check.actual < check.expected;
+  return (
+    <p className="text-warning text-xs">
+      The ticked payments add up to <Money value={check.actual} />,{' '}
+      <Money value={Math.abs(check.expected - check.actual)} /> {short ? 'less' : 'more'} than the
+      statement’s net cash.{' '}
+      {short
+        ? 'One it covers may not be ticked, or not be in Wealthfolio yet.'
+        : 'One may belong to another year’s statement.'}{' '}
+      Each payment advice says the period it is for.
+    </p>
   );
 }
 

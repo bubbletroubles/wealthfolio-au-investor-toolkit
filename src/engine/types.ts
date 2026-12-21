@@ -391,6 +391,7 @@ export type IssueCode =
   | 'tax_field_inferred'
   | 'trust_statement_missing'
   | 'statement_does_not_add_up'
+  | 'statement_net_cash_missing'
   | 'statement_payments_changed'
   | 'amit_adjustment_not_posted'
   | 'ex_date_missing'

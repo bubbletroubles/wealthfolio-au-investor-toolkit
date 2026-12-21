@@ -114,7 +114,7 @@ Built (`src/engine/matching-locks.ts`, Settings → Locking past sales). Decided
   - **Not certain:** JPMorgan's JEPI had a record date of 6 July 2026 for a distribution it calls July's, the same day as Global X's for June. So a year from a record date stays Estimated until the statement or a period end settles it.
 - **When Needs data asks for a period end** (decided 21 Dec 2026, `year-in-doubt.ts`): only when no statement would settle the year. The year's annual tax statement gives its payments their FY, so listing them as well asked for the same thing twice. It asks when all of these are true:
   - the payment has no statement, no period end and no record date, and was paid in August or September: listed trusts and some funds pay the June period that late. A record date tells the years apart, and a July payment without one is already put in the year before;
-  - the units aren't all known to have been bought after 10 July, too late for a June-period record date. Units transferred in are as new as the account of the user's they came from, or as their opening parcels say; without either, or with no purchase recorded, they may have been held. Units all sold more than a week before the year ended don't count, as they were off the register by its last record date;
+  - the holding isn't plainly new. It is only when its records start with a purchase after 10 July, too late for a June-period record date, and no units were transferred in. Anything else is asked about rather than worked out (simplified 21 Dec 2026: following units through transfers, sales and splits went wrong more often than it saved a question);
   - the year before has no statement for that account and holding, and no other payment that asks for one. Otherwise that statement is where the payment is ticked.
 - **AMMA components and AMIT adjustments:** the FY on the statement.
 
@@ -230,7 +230,9 @@ How discounted gains are shown is not asked: a gross-up amount means they are pr
     - "Included" is only read when 20E is at least 20F, since 20E can't contain a bigger credit.
   - The credit is never in 20O.
   - Not handled: an NZ supplementary dividend, which reduces the gross-up and offset (s 220-400, 220-405); statement figures are used as printed.
-- Net cash = the linked Wealthfolio payments.
+- Net cash = the linked Wealthfolio payments. An annual tax statement names its year but doesn't list its payments, so this is what shows the right ones are ticked, whatever their dates suggested (decided 21 Dec 2026).
+  - With payments ticked and no net cash entered, the statement is Needs review (`statement_net_cash_missing`).
+  - The editor says how far the ticked payments are from the net cash, and that one may be unticked, not in Wealthfolio yet, or another year's. It never picks the payments that would add up: with one missing, that would be a guess.
 - Optional: total foreign income = 20E + 19K (+ 20F when printed apart from 20E).
 - Optional: Part B Gross Amount, Attribution column = 13U + 13C + 18H + 19K + 20E + NANE + net exempt income (+ 20F when printed apart from 20E).
 - When 20F is entered: 20F is no more than 20E. The credit comes with an NZ dividend, which is in 20E, and is a fraction of it, so this holds however 20E is printed.
@@ -254,7 +256,7 @@ When a check fails, the figures it uses that no passing check confirms are marke
   - the attribution total, if the statement shows one (never asked for when the fund's layout has none)
   - the gross cash, or the AMIT excess or shortfall (0 if neither)
   - and, when 20F is entered but no check confirms it, whatever the check that would confirm it still needs (the AMIT balance's figures when 20E includes 20F, the total foreign income or the attribution total when 20F is printed apart, any of them while that can't be told).
-- **Status:** blank is often right, so these are notes, not failures, and they don't make the statement Needs review, with one exception: a 20F that no passing check confirms makes 20E, 20M and 20F Needs review in the year's results, since a wrong 20F changes 20E on the return. (A failing check never counts as confirming 20F.)
+- **Status:** blank is often right, so these are notes, not failures, and they don't make the statement Needs review, with two exceptions: payments ticked with no net cash to check them against (above), and a 20F that no passing check confirms makes 20E, 20M and 20F Needs review in the year's results, since a wrong 20F changes 20E on the return. (A failing check never counts as confirming 20F.)
 - **Heading:** while any check is skipped it reads "The figures that could be checked add up", never "The figures add up".
 - **When it shows:** as soon as any figure is entered, in Part A or Part B, even before a check can run, so every amber field has its line. Clicking a line goes to the first field it needs.
 - **Saving:** Save needs only one figure, in either part: a statement can be all Part B (a distribution that is entirely a return of capital), and the user decides when it is complete.

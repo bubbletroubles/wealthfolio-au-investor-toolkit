@@ -495,6 +495,7 @@ export function StatementEditor(props: Props) {
             candidates={candidates}
             selected={selected}
             onSelect={setSelected}
+            netCash={hasFigures ? checks.find((c) => c.id === 'payments') : null}
             dates={
               amitChange
                 ? {
