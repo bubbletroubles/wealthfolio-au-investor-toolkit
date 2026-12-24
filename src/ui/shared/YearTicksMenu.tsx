@@ -1,4 +1,4 @@
-// The Year control on Tax statements and Needs data: a tick box per year (design spec,
+// The Year control on Income and Needs data: a tick box per year (design spec,
 // "Taxpayers and filters").
 import {
   Button,

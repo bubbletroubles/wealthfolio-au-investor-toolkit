@@ -269,8 +269,7 @@ describe('Settings saves, statement payments and switching taxpayer', () => {
       },
     );
     fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
-    await screen.findByLabelText('Financial year');
-    await select('Financial year', 'FY 2024/25');
+    await tickYears('FY 2025/26', 'FY 2024/25');
     expect((await screen.findAllByText('$11.00')).length).toBeGreaterThan(0);
     await select('Taxpayer', 'Kid');
     expect((await screen.findAllByText('$13.00')).length).toBeGreaterThan(0);

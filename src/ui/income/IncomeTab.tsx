@@ -1,7 +1,8 @@
-// Income: dividends and distributions for the year (design spec, "UI and screens").
+// Income: dividends and distributions for the years ticked (design spec, "UI and screens").
 import { Button, Card, CardContent } from '@wealthfolio/ui';
 import type { ReactNode } from 'react';
 import {
+  fyLabel,
   isTrustStructure,
   paymentReview,
   type StatementResult,
@@ -12,6 +13,7 @@ import { Details, ListRow, ListRows } from '../shared/ListRows';
 import { useNarrow } from '../shared/narrow';
 import type { StatementTarget } from '../shared/navigation';
 import { RecordTable } from '../shared/RecordTable';
+import { NO_YEARS_TICKED } from '../shared/year-ticks';
 
 type Payment = TaxYearResult['income'][number];
 
@@ -56,17 +58,26 @@ const isUnticked = (i: Payment, statements: StatementResult[]) =>
 
 export function Income({
   income,
+  noYears = false,
+  severalYears = false,
   statements,
   onEdit,
   onStatement,
 }: {
   income: TaxYearResult['income'];
+  /** Every year is unticked. */
+  noYears?: boolean;
+  /** More than one year is ticked: each payment says which it is in, as its date may not. */
+  severalYears?: boolean;
   /** All statements, whatever the filters: a payment can be on another account's. */
   statements: StatementResult[];
   onEdit: (activityId: string) => void;
   onStatement: (target: StatementTarget) => void;
 }) {
   const narrow = useNarrow();
+  if (noYears) return <p className="text-muted-foreground p-6 text-sm">{NO_YEARS_TICKED}</p>;
+  if (income.length === 0 && severalYears)
+    return <p className="text-muted-foreground p-6 text-sm">No payments in these years.</p>;
   if (income.length === 0) return <Empty />;
   const credit = (i: Payment) => (
     <>
@@ -111,7 +122,7 @@ export function Income({
             key={i.activityId}
             title={i.symbol ?? i.assetId}
             amount={<Money value={i.cashAud} />}
-            meta={`Paid ${i.paymentDate}${i.frankingCreditAud > 0 ? ' · Franked' : ''}`}
+            meta={`Paid ${i.paymentDate}${severalYears ? ` · ${fyLabel(i.fy)}` : ''}${i.frankingCreditAud > 0 ? ' · Franked' : ''}`}
             {...paymentReview(i)}
             details={
               <>
@@ -179,6 +190,17 @@ export function Income({
               sort: (i) => i.paymentDate,
               cell: (i) => i.paymentDate,
             },
+            ...(severalYears
+              ? [
+                  {
+                    id: 'fy',
+                    label: 'Year',
+                    nowrap: true,
+                    sort: (i: Payment) => i.fy,
+                    cell: (i: Payment) => fyLabel(i.fy),
+                  },
+                ]
+              : []),
             {
               id: 'periodEnd',
               label: 'Period end',

@@ -1,4 +1,4 @@
-// The years ticked on Tax statements and Needs data (design spec, "Taxpayers and filters").
+// The years ticked on Income and Needs data (design spec, "Taxpayers and filters").
 import { fyLabel } from '../../engine';
 
 /** `all` rather than every year listed, so a year that appears later is included. */
@@ -25,10 +25,10 @@ export function ticksOnOffer(ticks: YearTicks | undefined, years: number[]) {
   return left.length > 0 ? left : undefined;
 }
 
-/** The years ticked on each tab, and the taxpayer they were ticked for. */
+/** The years ticked on Income (Payments and Tax statements) and Needs data, and the taxpayer they were ticked for. */
 export interface TickedYears {
   taxpayerId: string;
-  statements?: YearTicks;
+  income?: YearTicks;
   inbox?: YearTicks;
 }
 
@@ -39,10 +39,10 @@ export interface TickedYears {
 export function ticksKept(
   ticked: TickedYears | null,
   taxpayerId: string,
-  years: { statements: number[]; inbox: number[] },
+  years: { income: number[]; inbox: number[] },
 ): TickedYears | null {
   if (ticked?.taxpayerId !== taxpayerId) return null;
-  const gone = (['statements', 'inbox'] as const).filter(
+  const gone = (['income', 'inbox'] as const).filter(
     (tab) => ticked[tab] != null && ticksOnOffer(ticked[tab], years[tab]) == null,
   );
   return gone.length === 0

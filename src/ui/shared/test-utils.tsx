@@ -147,11 +147,18 @@ export async function renderWith(
  * Open a screen the way a user reaches it: Parcels and Tax statements through their main
  * tab, then the toggle inside it; Needs data and Settings from the page header.
  */
-export async function openView(name: 'Parcels' | 'Tax statements' | 'Needs data' | 'Settings') {
+export async function openView(
+  name: 'Income' | 'Capital gains' | 'Parcels' | 'Tax statements' | 'Needs data' | 'Settings',
+) {
   if (name === 'Needs data' || name === 'Settings') {
     fireEvent.click(
       await screen.findByRole('button', { name: name === 'Settings' ? 'Settings' : /^Needs data/ }),
     );
+    return;
+  }
+  // A main tab opens on the view last open in it.
+  if (name === 'Income' || name === 'Capital gains') {
+    fireEvent.click(await screen.findByRole('tab', { name }));
     return;
   }
   fireEvent.click(

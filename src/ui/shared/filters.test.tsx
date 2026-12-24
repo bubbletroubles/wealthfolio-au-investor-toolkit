@@ -21,10 +21,12 @@ const etf = (date: string, over = {}) =>
 const THREE_YEARS = [etf('2023-10-15'), etf('2024-10-15'), etf('2025-10-15')];
 const years = () =>
   screen.queryAllByRole('cell', { name: /^FY \d{4}\/\d\d$/ }).map((c) => c.textContent);
+const paid = () =>
+  screen.queryAllByRole('cell', { name: /^\d{4}-\d\d-\d\d$/ }).map((c) => c.textContent);
 const openTicks = (activities = THREE_YEARS) =>
   renderWith(activities, (s) => s.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' }));
 
-describe('ticking years on Tax statements and Needs data', () => {
+describe('ticking years on Income and Needs data', () => {
   it('starts Tax statements on the toolbar’s year, and shows the years ticked', async () => {
     await openTicks();
     await openView('Tax statements');
@@ -66,24 +68,60 @@ describe('ticking years on Tax statements and Needs data', () => {
     expect(box('All years').getAttribute('aria-checked')).toBe('true');
   });
 
-  it('leaves the year of the other tabs alone, and Reset filters goes back to each tab’s default', async () => {
+  it('shares the years between Payments and Tax statements, and Reset filters goes back to one', async () => {
     await openTicks();
-    await openView('Tax statements');
-    await tickYears('FY 2025/26', 'FY 2023/24');
-    expect(years()).toEqual(['FY 2023/24']);
-    fireEvent.click(screen.getByRole('tab', { name: 'Payments' }));
-    expect(selected('Financial year')).toBe('FY 2025/26');
-    await openView('Needs data');
-    expect(yearTicks().textContent).toBe('All years');
-    await openView('Tax statements');
-    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    await openView('Income');
     expect(yearTicks().textContent).toBe('FY 2025/26');
     expect(screen.queryByRole('button', { name: 'Reset filters' })).toBeNull();
-    // Until years are ticked again, it follows the year chosen on the other tabs.
-    fireEvent.click(screen.getByRole('tab', { name: 'Payments' }));
-    await select('Financial year', 'FY 2024/25');
+    await tickYears('All years');
+    expect(paid()).toEqual(['2023-10-15', '2024-10-15', '2025-10-15']);
     await openView('Tax statements');
+    expect(yearTicks().textContent).toBe('All years');
+    expect(years()).toHaveLength(3);
+    await tickYears('FY 2024/25');
+    fireEvent.click(screen.getByRole('tab', { name: 'Payments' }));
+    expect(paid()).toEqual(['2023-10-15', '2025-10-15']);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(yearTicks().textContent).toBe('FY 2025/26');
+    expect(paid()).toEqual(['2025-10-15']);
+    expect(screen.queryByRole('button', { name: 'Reset filters' })).toBeNull();
+  });
+
+  it('leaves the other tabs’ year alone with several ticked or none; one alone is theirs too', async () => {
+    await openTicks();
+    await openView('Income');
+    const elsewhere = async () => {
+      fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+      const year = selected('Financial year');
+      await openView('Income');
+      return year;
+    };
+    await tickYears('All years');
+    expect(await elsewhere()).toBe('FY 2025/26');
+    await tickYears('All years');
+    expect(yearTicks().textContent).toBe('No years');
+    expect(screen.getByText(/No years are chosen/)).toBeTruthy();
+    expect(await elsewhere()).toBe('FY 2025/26');
+    await tickYears('FY 2023/24');
+    expect(await elsewhere()).toBe('FY 2023/24');
+    // Needs data's never are.
+    await openView('Needs data');
+    expect(yearTicks().textContent).toBe('All years');
+    await tickYears('All years', 'FY 2024/25');
+    await openView('Income');
+    expect(yearTicks().textContent).toBe('FY 2023/24');
+  });
+
+  it('puts Income back on one year when it is chosen on another tab, which has no All years', async () => {
+    await openTicks();
+    await openView('Income');
+    await tickYears('All years');
+    await openView('Capital gains');
+    expect(await select('Financial year')).not.toContain('All years');
+    await select('Financial year', 'FY 2024/25');
+    await openView('Income');
     expect(yearTicks().textContent).toBe('FY 2024/25');
+    expect(paid()).toEqual(['2024-10-15']);
   });
 
   it('keeps a Needs data item with no year whatever is ticked, and says when none is', async () => {
@@ -112,15 +150,16 @@ describe('ticking years on Tax statements and Needs data', () => {
     expect(screen.getByText(/No years are chosen/)).toBeTruthy();
   });
 
-  it('opens Tax statements on a payment’s own year, whatever was ticked there', async () => {
+  it('opens Tax statements on a payment’s own year, whatever was ticked, the other tabs staying on theirs', async () => {
     await openTicks();
-    await openView('Tax statements');
-    await tickYears('FY 2025/26', 'FY 2023/24');
-    expect(years()).toEqual(['FY 2023/24']);
-    fireEvent.click(screen.getByRole('tab', { name: 'Payments' }));
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Payment details' }))[0]!);
+    await openView('Income');
+    await tickYears('All years');
+    const row = screen.getByRole('cell', { name: '2023-10-15' }).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Payment details' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Go to Tax statements' }));
-    await waitFor(() => expect(years()).toEqual(['FY 2025/26']));
+    await waitFor(() => expect(years()).toEqual(['FY 2023/24']));
+    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+    expect(selected('Financial year')).toBe('FY 2025/26');
   });
 
   /** The app with transactions that can change while it is open. */

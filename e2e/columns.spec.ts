@@ -66,6 +66,19 @@ for (const [tab, view, amount] of [
       }
   });
 
+test('and with a Year column, for several years of payments', async ({ page }) => {
+  await open(page, 'Income', 'Payments', '/?trusts=2');
+  await page.getByRole('button', { name: /^Financial years/ }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'All years' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('cell', { name: 'FY 2026/27' })).toBeVisible();
+  for (const { name, heading, cells, right } of (await columns(page)).flat())
+    for (const cell of cells) {
+      const edge = right ? 'right' : 'left';
+      expect(Math.abs(cell[edge] - heading[edge]), `${name}, ${edge}`).toBeLessThan(2);
+    }
+});
+
 for (const width of [1440, 800])
   test(`Tax statements' columns line up from holding to holding (${width} wide)`, async ({
     page,
@@ -97,7 +110,7 @@ for (const width of [1440, 900])
       (await page.getByRole(role, { name }).first().boundingBox())!.height;
     const filter = await height('Account', 'button');
     expect(await height('Taxpayer', 'combobox')).toBeCloseTo(filter, 0);
-    expect(await height('Financial year', 'combobox')).toBeCloseTo(filter, 0);
-    await page.getByRole('tab', { name: 'Tax statements', exact: true }).click();
     expect(await height(/^Financial years/, 'button')).toBeCloseTo(filter, 0);
+    await page.getByRole('tab', { name: 'Capital gains', exact: true }).click();
+    expect(await height('Financial year', 'combobox')).toBeCloseTo(filter, 0);
   });

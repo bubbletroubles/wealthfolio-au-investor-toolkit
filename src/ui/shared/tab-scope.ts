@@ -8,7 +8,7 @@ import type { YearMode } from './filters';
 export const TAB_YEAR_MODE: Record<string, YearMode> = {
   summary: 'required',
   cgt: 'required',
-  income: 'required',
+  income: 'ticks',
   reports: 'required',
   statements: 'ticks',
   parcels: 'now',
