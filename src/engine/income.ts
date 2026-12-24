@@ -6,6 +6,7 @@ import { frankingCreditFor } from './franking';
 import { isAudCode } from './foreign-currency';
 import { roundCents } from './money';
 import { SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
+import { type DividendParts, dividendParts, otherPartHint, wholeDividend } from './drp-pairs';
 import { becauseOf, combine, type Reviewed, uniqueReasons } from './review';
 import { worstStatus } from './status';
 import type {
@@ -33,8 +34,10 @@ export interface IncomeItem {
   /** How the year was estimated, while it is. */
   fyNote?: string;
   structure: AssetStructure | 'unknown';
-  /** Cash received, from the activity amount. */
+  /** Cash received, from the activity amount; what was reinvested counts too. */
   cashAud: number;
+  /** What `cashAud` is made of, when two activities are saved as one dividend. */
+  parts?: DividendParts;
   /**
    * Company dividends only. Trust and ETF distributions are taxed on the AMMA
    * statement components, not on the cash, so these stay zero for them.
@@ -105,6 +108,10 @@ export interface IncomeOptions {
   today?: IsoDate;
   /** Why that statement needs review. */
   statementReasons?: ReviewReason[];
+  /** The other part of a company dividend its details are saved for as one (drp-pairs.ts). */
+  pairedWith?: TaxActivity;
+  /** What looks like the other part, to suggest when the amounts don't add up. */
+  otherPart?: TaxActivity;
 }
 
 /**
@@ -269,13 +276,17 @@ export function incomeItem(
 }
 
 function incomeItemAud(
-  a: TaxActivity,
+  own: TaxActivity,
   annotation: DividendAnnotation | undefined,
   defaults: AssetDefaults | undefined,
   opts: IncomeOptions = {},
 ): IncomeItem {
   const issues: Issue[] = [];
   const structure: AssetStructure | 'unknown' = defaults?.structure ?? 'unknown';
+  // A trust's figures come from its annual statement, so its payments are never combined.
+  const other = isTrust(structure) ? undefined : opts.pairedWith;
+  const a = other ? wholeDividend(own, other) : own;
+  const hint = other ? '' : otherPartHint(opts.otherPart);
   if (structure === 'unknown') {
     issues.push({
       code: 'asset_structure_unknown',
@@ -304,6 +315,7 @@ function incomeItemAud(
     ...(fy.note && { fyNote: fy.note }),
     structure,
     cashAud: roundCents(cash),
+    ...(other && { parts: dividendParts(own, other) }),
     taxWithheldAud: roundCents(wh.taxField),
     taxFieldMeans: wh.means,
     tfnWithheldAud: roundCents(wh.tfn),
@@ -372,13 +384,14 @@ function incomeItemAud(
     // TFN withheld entered on the annotation but not in the activity's tax field.
     const tfnOutsideField =
       wh.means === 'tfn' || annotation.tfnWithheldAud == null ? 0 : annotation.tfnWithheldAud;
-    const mismatch = Math.abs(franked + unfranked - (gross + tfnOutsideField)) > 0.02;
+    const over = franked + unfranked - (gross + tfnOutsideField);
+    const mismatch = Math.abs(over) > 0.02;
     const mismatched: Issue | undefined = mismatch
       ? {
           code: 'dividend_amounts_mismatch',
           activityId: a.id,
           assetId: a.assetId,
-          message: `The franked and unfranked amounts saved for this payment don't add up to the cash received plus the tax taken out: check them against the payment advice.`,
+          message: `The franked and unfranked amounts saved for this payment come to $${Math.abs(over).toFixed(2)} ${over > 0 ? 'more' : 'less'} than Wealthfolio shows, counting any tax taken out: check them against the payment advice.${hint}`,
         }
       : undefined;
     if (mismatched) issues.push(mismatched);
@@ -425,7 +438,7 @@ function incomeItemAud(
     code: 'dividend_without_franking',
     activityId: a.id,
     assetId: a.assetId,
-    message: 'Dividend has no franking details: enter them from the payment advice.',
+    message: `Dividend has no franking details: enter them from the payment advice.${hint}`,
   };
   issues.push(noFranking);
   return {

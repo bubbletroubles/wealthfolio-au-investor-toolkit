@@ -52,7 +52,7 @@ Checked against a real AUD account holding an ASX ETF with DRP, via the Wealthfo
   - Proceeds are quantity × price − fee on the same rule.
   - With this rule the add-on's open cost base equals core's `costBasis` for the holding to the cent.
 - **Dates come in two encodings.** Manually entered rows are UTC midnight (`…T00:00:00+00:00`); CSV-imported rows are local midnight stored in UTC (`2026-02-09T13:00:00Z` = 10 February in Sydney). The adapter converts every timestamp to a calendar day in the Wealthfolio timezone setting (default `Australia/Sydney`), never by slicing the string.
-- **DRP can be recorded as a cash DIVIDEND plus a separate BUY** for the allotment, instead of DIVIDEND subtype `DRIP`. Both shapes produce one parcel; the dividend stays income either way.
+- **DRP can be recorded as a cash DIVIDEND plus a separate BUY** for the allotment, instead of DIVIDEND subtype `DRIP`. Both shapes produce one parcel; the dividend stays income either way. It can also be a DRIP entry plus a cash DIVIDEND for the leftover (Tax engine, "Reinvested dividends").
 - **VOID rows are returned** by the activities API, as expected; only POSTED rows are used.
 - **An ETF is reported as `instrumentType` `EQUITY`**, so the add-on cannot tell an ETF (trust) from a company share by itself. Per-asset `AssetDefaults.structure` is required; until it is set, payments are Needs review with "Set whether this holding is a company share, ETF or managed fund".
 - **The activity `tax` field is used for TFN withholding** on AU distributions ("TFN not quoted withholding"), not only foreign tax. Its meaning now comes from `taxFieldMeans` (see Franking credits and dividends).
@@ -208,6 +208,7 @@ interface DividendAnnotation extends AnnotationBase {   // one per DIVIDEND acti
   drpPrice?: number;
   drpResidualAud?: number;   // cash carried to the next DRP allotment
   relatedPayment?: 'none' | 'made' | 'unknown';   // overrides Settings.relatedPaymentsDeclaration for this dividend
+  pairedWith?: { activityId: string; fingerprint: string };   // the reinvested or cash part of the same dividend (Tax engine, "Reinvested dividends")
 }
 
 // One per AMMA: account (HIN) + asset + FY, because each HIN gets its own statement.

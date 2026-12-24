@@ -1,6 +1,7 @@
 // Annotation integrity (design spec, "Integrity"): an annotation whose activity
 // changed in Wealthfolio since it was saved is stale; one whose activity no longer
 // exists (or is no longer POSTED) is orphaned.
+import { pairProblem } from './drp-pairs';
 import { annotationKeyOf } from './keys';
 import { fingerprintMatches } from './fingerprint';
 import { becauseOf } from './review';
@@ -35,7 +36,16 @@ export function checkAnnotations(
         message:
           'Saved details for an activity that no longer exists or is no longer posted: delete them or keep them.',
       });
-    } else if (!fingerprintMatches(activity, ann.fingerprint, fingerprint)) {
+      continue;
+    }
+    // A dividend saved as one with the activity for its other part depends on both.
+    const pair = ann.kind === 'dividend' ? ann.pairedWith : undefined;
+    const problem = ann.kind === 'dividend' ? pairProblem(ann, byId, annotations) : null;
+    const changed =
+      !fingerprintMatches(activity, ann.fingerprint, fingerprint) ||
+      (pair != null &&
+        !fingerprintMatches(byId.get(pair.activityId), pair.fingerprint, fingerprint));
+    if (problem != null || changed) {
       stale.add(annotationKeyOf(ann));
       issues.push({
         code: 'annotation_stale',
@@ -43,6 +53,7 @@ export function checkAnnotations(
         assetId: activity.assetId,
         annotationKey: annotationKeyOf(ann),
         message:
+          problem ??
           'Activity changed in Wealthfolio since its details were saved: check them and save again.',
       });
     }

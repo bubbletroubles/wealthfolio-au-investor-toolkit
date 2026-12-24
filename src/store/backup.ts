@@ -41,7 +41,15 @@ const isDate = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.te
 function validRecord(r: Record<string, unknown>): boolean {
   switch (r.kind) {
     case 'dividend':
-      return isStr(r.activityId) && typeof r.fingerprint === 'string' && isStr(r.status);
+      return (
+        isStr(r.activityId) &&
+        typeof r.fingerprint === 'string' &&
+        isStr(r.status) &&
+        (r.pairedWith === undefined ||
+          (isObj(r.pairedWith) &&
+            isStr(r.pairedWith.activityId) &&
+            typeof r.pairedWith.fingerprint === 'string'))
+      );
     case 'parcel_selection':
       // Either a method, or the parcels themselves.
       return (

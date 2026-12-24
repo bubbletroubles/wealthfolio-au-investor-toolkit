@@ -117,6 +117,8 @@ export interface DividendAnnotation extends AnnotationBase {
   drpPrice?: number;
   drpResidualAud?: number;
   relatedPayment?: 'none' | 'made' | 'unknown';
+  /** The other activity of the same dividend, one reinvested and one cash (drp-pairs.ts). */
+  pairedWith?: { activityId: string; fingerprint: string };
 }
 
 /**

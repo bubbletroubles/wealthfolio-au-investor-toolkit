@@ -129,10 +129,11 @@ export class AnnotationStore {
   /**
    * Save into the shard of `fy` (the FY of the annotated activity's date), and
    * remove any copy in another FY's shard: the activity's date may have moved
-   * to another year in Wealthfolio since it was last saved.
+   * to another year in Wealthfolio since it was last saved. `replaces` is the key of details
+   * these take the place of (the other part of one dividend), removed in the same write.
    */
-  async save(annotation: Annotation, fy: number): Promise<void> {
-    return this.serial(() => this.saveNow(annotation, fy));
+  async save(annotation: Annotation, fy: number, replaces?: string): Promise<void> {
+    return this.serial(() => this.saveNow(annotation, fy, replaces));
   }
 
   /**
@@ -153,13 +154,15 @@ export class AnnotationStore {
     });
   }
 
-  private async saveNow(annotation: Annotation, fy: number): Promise<void> {
+  private async saveNow(annotation: Annotation, fy: number, replaces?: string): Promise<void> {
     const key = annotationKey(annotation);
     // New copy first: if a write fails, the old copy is still there (loadAll keeps the newest).
     const map = await this.loadFy(fy);
     map[key] = annotation;
+    if (replaces) delete map[replaces];
     await this.writeFy(fy, map);
     await this.removeKey(key, fy);
+    if (replaces) await this.removeKey(replaces);
   }
 
   /**

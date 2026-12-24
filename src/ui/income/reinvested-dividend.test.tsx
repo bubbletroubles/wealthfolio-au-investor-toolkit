@@ -1,0 +1,135 @@
+// @vitest-environment jsdom
+// A dividend whose reinvested and cash parts are two activities (design spec, "Reinvested
+// dividends"). Made-up figures (CLAUDE.md, "Data privacy").
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { activityFingerprint, type DividendAnnotation } from '../../engine';
+import { act as activity, divAnn } from '../../engine/test-helpers';
+import type { AnnotationStore } from '../../store/annotations';
+import { atPhoneWidth, openItems, renderWith } from '../shared/test-utils';
+
+const drip = activity({
+  id: 'drip',
+  type: 'DIVIDEND',
+  subtype: 'DRIP',
+  date: '2025-09-26',
+  quantity: 34,
+  unitPrice: 2,
+  amount: 68,
+});
+const cash = activity({ id: 'cash', type: 'DIVIDEND', date: '2025-09-26', amount: 2 });
+const own = (id: string, a: typeof cash, extra: Partial<DividendAnnotation> = {}) =>
+  divAnn(id, {
+    fingerprint: activityFingerprint(a),
+    frankingCreditAud: undefined,
+    frankedAud: 70,
+    unfrankedAud: 0,
+    ...extra,
+  });
+const share = { assetId: 'VAS', structure: 'ordinary_share' } as const;
+
+const open = async (...saved: DividendAnnotation[]) => {
+  const { store } = await renderWith([drip, cash], async (s) => {
+    await s.saveAssetDefaults(share);
+    for (const a of saved) await s.save(a, 2026);
+  });
+  fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+  await screen.findAllByRole('button', { name: 'Edit' });
+  return store;
+};
+const edit = async (amount: string) => {
+  const row = (await screen.findAllByRole('row')).find(
+    (r) => within(r).queryAllByText(amount).length > 0,
+  )!;
+  fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
+  await screen.findByLabelText('Franked amount');
+};
+const combine = () => screen.getByRole('checkbox', { name: /are one dividend$/ });
+const ticked = () => combine().getAttribute('aria-checked') === 'true';
+const franked = () => screen.getByLabelText('Franked amount') as HTMLInputElement;
+const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+const dividends = async (store: AnnotationStore) =>
+  (await store.loadAll()).filter((a) => a.kind === 'dividend');
+
+describe('a dividend partly reinvested', () => {
+  it('is entered once for both parts, then shown as one payment', async () => {
+    const store = await open();
+    await edit('$2.00');
+    expect(ticked()).toBe(true);
+    const sheet = screen.getByRole('dialog');
+    expect(within(sheet).getByText(/^From Wealthfolio/).textContent).toBe(
+      'From Wealthfolio: $68.00 reinvested and $2.00 received in cash.',
+    );
+    fireEvent.change(franked(), { target: { value: '70' } });
+    expect(within(sheet).getByText('Confirmed')).toBeTruthy();
+    save();
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1));
+    const row = screen.getByRole('button', { name: 'Edit' }).closest('tr')!;
+    expect(row.textContent).toContain('$70.00$68.00 reinvested$2.00 cash');
+    expect(await dividends(store)).toMatchObject([
+      {
+        activityId: 'cash',
+        frankedAud: 70,
+        pairedWith: { activityId: 'drip', fingerprint: activityFingerprint(drip) },
+      },
+    ]);
+  });
+
+  it('saved before with the whole statement on one part: the item says so, and ticking fixes it', async () => {
+    const store = await open(own('cash', cash));
+    const items = await openItems('Dividends whose franked');
+    expect(items.textContent).toContain('$68.00 reinvested from this holding that day');
+    fireEvent.click(within(items).getByRole('button', { name: 'Fix' }));
+    await screen.findByLabelText('Franked amount');
+    expect(ticked()).toBe(false);
+    fireEvent.click(combine());
+    save();
+    await waitFor(async () =>
+      expect((await dividends(store))[0]).toMatchObject({ pairedWith: { activityId: 'drip' } }),
+    );
+    await waitFor(() => expect(screen.queryByText(/Dividends whose franked/)).toBeNull());
+    expect(screen.queryByText('Dividends without franking details')).toBeNull();
+  });
+
+  it('with details on both parts: says the other’s are replaced, and replaces them', async () => {
+    const store = await open(own('cash', cash), own('drip', drip, { frankedAud: 68 }));
+    await edit('$2.00');
+    expect(ticked()).toBe(false);
+    expect(screen.queryByText(/Saving these replaces them/)).toBeNull();
+    fireEvent.click(combine());
+    expect(screen.getByText(/Saving these replaces them/)).toBeTruthy();
+    save();
+    await waitFor(async () =>
+      expect((await dividends(store)).map((a) => a.activityId)).toEqual(['cash']),
+    );
+  });
+
+  it('can be separated again', async () => {
+    const pairedWith = { activityId: 'drip', fingerprint: activityFingerprint(drip) };
+    const store = await open(own('cash', cash, { pairedWith }));
+    await edit('$70.00');
+    expect(ticked()).toBe(true);
+    fireEvent.click(combine());
+    fireEvent.change(franked(), { target: { value: '2' } });
+    save();
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(2));
+    expect((await dividends(store))[0]).not.toHaveProperty('pairedWith');
+  });
+});
+
+describe('on a phone', () => {
+  atPhoneWidth();
+
+  it('says what each part was', async () => {
+    const pairedWith = { activityId: 'drip', fingerprint: activityFingerprint(drip) };
+    await renderWith([drip, cash], async (s) => {
+      await s.saveAssetDefaults(share);
+      await s.save(own('cash', cash, { pairedWith }), 2026);
+    });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+    fireEvent.click(await screen.findByRole('button', { name: /VAS.*Paid 2025-09-26/ }));
+    expect(screen.getByText('Paid as').nextElementSibling?.textContent).toBe(
+      '$68.00 reinvested, $2.00 cash',
+    );
+  });
+});

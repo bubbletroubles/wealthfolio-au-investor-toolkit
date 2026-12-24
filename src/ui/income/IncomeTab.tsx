@@ -42,6 +42,14 @@ const statementFor = (i: Payment, statements: StatementResult[]): StatementTarge
     )
   )?.statement;
 
+/** A dividend saved as one with its reinvested part: what each part was, in one line. */
+const partsText = (i: Payment) =>
+  i.parts && (
+    <>
+      <Money value={i.parts.reinvestedAud} /> reinvested, <Money value={i.parts.cashAud} /> cash
+    </>
+  );
+
 /** Its year's statement is entered, but doesn't cover it. */
 const isUnticked = (i: Payment, statements: StatementResult[]) =>
   isTrustStructure(i.structure) && !i.onStatement && statementFor(i, statements) != null;
@@ -110,6 +118,7 @@ export function Income({
                 <Details
                   items={[
                     ['Period end', i.periodEnd ?? '-'],
+                    ...(i.parts ? [['Paid as', partsText(i)] as [string, ReactNode]] : []),
                     ...(isTrustStructure(i.structure)
                       ? [
                           [
@@ -182,7 +191,21 @@ export function Income({
               label: 'Cash',
               right: true,
               sort: (i) => i.cashAud,
-              cell: (i) => <Money value={i.cashAud} />,
+              cell: (i) => (
+                <>
+                  <Money value={i.cashAud} />
+                  {i.parts && (
+                    <div className="text-muted-foreground text-xs">
+                      <div>
+                        <Money value={i.parts.reinvestedAud} /> reinvested
+                      </div>
+                      <div>
+                        <Money value={i.parts.cashAud} /> cash
+                      </div>
+                    </div>
+                  )}
+                </>
+              ),
             },
             {
               id: 'franked',

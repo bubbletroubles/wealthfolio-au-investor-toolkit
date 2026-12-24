@@ -192,6 +192,19 @@ The franking credit is the cash franked amount grossed up by the company tax rat
   - `non_resident`: a foreign resident withholding credit (13A for trusts). Shown for completeness; v1 taxpayers are residents.
   - `none`: the field holds something else (for example a fee) and is ignored for tax labels.
 
+### Reinvested dividends
+
+Decided 24 Dec 2026. A dividend reinvestment plan (DRP) seldom spends the whole dividend: the shares take most of it, and the rest is carried forward by the registry. Wealthfolio's DRIP entry counts its whole amount as spent on the shares, so the way to keep the leftover is two entries on the same day: the shares (`DIVIDEND`, subtype `DRIP`) and the leftover as a cash `DIVIDEND`. The statement covers both, and the whole dividend is assessable (ITAA 1936 s 44(1)).
+
+- **One payment:** the details are saved once, on either entry, with `pairedWith` naming the other. The amounts are then checked against both together, and the dividend is one row in Income and counts once in every label, report and Needs data item. Parcels still read each activity, so the shares keep their own units and cost base.
+- **Never combined unasked:** the payment editor has a tick box when the holding has exactly one other dividend in the account that day and one of the two is reinvested. It starts ticked only for a payment with no saved details, whose other part has none either, and nothing is saved until Save. With more than two that day nothing is offered, as there is no telling which belong together.
+- **Saved separately before:** they stay two payments. The items for amounts that don't add up and for missing franking details name the other part and say to combine them.
+- **Details on both parts:** combining replaces the other part's details, which the editor says before saving; both changes are one write to storage.
+- **A later change in Wealthfolio:** `pairedWith` carries the other part's fingerprint, so a change to either is Needs review (`annotation_stale`). If the other part is gone, or its day, account, holding, currency or kind no longer fits, the two are counted separately, Needs review. The same goes for details on both parts, or two payments naming the same one (a restored backup): each part counts for one dividend only.
+- **When the balance carried forward falls,** the shares cost more than the dividend. That is one DRIP entry with the dividend as its amount and no cash entry; the shares' cost is their number times their price.
+- **Company dividends only.** A trust's figures come from its annual tax statement, so its payments are never combined.
+- **Code:** `src/engine/drp-pairs.ts`; `CombineParts.tsx` in the payment editor.
+
 ### Status and source
 
 - No free-text source. A holding has a **share registry** (who sends payment advices: Computershare, MUFG Corporate Markets, Automic, Boardroom, Other) and, for trusts, a **statement issuer** (Vanguard, Betashares, iShares, VanEck, SPDR, Global X, Magellan, Other), both picked from lists in Settings → Holdings.

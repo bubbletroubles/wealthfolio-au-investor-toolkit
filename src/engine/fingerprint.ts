@@ -56,10 +56,10 @@ export const fingerprintV1 = (a: TaxActivity): string => fnv1a(fieldsV1(a));
  * with no fingerprint (an edited or damaged backup) don't match, so they are Needs review.
  */
 export function fingerprintMatches(
-  a: TaxActivity,
+  a: TaxActivity | undefined,
   saved: string | undefined,
   fingerprint: (a: TaxActivity) => string = activityFingerprint,
 ): boolean {
-  if (typeof saved !== 'string') return false;
+  if (!a || typeof saved !== 'string') return false;
   return saved === (saved.startsWith(V2) ? fingerprint(a) : fingerprintV1(a));
 }

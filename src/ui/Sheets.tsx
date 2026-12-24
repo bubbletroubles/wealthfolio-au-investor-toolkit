@@ -45,10 +45,14 @@ export function useSheets() {
 function targets(sheets: ReturnType<typeof useSheets>, data: TaxData) {
   const activity = (id: string | null | undefined) =>
     id ? data.portfolio.activities.find((a) => a.id === id) : undefined;
+  // The other part of a dividend saved as one: its details are on the first.
+  const payment = data.result.years
+    .flatMap((y) => y.income)
+    .find((i) => i.parts != null && i.parts.otherId === sheets.editing);
   const saleId = sheets.picking?.saleId;
   const pickingPool = saleId ? data.result.salePools[saleId] : undefined;
   return {
-    editingActivity: activity(sheets.editing),
+    editingActivity: activity(payment?.activityId ?? sheets.editing),
     openingActivity: activity(sheets.openingFor),
     pickingSale: pickingPool && activity(saleId),
     pickingPool,
@@ -81,6 +85,11 @@ export function Sheets(p: {
     p.sheets,
     data,
   );
+
+  const detailsOf = (activityId: string) =>
+    data.annotations.find(
+      (a): a is DividendAnnotation => a.kind === 'dividend' && a.activityId === activityId,
+    );
 
   return (
     <>
@@ -157,10 +166,8 @@ export function Sheets(p: {
           key={editingActivity.id}
           adapter={adapter}
           activity={editingActivity}
-          annotation={data.annotations.find(
-            (a): a is DividendAnnotation =>
-              a.kind === 'dividend' && a.activityId === editingActivity.id,
-          )}
+          annotation={detailsOf(editingActivity.id)}
+          detailsOf={detailsOf}
           defaults={data.assetDefaults.find((d) => d.assetId === editingActivity.assetId)}
           statement={data.result.statements.find((st) =>
             st.statement.payments.some((p) => p.activityId === editingActivity.id),

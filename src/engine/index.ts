@@ -13,6 +13,7 @@ export * from './matching';
 export * from './matching-locks';
 export * from './cgt';
 export * from './franking';
+export * from './drp-pairs';
 export * from './income';
 export * from './compute';
 export * from './labels';

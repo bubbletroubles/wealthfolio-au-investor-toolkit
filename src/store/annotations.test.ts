@@ -26,6 +26,24 @@ describe('annotation storage (design spec, "Storage keys")', () => {
     expect(await store.loadFy(2025)).toEqual({});
   });
 
+  it('details that replace another payment’s take their place in one write, wherever those are', async () => {
+    const kv = new MemoryStore();
+    const store = new AnnotationStore(kv);
+    await store.save(divAnn('drip'), 2026);
+    await store.save(divAnn('elsewhere'), 2025);
+    const write = kv.set.bind(kv);
+    const seen: string[][] = [];
+    kv.set = async (key, value) => {
+      await write(key, value);
+      seen.push((await store.loadAll()).map((a) => annotationKey(a)).sort());
+    };
+    await store.save(divAnn('cash'), 2026, 'dividend:drip');
+    // Never both, whatever write was the last to succeed.
+    for (const keys of seen) expect(keys).toEqual(['dividend:cash', 'dividend:elsewhere']);
+    await store.save(divAnn('cash'), 2026, 'dividend:elsewhere');
+    expect((await store.loadAll()).map((a) => annotationKey(a))).toEqual(['dividend:cash']);
+  });
+
   it('saves into an FY shard and records it in the index', async () => {
     const kv = new MemoryStore();
     const store = new AnnotationStore(kv);

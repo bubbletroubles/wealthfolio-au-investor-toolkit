@@ -135,6 +135,22 @@ describe('backup validation and shard discovery', () => {
     );
   });
 
+  it('accepts a dividend saved with its other part, and rejects one that names none', () => {
+    const file = (pairedWith: unknown) =>
+      JSON.stringify({
+        format: 'au-investor-toolkit-backup',
+        version: 1,
+        exportedAt: '2026-08-01T00:00:00Z',
+        values: {
+          [KEYS.index]: { shards: [{ key: KEYS.shard(2026), fy: 2026 }] },
+          [KEYS.shard(2026)]: { 'dividend:cash': { ...divAnn('cash'), pairedWith } },
+        },
+      });
+    expect(() => parseBackup(file({ activityId: 'drip', fingerprint: 'v2:1' }))).not.toThrow();
+    expect(() => parseBackup(file({ fingerprint: 'v2:1' }))).toThrow();
+    expect(() => parseBackup(file('drip'))).toThrow();
+  });
+
   it('a part the index lists is read even when an earlier part is missing (sync order)', async () => {
     const kv = new MemoryStore();
     const store = new AnnotationStore(kv);
