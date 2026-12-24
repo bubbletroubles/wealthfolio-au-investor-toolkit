@@ -26,7 +26,7 @@ describe('annotation storage (design spec, "Storage keys")', () => {
     expect(await store.loadFy(2025)).toEqual({});
   });
 
-  it('details that replace another payment’s take their place in one write, wherever those are', async () => {
+  it('details that replace another payment’s are stored before those are removed, wherever they are', async () => {
     const kv = new MemoryStore();
     const store = new AnnotationStore(kv);
     await store.save(divAnn('drip'), 2026);
@@ -38,10 +38,29 @@ describe('annotation storage (design spec, "Storage keys")', () => {
       seen.push((await store.loadAll()).map((a) => annotationKey(a)).sort());
     };
     await store.save(divAnn('cash'), 2026, 'dividend:drip');
-    // Never both, whatever write was the last to succeed.
-    for (const keys of seen) expect(keys).toEqual(['dividend:cash', 'dividend:elsewhere']);
+    // Whichever write was the last to succeed, neither payment's details are lost.
+    for (const keys of seen) expect(keys).toContain('dividend:cash');
+    expect(seen.at(-1)).toEqual(['dividend:cash', 'dividend:elsewhere']);
     await store.save(divAnn('cash'), 2026, 'dividend:elsewhere');
     expect((await store.loadAll()).map((a) => annotationKey(a))).toEqual(['dividend:cash']);
+  });
+
+  it('keeps the details to be replaced when a year in several parts fails part way', async () => {
+    const kv = new MemoryStore();
+    const store = new AnnotationStore(kv);
+    const notes = 'n'.repeat(2000);
+    await store.save(divAnn('drip'), 2026);
+    // Enough that the new details go in the second part.
+    for (let i = 0; i * notes.length < SHARD_LIMIT_BYTES; i++)
+      await store.save(divAnn(`p${i}`, { notes }), 2026);
+    expect(kv.data.has(KEYS.shard(2026, 2))).toBe(true);
+    const write = kv.set.bind(kv);
+    kv.set = async (key, value) => {
+      if (key === KEYS.shard(2026, 2)) throw new Error('disk full');
+      await write(key, value);
+    };
+    await expect(store.save(divAnn('cash'), 2026, 'dividend:drip')).rejects.toThrow('disk full');
+    expect((await store.loadAll()).map((a) => annotationKey(a))).toContain('dividend:drip');
   });
 
   it('saves into an FY shard and records it in the index', async () => {

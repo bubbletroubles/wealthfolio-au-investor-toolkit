@@ -57,11 +57,13 @@ export function pairProblem(
     return 'The other part of this dividend is no longer in Wealthfolio, so only this part is counted: check the amounts and save again.';
   if (!own || !canPair(own, other))
     return 'The two parts of this dividend no longer match in Wealthfolio (the same holding, account and day, one of them reinvested), so they are counted separately: check the amounts and save again.';
-  // Each part counts for one dividend only (CLAUDE.md, "Matching is one-to-one").
+  // Each part counts for one dividend only (CLAUDE.md, "Matching is one-to-one"). Details left from
+  // a payment no longer in Wealthfolio (deleted and entered again, say) count for none.
   const taken = annotations.some(
     (x) =>
       x.kind === 'dividend' &&
       x.activityId !== saved.activityId &&
+      activityById.has(x.activityId) &&
       (x.activityId === otherId ||
         x.pairedWith?.activityId === otherId ||
         x.pairedWith?.activityId === saved.activityId),

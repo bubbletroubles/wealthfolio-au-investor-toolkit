@@ -155,11 +155,32 @@ describe('one part counts for one dividend only', () => {
     for (const i of r.income) expect(i.amountsStatus).toBe('needs_review');
   });
 
+  it('details left from a cash dividend deleted and entered again don’t stop the new one', () => {
+    const again = { ...cash, id: 'again' };
+    const r = compute([drip, again], [details(cash, drip), details(again, drip)]);
+    expect(r.income).toHaveLength(1);
+    expect(r.income[0]).toMatchObject({ cashAud: 70, amountsStatus: 'confirmed' });
+    expect(codes(r)).not.toContain('annotation_stale');
+  });
+
   it('two cash dividends saved with the same reinvested one: none is combined', () => {
     const second = { ...cash, id: 'cash2' };
     const r = compute([drip, cash, second], [details(cash, drip), details(second, drip)]);
     expect(r.income).toHaveLength(3);
   });
+});
+
+it('parts combined before the holding was set as an ETF: the pair is ignored, not Needs review', () => {
+  const r = compute(
+    [{ ...drip, amount: 60 }, cash],
+    [
+      details(cash, drip),
+      details(drip, undefined, { fingerprint: activityFingerprint({ ...drip, amount: 60 }) }),
+    ],
+    [{ assetId: 'VAS', structure: 'etf_amit' }],
+  );
+  expect(r.income).toHaveLength(2);
+  expect(codes(r)).not.toContain('annotation_stale');
 });
 
 it('an ETF’s parts stay two payments, whose figures come from its annual statement', () => {

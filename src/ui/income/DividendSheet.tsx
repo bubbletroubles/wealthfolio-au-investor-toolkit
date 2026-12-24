@@ -150,7 +150,9 @@ export function DividendSheet(props: Props) {
   const stale =
     ann != null &&
     (!fingerprintMatches(activity, ann.fingerprint) ||
-      (ann.pairedWith != null && !fingerprintMatches(savedOther, ann.pairedWith.fingerprint)));
+      (!trust &&
+        ann.pairedWith != null &&
+        !fingerprintMatches(savedOther, ann.pairedWith.fingerprint)));
   const guess = inferTaxField(activity, resident);
 
   const draft = useMemo((): DividendAnnotation => {

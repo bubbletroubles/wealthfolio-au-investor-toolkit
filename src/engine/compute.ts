@@ -71,7 +71,9 @@ export function computeTax(input: ComputeInput): ComputeResult {
   // Integrity looks at every activity, so details saved for an excluded account
   // are not reported as orphaned.
   const integrity: IntegrityResult = input.fingerprint
-    ? checkAnnotations(input.activities, input.annotations, input.fingerprint)
+    ? checkAnnotations(input.activities, input.annotations, input.fingerprint, (assetId) =>
+        input.assetDefaults.some((d) => d.assetId === assetId && isTrustStructure(d.structure)),
+      )
     : { stale: new Set(), orphaned: [], issues: [] };
 
   // Accounts assigned to no tax return are left out of everything else.

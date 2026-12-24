@@ -18,6 +18,8 @@ export function checkAnnotations(
   activities: TaxActivity[],
   annotations: Annotation[],
   fingerprint: (a: TaxActivity) => string,
+  /** A trust's payments are never combined, so a pair saved before its type was set isn't read. */
+  isTrust: (assetId: string) => boolean = () => false,
 ): IntegrityResult {
   const byId = new Map(activities.map((a) => [a.id, a]));
   const stale = new Set<string>();
@@ -39,8 +41,10 @@ export function checkAnnotations(
       continue;
     }
     // A dividend saved as one with the activity for its other part depends on both.
-    const pair = ann.kind === 'dividend' ? ann.pairedWith : undefined;
-    const problem = ann.kind === 'dividend' ? pairProblem(ann, byId, annotations) : null;
+    const paired =
+      ann.kind === 'dividend' && ann.pairedWith && !isTrust(activity.assetId ?? '') ? ann : null;
+    const pair = paired?.pairedWith;
+    const problem = paired && pairProblem(paired, byId, annotations);
     const changed =
       !fingerprintMatches(activity, ann.fingerprint, fingerprint) ||
       (pair != null &&
