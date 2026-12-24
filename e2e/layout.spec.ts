@@ -84,3 +84,29 @@ test('on a phone, a choice opens over the sheet and comes back to it', async ({ 
   await page.getByRole('option', { name: 'Not set' }).click();
   await expect(registry).toHaveText('Not set');
 });
+
+// A phone on its side, or with its keyboard open.
+for (const [width, height] of [
+  [667, 375],
+  [375, 260],
+] as const)
+  test(`on a short screen (${width} x ${height}), fields and Save can still be reached`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 700 });
+    const sheet = await openPayment(page);
+    // As long as the opening parcels sheet's.
+    await sheet
+      .locator('[data-slot=sheet-description]')
+      .evaluate((el) => (el.textContent = 'Enter when each parcel was bought. '.repeat(7)));
+    await page.setViewportSize({ width, height });
+    const body = sheet.locator('[data-slot=sheet-body]');
+    await expect.poll(async () => (await boxOf(body)).height).toBeGreaterThan(150);
+    for (const el of [
+      sheet.getByLabel('Unfranked amount', { exact: true }),
+      sheet.getByRole('button', { name: 'Save', exact: true }),
+    ]) {
+      await el.scrollIntoViewIfNeeded();
+      await expect(el).toBeInViewport({ ratio: 1 });
+    }
+  });

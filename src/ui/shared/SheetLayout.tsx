@@ -16,7 +16,7 @@ export function SideSheetContent({
   return (
     <SheetContent
       side="right"
-      className={`flex w-full flex-col gap-0 overflow-hidden ${WIDTH[width]}`}
+      className={`flex w-full flex-col gap-0 overflow-y-auto ${WIDTH[width]}`}
     >
       {children}
     </SheetContent>
@@ -28,19 +28,23 @@ export function SideSheetHeader({ children }: { children: ReactNode }) {
   return <SheetHeader className="shrink-0 border-b pe-10 pb-4">{children}</SheetHeader>;
 }
 
-/** What scrolls. The margin and padding cancel out: they leave room for a field's focus outline. */
+/**
+ * What scrolls. On a screen too short for its least height (a phone on its side, or with the
+ * keyboard open) the whole sheet scrolls too, so every field and Save can be reached. The margin
+ * and padding cancel out: they leave room for a field's focus outline.
+ */
 export function SideSheetBody({ children }: { children: ReactNode }) {
   return (
     <div
       data-slot="sheet-body"
-      className="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto px-1 py-4"
+      className="-mx-1 min-h-48 flex-1 space-y-4 overflow-y-auto px-1 py-4"
     >
       {children}
     </div>
   );
 }
 
-/** The buttons, always in sight. `start` is for the one that deletes, away from Save. */
+/** The buttons. `start` is for the one that deletes, away from Save. */
 export function SideSheetFooter({ start, children }: { start?: ReactNode; children: ReactNode }) {
   return (
     <SheetFooter className="mt-auto shrink-0 flex-row justify-end gap-2 border-t pt-4 sm:space-x-0">
