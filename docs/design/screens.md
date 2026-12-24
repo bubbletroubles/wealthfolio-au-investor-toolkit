@@ -34,6 +34,15 @@ Decided 24 Dec 2026, from Wealthfolio's own editors, so fields line up in every 
 - **Side sheets with buttons:** `SideSheetContent`, `SideSheetHeader`, `SideSheetBody` and `SideSheetFooter` (`src/ui/shared/SheetLayout.tsx`). The title, fields and buttons share the sheet's edges, so nothing inside adds side padding of its own. Only the middle scrolls and the buttons stay in sight, except on a screen too short for both (a phone with its keyboard open), where the whole sheet scrolls. Save is last, and the one that deletes is at the other end.
 - **Kept so by:** `pnpm check:rules`, which refuses a browser `<select>` and a side sheet with buttons laid out elsewhere, and `e2e/layout.spec.ts`, which measures the payment sheet's rows, columns and edges in a browser.
 
+### Columns
+
+Decided 25 Dec 2026.
+
+- **A heading lines up with what is under it:** amounts and counts on the right, with their heading's text ending where they do; everything else on the left. In long tables a heading that sorts is a button that insets its text, so `RecordTable` insets the cells to match, and a help icon goes on the side away from the figures.
+- **The same table repeated on a screen has the same column widths each time,** so the columns line up from card to card. Left alone, a browser sizes each table to its own contents. Tax statements, with a table per holding, sets them (`WIDTHS` in `StatementsTab.tsx`); on a narrow screen its tables scroll sideways inside their cards.
+- **Toolbar controls share one height,** that of Wealthfolio's filter buttons.
+- **Kept so by** `e2e/columns.spec.ts`, which measures them in a browser.
+
 ### Navigation
 
 Laid out so it fits a phone without hiding anything, following common practice for tabs: a handful of main sections, one level of tabs, setup kept out of the main sections, and warnings in sight on every screen.

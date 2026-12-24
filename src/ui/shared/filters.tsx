@@ -238,7 +238,12 @@ function ToolbarSelect({
       onValueChange={(v) => v != null && onValue(v)}
       disabled={options.length === 0}
     >
-      <SelectTrigger aria-label={label} className={`h-8 ${className}`}>
+      {/* As tall as the filter buttons beside it, at every width; a plain h-8 loses to the theme's
+          field height. */}
+      <SelectTrigger
+        aria-label={label}
+        className={`!h-8 max-lg:min-h-11 pointer-coarse:min-h-11 ${className}`}
+      >
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>

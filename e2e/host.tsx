@@ -51,6 +51,18 @@ const activities = [
   activity('div2', 'DIVIDEND', 'ETF', '2025-10-16', { amount: '12' }),
 ];
 
+// A second trust (`?trusts=2`), with longer contents and a year whose statement isn't due.
+if (new URLSearchParams(location.search).get('trusts') === '2')
+  activities.push(
+    activity('buy3', 'BUY', 'FUND', '2024-08-01', {
+      quantity: '9000',
+      unitPrice: '10',
+      amount: '90000',
+    }),
+    activity('div3', 'DIVIDEND', 'FUND', '2025-10-16', { amount: '12345.67' }),
+    activity('div4', 'DIVIDEND', 'FUND', '2026-10-16', { amount: '23456.78' }),
+  );
+
 /**
  * Settings and holding types, saved already so the add-on opens as it does after its first run and
  * has figures to show. The notice is still to be accepted.
@@ -62,6 +74,7 @@ const saved = new Map<string, string>([
     JSON.stringify({
       CO: { assetId: 'CO', structure: 'ordinary_share' },
       ETF: { assetId: 'ETF', structure: 'etf_amit' },
+      FUND: { assetId: 'FUND', structure: 'etf_amit' },
     }),
   ],
 ]);
