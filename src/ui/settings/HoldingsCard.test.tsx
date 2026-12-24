@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultSettings, EXCLUDED_TAXPAYER_ID } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import type { PortfolioData } from '../../sdk/adapter';
-import { openView, renderWith } from '../shared/test-utils';
+import { openView, renderWith, select, selected } from '../shared/test-utils';
 
 const HIDDEN = 'Holdings only in accounts not included in any tax return aren’t shown.';
 const ACCOUNTS = [
@@ -54,11 +54,7 @@ const listed = () => {
     [...r.cells[0]!.children].map((line) => line.textContent),
   );
 };
-const include = (account: string, taxpayer: string) => {
-  fireEvent.change(screen.getByLabelText(`Taxpayer for ${account}`), {
-    target: { value: taxpayer },
-  });
-};
+const include = (account: string, option: string) => select(`Taxpayer for ${account}`, option);
 
 describe('the holdings listed', () => {
   it('are those in an included account, each once, counting only its payments', async () => {
@@ -106,18 +102,16 @@ describe('the holdings listed', () => {
 describe('changing an account’s tax return', () => {
   it('updates the list at once, and keeps a hidden holding’s defaults for when it is back', async () => {
     const { store } = await render([]);
-    include('Other broker', EXCLUDED_TAXPAYER_ID);
+    await include('Other broker', 'Not included in any tax return');
     await waitFor(() => expect(listed().map(([symbol]) => symbol)).toEqual(['BOTH', 'MINE']));
     expect(listed()[0]).toEqual(['BOTH', '2 payments']);
     expect((await store.loadAssetDefaults()).find((d) => d.assetId === 'THEIRS')).toMatchObject({
       structure: 'ordinary_share',
       registry: 'automic',
     });
-    include('Other broker', defaultSettings([]).taxpayers[0]!.id);
+    await include('Other broker', 'Me');
     await waitFor(() => expect(listed()).toHaveLength(3));
-    expect((screen.getByLabelText('THEIRS share registry') as HTMLSelectElement).value).toBe(
-      'automic',
-    );
+    expect(selected('THEIRS share registry')).toBe('Automic');
     expect(screen.queryByText(HIDDEN)).toBeNull();
   });
 });

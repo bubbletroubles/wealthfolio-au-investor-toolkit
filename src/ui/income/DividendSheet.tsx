@@ -4,10 +4,7 @@ import {
   Button,
   Input,
   Sheet,
-  SheetContent,
   SheetDescription,
-  SheetFooter,
-  SheetHeader,
   SheetTitle,
   Textarea,
 } from '@wealthfolio/ui';
@@ -35,7 +32,7 @@ import type { DataAdapter } from '../../sdk/adapter';
 import { Money, StatusChip } from '../shared/bits';
 import { FixProvider, useOptionalFixes } from '../shared/FixActions';
 import { DateField, dateOk, isDate } from '../shared/DateField';
-import { amountText, Field, NativeSelect, parseAmount, amountOk } from '../shared/forms';
+import { amountText, Field, FieldRow, OptionSelect, parseAmount, amountOk } from '../shared/forms';
 import {
   nameOf,
   PAYMENT_SOURCE_OPTIONS,
@@ -44,6 +41,12 @@ import {
   STRUCTURE_OPTIONS,
   TAX_TAKEN_OPTIONS,
 } from '../shared/options';
+import {
+  SideSheetBody,
+  SideSheetContent,
+  SideSheetFooter,
+  SideSheetHeader,
+} from '../shared/SheetLayout';
 import { TrustPaymentFields } from './TrustPaymentFields';
 
 const RATE_OPTIONS = [
@@ -320,8 +323,8 @@ export function DividendSheet(props: Props) {
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
-        <SheetHeader>
+      <SideSheetContent>
+        <SideSheetHeader>
           <SheetTitle>
             {activity.symbol ?? 'Payment'} · paid {formatDate(activity.date)}
           </SheetTitle>
@@ -334,9 +337,9 @@ export function DividendSheet(props: Props) {
             )}
             {activity.subtype === 'DRIP' && ', reinvested'}.
           </SheetDescription>
-        </SheetHeader>
+        </SideSheetHeader>
 
-        <div className="space-y-4 px-4">
+        <SideSheetBody>
           {stale && (
             <Alert variant="warning">
               <AlertDescription>
@@ -346,13 +349,13 @@ export function DividendSheet(props: Props) {
             </Alert>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <FieldRow>
             <Field
               label="Holding type"
               htmlFor="au-structure"
               help="Decides how every payment from this holding is taxed."
             >
-              <NativeSelect
+              <OptionSelect
                 id="au-structure"
                 value={structure}
                 onChange={setStructure}
@@ -365,7 +368,7 @@ export function DividendSheet(props: Props) {
               htmlFor="au-registry"
               help="Who sends the payment advices."
             >
-              <NativeSelect
+              <OptionSelect
                 id="au-registry"
                 value={registry}
                 onChange={setRegistry}
@@ -373,7 +376,7 @@ export function DividendSheet(props: Props) {
                 placeholder="Not set"
               />
             </Field>
-          </div>
+          </FieldRow>
 
           {trust && (
             <TrustPaymentFields
@@ -395,9 +398,9 @@ export function DividendSheet(props: Props) {
 
           {structure && !trust && (
             <>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Where are these figures from?" htmlFor="au-source-doc">
-                  <NativeSelect
+              <FieldRow>
+                <Field label="Source" htmlFor="au-source-doc">
+                  <OptionSelect
                     id="au-source-doc"
                     value={sourceDoc}
                     onChange={(v) => v && setSourceDoc(v)}
@@ -411,9 +414,9 @@ export function DividendSheet(props: Props) {
                     onChange={setStatementDate}
                   />
                 )}
-              </div>
+              </FieldRow>
 
-              <div className="grid gap-4 sm:grid-cols-3">
+              <FieldRow>
                 <Field label="Franked amount" htmlFor="au-franked">
                   <Input
                     id="au-franked"
@@ -432,6 +435,8 @@ export function DividendSheet(props: Props) {
                     onChange={(e) => setUnfranked(e.target.value)}
                   />
                 </Field>
+              </FieldRow>
+              <FieldRow>
                 <Field label="Franking credit" htmlFor="au-credit" help="Blank: calculated.">
                   <Input
                     id="au-credit"
@@ -441,29 +446,33 @@ export function DividendSheet(props: Props) {
                     onChange={(e) => setCredit(e.target.value)}
                   />
                 </Field>
-              </div>
-
-              <DateField
-                label="Ex-dividend date"
-                value={exDate}
-                onChange={setExDate}
-                help="From the payment advice. Needed for the 45-day holding period rule when your franking credits for the year are over $5,000, or you made a related payment."
-              />
+                <DateField
+                  label="Ex-dividend date"
+                  value={exDate}
+                  onChange={setExDate}
+                  help="From the payment advice. Needed for the 45-day holding period rule when your franking credits for the year are over $5,000, or you made a related payment."
+                />
+              </FieldRow>
 
               {taxTaken > 0 && (
                 <Field
-                  label={`Wealthfolio shows $${taxTaken.toFixed(2)} taken out of this payment as tax. What was it?`}
+                  label="Tax taken out"
                   htmlFor="au-tax-taken"
                   help={
-                    taxMeans ? undefined : (
-                      <>
-                        If you don’t say, it’s treated as: {nameOf(TAX_TAKEN_OPTIONS, guess)}{' '}
-                        <StatusChip status="estimated" />
-                      </>
-                    )
+                    <>
+                      Wealthfolio shows <Money value={taxTaken} /> taken out of this payment as tax.
+                      What was it?
+                      {!taxMeans && (
+                        <>
+                          {' '}
+                          If you don’t say, it’s treated as: {nameOf(TAX_TAKEN_OPTIONS, guess)}{' '}
+                          <StatusChip status="estimated" />
+                        </>
+                      )}
+                    </>
                   }
                 >
-                  <NativeSelect
+                  <OptionSelect
                     id="au-tax-taken"
                     value={taxMeans}
                     onChange={setTaxMeans}
@@ -478,13 +487,13 @@ export function DividendSheet(props: Props) {
                   More: tax rate, related payments
                 </summary>
                 <div className="mt-3 space-y-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <FieldRow>
                     <Field
                       label="Company tax rate"
                       htmlFor="au-rate"
                       help="Only used when the credit is blank."
                     >
-                      <NativeSelect
+                      <OptionSelect
                         id="au-rate"
                         value={rate}
                         onChange={setRate}
@@ -497,7 +506,7 @@ export function DividendSheet(props: Props) {
                       htmlFor="au-related"
                       help="Did you pass this dividend’s benefit on to someone else (s 207-145)? Blank: use the year’s answer in Settings."
                     >
-                      <NativeSelect
+                      <OptionSelect
                         id="au-related"
                         value={related}
                         onChange={setRelated}
@@ -505,7 +514,7 @@ export function DividendSheet(props: Props) {
                         placeholder="Use the year’s answer"
                       />
                     </Field>
-                  </div>
+                  </FieldRow>
                 </div>
               </details>
             </>
@@ -560,26 +569,25 @@ export function DividendSheet(props: Props) {
             </p>
           )}
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
-        </div>
+        </SideSheetBody>
 
-        <SheetFooter className="flex-row justify-between gap-2">
-          {ann ? (
-            <Button variant="ghost" onClick={remove} disabled={saving}>
-              Delete details
-            </Button>
-          ) : (
-            <span />
-          )}
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button onClick={save} disabled={!canSave}>
-              Save
-            </Button>
-          </div>
-        </SheetFooter>
-      </SheetContent>
+        <SideSheetFooter
+          start={
+            ann && (
+              <Button variant="ghost" onClick={remove} disabled={saving}>
+                Delete details
+              </Button>
+            )
+          }
+        >
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={save} disabled={!canSave}>
+            Save
+          </Button>
+        </SideSheetFooter>
+      </SideSheetContent>
     </Sheet>
   );
 }

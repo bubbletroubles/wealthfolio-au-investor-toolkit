@@ -24,7 +24,7 @@ import {
   type Taxpayer,
   updateTaxpayer,
 } from '../../engine';
-import { NativeSelect } from '../shared/forms';
+import { OptionSelect } from '../shared/forms';
 import type { Props } from './shared';
 import { useSaveSettings } from '../shared/useSaveSettings';
 
@@ -136,7 +136,7 @@ export function TaxpayerRow({
         />
       </TableCell>
       <TableCell>
-        <NativeSelect
+        <OptionSelect
           aria-label="Entity type"
           value={taxpayer.entity}
           onChange={(v) => v && onChange({ entity: v })}
@@ -144,7 +144,7 @@ export function TaxpayerRow({
         />
       </TableCell>
       <TableCell>
-        <NativeSelect
+        <OptionSelect
           aria-label="Residency for tax"
           value={taxpayer.residency ?? 'resident'}
           onChange={(v) => v && onChange({ residency: v })}
@@ -187,7 +187,7 @@ export function AccountsCard({ adapter, settings, accounts, today, onSaved }: Pr
               <TableRow key={a.id}>
                 <TableCell className="font-medium">{a.name}</TableCell>
                 <TableCell className="w-72">
-                  <NativeSelect
+                  <OptionSelect
                     aria-label={`Taxpayer for ${a.name}`}
                     value={
                       settings.accounts.find((x) => x.accountId === a.id)?.taxpayerId ??

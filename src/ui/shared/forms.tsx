@@ -1,5 +1,15 @@
-import { Label } from '@wealthfolio/ui';
+import {
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@wealthfolio/ui';
 import type { ReactNode } from 'react';
+
+/** The spacing of a label, its box and its help, as Wealthfolio's `FormItem`. */
+export const FIELD_CLASS = 'grid grid-cols-1 content-start gap-2';
 
 /** A labelled form row with optional help text. */
 export function Field({
@@ -14,7 +24,7 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-1.5">
+    <div className={FIELD_CLASS}>
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
       {help && <p className="text-muted-foreground text-xs">{help}</p>}
@@ -22,14 +32,24 @@ export function Field({
   );
 }
 
-/** Native select styled like the host's inputs (simpler and more robust than the popup Select). */
-export function NativeSelect<T extends string>({
+/**
+ * Fields side by side, one under the other on a phone. Two columns at most, as in Wealthfolio's
+ * forms: in three, a label wraps in a theme with a wide font and its box drops below the others.
+ */
+export function FieldRow({ children }: { children: ReactNode }) {
+  return <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>;
+}
+
+/**
+ * One choice from a list, in Wealthfolio's own select, so its box matches the other fields in every
+ * theme. With a placeholder, the choice can be cleared again: the placeholder is the first option.
+ */
+export function OptionSelect<T extends string>({
   id,
   value,
   onChange,
   options,
   placeholder,
-  className = '',
   disabled,
   'aria-label': ariaLabel,
 }: {
@@ -38,26 +58,31 @@ export function NativeSelect<T extends string>({
   onChange: (value: T | '') => void;
   options: readonly { value: T; label: string }[];
   placeholder?: string;
-  className?: string;
   disabled?: boolean;
   'aria-label'?: string;
 }) {
+  const items: { value: T | null; label: string }[] = [
+    ...(placeholder != null ? [{ value: null, label: placeholder }] : []),
+    ...options,
+  ];
   return (
-    <select
-      id={id}
+    <Select
+      items={items}
+      value={value || null}
+      onValueChange={(v) => onChange((v as T | null) ?? '')}
       disabled={disabled}
-      aria-label={ariaLabel}
-      className={`border-input bg-background h-9 w-full rounded-md border px-3 text-sm ${className}`}
-      value={value}
-      onChange={(e) => onChange(e.target.value as T | '')}
     >
-      {placeholder != null && <option value="">{placeholder}</option>}
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+      <SelectTrigger id={id} aria-label={ariaLabel}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        {items.map((o) => (
+          <SelectItem key={o.value ?? ''} value={o.value}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

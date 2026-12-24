@@ -23,6 +23,17 @@ Decided 20 Dec 2026. The add-on should feel like part of Wealthfolio, not a sepa
   - The year tick boxes (`YearTicksMenu.tsx`) use Wealthfolio's dropdown menu, not its filter picker: in the picker nothing ticked means everything, and here it means no years.
   - Column choices in a table last only while its screen is open: Wealthfolio's table saves them in browser storage, which it blocks in add-ons.
 
+### Forms and sheets
+
+Decided 24 Dec 2026, from Wealthfolio's own editors, so fields line up in every theme (they differ in font, corners, borders and fills). Build every form from these parts rather than laying one out again:
+
+- **One choice from a list:** `OptionSelect` (`src/ui/shared/forms.tsx`), which is Wealthfolio's `Select`. Never a browser `<select>`: it doesn't follow the theme.
+- **No looks of their own:** a field isn't given a height, corners, border or background. Wealthfolio's `Input`, `Select`, `Textarea` and date field take them from the theme. Its date field ignores some theme settings, so its corners and border can differ slightly from the others; it is left as it is in the rest of Wealthfolio.
+- **A label, its box and its help:** `Field`, or `DateField` for a date. Labels are a few words that stay on one line in half a sheet, even in the Terminal theme's wide font; a question or explanation goes in the help below the box. A label that wraps pushes its box below the one beside it.
+- **Fields side by side:** `FieldRow`, two columns at most, one on a phone. An amount and a date can share a row.
+- **Side sheets with buttons:** `SideSheetContent`, `SideSheetHeader`, `SideSheetBody` and `SideSheetFooter` (`src/ui/shared/SheetLayout.tsx`). The title, fields and buttons share the sheet's edges, so nothing inside adds side padding of its own. Only the middle scrolls; the buttons stay in sight, with Save last and the one that deletes at the other end.
+- **Kept so by:** `pnpm check:rules`, which refuses a browser `<select>` and a side sheet with buttons laid out elsewhere, and `e2e/layout.spec.ts`, which measures the payment sheet's rows, columns and edges in a browser.
+
 ### Navigation
 
 Laid out so it fits a phone without hiding anything, following common practice for tabs: a handful of main sections, one level of tabs, setup kept out of the main sections, and warnings in sight on every screen.

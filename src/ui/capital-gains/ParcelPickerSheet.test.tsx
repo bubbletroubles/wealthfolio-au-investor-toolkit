@@ -15,7 +15,7 @@ import { buy, sell, settings } from '../../engine/test-helpers';
 import type { DataAdapter } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { ParcelPickerSheet } from './ParcelPickerSheet';
-import '../shared/test-utils'; // matchMedia shim, and cleanup after each test
+import { select, selected } from '../shared/test-utils'; // also matchMedia shim, and cleanup after each test
 
 // Old parcel: $4 a unit, held over 12 months. Recent: $12 a unit, at a loss when sold at $10.
 const old = buy('2020-01-10', 100, 4, { id: 'b-old' });
@@ -46,18 +46,15 @@ function setup(existing?: ParcelSelection, parcelInput: ParcelInput = input) {
 
 const unitsBox = (acquired: string) =>
   screen.getByLabelText(`Units sold from the parcel bought ${acquired}`) as HTMLInputElement;
-const choose = (value: string) =>
-  fireEvent.change(screen.getByLabelText('Parcels for this sale'), { target: { value } });
+const METHOD = 'Parcels for this sale';
+const choose = (option: string) => select(METHOD, option);
 const selections = async (store: AnnotationStore) =>
   (await store.loadAll()).filter((a): a is ParcelSelection => a.kind === 'parcel_selection');
 
 describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
-  it('offers the portfolio default, the five methods and choosing parcels by hand', () => {
+  it('offers the portfolio default, the five methods and choosing parcels by hand', async () => {
     setup();
-    const labels = [
-      ...(screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).options,
-    ].map((o) => o.textContent);
-    expect(labels).toEqual([
+    expect(await select(METHOD)).toEqual([
       'Portfolio default: First in, first out',
       'First in, first out',
       'Last in, first out',
@@ -70,9 +67,7 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
 
   it('starts on the portfolio default, showing the parcels it takes', () => {
     setup();
-    expect((screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).value).toBe(
-      'default',
-    );
+    expect(selected(METHOD)).toBe('Portfolio default: First in, first out');
     expect(unitsBox('2020-01-10').textContent).toBe('100');
     expect(unitsBox('2026-01-10').textContent).toBe('-');
   });
@@ -92,7 +87,7 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
 
   it('a method for this sale shows its parcels and gain, and saving records the method against the sale', async () => {
     const store = setup();
-    choose('minimise_cgt');
+    await choose('Minimise CGT');
     expect(unitsBox('2026-01-10').textContent).toBe('100');
     // The preview is the sale's own CGT line: 1,000 proceeds less 1,200 cost base.
     expect(screen.getByText(/Gain or loss on this sale/).textContent).toMatch(/200/);
@@ -108,7 +103,7 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
 
   it('chosen by hand: saves the parcels, once their units add up to the units sold', async () => {
     const store = setup();
-    choose('specific');
+    await choose('Choose parcels myself');
     fireEvent.change(unitsBox('2020-01-10'), { target: { value: '60' } });
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
     expect(screen.getByText(/choose exactly 100 to save/)).toBeTruthy();
@@ -125,9 +120,9 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     });
   });
 
-  it('chosen by hand: can’t take more units from a parcel than it holds', () => {
+  it('chosen by hand: can’t take more units from a parcel than it holds', async () => {
     setup();
-    choose('specific');
+    await choose('Choose parcels myself');
     fireEvent.change(unitsBox('2020-01-10'), { target: { value: '150' } });
     expect(screen.getByText('0 to 100')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
@@ -145,11 +140,9 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     };
     const store = setup(existing);
     await store.save(existing, 2026);
-    expect((screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).value).toBe(
-      'lifo',
-    );
+    expect(selected(METHOD)).toBe('Last in, first out');
     expect(screen.getByText(/saved 2026-06-01/)).toBeTruthy();
-    choose('default');
+    await choose('Portfolio default: First in, first out');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(async () => expect(await selections(store)).toEqual([]));
   });
@@ -182,13 +175,11 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
       />,
     );
     expect(screen.getByText(/no longer add up to the units sold/)).toBeTruthy();
-    expect((screen.getByLabelText('Parcels for this sale') as HTMLSelectElement).value).toBe(
-      'specific',
-    );
+    expect(selected(METHOD)).toBe('Choose parcels myself');
     expect(unitsBox('2020-01-10').value).toBe('80');
   });
 
-  it('saved parcels that no longer fit on a method of its own: warned, though the sale keeps its method', () => {
+  it('saved parcels that no longer fit on a method of its own: warned, though the sale keeps its method', async () => {
     setup({
       kind: 'parcel_selection',
       activityId: 's1',
@@ -199,12 +190,12 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
       updatedAt: '2026-06-01T10:00:00Z',
     });
     expect(screen.getByText(/no longer add up to the units sold/)).toBeTruthy();
-    choose('specific');
+    await choose('Choose parcels myself');
     // Not the stale picks: what LIFO takes now.
     expect(unitsBox('2026-01-10').value).toBe('100');
   });
 
-  it('choosing by hand after a method was saved starts from the parcels that method picks', () => {
+  it('choosing by hand after a method was saved starts from the parcels that method picks', async () => {
     setup({
       kind: 'parcel_selection',
       activityId: 's1',
@@ -214,14 +205,14 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
       status: 'confirmed',
       updatedAt: '2026-06-01T10:00:00Z',
     });
-    choose('specific');
+    await choose('Choose parcels myself');
     expect(unitsBox('2026-01-10').value).toBe('100');
     expect(unitsBox('2020-01-10').value).toBe('');
   });
 
   it('saving a method records the parcels it picks, the record of the sale', async () => {
     const store = setup();
-    choose('lifo');
+    await choose('Last in, first out');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(async () => {
       const [saved] = await selections(store);
@@ -252,7 +243,7 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     expect(screen.queryByText(/Gain or loss on this sale/)).toBeNull();
   });
 
-  it('a sale of more units than the account held can’t save a method, which couldn’t cover it', () => {
+  it('a sale of more units than the account held can’t save a method, which couldn’t cover it', async () => {
     const few = buy('2020-01-10', 60, 4, { id: 'b-few' });
     const inp: ParcelInput = { activities: [few, sale] };
     const store = new AnnotationStore(new MemoryStore());
@@ -270,13 +261,13 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
         onSaved={() => undefined}
       />,
     );
-    choose('lifo');
+    await choose('Last in, first out');
     expect(
       screen.getByText(/The account held 60 units before this sale, fewer than the 100 sold/),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
     // The portfolio default saves nothing, so it stays available.
-    choose('default');
+    await choose('Portfolio default: First in, first out');
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false);
   });
 
@@ -308,7 +299,7 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
         onSaved={onSaved}
       />,
     );
-    choose('lifo');
+    await choose('Last in, first out');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/Could not save: index write failed/)).toBeTruthy();
     expect(reloads).toBe(1);
@@ -339,7 +330,7 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
         onSaved={() => undefined}
       />,
     );
-    choose('lifo');
+    await choose('Last in, first out');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(async () => {
       const [saved] = await selections(store);
@@ -371,13 +362,13 @@ describe('a sale in a locked period (design spec, "Locking past sales")', () => 
     await store.saveSettings(
       lockMatching(settings(), 'me', '2026-06-30', '2026-12-21T00:00:00Z', [old, recent, sale]),
     );
-    choose('minimise_cgt');
+    await choose('Minimise CGT');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/now in a locked period/)).toBeTruthy();
     expect(await selections(store)).toEqual([]);
   });
 
-  it('keeps its parcels: Save is off and the sheet says why', () => {
+  it('keeps its parcels: Save is off and the sheet says why', async () => {
     const locks = lockMatching(
       settings(),
       'me',
@@ -387,7 +378,7 @@ describe('a sale in a locked period (design spec, "Locking past sales")', () => 
     );
     setup(undefined, { ...input, settings: locks });
     expect(screen.getByText(/Sales up to 2026-06-30 are locked in Settings/)).toBeTruthy();
-    choose('lifo');
+    await choose('Last in, first out');
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
@@ -478,7 +469,7 @@ describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
     expect(screen.getByText('From 2028-07-02')).toBeTruthy();
   });
 
-  it('a super fund on Minimise CGT ranks with its discount, as the saved sale does', () => {
+  it('a super fund on Minimise CGT ranks with its discount, as the saved sale does', async () => {
     // Older: $10 gain, a third off = $6.67; newer: $8, held under 12 months at 2027-08-01.
     const early = sell('2027-08-01', 1, 20, { id: 's4' });
     const parcelInput: ParcelInput = {
@@ -499,7 +490,7 @@ describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
         onSaved={() => undefined}
       />,
     );
-    choose('minimise_cgt');
+    await choose('Minimise CGT');
     expect(unitsBox('2025-01-01').textContent).toBe('1');
     expect(unitsBox('2027-07-01').textContent).toBe('-');
   });

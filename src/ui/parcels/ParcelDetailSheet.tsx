@@ -1,12 +1,4 @@
-import {
-  Button,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '@wealthfolio/ui';
+import { Button, Sheet, SheetDescription, SheetTitle } from '@wealthfolio/ui';
 import type { ReactNode } from 'react';
 import {
   conversionText,
@@ -29,6 +21,12 @@ import {
 } from '../../engine';
 import { formatUnits, Money, StatusChip } from '../shared/bits';
 import type { StatementTarget } from '../shared/navigation';
+import {
+  SideSheetBody,
+  SideSheetContent,
+  SideSheetFooter,
+  SideSheetHeader,
+} from '../shared/SheetLayout';
 
 const INDIVIDUAL = cgtRulesFor({ entity: 'individual' });
 
@@ -161,8 +159,8 @@ export function ParcelDetailSheet({
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
-        <SheetHeader>
+      <SideSheetContent width="xl">
+        <SideSheetHeader>
           <SheetTitle>
             {parcel.symbol ?? 'Holding'} · parcel bought {parcel.acquired}
           </SheetTitle>
@@ -171,9 +169,9 @@ export function ParcelDetailSheet({
             <Money value={parcel.costBase} />.{' '}
             {discountToday(parcel.acquired, today, rulesFor?.(parcel.accountId)).sentence}
           </SheetDescription>
-        </SheetHeader>
+        </SideSheetHeader>
 
-        <div className="space-y-6 px-4">
+        <SideSheetBody>
           <p className="text-sm">
             This parcel is <StatusChip {...parcelReview(parcel)} />: the least certain of its
             purchase and each change to its cost base, below.
@@ -294,14 +292,14 @@ export function ParcelDetailSheet({
               );
             })}
           </div>
-        </div>
+        </SideSheetBody>
 
-        <SheetFooter className="flex-row justify-end gap-2">
+        <SideSheetFooter>
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
-        </SheetFooter>
-      </SheetContent>
+        </SideSheetFooter>
+      </SideSheetContent>
     </Sheet>
   );
 }

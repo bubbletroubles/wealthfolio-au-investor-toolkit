@@ -172,12 +172,9 @@ describe('Settings saves, statement payments and switching taxpayer', () => {
       { accounts, activities: [] },
     );
     await openView('Settings');
-    fireEvent.change(await screen.findByLabelText('Taxpayer for Account acc1'), {
-      target: { value: kid },
-    });
-    fireEvent.change(screen.getByLabelText('Taxpayer for Account acc2'), {
-      target: { value: 'excluded' },
-    });
+    await screen.findByLabelText('Taxpayer for Account acc1');
+    await select('Taxpayer for Account acc1', 'Kid');
+    await select('Taxpayer for Account acc2', 'Not included in any tax return');
     await waitFor(async () => {
       const saved = await store.loadSettings();
       expect(saved?.accounts.map((a) => [a.accountId, a.taxpayerId])).toEqual([

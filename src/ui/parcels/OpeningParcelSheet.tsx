@@ -4,10 +4,7 @@ import {
   Button,
   Input,
   Sheet,
-  SheetContent,
   SheetDescription,
-  SheetFooter,
-  SheetHeader,
   SheetTitle,
   Textarea,
 } from '@wealthfolio/ui';
@@ -23,7 +20,13 @@ import {
 import type { DataAdapter } from '../../sdk/adapter';
 import { formatUnits, StatusChip } from '../shared/bits';
 import { DateField, isDate } from '../shared/DateField';
-import { amountOk, amountText, Field, NativeSelect, parseAmount } from '../shared/forms';
+import { amountOk, amountText, Field, FieldRow, OptionSelect, parseAmount } from '../shared/forms';
+import {
+  SideSheetBody,
+  SideSheetContent,
+  SideSheetFooter,
+  SideSheetHeader,
+} from '../shared/SheetLayout';
 
 const SOURCE_OPTIONS = [
   { value: 'holding_statement', label: 'Broker or registry statement, or contract notes' },
@@ -159,17 +162,17 @@ export function OpeningParcelSheet({
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
-        <SheetHeader>
+      <SideSheetContent>
+        <SideSheetHeader>
           <SheetTitle>{activity.symbol ?? 'Holding'} · opening parcels</SheetTitle>
           <SheetDescription>
             From Wealthfolio: {formatUnits(units)} units transferred in on {activity.date}, with no
             purchase history. Enter when each parcel was bought (the contract date) and its cost
             base, from your broker’s or registry’s records.
           </SheetDescription>
-        </SheetHeader>
+        </SideSheetHeader>
 
-        <div className="space-y-4 px-4">
+        <SideSheetBody>
           {stale && (
             <Alert variant="warning">
               <AlertDescription>
@@ -180,7 +183,7 @@ export function OpeningParcelSheet({
           )}
           {rows.map((r, i) => (
             <div key={r.key} className="space-y-3 rounded-md border p-3">
-              <div className="grid gap-3 sm:grid-cols-2">
+              <FieldRow>
                 <DateField
                   label="Bought on"
                   value={r.acquired}
@@ -208,7 +211,7 @@ export function OpeningParcelSheet({
                     onChange={(e) => set(i, { costBase: e.target.value })}
                   />
                 </Field>
-              </div>
+              </FieldRow>
               {rows.length > 1 && (
                 <Button
                   variant="ghost"
@@ -243,8 +246,8 @@ export function OpeningParcelSheet({
             Add another parcel
           </Button>
 
-          <Field label="Where are these figures from?" htmlFor="au-op-source">
-            <NativeSelect
+          <Field label="Source" htmlFor="au-op-source">
+            <OptionSelect
               id="au-op-source"
               value={sourceDoc}
               onChange={(v) => v && setSourceDoc(v)}
@@ -274,26 +277,25 @@ export function OpeningParcelSheet({
             </p>
           )}
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
-        </div>
+        </SideSheetBody>
 
-        <SheetFooter className="flex-row justify-between gap-2">
-          {existing.length ? (
-            <Button variant="ghost" onClick={removeAll} disabled={saving}>
-              Delete parcels
-            </Button>
-          ) : (
-            <span />
-          )}
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button onClick={save} disabled={!allValid || saving}>
-              Save
-            </Button>
-          </div>
-        </SheetFooter>
-      </SheetContent>
+        <SideSheetFooter
+          start={
+            existing.length > 0 && (
+              <Button variant="ghost" onClick={removeAll} disabled={saving}>
+                Delete parcels
+              </Button>
+            )
+          }
+        >
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={save} disabled={!allValid || saving}>
+            Save
+          </Button>
+        </SideSheetFooter>
+      </SideSheetContent>
     </Sheet>
   );
 }

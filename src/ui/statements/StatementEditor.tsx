@@ -27,7 +27,7 @@ import {
 import type { DataAdapter } from '../../sdk/adapter';
 import { Money } from '../shared/bits';
 import { DateField, dateOk, isDate } from '../shared/DateField';
-import { amountText, Field, NativeSelect } from '../shared/forms';
+import { amountText, Field, OptionSelect } from '../shared/forms';
 import { ISSUER_OPTIONS, nameOf } from '../shared/options';
 import { Line, parseSum, scrollToTop, sumOk } from './statement-form';
 import {
@@ -422,7 +422,7 @@ export function StatementEditor(props: Props) {
                 htmlFor="au-st-issuer"
                 help="Sets the boxes below to match this fund’s statement."
               >
-                <NativeSelect
+                <OptionSelect
                   id="au-st-issuer"
                   value={issuer}
                   onChange={chooseIssuer}

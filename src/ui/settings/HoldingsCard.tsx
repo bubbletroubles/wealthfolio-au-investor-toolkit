@@ -16,7 +16,7 @@ import {
 import { useMemo, useState } from 'react';
 import { includedActivities, type AssetDefaults, type AssetStructure } from '../../engine';
 import { StatusChip } from '../shared/bits';
-import { NativeSelect, parseAmount } from '../shared/forms';
+import { OptionSelect, parseAmount } from '../shared/forms';
 import { ISSUER_OPTIONS, REGISTRY_OPTIONS, STRUCTURE_OPTIONS } from '../shared/options';
 import type { Props } from './shared';
 
@@ -95,7 +95,7 @@ export function HoldingsCard({ adapter, settings, activities, assetDefaults, onS
                       </div>
                     </TableCell>
                     <TableCell className="min-w-48">
-                      <NativeSelect
+                      <OptionSelect
                         aria-label={`${info.symbol} type`}
                         value={d?.structure ?? ''}
                         onChange={(v) =>
@@ -107,7 +107,7 @@ export function HoldingsCard({ adapter, settings, activities, assetDefaults, onS
                     </TableCell>
                     <TableCell className="min-w-40">
                       {d ? (
-                        <NativeSelect
+                        <OptionSelect
                           aria-label={`${info.symbol} share registry`}
                           value={d.registry ?? ''}
                           onChange={(v) => saveDefaults(assetId, { registry: v || undefined })}
@@ -120,7 +120,7 @@ export function HoldingsCard({ adapter, settings, activities, assetDefaults, onS
                     </TableCell>
                     <TableCell className="min-w-40">
                       {trust ? (
-                        <NativeSelect
+                        <OptionSelect
                           aria-label={`${info.symbol} statement issuer`}
                           value={d.issuer ?? ''}
                           onChange={(v) => saveDefaults(assetId, { issuer: v || undefined })}

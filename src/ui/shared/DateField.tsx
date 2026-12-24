@@ -3,6 +3,7 @@
 import { DatePickerInput, Label, useLocalizationSettings } from '@wealthfolio/ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { isCalendarDate } from '../../engine';
+import { FIELD_CLASS } from './forms';
 
 /**
  * What a half-typed or half-cleared date is reported as: not a date, so nothing that checks
@@ -222,7 +223,7 @@ export function DateBox({ label, value, onChange, needed, invalid }: DateBoxProp
 /** A date with its label and help, laid out as `Field` does. */
 export function DateField({ help, ...box }: DateBoxProps & { help?: ReactNode }) {
   return (
-    <div className="space-y-1.5">
+    <div className={FIELD_CLASS}>
       {/* The box has a part each for day, month and year, so it is named itself instead. */}
       <Label aria-hidden>{box.label}</Label>
       <DateBox {...box} />
