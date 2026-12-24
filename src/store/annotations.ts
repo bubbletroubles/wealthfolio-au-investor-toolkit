@@ -18,7 +18,7 @@ export interface SavedWith {
         was: Annotation | undefined;
       }
     | undefined;
-  /** Another payment's, of the same date, unless it has some. */
+  /** Another payment's, of the same date, unless it has some in any year. Stored first. */
   adds?: Annotation | undefined;
   /** A change to the holding's defaults. */
   defaults?: { assetId: string; patch: Partial<AssetDefaults> } | undefined;
@@ -186,8 +186,13 @@ export class AnnotationStore {
     const key = annotationKey(annotation);
     // New copy first: if a write fails, the old copy is still there (loadAll keeps the newest).
     const map = await this.loadFy(fy);
+    // Stored before the details it was taken from change, so a failed write loses neither. Looked
+    // for in every year, as the newest copy wins and this would hide the user's own.
+    if (adds && !(await this.loadAll()).some((a) => annotationKey(a) === annotationKey(adds))) {
+      map[annotationKey(adds)] = adds;
+      await this.writeFy(fy, map);
+    }
     map[key] = annotation;
-    if (adds) map[annotationKey(adds)] ??= adds;
     await this.writeFy(fy, map);
     await this.removeKey(key, fy);
     // Last: a year in several parts is several writes, and one failing must not lose both.
