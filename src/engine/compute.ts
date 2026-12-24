@@ -74,7 +74,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     ? checkAnnotations(input.activities, input.annotations, input.fingerprint, (assetId) =>
         input.assetDefaults.some((d) => d.assetId === assetId && isTrustStructure(d.structure)),
       )
-    : { stale: new Set(), orphaned: [], issues: [] };
+    : { stale: new Set(), orphaned: [], leftOver: new Map(), issues: [] };
 
   // Accounts assigned to no tax return are left out of everything else.
   const excluded = new Set(
@@ -169,6 +169,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
       }),
       pairedWith: pairs.get(a.id),
       otherPart: otherPartOf(a, dividends),
+      leftOver: integrity.leftOver.get(a.id),
     };
     return incomeItem(
       a,

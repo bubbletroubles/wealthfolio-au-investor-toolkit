@@ -2,7 +2,7 @@
 // Made-up figures (CLAUDE.md, "Data privacy").
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
-import { otherPartOf } from './drp-pairs';
+import { otherPartOf, tfnForParts } from './drp-pairs';
 import { activityFingerprint } from './fingerprint';
 import { act, amma, buy, divAnn } from './test-helpers';
 import type { Annotation, AssetDefaults, DividendAnnotation, TaxActivity } from './types';
@@ -137,6 +137,20 @@ describe('a change in Wealthfolio after the parts were saved as one', () => {
     expect(codes(r)).toContain('annotation_orphaned');
   });
 
+  it('the part left has no details, so it is Needs review even with a usual franking %', () => {
+    const usual = [{ ...share, frankingPct: 0 }];
+    const r = compute([drip], saved, usual);
+    expect(r.income[0]).toMatchObject({ activityId: 'drip', amountsStatus: 'needs_review' });
+    const item = r.issues.find((i) => i.code === 'annotation_stale' && i.activityId === 'drip')!;
+    expect(r.income[0]!.reasons).toContainEqual({ kind: 'issue', issue: item });
+    // Until it has its own.
+    const own = details(drip, undefined, { frankedAud: 68 });
+    expect(compute([drip], [...saved, own], usual).income[0]!.amountsStatus).toBe('confirmed');
+    // Or is never combined.
+    const trust: AssetDefaults[] = [{ assetId: 'VAS', structure: 'etf_amit' }];
+    expect(codes(compute([drip], saved, trust))).not.toContain('annotation_stale');
+  });
+
   it.each([
     ['day', { date: '2025-10-01' }],
     ['account', { accountId: 'other' }],
@@ -153,6 +167,22 @@ describe('one part counts for one dividend only', () => {
     const r = compute([drip, cash], [details(cash, drip), details(drip, cash)]);
     expect(r.income).toHaveLength(2);
     for (const i of r.income) expect(i.amountsStatus).toBe('needs_review');
+  });
+
+  it.each([
+    ['moved to another account', { accountId: 'other' }],
+    ['no longer a dividend', { type: 'INTEREST' as const }],
+  ])('details on a payment since %s don’t stop another taking its place', (_, change) => {
+    const again = { ...cash, id: 'again' };
+    const r = compute(
+      [drip, { ...cash, ...change }, again],
+      [details(cash, drip), details(again, drip)],
+    );
+    expect(r.income.find((i) => i.activityId === 'again')).toMatchObject({
+      cashAud: 70,
+      amountsStatus: 'confirmed',
+    });
+    expect(r.income.some((i) => i.activityId === 'drip')).toBe(false);
   });
 
   it('details left from a cash dividend deleted and entered again don’t stop the new one', () => {
@@ -208,5 +238,37 @@ describe('what is suggested as the other part', () => {
     ['more than two that day', [drip, { ...cash, id: 'c2' }]],
   ])('not %s', (_, others) => {
     expect(otherPartOf(cash, [cash, ...others])).toBeUndefined();
+  });
+});
+
+describe('TFN withheld entered from a statement (TAA 1953 Sch 1 s 12-140)', () => {
+  const own = { ...cash, tax: 1 };
+  const other = { ...drip, tax: 2 };
+  const base = { activity: own, savedOther: undefined, otherSaved: undefined, fieldIsTfn: true };
+  const entered = (tfnWithheldAud: number, pairedWith?: TaxActivity) =>
+    details(own, pairedWith, { tfnWithheldAud });
+
+  it('is kept while the parts stay the same', () => {
+    expect(tfnForParts({ ...base, saved: entered(5), other: undefined })).toBe(5);
+    const saved = entered(5, other);
+    expect(tfnForParts({ ...base, saved, savedOther: other, other })).toBe(5);
+  });
+
+  it('gains the other part’s when they are combined: what was entered for it, else its tax', () => {
+    expect(tfnForParts({ ...base, saved: entered(1), other })).toBe(3);
+    const otherSaved = details(other, undefined, { tfnWithheldAud: 4 });
+    expect(tfnForParts({ ...base, saved: entered(1), other, otherSaved })).toBe(5);
+    expect(tfnForParts({ ...base, saved: undefined, other, otherSaved })).toBe(5);
+    // Tax of another kind isn't TFN withholding.
+    expect(tfnForParts({ ...base, saved: entered(1), other, fieldIsTfn: false })).toBe(1);
+  });
+
+  it('loses the other part’s when they are separated', () => {
+    const saved = entered(3, other);
+    expect(tfnForParts({ ...base, saved, savedOther: other, other: undefined })).toBe(1);
+  });
+
+  it('is left to the tax fields when nothing was entered', () => {
+    expect(tfnForParts({ ...base, saved: undefined, other })).toBeUndefined();
   });
 });

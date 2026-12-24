@@ -1,5 +1,5 @@
 import { Checkbox, Label } from '@wealthfolio/ui';
-import { dividendParts, type TaxActivity } from '../../engine';
+import { dividendParts, type DividendParts, type TaxActivity } from '../../engine';
 import { Money } from '../shared/bits';
 
 /**
@@ -11,6 +11,7 @@ export function CombineParts({
   other,
   otherHasDetails,
   checked,
+  conflict,
   onChange,
 }: {
   activity: TaxActivity;
@@ -18,6 +19,8 @@ export function CombineParts({
   /** The other part has details of its own, which these would replace. */
   otherHasDetails: boolean;
   checked: boolean;
+  /** Why they would still be counted separately, or null. */
+  conflict: string | null;
   onChange: (checked: boolean) => void;
 }) {
   const { reinvestedAud, cashAud } = dividendParts(activity, other);
@@ -32,6 +35,7 @@ export function CombineParts({
         <Money value={cashAud} /> in cash, <Money value={reinvestedAud + cashAud} /> together. If
         one statement covers both, tick this and enter its figures once.
       </p>
+      {conflict && <p className="text-warning text-xs">{conflict}</p>}
       {checked && otherHasDetails && (
         <p className="text-warning text-xs">
           The other entry has saved details of its own. Saving these replaces them. To keep those
@@ -39,5 +43,38 @@ export function CombineParts({
         </p>
       )}
     </div>
+  );
+}
+
+/** What Wealthfolio has for the payment, or for both its parts. */
+export function Received({
+  activity,
+  parts,
+  taxTaken,
+}: {
+  activity: TaxActivity;
+  parts: DividendParts | undefined;
+  taxTaken: number;
+}) {
+  return (
+    <>
+      From Wealthfolio:{' '}
+      {parts ? (
+        <>
+          <Money value={parts.reinvestedAud} /> reinvested and <Money value={parts.cashAud} />{' '}
+          received in cash
+        </>
+      ) : (
+        <>
+          <Money value={Math.abs(activity.amount ?? 0)} /> received
+        </>
+      )}
+      {taxTaken > 0 && (
+        <>
+          , <Money value={taxTaken} /> tax taken out
+        </>
+      )}
+      {!parts && activity.subtype === 'DRIP' && ', reinvested'}.
+    </>
   );
 }

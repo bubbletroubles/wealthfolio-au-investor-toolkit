@@ -3,6 +3,7 @@
 // dividend is assessable (ITAA 1936 s 44(1); ATO, "Dividend reinvestment plans"), so its
 // details are saved once, on one of them, naming the other (design spec, "Reinvested dividends").
 import { SUBTYPE_DRIP, SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
+import { roundCents } from './money';
 import type { Annotation, DividendAnnotation, TaxActivity } from './types';
 
 const isDrip = (a: TaxActivity) => a.subtype === SUBTYPE_DRIP;
@@ -45,7 +46,7 @@ export function otherPartOf(a: TaxActivity, activities: TaxActivity[]): TaxActiv
 
 /** Why the two parts saved as one dividend can't be counted as one now, or null while they can. */
 export function pairProblem(
-  saved: DividendAnnotation,
+  saved: Pick<DividendAnnotation, 'activityId' | 'pairedWith'>,
   activityById: ReadonlyMap<string, TaxActivity>,
   annotations: readonly Annotation[],
 ): string | null {
@@ -57,20 +58,63 @@ export function pairProblem(
     return 'The other part of this dividend is no longer in Wealthfolio, so only this part is counted: check the amounts and save again.';
   if (!own || !canPair(own, other))
     return 'The two parts of this dividend no longer match in Wealthfolio (the same holding, account and day, one of them reinvested), so they are counted separately: check the amounts and save again.';
-  // Each part counts for one dividend only (CLAUDE.md, "Matching is one-to-one"). Details left from
-  // a payment no longer in Wealthfolio (deleted and entered again, say) count for none.
-  const taken = annotations.some(
-    (x) =>
-      x.kind === 'dividend' &&
-      x.activityId !== saved.activityId &&
-      activityById.has(x.activityId) &&
-      (x.activityId === otherId ||
-        x.pairedWith?.activityId === otherId ||
-        x.pairedWith?.activityId === saved.activityId),
+  // Each part counts for one dividend only (CLAUDE.md, "Matching is one-to-one").
+  const others = annotations.filter(
+    (x): x is DividendAnnotation => x.kind === 'dividend' && x.activityId !== saved.activityId,
   );
-  return taken
-    ? 'Both parts of this dividend have saved details, so they are counted separately: open the one with the statement’s figures and save it again.'
+  if (others.some((x) => x.activityId === otherId))
+    return 'Both parts of this dividend have saved details, so they are counted separately: open the one with the statement’s figures and save it again.';
+  // A link that can't be used (its payment deleted, moved, or no longer a dividend) takes nothing.
+  const claims = others.filter((x) => {
+    const [from, to] = [x.activityId, x.pairedWith?.activityId].map((id) => activityById.get(id!));
+    return from && to && canPair(from, to) && (to.id === otherId || to.id === own.id);
+  });
+  return claims.length > 0
+    ? 'Another payment that day is saved as one dividend with one of these parts, so they are counted separately: open that payment and untick “Reinvested and cash parts are one dividend”.'
     : null;
+}
+
+/**
+ * Payments without details of their own whose other part had them for both, when the two can't be
+ * counted as one now: the statement's figures no longer cover them.
+ */
+export function partsLeftOver(
+  activityById: ReadonlyMap<string, TaxActivity>,
+  annotations: readonly Annotation[],
+): TaxActivity[] {
+  const dividends = annotations.filter((x): x is DividendAnnotation => x.kind === 'dividend');
+  const covered = new Set(dividends.map((x) => x.activityId));
+  for (const other of pairedDividends(dividends, activityById, annotations).values())
+    covered.add(other.id);
+  const left = new Map<string, TaxActivity>();
+  for (const { pairedWith } of dividends) {
+    const other = pairedWith && activityById.get(pairedWith.activityId);
+    if (other && isPart(other) && !covered.has(other.id)) left.set(other.id, other);
+  }
+  return [...left.values()];
+}
+
+/**
+ * TFN withheld that was entered from a statement (it counts in place of the tax fields), for the
+ * parts the details now cover: a part added brings its own, and one taken away keeps its own
+ * (TAA 1953 Sch 1 s 12-140: withheld from each payment).
+ */
+export function tfnForParts(p: {
+  activity: TaxActivity;
+  saved: DividendAnnotation | undefined;
+  savedOther: TaxActivity | undefined;
+  other: TaxActivity | undefined;
+  otherSaved: DividendAnnotation | undefined;
+  /** The activities' tax fields hold TFN withholding. */
+  fieldIsTfn: boolean;
+}): number | undefined {
+  const entered = p.saved?.tfnWithheldAud;
+  if (p.saved?.pairedWith?.activityId === p.other?.id) return entered;
+  const otherEntered = p.other && p.otherSaved?.tfnWithheldAud;
+  if (entered == null && otherEntered == null) return undefined;
+  const field = (a: TaxActivity | undefined) => (p.fieldIsTfn ? Math.abs(a?.tax ?? 0) : 0);
+  const own = entered == null ? field(p.activity) : Math.max(0, entered - field(p.savedOther));
+  return roundCents(own + (otherEntered ?? field(p.other)));
 }
 
 /** The other part of each dividend saved as one, by the activity its details are saved on. */

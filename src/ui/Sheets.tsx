@@ -167,7 +167,7 @@ export function Sheets(p: {
           adapter={adapter}
           activity={editingActivity}
           annotation={detailsOf(editingActivity.id)}
-          detailsOf={detailsOf}
+          annotations={data.annotations}
           defaults={data.assetDefaults.find((d) => d.assetId === editingActivity.assetId)}
           statement={data.result.statements.find((st) =>
             st.statement.payments.some((p) => p.activityId === editingActivity.id),

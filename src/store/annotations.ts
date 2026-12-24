@@ -8,6 +8,13 @@ import { isShardKeyFor, KEYS, type StorageIndex } from './storage-keys';
 export * from './backup';
 export * from './storage-keys';
 
+/** Details to remove once others are saved, as they were when the user agreed to it. */
+export interface Replaced {
+  key: string;
+  /** Undefined: there were none, so any found now are kept and nothing is saved. */
+  was: Annotation | undefined;
+}
+
 export interface KeyValueStore {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
@@ -132,7 +139,7 @@ export class AnnotationStore {
    * to another year in Wealthfolio since it was last saved. `replaces` is the key of details
    * these take the place of (the other part of one dividend), removed once these are stored.
    */
-  async save(annotation: Annotation, fy: number, replaces?: string): Promise<void> {
+  async save(annotation: Annotation, fy: number, replaces?: Replaced): Promise<void> {
     return this.serial(() => this.saveNow(annotation, fy, replaces));
   }
 
@@ -154,7 +161,15 @@ export class AnnotationStore {
     });
   }
 
-  private async saveNow(annotation: Annotation, fy: number, replaces?: string): Promise<void> {
+  private async saveNow(annotation: Annotation, fy: number, replaces?: Replaced): Promise<void> {
+    if (replaces) {
+      // Gone is fine: a save that failed part way is being tried again.
+      const now = (await this.loadAll()).find((a) => annotationKey(a) === replaces.key);
+      if (now && JSON.stringify(now) !== JSON.stringify(replaces.was))
+        throw new Error(
+          'Not saved: the other entry’s details have changed since this was opened. Check that entry before replacing them.',
+        );
+    }
     const key = annotationKey(annotation);
     // New copy first: if a write fails, the old copy is still there (loadAll keeps the newest).
     const map = await this.loadFy(fy);
@@ -162,7 +177,7 @@ export class AnnotationStore {
     await this.writeFy(fy, map);
     await this.removeKey(key, fy);
     // Last: a year in several parts is several writes, and one failing must not lose both.
-    if (replaces) await this.removeKey(replaces);
+    if (replaces) await this.removeKey(replaces.key);
   }
 
   /**

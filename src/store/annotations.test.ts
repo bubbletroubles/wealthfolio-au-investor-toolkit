@@ -11,6 +11,8 @@ import {
   parseBackup,
 } from './annotations';
 
+const replacing = (id: string) => ({ key: `dividend:${id}`, was: divAnn(id) });
+
 describe('annotation storage (design spec, "Storage keys")', () => {
   it('updateDividend changes the details as stored now, wherever they are, keeping the rest', async () => {
     const store = new AnnotationStore(new MemoryStore());
@@ -37,11 +39,25 @@ describe('annotation storage (design spec, "Storage keys")', () => {
       await write(key, value);
       seen.push((await store.loadAll()).map((a) => annotationKey(a)).sort());
     };
-    await store.save(divAnn('cash'), 2026, 'dividend:drip');
+    await store.save(divAnn('cash'), 2026, replacing('drip'));
     // Whichever write was the last to succeed, neither payment's details are lost.
     for (const keys of seen) expect(keys).toContain('dividend:cash');
     expect(seen.at(-1)).toEqual(['dividend:cash', 'dividend:elsewhere']);
-    await store.save(divAnn('cash'), 2026, 'dividend:elsewhere');
+    await store.save(divAnn('cash'), 2026, replacing('elsewhere'));
+    expect((await store.loadAll()).map((a) => annotationKey(a))).toEqual(['dividend:cash']);
+  });
+
+  it('refuses to replace details changed since they were shown, saving nothing', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    await store.save(divAnn('drip', { notes: 'Newer' }), 2026);
+    const saving = (was: ReturnType<typeof divAnn> | undefined) =>
+      store.save(divAnn('cash'), 2026, { key: 'dividend:drip', was });
+    await expect(saving(divAnn('drip'))).rejects.toThrow('have changed');
+    await expect(saving(undefined)).rejects.toThrow('have changed');
+    expect(await store.loadAll()).toEqual([expect.objectContaining({ notes: 'Newer' })]);
+    await saving(divAnn('drip', { notes: 'Newer' }));
+    // Trying again after they are gone, as when the first try failed part way.
+    await saving(divAnn('drip', { notes: 'Newer' }));
     expect((await store.loadAll()).map((a) => annotationKey(a))).toEqual(['dividend:cash']);
   });
 
@@ -59,7 +75,7 @@ describe('annotation storage (design spec, "Storage keys")', () => {
       if (key === KEYS.shard(2026, 2)) throw new Error('disk full');
       await write(key, value);
     };
-    await expect(store.save(divAnn('cash'), 2026, 'dividend:drip')).rejects.toThrow('disk full');
+    await expect(store.save(divAnn('cash'), 2026, replacing('drip'))).rejects.toThrow('disk full');
     expect((await store.loadAll()).map((a) => annotationKey(a))).toContain('dividend:drip');
   });
 

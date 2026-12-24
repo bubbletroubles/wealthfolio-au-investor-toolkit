@@ -112,6 +112,8 @@ export interface IncomeOptions {
   pairedWith?: TaxActivity;
   /** What looks like the other part, to suggest when the amounts don't add up. */
   otherPart?: TaxActivity;
+  /** Its details were saved on another payment they no longer cover it from (integrity.ts). */
+  leftOver?: Issue;
 }
 
 /**
@@ -253,7 +255,16 @@ export function incomeItem(
   defaults: AssetDefaults | undefined,
   opts: IncomeOptions = {},
 ): IncomeItem {
-  const item = incomeItemAud(a, annotation, defaults, opts);
+  const found = incomeItemAud(a, annotation, defaults, opts);
+  const left = opts.leftOver && becauseOf(opts.leftOver);
+  const item: IncomeItem = left
+    ? {
+        ...found,
+        amountsStatus: 'needs_review',
+        reasons: uniqueReasons(found.reasons, left),
+        amountsReasons: uniqueReasons(found.amountsReasons, left),
+      }
+    : found;
   // Amounts are used as entered; foreign currency conversion is not supported yet,
   // so a non-AUD payment never reaches the AUD labels as Confirmed.
   if (isAudCode(a.currency)) return item;

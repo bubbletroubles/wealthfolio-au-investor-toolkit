@@ -1,7 +1,7 @@
 // Annotation integrity (design spec, "Integrity"): an annotation whose activity
 // changed in Wealthfolio since it was saved is stale; one whose activity no longer
 // exists (or is no longer POSTED) is orphaned.
-import { pairProblem } from './drp-pairs';
+import { pairProblem, partsLeftOver } from './drp-pairs';
 import { annotationKeyOf } from './keys';
 import { fingerprintMatches } from './fingerprint';
 import { becauseOf } from './review';
@@ -11,6 +11,8 @@ export interface IntegrityResult {
   /** Annotation keys (`<kind>:<id>`) whose activity changed since save. */
   stale: Set<string>;
   orphaned: Annotation[];
+  /** Payments left without the details they shared, by activity, and why they need review. */
+  leftOver: Map<string, Issue>;
   issues: Issue[];
 }
 
@@ -62,7 +64,20 @@ export function checkAnnotations(
       });
     }
   }
-  return { stale, orphaned, issues };
+  const leftOver = new Map<string, Issue>();
+  for (const a of partsLeftOver(byId, annotations)) {
+    if (isTrust(a.assetId ?? '')) continue;
+    const issue: Issue = {
+      code: 'annotation_stale',
+      activityId: a.id,
+      assetId: a.assetId,
+      message:
+        'This was saved as one dividend with another payment, which has since changed or gone from Wealthfolio: check this payment and save its details.',
+    };
+    leftOver.set(a.id, issue);
+    issues.push(issue);
+  }
+  return { stale, orphaned, leftOver, issues };
 }
 
 /** Why details whose activity changed need review: their annotation_stale item. */

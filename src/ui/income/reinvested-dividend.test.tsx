@@ -104,6 +104,42 @@ describe('a dividend partly reinvested', () => {
     );
   });
 
+  it('doesn’t replace the other part’s details if they changed since they were shown', async () => {
+    const store = await open(own('cash', cash), own('drip', drip, { frankedAud: 68 }));
+    await edit('$2.00');
+    fireEvent.click(combine());
+    // On another device, say.
+    await store.save(own('drip', drip, { frankedAud: 60 }), 2026);
+    save();
+    expect(await screen.findByText(/details have changed since this was opened/)).toBeTruthy();
+    expect(await dividends(store)).toContainEqual(expect.objectContaining({ frankedAud: 60 }));
+  });
+
+  it('asks again when a different payment has taken the other part’s place', async () => {
+    const pairedWith = { activityId: 'deleted', fingerprint: activityFingerprint(drip) };
+    await open(own('cash', cash, { pairedWith }));
+    await edit('$2.00');
+    expect(ticked()).toBe(false);
+  });
+
+  it('counted with another payment already: says so, and doesn’t show the two as one', async () => {
+    const third = { ...drip, id: 'third' };
+    const link = (a: typeof cash) => ({ activityId: a.id, fingerprint: activityFingerprint(a) });
+    await renderWith([drip, cash, third], async (s) => {
+      await s.saveAssetDefaults(share);
+      await s.save(own('drip', drip, { pairedWith: link(cash) }), 2026);
+      await s.save(own('third', third, { pairedWith: link(cash) }), 2026);
+    });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+    await edit('$68.00');
+    expect(ticked()).toBe(true);
+    const sheet = screen.getByRole('dialog');
+    expect(within(sheet).getByText(/^Another payment that day is saved as one/)).toBeTruthy();
+    expect(within(sheet).queryByText('Confirmed')).toBeNull();
+    fireEvent.click(combine());
+    expect(within(sheet).queryByText(/^Another payment that day is saved as one/)).toBeNull();
+  });
+
   it('can be separated again', async () => {
     const pairedWith = { activityId: 'drip', fingerprint: activityFingerprint(drip) };
     const store = await open(own('cash', cash, { pairedWith }));
