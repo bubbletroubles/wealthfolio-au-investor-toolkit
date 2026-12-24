@@ -9,7 +9,8 @@ import type { ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { initReactI18next } from 'react-i18next';
 import manifest from '../manifest.json';
-import { defaultSettings } from '../src/engine';
+import { defaultSettings, type DistributionAnnotation } from '../src/engine';
+import { annotationKey, KEYS } from '../src/store/annotations';
 import './host.css';
 
 /** A transaction as Wealthfolio's SDK gives it: amounts as text, dates as ISO strings. */
@@ -52,7 +53,8 @@ const activities = [
 ];
 
 // A second trust (`?trusts=2`), with longer contents and a year whose statement isn't due.
-if (new URLSearchParams(location.search).get('trusts') === '2')
+const trusts = Number(new URLSearchParams(location.search).get('trusts') ?? 1);
+if (trusts === 2)
   activities.push(
     activity('buy3', 'BUY', 'FUND', '2024-08-01', {
       quantity: '9000',
@@ -78,6 +80,25 @@ const saved = new Map<string, string>([
     }),
   ],
 ]);
+
+// The second trust's statement for 2025-26, with a cost base change not yet in Wealthfolio.
+if (trusts === 2) {
+  const statement: DistributionAnnotation = {
+    kind: 'distribution',
+    accountId: 'acc1',
+    assetId: 'FUND',
+    fy: 2026,
+    status: 'confirmed',
+    updatedAt: '2026-08-01T00:00:00Z',
+    labels: { '13U': 12000 },
+    capitalGains: { discountedShownAs: 'grossed_up' },
+    cash: { net: 12345.67 },
+    amit: { excess: 345.67 },
+    payments: [],
+  };
+  saved.set(KEYS.shard(2026), JSON.stringify({ [annotationKey(statement)]: statement }));
+  saved.set(KEYS.index, JSON.stringify({ shards: [{ key: KEYS.shard(2026), fy: 2026 }] }));
+}
 
 /** An object whose missing members throw when read, naming what was asked for. */
 const strict = <T extends object>(name: string, target: T): T =>

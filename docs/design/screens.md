@@ -67,7 +67,7 @@ Laid out so it fits a phone without hiding anything, following common practice f
   - **Ticking years** (decided 20 Dec 2026; `YearTicksMenu.tsx`, `year-ticks.ts`): an "All years" box ticks or unticks every year, and the closed control reads "All years", "FY 2025/26", "3 years" or "No years".
     - All years is kept as such, not as a list, so a year that appears later is included. With nothing ticked the list is empty and says no years are chosen.
     - **Income has it and Capital gains doesn't** (decided 25 Dec 2026). Payments and statements are lists to work through, with no yearly total. The net capital gain belongs to one year: losses carry forward from one to the next and the discount comes after them, so there is no such figure for several.
-    - **Income and the other tabs:** Income follows their year until years are ticked there. Ticking exactly one makes it their year too; several, or none, leave theirs alone. Choosing a year on another tab puts Income back on it.
+    - **Income and the other tabs:** Income follows their year until years are ticked there. Ticking exactly one makes it their year too, once the menu is closed; several, or none, leave theirs alone. Choosing a year on another tab puts Income back on it.
     - With several years ticked, Payments has a Year column (on a phone, the year on each row): a trust payment can belong to the year before the one it was paid in.
     - Needs data's ticks never change another tab's year. Reset filters and a change of taxpayer go back to the defaults, as does a tab whose ticked years are all gone from the data. "Go to Tax statements" on a payment opens the payment's year.
     - A Needs data item with no year shows whatever is ticked, and a year that only an item is in can be ticked too.

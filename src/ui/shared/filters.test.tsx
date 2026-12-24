@@ -112,6 +112,26 @@ describe('ticking years on Income and Needs data', () => {
     expect(yearTicks().textContent).toBe('FY 2023/24');
   });
 
+  it('doesn’t take a year ticked alone on the way to several as the other tabs’ year', async () => {
+    await openTicks();
+    await openView('Income');
+    await tickYears('FY 2024/25');
+    // 2024/25 is alone for a moment.
+    await tickYears('FY 2025/26', 'FY 2023/24');
+    expect(yearTicks().textContent).toBe('2 years');
+    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+    expect(selected('Financial year')).toBe('FY 2025/26');
+    // Nor one shown by a link, when the menu is only looked at.
+    await openView('Income');
+    const row = screen.getByRole('cell', { name: '2023-10-15' }).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Payment details' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Go to Tax statements' }));
+    await waitFor(() => expect(years()).toEqual(['FY 2023/24']));
+    await tickYears();
+    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+    expect(selected('Financial year')).toBe('FY 2025/26');
+  });
+
   it('puts Income back on one year when it is chosen on another tab, which has no All years', async () => {
     await openTicks();
     await openView('Income');

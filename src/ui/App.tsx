@@ -358,6 +358,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                       tickYears={tab === 'inbox' ? inboxYears : years}
                       ticks={tab === 'inbox' ? yearTicks.inbox : yearTicks.income}
                       onTicks={tab === 'inbox' ? yearTicks.onInbox : yearTicks.onIncome}
+                      onTicksDone={yearTicks.done}
                       showListFilters={showListFilters}
                       filter={filter}
                       onFilter={setFilter}
@@ -433,6 +434,8 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                 </ViewPanel>
                 <ViewPanel view="income" className="space-y-3">
                   <Income
+                    // Another taxpayer's table starts afresh, without the Status filter set here.
+                    key={taxpayerId}
                     income={taxpayerYears
                       .filter((y) => isTicked(yearTicks.income, y.fy))
                       .sort((a, b) => a.fy - b.fy)

@@ -89,6 +89,8 @@ for (const width of [1440, 800])
     await page.getByRole('menuitemcheckbox', { name: 'All years' }).click();
     await page.keyboard.press('Escape');
     await expect(page.getByText('Issued after 30 June 2027')).toBeVisible();
+    // The widest thing in its column.
+    await expect(page.getByRole('button', { name: 'Draft cost base change' })).toBeVisible();
     const [first, second] = await columns(page);
     expect(first!.map((c) => c.name)).toEqual(second!.map((c) => c.name));
     first!.forEach((c, i) => {
@@ -101,6 +103,15 @@ for (const width of [1440, 800])
       .evaluateAll((all) => all.filter((c) => c.scrollWidth > c.clientWidth).length);
     expect(spills).toBe(0);
   });
+
+test('all of the help icon beside a heading on the right can be pressed', async ({ page }) => {
+  await open(page, 'Capital gains', 'Parcels');
+  const icon = page.getByRole('button', { name: 'About Cost base changes' });
+  const { width, height } = (await icon.boundingBox())!;
+  for (const x of [1, width / 2, width - 1])
+    // Fails when something else is on top there.
+    await icon.click({ trial: true, position: { x, y: height / 2 }, timeout: 2000 });
+});
 
 for (const width of [1440, 900])
   test(`the toolbar's controls share one height (${width} wide)`, async ({ page }) => {

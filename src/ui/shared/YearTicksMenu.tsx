@@ -16,19 +16,22 @@ export function YearTicksMenu({
   years,
   ticks,
   onTicks,
+  onDone,
   className,
 }: {
   /** The years on offer, latest first. */
   years: number[];
   ticks: YearTicks;
   onTicks: (t: YearTicks) => void;
+  /** The menu was closed. */
+  onDone: () => void;
   /** The Year slot's width. */
   className: string;
 }) {
   const label = years.length === 0 ? 'No years yet' : ticksLabel(ticks, years);
   const all = allTicked(ticks, years);
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(open) => !open && onDone()}>
       <DropdownMenuTrigger
         aria-label={`Financial years: ${label}`}
         disabled={years.length === 0}

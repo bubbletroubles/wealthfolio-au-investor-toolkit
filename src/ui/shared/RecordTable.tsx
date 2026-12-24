@@ -138,8 +138,9 @@ export function RecordTable<R, T extends Reviewed = never>({
         const help = c.help && <HeadingHelp label={c.label} help={c.help} />;
         return c.actions ? null : (
           <div className={`flex items-center gap-1 ${c.right ? 'justify-end' : ''}`}>
-            {/* Before a heading on the right, which has to end where its figures do. */}
-            {c.right && help}
+            {/* Before a heading on the right, which has to end where its figures do. Clear of the
+                heading's button, which reaches back over what is before it. */}
+            {c.right && help && <span className="me-2 flex">{help}</span>}
             <DataTableColumnHeader column={column} title={c.label} />
             {!c.right && help}
           </div>

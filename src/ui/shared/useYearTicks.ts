@@ -1,6 +1,6 @@
 // The years ticked on Income (its Payments and Tax statements share them) and on Needs data
 // (design spec, "Taxpayers and filters").
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { type TickedYears, ticksKept, ticksOnOffer, type YearTicks } from './year-ticks';
 
 export function useYearTicks({
@@ -20,6 +20,8 @@ export function useYearTicks({
   selectFy: (fy: number) => void;
 }) {
   const [ticked, setTicked] = useState<TickedYears | null>(null);
+  /** Years were ticked on Income since its menu was opened. */
+  const ticking = useRef(false);
   const ticks = ticksKept(ticked, taxpayerId, { income: years, inbox: inboxYears });
   if (loaded && ticks !== ticked) setTicked(ticks);
   // Income shows the other tabs' year until years are ticked there; Needs data, all years.
@@ -35,10 +37,19 @@ export function useYearTicks({
     incomeChosen: chosen != null,
     inboxChosen: inbox !== 'all',
     onIncome: (t: YearTicks) => {
-      // One year alone is the year for every tab, as choosing it on any other tab is.
-      const only = t !== 'all' && t.length === 1 ? t[0]! : null;
-      if (only != null) selectFy(only);
-      tickIncome(only == null ? t : undefined);
+      ticking.current = true;
+      tickIncome(t);
+    },
+    /**
+     * The menu was closed. One year ticked alone is then the year for every tab, as choosing it on
+     * any other tab is; not before, as it can be alone for a moment on the way to several.
+     */
+    done: () => {
+      if (ticking.current && chosen != null && chosen !== 'all' && chosen.length === 1) {
+        selectFy(chosen[0]!);
+        tickIncome(undefined);
+      }
+      ticking.current = false;
     },
     onInbox: (t: YearTicks) => setTicked({ ...ticks, taxpayerId, inbox: t }),
     /** A year chosen on another tab: Income goes back to following it. */

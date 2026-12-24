@@ -26,12 +26,13 @@ import { isTicked, NO_YEARS_TICKED, type YearTicks } from '../shared/year-ticks'
  * no such classes.
  */
 const WIDTHS = {
-  table: { minWidth: '54.5rem' },
+  table: { minWidth: '61rem' },
   year: { width: '7.5rem' },
   payments: { width: '7rem' },
   cash: { width: '9.5rem' },
-  statement: { width: '11rem' },
-  costBase: { width: '8rem' },
+  statement: { width: '10rem' },
+  // Fits its button, which stays on one line.
+  costBase: { width: '15.5rem' },
   action: { width: '11.5rem' },
 };
 
