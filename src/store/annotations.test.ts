@@ -11,7 +11,9 @@ import {
   parseBackup,
 } from './annotations';
 
-const replacing = (id: string) => ({ key: `dividend:${id}`, was: divAnn(id) });
+const replacing = (id: string) => ({
+  replaces: { key: `dividend:${id}`, was: divAnn(id) },
+});
 
 describe('annotation storage (design spec, "Storage keys")', () => {
   it('updateDividend changes the details as stored now, wherever they are, keeping the rest', async () => {
@@ -51,14 +53,49 @@ describe('annotation storage (design spec, "Storage keys")', () => {
     const store = new AnnotationStore(new MemoryStore());
     await store.save(divAnn('drip', { notes: 'Newer' }), 2026);
     const saving = (was: ReturnType<typeof divAnn> | undefined) =>
-      store.save(divAnn('cash'), 2026, { key: 'dividend:drip', was });
+      store.save(divAnn('cash'), 2026, {
+        replaces: { key: 'dividend:drip', was },
+        defaults: { assetId: 'CO', patch: { structure: 'etf_amit' } },
+      });
     await expect(saving(divAnn('drip'))).rejects.toThrow('have changed');
     await expect(saving(undefined)).rejects.toThrow('have changed');
     expect(await store.loadAll()).toEqual([expect.objectContaining({ notes: 'Newer' })]);
+    // Nor the holding's type, which changes how its other payments are taxed.
+    expect(await store.loadAssetDefaults()).toEqual([]);
     await saving(divAnn('drip', { notes: 'Newer' }));
-    // Trying again after they are gone, as when the first try failed part way.
-    await saving(divAnn('drip', { notes: 'Newer' }));
+    expect(await store.loadAssetDefaults()).toEqual([{ assetId: 'CO', structure: 'etf_amit' }]);
     expect((await store.loadAll()).map((a) => annotationKey(a))).toEqual(['dividend:cash']);
+  });
+
+  it('can be tried again when the new details were stored but the old couldn’t be removed', async () => {
+    const kv = new MemoryStore();
+    const store = new AnnotationStore(kv);
+    await store.save(divAnn('drip'), 2025);
+    const write = kv.set.bind(kv);
+    const remove = kv.delete.bind(kv);
+    const fail = async (key: string) => {
+      if (key.startsWith(KEYS.shard(2025))) throw new Error('disk full');
+    };
+    kv.set = async (key, value) => fail(key).then(() => write(key, value));
+    kv.delete = async (key) => fail(key).then(() => remove(key));
+    const saving = () => store.save(divAnn('cash'), 2026, replacing('drip'));
+    await expect(saving()).rejects.toThrow('disk full');
+    const keys = async () => (await store.loadAll()).map((a) => annotationKey(a)).sort();
+    expect(await keys()).toEqual(['dividend:cash', 'dividend:drip']);
+    kv.set = write;
+    kv.delete = remove;
+    await saving();
+    expect(await keys()).toEqual(['dividend:cash']);
+  });
+
+  it('adds another payment’s details in the same write, unless it has some', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    const adds = divAnn('drip', { notes: 'Given back' });
+    await store.save(divAnn('cash'), 2026, { adds });
+    expect(await store.loadAll()).toContainEqual(adds);
+    await store.save(divAnn('drip', { notes: 'Own' }), 2026);
+    await store.save(divAnn('cash'), 2026, { adds });
+    expect(await store.loadAll()).toContainEqual(expect.objectContaining({ notes: 'Own' }));
   });
 
   it('keeps the details to be replaced when a year in several parts fails part way', async () => {

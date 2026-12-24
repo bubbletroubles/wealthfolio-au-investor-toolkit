@@ -1,5 +1,10 @@
 import { Checkbox, Label } from '@wealthfolio/ui';
-import { dividendParts, type DividendParts, type TaxActivity } from '../../engine';
+import {
+  dividendParts,
+  type DividendAnnotation,
+  type DividendParts,
+  type TaxActivity,
+} from '../../engine';
 import { Money } from '../shared/bits';
 
 /**
@@ -9,7 +14,8 @@ import { Money } from '../shared/bits';
 export function CombineParts({
   activity,
   other,
-  otherHasDetails,
+  otherDetails,
+  detailsChanged,
   checked,
   conflict,
   onChange,
@@ -17,7 +23,9 @@ export function CombineParts({
   activity: TaxActivity;
   other: TaxActivity;
   /** The other part has details of its own, which these would replace. */
-  otherHasDetails: boolean;
+  otherDetails: DividendAnnotation | undefined;
+  /** They aren't the ones the box was ticked for. */
+  detailsChanged: boolean;
   checked: boolean;
   /** Why they would still be counted separately, or null. */
   conflict: string | null;
@@ -36,10 +44,15 @@ export function CombineParts({
         one statement covers both, tick this and enter its figures once.
       </p>
       {conflict && <p className="text-warning text-xs">{conflict}</p>}
-      {checked && otherHasDetails && (
+      {checked && otherDetails && (
         <p className="text-warning text-xs">
-          The other entry has saved details of its own. Saving these replaces them. To keep those
-          instead, cancel and combine from that entry.
+          The other entry has saved details of its own (franked{' '}
+          <Money value={otherDetails.frankedAud ?? 0} />, unfranked{' '}
+          <Money value={otherDetails.unfrankedAud ?? 0} />
+          ).{' '}
+          {detailsChanged
+            ? 'They have changed since you ticked this. To replace them as they are now, untick it and tick it again.'
+            : 'Saving these replaces them. To keep those instead, cancel and combine from that entry.'}
         </p>
       )}
     </div>

@@ -8,11 +8,20 @@ import { isShardKeyFor, KEYS, type StorageIndex } from './storage-keys';
 export * from './backup';
 export * from './storage-keys';
 
-/** Details to remove once others are saved, as they were when the user agreed to it. */
-export interface Replaced {
-  key: string;
-  /** Undefined: there were none, so any found now are kept and nothing is saved. */
-  was: Annotation | undefined;
+/** What goes with saving some details: all of it is refused if `replaces` no longer holds. */
+export interface SavedWith {
+  /** Details to remove once these are stored, as they were when the user agreed to it. */
+  replaces?:
+    | {
+        key: string;
+        /** Undefined: there were none, so any found now are kept and nothing is saved. */
+        was: Annotation | undefined;
+      }
+    | undefined;
+  /** Another payment's, of the same date, unless it has some. */
+  adds?: Annotation | undefined;
+  /** A change to the holding's defaults. */
+  defaults?: { assetId: string; patch: Partial<AssetDefaults> } | undefined;
 }
 
 export interface KeyValueStore {
@@ -136,11 +145,10 @@ export class AnnotationStore {
   /**
    * Save into the shard of `fy` (the FY of the annotated activity's date), and
    * remove any copy in another FY's shard: the activity's date may have moved
-   * to another year in Wealthfolio since it was last saved. `replaces` is the key of details
-   * these take the place of (the other part of one dividend), removed once these are stored.
+   * to another year in Wealthfolio since it was last saved.
    */
-  async save(annotation: Annotation, fy: number, replaces?: Replaced): Promise<void> {
-    return this.serial(() => this.saveNow(annotation, fy, replaces));
+  async save(annotation: Annotation, fy: number, also?: SavedWith): Promise<void> {
+    return this.serial(() => this.saveNow(annotation, fy, also));
   }
 
   /**
@@ -161,19 +169,25 @@ export class AnnotationStore {
     });
   }
 
-  private async saveNow(annotation: Annotation, fy: number, replaces?: Replaced): Promise<void> {
+  private async saveNow(
+    annotation: Annotation,
+    fy: number,
+    { replaces, adds, defaults }: SavedWith = {},
+  ): Promise<void> {
     if (replaces) {
       // Gone is fine: a save that failed part way is being tried again.
       const now = (await this.loadAll()).find((a) => annotationKey(a) === replaces.key);
       if (now && JSON.stringify(now) !== JSON.stringify(replaces.was))
         throw new Error(
-          'Not saved: the other entry’s details have changed since this was opened. Check that entry before replacing them.',
+          'The other entry’s details have changed since you agreed to replace them. Untick the box and tick it again to replace the ones saved now.',
         );
     }
+    if (defaults) await this.updateDefaultsNow(defaults.assetId, defaults.patch);
     const key = annotationKey(annotation);
     // New copy first: if a write fails, the old copy is still there (loadAll keeps the newest).
     const map = await this.loadFy(fy);
     map[key] = annotation;
+    if (adds) map[annotationKey(adds)] ??= adds;
     await this.writeFy(fy, map);
     await this.removeKey(key, fy);
     // Last: a year in several parts is several writes, and one failing must not lose both.
@@ -330,16 +344,21 @@ export class AnnotationStore {
    * are removed. Returns false, saving nothing, when the result has no structure.
    */
   async updateAssetDefaults(assetId: string, patch: Partial<AssetDefaults>): Promise<boolean> {
-    return this.serial(async () => {
-      const map = parse<Record<string, AssetDefaults>>(await this.kv.get(KEYS.assetDefaults), {});
-      const next = { ...map[assetId], ...patch, assetId } as AssetDefaults;
-      for (const k of Object.keys(next) as (keyof AssetDefaults)[])
-        if (next[k] === undefined) delete next[k];
-      if (!next.structure) return false;
-      map[assetId] = next;
-      await this.kv.set(KEYS.assetDefaults, JSON.stringify(map));
-      return true;
-    });
+    return this.serial(() => this.updateDefaultsNow(assetId, patch));
+  }
+
+  private async updateDefaultsNow(
+    assetId: string,
+    patch: Partial<AssetDefaults>,
+  ): Promise<boolean> {
+    const map = parse<Record<string, AssetDefaults>>(await this.kv.get(KEYS.assetDefaults), {});
+    const next = { ...map[assetId], ...patch, assetId } as AssetDefaults;
+    for (const k of Object.keys(next) as (keyof AssetDefaults)[])
+      if (next[k] === undefined) delete next[k];
+    if (!next.structure) return false;
+    map[assetId] = next;
+    await this.kv.set(KEYS.assetDefaults, JSON.stringify(map));
+    return true;
   }
 
   async deleteAssetDefaults(assetId: string): Promise<void> {

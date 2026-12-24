@@ -8,6 +8,7 @@ import {
   fingerprintMatches,
   otherPartOf,
   pairProblem,
+  tfnForParts,
   type Annotation,
   type DividendAnnotation,
   type TaxActivity,
@@ -37,11 +38,14 @@ export function useDividendParts({
   const detailsOf = (id: string | undefined) =>
     annotations.find((a): a is DividendAnnotation => a.kind === 'dividend' && a.activityId === id);
   const otherDetails = other && detailsOf(other.id);
-  // The entry agreed to, not only that one was: another in its place has to be agreed to again.
-  const [combinedWith, setCombinedWith] = useState(
-    saved ? saved.pairedWith?.activityId : otherDetails ? undefined : other?.id,
+  // What was agreed to: which entry, and replacing its details as they were then. Another entry in
+  // its place, or details changed since, have to be agreed to again.
+  const agreeTo = (id: string | undefined) =>
+    id == null ? undefined : { id, details: detailsOf(id) };
+  const [agreed, setAgreed] = useState(() =>
+    agreeTo(saved ? saved.pairedWith?.activityId : otherDetails ? undefined : other?.id),
   );
-  const pairedWith = other && combinedWith === other.id ? other : undefined;
+  const pairedWith = other && agreed?.id === other.id ? other : undefined;
   const pair = pairedWith && {
     activityId: pairedWith.id,
     fingerprint: activityFingerprint(pairedWith),
@@ -53,7 +57,14 @@ export function useDividendParts({
     pairedWith,
     pair,
     parts: pairedWith && dividendParts(activity, pairedWith),
-    setCombined: (on: boolean) => setCombinedWith(on ? other?.id : undefined),
+    setCombined: (on: boolean) => setAgreed(on ? agreeTo(other?.id) : undefined),
+    /** What saving the two as one replaces. */
+    replaces: pairedWith && { key: `dividend:${pairedWith.id}`, was: agreed?.details },
+    /** The details to be replaced aren't those agreed to. */
+    detailsChanged:
+      pairedWith != null &&
+      otherDetails != null &&
+      JSON.stringify(otherDetails) !== JSON.stringify(agreed?.details),
     /** Why the two would still be counted separately once saved, or null. */
     conflict: pair
       ? pairProblem(
@@ -62,6 +73,31 @@ export function useDividendParts({
           annotations.filter((a) => a !== otherDetails),
         )
       : null,
+    /** TFN withheld entered from a statement, and the details that give the other part its own back. */
+    tfnFor: (fieldIsTfn: boolean) => {
+      const { givenBack, ...tfn } = tfnForParts({
+        activity,
+        saved,
+        other: pairedWith,
+        otherSaved: otherDetails,
+        fieldIsTfn,
+      });
+      const was = saved?.pairedWith;
+      const details: DividendAnnotation | undefined =
+        givenBack == null || !was || !savedOther
+          ? undefined
+          : {
+              kind: 'dividend',
+              activityId: savedOther.id,
+              // As it was then, so a change since is Needs review.
+              fingerprint: was.fingerprint,
+              status: 'confirmed',
+              updatedAt: new Date().toISOString(),
+              takenAs: savedOther.subtype === 'DRIP' ? 'drp' : 'cash',
+              tfnWithheldAud: givenBack,
+            };
+      return { ...tfn, givenBack: details };
+    },
     /** The other part saved with these details has changed, or gone. */
     otherChanged:
       !trust &&

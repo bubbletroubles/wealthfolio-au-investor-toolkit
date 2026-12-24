@@ -244,31 +244,46 @@ describe('what is suggested as the other part', () => {
 describe('TFN withheld entered from a statement (TAA 1953 Sch 1 s 12-140)', () => {
   const own = { ...cash, tax: 1 };
   const other = { ...drip, tax: 2 };
-  const base = { activity: own, savedOther: undefined, otherSaved: undefined, fieldIsTfn: true };
-  const entered = (tfnWithheldAud: number, pairedWith?: TaxActivity) =>
-    details(own, pairedWith, { tfnWithheldAud });
+  const base = { activity: own, other: undefined, otherSaved: undefined, fieldIsTfn: true };
+  const entered = (tfnWithheldAud: number) => details(own, undefined, { tfnWithheldAud });
+  const otherSaved = details(other, undefined, { tfnWithheldAud: 5 });
+  /** The details as saved for both parts. */
+  const together = (p: Pick<Parameters<typeof tfnForParts>[0], 'saved' | 'otherSaved'>) => {
+    const r = tfnForParts({ ...base, ...p, other });
+    const saved = details(own, other, { tfnWithheldAud: r.tfnWithheldAud });
+    return { ...saved, pairedWith: { ...saved.pairedWith!, tfn: r.entered! } };
+  };
+
+  it('adds what was entered for the other part, else its tax, when they are combined', () => {
+    expect(together({ saved: entered(1), otherSaved: undefined }).tfnWithheldAud).toBe(3);
+    expect(together({ saved: entered(1), otherSaved }).tfnWithheldAud).toBe(6);
+    expect(together({ saved: undefined, otherSaved }).tfnWithheldAud).toBe(6);
+    // Tax of another kind isn't TFN withholding.
+    expect(
+      tfnForParts({ ...base, saved: entered(1), other, fieldIsTfn: false }).tfnWithheldAud,
+    ).toBe(1);
+  });
 
   it('is kept while the parts stay the same', () => {
-    expect(tfnForParts({ ...base, saved: entered(5), other: undefined })).toBe(5);
-    const saved = entered(5, other);
-    expect(tfnForParts({ ...base, saved, savedOther: other, other })).toBe(5);
+    const saved = together({ saved: entered(1), otherSaved });
+    expect(tfnForParts({ ...base, saved, other })).toEqual({
+      tfnWithheldAud: 6,
+      entered: { own: 1, other: 5 },
+    });
+    expect(tfnForParts({ ...base, saved: entered(4) }).tfnWithheldAud).toBe(4);
   });
 
-  it('gains the other part’s when they are combined: what was entered for it, else its tax', () => {
-    expect(tfnForParts({ ...base, saved: entered(1), other })).toBe(3);
-    const otherSaved = details(other, undefined, { tfnWithheldAud: 4 });
-    expect(tfnForParts({ ...base, saved: entered(1), other, otherSaved })).toBe(5);
-    expect(tfnForParts({ ...base, saved: undefined, other, otherSaved })).toBe(5);
-    // Tax of another kind isn't TFN withholding.
-    expect(tfnForParts({ ...base, saved: entered(1), other, fieldIsTfn: false })).toBe(1);
-  });
-
-  it('loses the other part’s when they are separated', () => {
-    const saved = entered(3, other);
-    expect(tfnForParts({ ...base, saved, savedOther: other, other: undefined })).toBe(1);
+  it('goes back to each part when they are separated, whatever its tax is now', () => {
+    const both = together({ saved: entered(1), otherSaved });
+    expect(tfnForParts({ ...base, saved: both })).toEqual({ tfnWithheldAud: 1, givenBack: 5 });
+    // Only entered for one: the other goes back to its tax field.
+    const one = together({ saved: entered(1), otherSaved: undefined });
+    expect(tfnForParts({ ...base, saved: one })).toEqual({ tfnWithheldAud: 1 });
+    const theirs = together({ saved: undefined, otherSaved });
+    expect(tfnForParts({ ...base, saved: theirs })).toEqual({ givenBack: 5 });
   });
 
   it('is left to the tax fields when nothing was entered', () => {
-    expect(tfnForParts({ ...base, saved: undefined, other })).toBeUndefined();
+    expect(tfnForParts({ ...base, saved: undefined, other }).tfnWithheldAud).toBeUndefined();
   });
 });

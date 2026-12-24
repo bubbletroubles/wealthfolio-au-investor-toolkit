@@ -48,7 +48,12 @@ function validRecord(r: Record<string, unknown>): boolean {
         (r.pairedWith === undefined ||
           (isObj(r.pairedWith) &&
             isStr(r.pairedWith.activityId) &&
-            typeof r.pairedWith.fingerprint === 'string'))
+            typeof r.pairedWith.fingerprint === 'string' &&
+            (r.pairedWith.tfn === undefined ||
+              (isObj(r.pairedWith.tfn) &&
+                [r.pairedWith.tfn.own, r.pairedWith.tfn.other].every(
+                  (n) => n === undefined || (typeof n === 'number' && Number.isFinite(n)),
+                )))))
       );
     case 'parcel_selection':
       // Either a method, or the parcels themselves.

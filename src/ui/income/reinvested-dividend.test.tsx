@@ -111,8 +111,21 @@ describe('a dividend partly reinvested', () => {
     // On another device, say.
     await store.save(own('drip', drip, { frankedAud: 60 }), 2026);
     save();
-    expect(await screen.findByText(/details have changed since this was opened/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Could not save: The other entry’s details have changed/),
+    ).toBeTruthy();
     expect(await dividends(store)).toContainEqual(expect.objectContaining({ frankedAud: 60 }));
+    // Now that they are shown, trying again without agreeing to it still doesn't.
+    const note = await screen.findByText(/They have changed since you ticked this/);
+    expect(note.textContent).toContain('franked $60.00');
+    save();
+    await screen.findByText(/Could not save/);
+    expect(await dividends(store)).toHaveLength(2);
+    fireEvent.click(combine());
+    fireEvent.click(combine());
+    expect(screen.queryByText(/They have changed since you ticked this/)).toBeNull();
+    save();
+    await waitFor(async () => expect(await dividends(store)).toHaveLength(1));
   });
 
   it('asks again when a different payment has taken the other part’s place', async () => {
@@ -136,8 +149,26 @@ describe('a dividend partly reinvested', () => {
     const sheet = screen.getByRole('dialog');
     expect(within(sheet).getByText(/^Another payment that day is saved as one/)).toBeTruthy();
     expect(within(sheet).queryByText('Confirmed')).toBeNull();
+    // Its $70 is checked against this entry's $68 alone.
+    expect(within(sheet).getByText(/\$2\.00 more than Wealthfolio shows/)).toBeTruthy();
     fireEvent.click(combine());
     expect(within(sheet).queryByText(/^Another payment that day is saved as one/)).toBeNull();
+  });
+
+  it('separated, gives the other part back the TFN amount entered for it', async () => {
+    const pairedWith = {
+      activityId: 'drip',
+      fingerprint: activityFingerprint(drip),
+      tfn: { own: 1, other: 5 },
+    };
+    const store = await open(own('cash', cash, { pairedWith, tfnWithheldAud: 6 }));
+    await edit('$70.00');
+    fireEvent.click(combine());
+    save();
+    await waitFor(async () => expect(await dividends(store)).toHaveLength(2));
+    const saved = await dividends(store);
+    expect(saved.find((a) => a.activityId === 'cash')).toMatchObject({ tfnWithheldAud: 1 });
+    expect(saved.find((a) => a.activityId === 'drip')).toMatchObject({ tfnWithheldAud: 5 });
   });
 
   it('can be separated again', async () => {

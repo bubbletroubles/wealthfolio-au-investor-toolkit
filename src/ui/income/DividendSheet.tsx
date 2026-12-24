@@ -17,7 +17,6 @@ import {
   inferTaxField,
   distributionDatesProblem,
   noFix,
-  tfnForParts,
   paymentReview,
   recordDateReview,
   unitsChangedNear,
@@ -135,26 +134,18 @@ export function DividendSheet(props: Props) {
   const trust = isTrust(structure);
   // The rest of the same dividend, when part was reinvested (design spec, "Reinvested dividends").
   const together = useDividendParts({ activity, saved: ann, activities, annotations, trust });
-  const { other, savedOther, otherDetails, pairedWith, parts, conflict } = together;
+  const { other, otherDetails, pairedWith, parts, conflict } = together;
   const shardFy = fyOf(activity.date, fyStart);
   const taxTaken = Math.abs(activity.tax ?? 0) + Math.abs(pairedWith?.tax ?? 0);
   const stale =
     ann != null && (!fingerprintMatches(activity, ann.fingerprint) || together.otherChanged);
   const guess = inferTaxField(activity, resident);
 
+  // Entered from a statement, with no field for it here: kept, for the parts now covered.
+  const { tfnWithheldAud, entered, givenBack } = together.tfnFor((taxMeans || guess) === 'tfn');
+
   const draft = useMemo((): DividendAnnotation => {
     const company = !trust;
-    // TFN withheld entered from a statement has no field here: kept, for the parts now covered.
-    const tfn = trust
-      ? ann?.tfnWithheldAud
-      : tfnForParts({
-          activity,
-          saved: ann,
-          savedOther,
-          other: pairedWith,
-          otherSaved: otherDetails,
-          fieldIsTfn: (taxMeans || guess) === 'tfn',
-        });
     return {
       kind: 'dividend',
       activityId: activity.id,
@@ -166,7 +157,11 @@ export function DividendSheet(props: Props) {
       updatedAt: new Date().toISOString(),
       takenAs: ann?.takenAs ?? (activity.subtype === 'DRIP' ? 'drp' : 'cash'),
       ...(pairedWith && {
-        pairedWith: { activityId: pairedWith.id, fingerprint: activityFingerprint(pairedWith) },
+        pairedWith: {
+          activityId: pairedWith.id,
+          fingerprint: activityFingerprint(pairedWith),
+          ...(entered && { tfn: entered }),
+        },
       }),
       ...(ann?.drpUnits != null && { drpUnits: ann.drpUnits }),
       ...(ann?.drpPrice != null && { drpPrice: ann.drpPrice }),
@@ -174,7 +169,7 @@ export function DividendSheet(props: Props) {
       ...(trust
         ? isDate(recordDate) && { recordDate }
         : ann?.recordDate && { recordDate: ann.recordDate }),
-      ...(tfn != null && { tfnWithheldAud: tfn }),
+      ...(tfnWithheldAud != null && { tfnWithheldAud }),
       ...(trust && isDate(periodEnd) && { periodEnd }),
       ...(isDate(exDate) && { exDate }),
       ...(company && parseAmount(franked) != null && { frankedAud: parseAmount(franked) }),
@@ -188,10 +183,9 @@ export function DividendSheet(props: Props) {
   }, [
     activity,
     ann,
-    savedOther,
     pairedWith,
-    otherDetails,
-    guess,
+    tfnWithheldAud,
+    entered,
     trust,
     sourceDoc,
     statementDate,
@@ -323,21 +317,20 @@ export function DividendSheet(props: Props) {
     setSaving(true);
     setError(null);
     try {
-      if (
-        activity.assetId &&
-        structure &&
-        (structure !== defaults?.structure || (registry || undefined) !== defaults?.registry)
-      ) {
-        await adapter.store.updateAssetDefaults(activity.assetId, {
-          structure,
-          registry: registry || undefined,
-        });
-      }
-      await adapter.store.save(
-        draft,
-        shardFy,
-        pairedWith && { key: `dividend:${pairedWith.id}`, was: otherDetails },
-      );
+      const changed =
+        structure !== defaults?.structure || (registry || undefined) !== defaults?.registry;
+      await adapter.store.save(draft, shardFy, {
+        replaces: together.replaces,
+        adds: givenBack,
+        ...(activity.assetId &&
+          structure &&
+          changed && {
+            defaults: {
+              assetId: activity.assetId,
+              patch: { structure, registry: registry || undefined },
+            },
+          }),
+      });
       onSaved();
       onClose();
     } catch (e) {
@@ -435,7 +428,8 @@ export function DividendSheet(props: Props) {
                 <CombineParts
                   activity={activity}
                   other={other}
-                  otherHasDetails={otherDetails != null}
+                  otherDetails={otherDetails}
+                  detailsChanged={together.detailsChanged}
                   checked={pairedWith != null}
                   conflict={conflict}
                   onChange={together.setCombined}

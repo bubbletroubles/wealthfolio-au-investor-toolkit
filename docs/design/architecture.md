@@ -208,7 +208,7 @@ interface DividendAnnotation extends AnnotationBase {   // one per DIVIDEND acti
   drpPrice?: number;
   drpResidualAud?: number;   // cash carried to the next DRP allotment
   relatedPayment?: 'none' | 'made' | 'unknown';   // overrides Settings.relatedPaymentsDeclaration for this dividend
-  pairedWith?: { activityId: string; fingerprint: string };   // the reinvested or cash part of the same dividend (Tax engine, "Reinvested dividends")
+  pairedWith?: { activityId: string; fingerprint: string; tfn?: { own?: number; other?: number } };   // the reinvested or cash part of the same dividend (Tax engine, "Reinvested dividends")
 }
 
 // One per AMMA: account (HIN) + asset + FY, because each HIN gets its own statement.

@@ -1,5 +1,7 @@
 // Engine types. No SDK imports: the adapter in src/sdk/ converts SDK rows into these.
 
+import type { EnteredTfn } from './drp-pairs';
+
 /** Calendar date as YYYY-MM-DD, already converted to the taxpayer's local day. */
 export type IsoDate = string;
 
@@ -118,7 +120,7 @@ export interface DividendAnnotation extends AnnotationBase {
   drpResidualAud?: number;
   relatedPayment?: 'none' | 'made' | 'unknown';
   /** The other activity of the same dividend, one reinvested and one cash (drp-pairs.ts). */
-  pairedWith?: { activityId: string; fingerprint: string };
+  pairedWith?: { activityId: string; fingerprint: string; tfn?: EnteredTfn };
 }
 
 /**

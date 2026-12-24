@@ -6,6 +6,13 @@ import { SUBTYPE_DRIP, SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
 import { roundCents } from './money';
 import type { Annotation, DividendAnnotation, TaxActivity } from './types';
 
+/** TFN withheld entered for each part of a dividend before they were saved as one, if any was. */
+export interface EnteredTfn {
+  /** For the part the details are saved on. */
+  own?: number;
+  other?: number;
+}
+
 const isDrip = (a: TaxActivity) => a.subtype === SUBTYPE_DRIP;
 
 /** Cash, or shares in place of it: not a return of capital, or a dividend paid in kind. */
@@ -96,25 +103,37 @@ export function partsLeftOver(
 
 /**
  * TFN withheld that was entered from a statement (it counts in place of the tax fields), for the
- * parts the details now cover: a part added brings its own, and one taken away keeps its own
- * (TAA 1953 Sch 1 s 12-140: withheld from each payment).
+ * parts the details now cover (TAA 1953 Sch 1 s 12-140: withheld from each payment). Combining adds
+ * the two and records what was entered for each, so separating gives each its own back, whatever has
+ * changed in Wealthfolio since.
  */
 export function tfnForParts(p: {
   activity: TaxActivity;
   saved: DividendAnnotation | undefined;
-  savedOther: TaxActivity | undefined;
   other: TaxActivity | undefined;
   otherSaved: DividendAnnotation | undefined;
   /** The activities' tax fields hold TFN withholding. */
   fieldIsTfn: boolean;
-}): number | undefined {
-  const entered = p.saved?.tfnWithheldAud;
-  if (p.saved?.pairedWith?.activityId === p.other?.id) return entered;
-  const otherEntered = p.other && p.otherSaved?.tfnWithheldAud;
-  if (entered == null && otherEntered == null) return undefined;
-  const field = (a: TaxActivity | undefined) => (p.fieldIsTfn ? Math.abs(a?.tax ?? 0) : 0);
-  const own = entered == null ? field(p.activity) : Math.max(0, entered - field(p.savedOther));
-  return roundCents(own + (otherEntered ?? field(p.other)));
+}): {
+  tfnWithheldAud?: number | undefined;
+  /** Kept with the pair. */
+  entered?: EnteredTfn | undefined;
+  /** What the part no longer covered had. */
+  givenBack?: number | undefined;
+} {
+  const was = p.saved?.pairedWith;
+  const total = p.saved?.tfnWithheldAud;
+  if (was?.activityId === p.other?.id) return { tfnWithheldAud: total, entered: was?.tfn };
+  const own = was?.tfn ? was.tfn.own : total;
+  const givenBack = was?.tfn?.other;
+  const other = p.other && p.otherSaved?.tfnWithheldAud;
+  if (!p.other || (own == null && other == null)) return { tfnWithheldAud: own, givenBack };
+  const field = (a: TaxActivity) => (p.fieldIsTfn ? Math.abs(a.tax ?? 0) : 0);
+  return {
+    tfnWithheldAud: roundCents((own ?? field(p.activity)) + (other ?? field(p.other))),
+    entered: { ...(own != null && { own }), ...(other != null && { other }) },
+    givenBack,
+  };
 }
 
 /** The other part of each dividend saved as one, by the activity its details are saved on. */
