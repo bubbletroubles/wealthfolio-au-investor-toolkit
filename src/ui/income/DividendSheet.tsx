@@ -12,7 +12,6 @@ import { useMemo, useRef, useState } from 'react';
 import {
   activityFingerprint,
   fingerprintMatches,
-  fyLabel,
   fyOf,
   incomeItem,
   inferTaxField,
@@ -47,6 +46,7 @@ import {
   SideSheetFooter,
   SideSheetHeader,
 } from '../shared/SheetLayout';
+import { PaymentSummary } from './PaymentSummary';
 import { TrustPaymentFields } from './TrustPaymentFields';
 
 const RATE_OPTIONS = [
@@ -531,35 +531,18 @@ export function DividendSheet(props: Props) {
           </Field>
 
           {structure && (
-            <div className="bg-muted/50 space-y-1 rounded-md p-3 text-sm">
-              <div className="flex items-center justify-between">
-                <span>
-                  Financial year: <strong>{fyLabel(preview.fy)}</strong>
-                </span>
-                {previewFixes ? (
+            <PaymentSummary
+              preview={preview}
+              trust={trust}
+              sourceLabel={sourceLabel}
+              chip={
+                previewFixes ? (
                   <FixProvider value={previewFixes}>{previewChip}</FixProvider>
                 ) : (
                   previewChip
-                )}
-              </div>
-              {!trust && (
-                <>
-                  <p className="text-muted-foreground text-xs">
-                    Franked <Money value={preview.frankedAud} />, unfranked{' '}
-                    <Money value={preview.unfrankedAud} />, credit{' '}
-                    <Money value={preview.frankingCreditAud} /> before the 45-day holding period
-                    rule, which the Income tab applies when it’s needed.
-                  </p>
-                  <p className="text-muted-foreground text-xs">Source: {sourceLabel}</p>
-                </>
-              )}
-              {preview.fyNote && <p className="text-muted-foreground text-xs">{preview.fyNote}</p>}
-              {preview.issues.map((i) => (
-                <p key={i.code} className="text-xs text-amber-700 dark:text-amber-400">
-                  {i.message}
-                </p>
-              ))}
-            </div>
+                )
+              }
+            />
           )}
 
           {datesProblem && datesValid && <p className="text-destructive text-sm">{datesProblem}</p>}
