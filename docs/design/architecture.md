@@ -310,4 +310,5 @@ A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it. 
 - **Migrations:** `schemaVersion` bump runs a migration on load and writes a backup copy first.
 - **Backup:** Settings → Export saves a single JSON (`{ format: "au-investor-toolkit-backup", version: 1, exportedAt, values }`, every `au:v1:*` key) via `files.openSaveDialog`.
   - Restore reads the file with a browser file picker (the SDK has no file-open dialog that returns content), validates it (format, version, only `au:v1:*` keys, every indexed shard present) before writing, writes shards before the index, and deletes keys the backup lacks.
+  - Decided 25 Dec 2026: only backups the add-on exported are supported, not ones edited by hand. Restore's checks are there to refuse a damaged file, and nothing is built for details only an edited file could hold.
   - A reminder appears after 30 days without a backup (not built yet).
