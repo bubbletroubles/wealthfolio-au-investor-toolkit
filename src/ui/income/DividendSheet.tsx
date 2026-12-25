@@ -141,9 +141,6 @@ export function DividendSheet(props: Props) {
     ann != null && (!fingerprintMatches(activity, ann.fingerprint) || together.otherChanged);
   const guess = inferTaxField(activity, resident);
 
-  // Entered from a statement, with no field for it here: kept, for the parts now covered.
-  const { tfnWithheldAud, entered, givenBack } = together.tfnFor((taxMeans || guess) === 'tfn');
-
   const draft = useMemo((): DividendAnnotation => {
     const company = !trust;
     return {
@@ -160,7 +157,6 @@ export function DividendSheet(props: Props) {
         pairedWith: {
           activityId: pairedWith.id,
           fingerprint: activityFingerprint(pairedWith),
-          ...(entered && { tfn: entered }),
         },
       }),
       ...(ann?.drpUnits != null && { drpUnits: ann.drpUnits }),
@@ -169,7 +165,7 @@ export function DividendSheet(props: Props) {
       ...(trust
         ? isDate(recordDate) && { recordDate }
         : ann?.recordDate && { recordDate: ann.recordDate }),
-      ...(tfnWithheldAud != null && { tfnWithheldAud }),
+      ...(ann?.tfnWithheldAud != null && { tfnWithheldAud: ann.tfnWithheldAud }),
       ...(trust && isDate(periodEnd) && { periodEnd }),
       ...(isDate(exDate) && { exDate }),
       ...(company && parseAmount(franked) != null && { frankedAud: parseAmount(franked) }),
@@ -184,8 +180,6 @@ export function DividendSheet(props: Props) {
     activity,
     ann,
     pairedWith,
-    tfnWithheldAud,
-    entered,
     trust,
     sourceDoc,
     statementDate,
@@ -321,7 +315,6 @@ export function DividendSheet(props: Props) {
         structure !== defaults?.structure || (registry || undefined) !== defaults?.registry;
       await adapter.store.save(draft, shardFy, {
         replaces: together.replaces,
-        adds: givenBack,
         ...(activity.assetId &&
           structure &&
           changed && {
@@ -430,6 +423,7 @@ export function DividendSheet(props: Props) {
                   other={other}
                   otherDetails={otherDetails}
                   detailsChanged={together.detailsChanged}
+                  taxMeans={taxMeans || guess}
                   checked={pairedWith != null}
                   conflict={conflict}
                   onChange={together.setCombined}

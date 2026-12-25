@@ -3,15 +3,7 @@
 // dividend is assessable (ITAA 1936 s 44(1); ATO, "Dividend reinvestment plans"), so its
 // details are saved once, on one of them, naming the other (design spec, "Reinvested dividends").
 import { SUBTYPE_DRIP, SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
-import { roundCents } from './money';
 import type { Annotation, DividendAnnotation, TaxActivity } from './types';
-
-/** TFN withheld entered for each part of a dividend before they were saved as one, if any was. */
-export interface EnteredTfn {
-  /** For the part the details are saved on. */
-  own?: number;
-  other?: number;
-}
 
 const isDrip = (a: TaxActivity) => a.subtype === SUBTYPE_DRIP;
 
@@ -99,46 +91,6 @@ export function partsLeftOver(
     if (other && isPart(other) && !covered.has(other.id)) left.set(other.id, other);
   }
   return [...left.values()];
-}
-
-/**
- * TFN withheld that was entered from a statement (it counts in place of the tax fields), for the
- * parts the details now cover (TAA 1953 Sch 1 s 12-140: withheld from each payment). Combining adds
- * the two and records what was entered for each, so separating gives each its own back, whatever has
- * changed in Wealthfolio since.
- */
-export function tfnForParts(p: {
-  activity: TaxActivity;
-  saved: DividendAnnotation | undefined;
-  other: TaxActivity | undefined;
-  otherSaved: DividendAnnotation | undefined;
-  /** The activities' tax fields hold TFN withholding. */
-  fieldIsTfn: boolean;
-}): {
-  tfnWithheldAud?: number | undefined;
-  /** Kept with the pair. */
-  entered?: EnteredTfn | undefined;
-  /** What the part no longer covered had. */
-  givenBack?: number | undefined;
-} {
-  const was = p.saved?.pairedWith;
-  const total = p.saved?.tfnWithheldAud;
-  if (was?.activityId === p.other?.id) return { tfnWithheldAud: total, entered: was?.tfn };
-  // Details of the other part that cover both (a save cut off before these were removed) hold both
-  // parts' amounts: take each part's own from them, not the total.
-  const theirs = p.otherSaved?.pairedWith?.tfn;
-  const coversThis = p.otherSaved?.pairedWith?.activityId === p.activity.id;
-  const own =
-    (was?.tfn ? was.tfn.own : total) ?? (p.other && coversThis ? theirs?.other : undefined);
-  const givenBack = was?.tfn?.other;
-  const other = p.other && (theirs ? theirs.own : p.otherSaved?.tfnWithheldAud);
-  if (!p.other || (own == null && other == null)) return { tfnWithheldAud: own, givenBack };
-  const field = (a: TaxActivity) => (p.fieldIsTfn ? Math.abs(a.tax ?? 0) : 0);
-  return {
-    tfnWithheldAud: roundCents((own ?? field(p.activity)) + (other ?? field(p.other))),
-    entered: { ...(own != null && { own }), ...(other != null && { other }) },
-    givenBack,
-  };
 }
 
 /** The other part of each dividend saved as one, by the activity its details are saved on. */

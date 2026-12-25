@@ -208,7 +208,7 @@ interface DividendAnnotation extends AnnotationBase {   // one per DIVIDEND acti
   drpPrice?: number;
   drpResidualAud?: number;   // cash carried to the next DRP allotment
   relatedPayment?: 'none' | 'made' | 'unknown';   // overrides Settings.relatedPaymentsDeclaration for this dividend
-  pairedWith?: { activityId: string; fingerprint: string; tfn?: { own?: number; other?: number } };   // the reinvested or cash part of the same dividend (Tax engine, "Reinvested dividends")
+  pairedWith?: { activityId: string; fingerprint: string };   // the reinvested or cash part of the same dividend (Tax engine, "Reinvested dividends")
 }
 
 // One per AMMA: account (HIN) + asset + FY, because each HIN gets its own statement.
@@ -295,7 +295,7 @@ Storage has get/set/delete only (no key listing), values up to about 250 KB, key
 | `au:v1:assetdefaults` | Map of assetId → AssetDefaults |
 | `au:v1:ack` | Disclaimer acceptance record: `{ acceptedAt, textVersion }`; a higher text version asks again |
 
-A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it. Entries stay in the part they are in; a part that grows past the limit sends some on to the next, and the last part is written first, so an entry that moves is stored in its new part before the one it leaves is rewritten and a failed write never loses it (`src/store/shard-parts.ts`).
+A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it. Entries stay in the part they are in; a transfer's opening parcels are replaced as one set, stored together in one write; a part that grows past the limit sends some on to the next, and the last part is written first, so an entry that moves is stored in its new part before the one it leaves is rewritten and a failed write never loses it (`src/store/shard-parts.ts`).
 
 ### Integrity
 

@@ -19,11 +19,6 @@ export interface SavedWith {
         was: Annotation | undefined;
       }
     | undefined;
-  /**
-   * Another payment's, of the same date, stored first. If it has some in any year those stay, given
-   * only the TFN withheld if they have none.
-   */
-  adds?: DividendAnnotation | undefined;
   /** A change to the holding's defaults. */
   defaults?: { assetId: string; patch: Partial<AssetDefaults> } | undefined;
 }
@@ -173,7 +168,7 @@ export class AnnotationStore {
   private async saveNow(
     annotation: Annotation,
     fy: number,
-    { replaces, adds, defaults }: SavedWith = {},
+    { replaces, defaults }: SavedWith = {},
   ): Promise<void> {
     if (replaces) {
       // Gone is fine: a save that failed part way is being tried again.
@@ -184,8 +179,6 @@ export class AnnotationStore {
         );
     }
     if (defaults) await this.updateDefaultsNow(defaults.assetId, defaults.patch);
-    // Before the details it was taken from change, so a failed write loses neither.
-    if (adds) await this.addNow(adds, fy);
     const key = annotationKey(annotation);
     // New copy first: if a write fails, the old copy is still there (loadAll keeps the newest).
     const map = await this.loadFy(fy);
@@ -194,22 +187,6 @@ export class AnnotationStore {
     await this.removeKey(key, fy);
     // Last: a year in several parts is several writes, and one failing must not lose both.
     if (replaces) await this.removeKey(replaces.key);
-  }
-
-  /** Store `adds` (see `SavedWith`). Every year is checked, as the newest copy wins and would hide the user's own. */
-  private async addNow(adds: DividendAnnotation, fy: number): Promise<void> {
-    const key = annotationKey(adds);
-    const own = (await this.loadAll()).find((a) => annotationKey(a) === key);
-    if (own && (own.kind !== 'dividend' || own.tfnWithheldAud != null)) return;
-    const { tfnWithheldAud } = adds;
-    if (own && tfnWithheldAud == null) return;
-    const years = own ? new Set((await this.findShards()).map((sh) => sh.fy)) : [fy];
-    for (const year of years) {
-      const map = await this.loadFy(year);
-      if (own && !(key in map)) continue;
-      map[key] = own ? ({ ...own, tfnWithheldAud } as DividendAnnotation) : adds;
-      await this.writeFy(year, map);
-    }
   }
 
   /**
@@ -236,7 +213,7 @@ export class AnnotationStore {
         const map = await this.loadFy(fy);
         for (const [k, a] of Object.entries(map)) if (ofTransfer(a)) delete map[k];
         for (const p of parcels) map[annotationKey(p)] = p;
-        await this.writeFy(fy, map);
+        await this.writeFy(fy, map, ofTransfer);
       };
       // Copies in other years' shards (the transfer's date may have moved).
       const cleanOthers = async () => {
@@ -296,15 +273,20 @@ export class AnnotationStore {
   }
 
   /** Rewrite an FY's shards, splitting entries across parts when one would exceed the limit. */
-  private async writeFy(fy: number, map: AnnotationMap): Promise<void> {
+  private async writeFy(
+    fy: number,
+    map: AnnotationMap,
+    /** Details replaced as one set, stored together as if new: part of a new set hides the old. */
+    asNew: (a: Annotation) => boolean = () => false,
+  ): Promise<void> {
     const index = await this.readIndex();
     const old = await this.findShards(fy);
     const oldKeys = old.map((sh) => sh.key);
     const partOf = (key: string) => (key === KEYS.shard(fy) ? 0 : Number(key.split(':').pop()) - 1);
     const homes = new Map<string, number>();
     for (const sh of old)
-      for (const k of Object.keys(parse<AnnotationMap>(sh.raw, {})))
-        homes.set(k, Math.max(homes.get(k) ?? 0, partOf(sh.key)));
+      for (const [k, a] of Object.entries(parse<AnnotationMap>(sh.raw, {})))
+        if (!asNew(a)) homes.set(k, Math.max(homes.get(k) ?? 0, partOf(sh.key)));
     const parts = splitIntoParts(map, homes, SHARD_LIMIT_BYTES);
     const written: StorageIndex['shards'] = [];
     // Last part first: see `splitIntoParts`. An emptied part before others stays, as parts are

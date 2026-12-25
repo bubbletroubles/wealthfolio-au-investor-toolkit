@@ -147,9 +147,6 @@ describe('backup validation and shard discovery', () => {
         },
       });
     expect(() => parseBackup(file({ activityId: 'drip', fingerprint: 'v2:1' }))).not.toThrow();
-    const pair = { activityId: 'drip', fingerprint: 'v2:1' };
-    expect(() => parseBackup(file({ ...pair, tfn: { other: 2 } }))).not.toThrow();
-    expect(() => parseBackup(file({ ...pair, tfn: { other: '2' } }))).toThrow();
     expect(() => parseBackup(file({ fingerprint: 'v2:1' }))).toThrow();
     expect(() => parseBackup(file('drip'))).toThrow();
   });

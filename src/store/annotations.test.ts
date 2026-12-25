@@ -387,6 +387,51 @@ describe('replacing opening parcels when a write fails', () => {
     expect(left.sort()).toEqual(['op_tin_1', 'op_tin_2']);
   });
 
+  it.each([1, 2])(
+    'a set split across a year’s parts is never half replaced: part %i fails',
+    async (part) => {
+      const kv = new MemoryStore();
+      const store = new AnnotationStore(kv);
+      const op = (parcelId: string, units: number, updatedAt: string): Annotation => ({
+        kind: 'opening_parcel',
+        activityId: 'tin',
+        fingerprint: 'fp',
+        parcelId,
+        acquired: '2020-01-01',
+        units,
+        costBaseAud: 100,
+        status: 'confirmed',
+        updatedAt,
+      });
+      const before = [op('op_1', 100, '2026-01-01T00:00:00Z')];
+      const after = [
+        op('op_1', 60, '2026-02-01T00:00:00Z'),
+        op('op_2', 40, '2026-02-01T00:00:00Z'),
+      ];
+      const stored = (...all: Annotation[]) =>
+        JSON.stringify(Object.fromEntries(all.map((x) => [annotationKey(x), x])));
+      await kv.set(KEYS.shard(2026), stored(...before));
+      // Full, so that the new set only just goes past it.
+      const full = divAnn('full', { notes: 'n'.repeat(SHARD_LIMIT_BYTES - 500) });
+      await kv.set(KEYS.shard(2026, 2), stored(full));
+      const units = async () =>
+        (await store.loadAll())
+          .flatMap((a) => (a.kind === 'opening_parcel' ? [a.units] : []))
+          .sort();
+      const write = kv.set.bind(kv);
+      kv.set = async (key, value) => {
+        if (key === KEYS.shard(2026, part)) throw new Error('disk full');
+        await write(key, value);
+      };
+      await expect(store.replaceOpeningParcels('tin', after, 2026)).rejects.toThrow('disk full');
+      expect([[100], [40, 60]]).toContainEqual(await units());
+      kv.set = write;
+      await store.replaceOpeningParcels('tin', after, 2026);
+      expect(await units()).toEqual([40, 60]);
+      expect(await store.loadAll()).toContainEqual(full);
+    },
+  );
+
   it('a failed clean-up of the old year leaves only the new set loaded, never a mix', async () => {
     class FailingStore extends MemoryStore {
       failKey: string | null = null;

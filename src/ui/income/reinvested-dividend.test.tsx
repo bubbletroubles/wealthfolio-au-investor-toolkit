@@ -28,8 +28,8 @@ const own = (id: string, a: typeof cash, extra: Partial<DividendAnnotation> = {}
   });
 const share = { assetId: 'VAS', structure: 'ordinary_share' } as const;
 
-const open = async (...saved: DividendAnnotation[]) => {
-  const { store } = await renderWith([drip, cash], async (s) => {
+const openWith = async (activities: (typeof cash)[], ...saved: DividendAnnotation[]) => {
+  const { store } = await renderWith(activities, async (s) => {
     await s.saveAssetDefaults(share);
     for (const a of saved) await s.save(a, 2026);
   });
@@ -37,6 +37,7 @@ const open = async (...saved: DividendAnnotation[]) => {
   await screen.findAllByRole('button', { name: 'Edit' });
   return store;
 };
+const open = (...saved: DividendAnnotation[]) => openWith([drip, cash], ...saved);
 const edit = async (amount: string) => {
   const row = (await screen.findAllByRole('row')).find(
     (r) => within(r).queryAllByText(amount).length > 0,
@@ -172,20 +173,31 @@ describe('a dividend partly reinvested', () => {
     expect(within(sheet).queryByText(/^Another payment that day is saved as one/)).toBeNull();
   });
 
-  it('separated, gives the other part back the TFN amount entered for it', async () => {
-    const pairedWith = {
-      activityId: 'drip',
-      fingerprint: activityFingerprint(drip),
-      tfn: { own: 1, other: 5 },
-    };
-    const store = await open(own('cash', cash, { pairedWith, tfnWithheldAud: 6 }));
-    await edit('$70.00');
+  it('with tax of different kinds saved on the two parts: says one answer covers both', async () => {
+    const parts = [
+      { ...drip, tax: 3 },
+      { ...cash, tax: 1 },
+    ] as const;
+    await openWith(
+      [...parts],
+      own('cash', parts[1], { taxFieldMeans: 'tfn' }),
+      own('drip', parts[0], { taxFieldMeans: 'none' }),
+    );
+    await edit('$2.00');
+    const warning = () => screen.queryByText(/keep them separate/);
+    expect(warning()).toBeNull();
     fireEvent.click(combine());
+    expect(warning()!.textContent).toContain('It isn’t tax');
+  });
+
+  it('isn’t offered when either part has TFN withheld saved apart from its tax field', async () => {
+    const store = await open(own('drip', drip, { frankedAud: 73, tfnWithheldAud: 5 }));
+    await edit('$2.00');
+    expect(screen.queryByRole('checkbox', { name: /are one dividend$/ })).toBeNull();
+    fireEvent.change(franked(), { target: { value: '2' } });
     save();
     await waitFor(async () => expect(await dividends(store)).toHaveLength(2));
-    const saved = await dividends(store);
-    expect(saved.find((a) => a.activityId === 'cash')).toMatchObject({ tfnWithheldAud: 1 });
-    expect(saved.find((a) => a.activityId === 'drip')).toMatchObject({ tfnWithheldAud: 5 });
+    expect(await dividends(store)).toContainEqual(expect.objectContaining({ tfnWithheldAud: 5 }));
   });
 
   it('can be separated again', async () => {

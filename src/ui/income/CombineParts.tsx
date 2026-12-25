@@ -4,8 +4,10 @@ import {
   type DividendAnnotation,
   type DividendParts,
   type TaxActivity,
+  type TaxFieldMeans,
 } from '../../engine';
 import { Money } from '../shared/bits';
+import { nameOf, TAX_TAKEN_OPTIONS } from '../shared/options';
 
 /**
  * Whether a dividend's reinvested and cash parts, two activities in Wealthfolio, are one dividend
@@ -16,6 +18,7 @@ export function CombineParts({
   other,
   otherDetails,
   detailsChanged,
+  taxMeans,
   checked,
   conflict,
   onChange,
@@ -26,12 +29,15 @@ export function CombineParts({
   otherDetails: DividendAnnotation | undefined;
   /** They aren't the ones the box was ticked for. */
   detailsChanged: boolean;
+  /** What these details say the tax taken out was. */
+  taxMeans: TaxFieldMeans | null;
   checked: boolean;
   /** Why they would still be counted separately, or null. */
   conflict: string | null;
   onChange: (checked: boolean) => void;
 }) {
   const { reinvestedAud, cashAud } = dividendParts(activity, other);
+  const otherMeans = activity.tax && other.tax ? otherDetails?.taxFieldMeans : undefined;
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
@@ -53,6 +59,13 @@ export function CombineParts({
           {detailsChanged
             ? 'They were saved or changed since the two were combined here. To replace them as they are now, untick it and tick it again.'
             : 'Saving these replaces them. To keep those instead, cancel and combine from that entry.'}
+        </p>
+      )}
+      {checked && otherMeans && otherMeans !== taxMeans && (
+        <p className="text-warning text-xs">
+          The tax taken out of the other entry was saved as “{nameOf(TAX_TAKEN_OPTIONS, otherMeans)}
+          ”. Combined, one answer covers the tax on both, so if they really differ, untick this and
+          keep them separate.
         </p>
       )}
     </div>

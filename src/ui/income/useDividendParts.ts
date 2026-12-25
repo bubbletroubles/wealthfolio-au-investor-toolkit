@@ -8,7 +8,6 @@ import {
   fingerprintMatches,
   otherPartOf,
   pairProblem,
-  tfnForParts,
   type Annotation,
   type DividendAnnotation,
   type TaxActivity,
@@ -30,13 +29,14 @@ export function useDividendParts({
   trust: boolean;
 }) {
   const savedOther = activities.find((a) => a.id === saved?.pairedWith?.activityId);
-  const other = trust
-    ? undefined
-    : savedOther && canPair(activity, savedOther)
-      ? savedOther
-      : otherPartOf(activity, activities);
   const detailsOf = (id: string | undefined) =>
     annotations.find((a): a is DividendAnnotation => a.kind === 'dividend' && a.activityId === id);
+  const found =
+    savedOther && canPair(activity, savedOther) ? savedOther : otherPartOf(activity, activities);
+  // TFN withheld saved apart from the tax field has no box in the editor (only an edited backup has
+  // it), so it couldn't be split or put right once combined: never offered.
+  const separate = [saved, detailsOf(found?.id)].some((x) => x?.tfnWithheldAud != null);
+  const other = trust || (separate && !saved?.pairedWith) ? undefined : found;
   const otherDetails = other && detailsOf(other.id);
   // What was agreed to: which entry, and replacing its details as they were then. Another entry in
   // its place, or details changed since, have to be agreed to again. Opening this agrees to replace
@@ -76,31 +76,6 @@ export function useDividendParts({
           annotations.filter((a) => a !== otherDetails),
         )
       : null,
-    /** TFN withheld entered from a statement, and the details that give the other part its own back. */
-    tfnFor: (fieldIsTfn: boolean) => {
-      const { givenBack, ...tfn } = tfnForParts({
-        activity,
-        saved,
-        other: pairedWith,
-        otherSaved: otherDetails,
-        fieldIsTfn,
-      });
-      const was = saved?.pairedWith;
-      const details: DividendAnnotation | undefined =
-        givenBack == null || !was || !savedOther
-          ? undefined
-          : {
-              kind: 'dividend',
-              activityId: savedOther.id,
-              // As it was then, so a change since is Needs review.
-              fingerprint: was.fingerprint,
-              status: 'confirmed',
-              updatedAt: new Date().toISOString(),
-              takenAs: savedOther.subtype === 'DRIP' ? 'drp' : 'cash',
-              tfnWithheldAud: givenBack,
-            };
-      return { ...tfn, givenBack: details };
-    },
     /** The other part saved with these details has changed, or gone. */
     otherChanged:
       !trust &&

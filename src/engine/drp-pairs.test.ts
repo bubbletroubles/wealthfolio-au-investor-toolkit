@@ -2,7 +2,7 @@
 // Made-up figures (CLAUDE.md, "Data privacy").
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
-import { otherPartOf, tfnForParts } from './drp-pairs';
+import { otherPartOf } from './drp-pairs';
 import { activityFingerprint } from './fingerprint';
 import { act, amma, buy, divAnn } from './test-helpers';
 import type { Annotation, AssetDefaults, DividendAnnotation, TaxActivity } from './types';
@@ -238,68 +238,5 @@ describe('what is suggested as the other part', () => {
     ['more than two that day', [drip, { ...cash, id: 'c2' }]],
   ])('not %s', (_, others) => {
     expect(otherPartOf(cash, [cash, ...others])).toBeUndefined();
-  });
-});
-
-describe('TFN withheld entered from a statement (TAA 1953 Sch 1 s 12-140)', () => {
-  const own = { ...cash, tax: 1 };
-  const other = { ...drip, tax: 2 };
-  const base = { activity: own, other: undefined, otherSaved: undefined, fieldIsTfn: true };
-  const entered = (tfnWithheldAud: number) => details(own, undefined, { tfnWithheldAud });
-  const otherSaved = details(other, undefined, { tfnWithheldAud: 5 });
-  /** The details as saved for both parts. */
-  const together = (p: Pick<Parameters<typeof tfnForParts>[0], 'saved' | 'otherSaved'>) => {
-    const r = tfnForParts({ ...base, ...p, other });
-    const saved = details(own, other, { tfnWithheldAud: r.tfnWithheldAud });
-    return { ...saved, pairedWith: { ...saved.pairedWith!, tfn: r.entered! } };
-  };
-
-  it('adds what was entered for the other part, else its tax, when they are combined', () => {
-    expect(together({ saved: entered(1), otherSaved: undefined }).tfnWithheldAud).toBe(3);
-    expect(together({ saved: entered(1), otherSaved }).tfnWithheldAud).toBe(6);
-    expect(together({ saved: undefined, otherSaved }).tfnWithheldAud).toBe(6);
-    // Tax of another kind isn't TFN withholding.
-    expect(
-      tfnForParts({ ...base, saved: entered(1), other, fieldIsTfn: false }).tfnWithheldAud,
-    ).toBe(1);
-  });
-
-  it('is kept while the parts stay the same', () => {
-    const saved = together({ saved: entered(1), otherSaved });
-    expect(tfnForParts({ ...base, saved, other })).toEqual({
-      tfnWithheldAud: 6,
-      entered: { own: 1, other: 5 },
-    });
-    expect(tfnForParts({ ...base, saved: entered(4) }).tfnWithheldAud).toBe(4);
-  });
-
-  it('goes back to each part when they are separated, whatever its tax is now', () => {
-    const both = together({ saved: entered(1), otherSaved });
-    expect(tfnForParts({ ...base, saved: both })).toEqual({ tfnWithheldAud: 1, givenBack: 5 });
-    // Only entered for one: the other goes back to its tax field.
-    const one = together({ saved: entered(1), otherSaved: undefined });
-    expect(tfnForParts({ ...base, saved: one })).toEqual({ tfnWithheldAud: 1 });
-    const theirs = together({ saved: undefined, otherSaved });
-    expect(tfnForParts({ ...base, saved: theirs })).toEqual({ givenBack: 5 });
-  });
-
-  it('counts each part once when combined from the other part after a save was cut off', () => {
-    // The first part's details already cover both, and the other part's were never removed.
-    const swap = { ...base, activity: other, other: own };
-    const both = together({ saved: entered(1), otherSaved });
-    expect(tfnForParts({ ...swap, saved: otherSaved, otherSaved: both })).toEqual({
-      tfnWithheldAud: 6,
-      entered: { own: 5, other: 1 },
-    });
-    // Entered for one part only: the other's is its tax.
-    const theirs = together({ saved: undefined, otherSaved });
-    expect(tfnForParts({ ...swap, saved: undefined, otherSaved: theirs })).toEqual({
-      tfnWithheldAud: 6,
-      entered: { own: 5 },
-    });
-  });
-
-  it('is left to the tax fields when nothing was entered', () => {
-    expect(tfnForParts({ ...base, saved: undefined, other }).tfnWithheldAud).toBeUndefined();
   });
 });
