@@ -51,7 +51,7 @@ pnpm (esbuild's build script is allowed in `pnpm-workspace.yaml`).
 
 - Dev server: `pnpm dev:server` (Wealthfolio add-on developer mode; `pnpm dev` rebuilds on change)
 - Local dev host (Windows): `pnpm dev:host` (`scripts/dev-host.ps1`; reuses the debug build from `pnpm tauri dev` in the Wealthfolio checkout)
-- Tests: `pnpm test` (Vitest; `src/**/*.test.ts` and `*.test.tsx`; screens in jsdom). Tests are organised by feature: a test goes in the file for the area it covers, named for the behaviour, never in a file per review or PR. When a test fails or is awkward to write, fix the root cause in the code; never change the test's inputs or expectations just to make it pass. Change a test only when the behaviour it describes is meant to change, and say why
+- Tests: `pnpm test` (Vitest; `src/**/*.test.ts` and `*.test.tsx`; screens in jsdom). Tests are organised by feature: a test goes in the file for the area it covers, named for the behaviour, never in a file per review or PR. Every code review finding that is fixed, and every edge case found, gets a test in the same change, including each place that reads what the fix changed (design spec, "Testing"). When a test fails or is awkward to write, fix the root cause in the code; never change the test's inputs or expectations just to make it pass. Change a test only when the behaviour it describes is meant to change, and say why
 - Type check: `pnpm type-check`
 - Project rules: `pnpm check:rules` (`scripts/check-rules.mjs`: imports between layers, shared form parts, file size, en dashes)
 - Browser test: `pnpm build && pnpm test:browser` (Playwright, `e2e/`): the packaged add-on in a real browser. Only for what jsdom can't show; what a screen says goes in its screen test

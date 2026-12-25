@@ -29,12 +29,31 @@ describe('a saved franking credit has to fit the franked amount (ITAA 1997 s 202
     [29.9, '2026-03-01', false],
     [1, '2026-03-01', false],
     [0, '2026-03-01', false],
-  ])('$%s on $70 franked, paid %s: %s', (credit, paid, fits) => {
+  ])('%s dollars on 70 franked, paid %s: %s', (credit, paid, fits) => {
     expect(creditMismatch(credit, 70, paid) == null).toBe(fits);
   });
   it('per-share rounding on a large credit is let go', () => {
     expect(creditMismatch(6005, 14000, '2026-03-01')).toBeUndefined();
     expect(creditMismatch(6010, 14000, '2026-03-01')).toBeDefined();
+  });
+  it('each rate starts and ends on its own payment dates', () => {
+    const fits = (credit: number, paid: string) => creditMismatch(credit, 70, paid) == null;
+    const [at275, at26, at25, wrong] = [26.55, 24.59, 23.33, 1];
+    // Unchecked until 1 July 2002, as older rates applied.
+    expect([fits(wrong, '2002-06-30'), fits(wrong, '2002-07-01')]).toEqual([true, false]);
+    expect([fits(at275, '2015-11-30'), fits(at275, '2015-12-01')]).toEqual([false, true]);
+    expect([fits(at275, '2021-06-30'), fits(at275, '2021-07-01')]).toEqual([true, false]);
+    expect([fits(at26, '2019-11-30'), fits(at26, '2019-12-01')]).toEqual([false, true]);
+    expect([fits(at26, '2022-06-30'), fits(at26, '2022-07-01')]).toEqual([true, false]);
+    expect([fits(at25, '2020-11-30'), fits(at25, '2020-12-01')]).toEqual([false, true]);
+  });
+  it('is checked against the holding’s usual franking % when the amounts are left to it', () => {
+    const a = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 70, id: 'd1' });
+    const item = (frankingCreditAud: number) =>
+      incomeItem(a, divAnn('d1', { frankingCreditAud }), share);
+    expect(paymentReview(item(300)).status).toBe('needs_review');
+    expect(item(300).issues.map((i) => i.code)).toEqual(['franking_credit_mismatch']);
+    expect(paymentReview(item(30)).status).toBe('estimated');
   });
   it('names the 27.5% rate as such', () => {
     const a = act({ type: 'DIVIDEND', date: '2019-03-01', amount: 70, id: 'd1' });

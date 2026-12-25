@@ -26,6 +26,7 @@ The name changed from Australian Tax Tracker to reflect that scope (December 202
 **In scope (v1):** individual taxpayers and industry super funds' member-direct investment options, ASX shares and ETFs, dividends with franking, AMIT trust distributions, CGT with the 50% discount, capital losses, splits, DRP, transfers between accounts, AUD base currency, and the 1 July 2027 CGT changes (two rule sets, 30 June 2027 values).
 
 **Later:** SMSFs, company rates, joint ownership, foreign income in AUD, demergers and rollovers, tax-loss planning.
+- **Every fix and edge case has a test** (decided 26 Dec 2026): what a code review finds, and each edge case found along the way, gets a test in the same change (Testing, "Findings and edge cases").
 
 **Non-goals:** lodging with the ATO, financial advice, replacing a tax agent, being a second ledger.
 

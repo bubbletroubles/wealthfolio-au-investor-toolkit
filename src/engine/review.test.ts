@@ -191,6 +191,29 @@ describe('franking credits and tax return labels say only their own reasons', ()
     expect(codes(paymentReview(line).reasons)).toEqual(['franking_credit_mismatch']);
   });
 
+  it('a credit that doesn’t fit says so while it waits on another answer too (s 202-60, s 207-145)', () => {
+    const dividend = act({ type: 'DIVIDEND', date: '2025-10-15', amount: 70 });
+    const reasons = (relatedPayment: 'made' | 'unknown') =>
+      codes(
+        label(
+          compute([buy('2024-01-10', 100, 10), dividend], {
+            annotations: [
+              details(dividend, {
+                frankedAud: 70,
+                unfrankedAud: 0,
+                frankingCreditAud: 1,
+                relatedPayment,
+              }),
+            ],
+            fingerprint: activityFingerprint,
+          }),
+          '11U',
+        ).reasons,
+      ).sort();
+    expect(reasons('made')).toEqual(['ex_date_missing', 'franking_credit_mismatch']);
+    expect(reasons('unknown')).toEqual(['franking_credit_mismatch', 'related_payment_unsure']);
+  });
+
   it('11T lists what is wrong with the amounts, and 11U what holds up the credit', () => {
     // Franked $50 of a $70 payment: the amounts don't add up. A related payment is made and
     // there is no ex-dividend date, so the 45-day test (s 207-145) can't be done.

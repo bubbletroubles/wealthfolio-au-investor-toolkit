@@ -129,6 +129,22 @@ describe('a credit typed with the amounts left to the holding’s usual franking
   });
 });
 
+describe('a credit on a dividend from when a lower rate was 27.5%', () => {
+  it('names the rate as such in the editor', async () => {
+    const old = activity({ id: 'old', type: 'DIVIDEND', date: '2019-03-01', amount: 70 });
+    await renderWith([old], async (s) => {
+      await s.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' });
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /^Needs data/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Dividends without franking/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fix' }));
+    await screen.findByLabelText('Franked amount');
+    type('Franked amount', '70');
+    type('Franking credit', '25.55');
+    expect(sheet().textContent).toContain('Expected $30.00 (30% rate) or $26.55 (27.5% rate).');
+  });
+});
+
 describe('notes on a company dividend', () => {
   const more = () => screen.getByText(/^More:/).closest('details')!;
   it('are folded away until there is one', async () => {
