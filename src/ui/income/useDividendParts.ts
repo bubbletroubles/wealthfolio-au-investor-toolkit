@@ -35,8 +35,11 @@ export function useDividendParts({
     savedOther && canPair(activity, savedOther) ? savedOther : otherPartOf(activity, activities);
   // TFN withheld saved apart from the tax field has no box in the editor (only an edited backup has
   // it), so it couldn't be split or put right once combined: never offered.
-  const separate = [saved, detailsOf(found?.id)].some((x) => x?.tfnWithheldAud != null);
-  const other = trust || (separate && !saved?.pairedWith) ? undefined : found;
+  // A pair already saved with one still opens as a pair, unless the other part has one to lose.
+  const separate =
+    detailsOf(found?.id)?.tfnWithheldAud != null ||
+    (saved?.tfnWithheldAud != null && saved.pairedWith?.activityId !== found?.id);
+  const other = trust || separate ? undefined : found;
   const otherDetails = other && detailsOf(other.id);
   // What was agreed to: which entry, and replacing its details as they were then. Another entry in
   // its place, or details changed since, have to be agreed to again. Opening this agrees to replace

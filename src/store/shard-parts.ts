@@ -31,7 +31,8 @@ export function splitIntoParts(
   const bytes = ([key, value]: Entry) => byteLength(JSON.stringify({ [key]: value }));
   const total = (part: Entry[]) => part.reduce((sum, entry) => sum + bytes(entry), 2);
   const last = parts[parts.length - 1]!;
-  // Kept together, in one write: a set of opening parcels counts as a whole.
+  // Kept together, in one write unless too big for one part: a set of opening parcels counts as a
+  // whole.
   if (last.length > 0 && total([...last, ...added]) > limit) parts.push(added);
   else last.push(...added);
   for (let i = 0; i < parts.length; i++) {

@@ -37,7 +37,7 @@ export function CombineParts({
   onChange: (checked: boolean) => void;
 }) {
   const { reinvestedAud, cashAud } = dividendParts(activity, other);
-  const otherMeans = activity.tax && other.tax ? otherDetails?.taxFieldMeans : undefined;
+  const otherMeans = other.tax ? otherDetails?.taxFieldMeans : undefined;
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
@@ -64,8 +64,10 @@ export function CombineParts({
       {checked && otherMeans && otherMeans !== taxMeans && (
         <p className="text-warning text-xs">
           The tax taken out of the other entry was saved as “{nameOf(TAX_TAKEN_OPTIONS, otherMeans)}
-          ”. Combined, one answer covers the tax on both, so if they really differ, untick this and
-          keep them separate.
+          ”.{' '}
+          {activity.tax
+            ? 'Combined, one answer covers the tax on both, so if they really differ, untick this and keep them separate.'
+            : 'These details say something else: check “Tax taken out” below before saving.'}
         </p>
       )}
     </div>

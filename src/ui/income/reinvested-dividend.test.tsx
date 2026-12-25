@@ -190,6 +190,37 @@ describe('a dividend partly reinvested', () => {
     expect(warning()!.textContent).toContain('It isn’t tax');
   });
 
+  it('from the part with no tax: says so when the other part’s tax was saved as something else', async () => {
+    const taxed = { ...drip, tax: 3 };
+    await openWith([taxed, cash], own('drip', taxed, { taxFieldMeans: 'none' }));
+    await edit('$2.00');
+    fireEvent.click(combine());
+    const warning = () => screen.queryByText(/check “Tax taken out” below/);
+    expect(warning()!.textContent).toContain('It isn’t tax');
+  });
+
+  it('isn’t offered when the edited part has TFN withheld saved apart from its tax field', async () => {
+    const store = await open(own('cash', cash, { frankedAud: 7, tfnWithheldAud: 5 }));
+    await edit('$2.00');
+    expect(screen.queryByRole('checkbox', { name: /are one dividend$/ })).toBeNull();
+    save();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await dividends(store)).toMatchObject([{ activityId: 'cash', tfnWithheldAud: 5 }]);
+  });
+
+  it.each(['deleted', 'drip'])(
+    'a saved link to %s doesn’t replace TFN withheld saved on the other part',
+    async (id) => {
+      const pairedWith = { activityId: id, fingerprint: activityFingerprint(drip) };
+      await open(
+        own('cash', cash, { pairedWith }),
+        own('drip', drip, { frankedAud: 73, tfnWithheldAud: 5 }),
+      );
+      await edit('$2.00');
+      expect(screen.queryByRole('checkbox', { name: /are one dividend$/ })).toBeNull();
+    },
+  );
+
   it('isn’t offered when either part has TFN withheld saved apart from its tax field', async () => {
     const store = await open(own('drip', drip, { frankedAud: 73, tfnWithheldAud: 5 }));
     await edit('$2.00');
