@@ -79,6 +79,7 @@ test('a date is typed, corrected and picked in Wealthfolio’s date field', asyn
   await page.getByRole('row', { name: /^CO/ }).getByRole('button', { name: 'Edit' }).click();
   const sheet = page.getByRole('dialog', { name: /^CO · paid/ });
   await sheet.getByLabel('Franked amount', { exact: true }).fill('70');
+  await sheet.getByText(/^More:/).click();
   const date = sheet.getByRole('group', { name: 'Ex-dividend date' });
   const save = sheet.getByRole('button', { name: 'Save', exact: true });
   const part = (name: string) => date.getByRole('spinbutton', { name: new RegExp(`^${name}`) });

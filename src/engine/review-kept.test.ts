@@ -91,6 +91,7 @@ describe('a new cause joins the reasons already there', () => {
           fingerprint: activityFingerprint(dividend),
           frankedAud: 50,
           unfrankedAud: 0,
+          frankingCreditAud: 21.43,
         }),
       ],
       fingerprint: activityFingerprint,
@@ -108,6 +109,35 @@ describe('a new cause joins the reasons already there', () => {
       issues: r.issues,
     }).rows[0]!;
     expect(codes(row.reasons)).toEqual(expect.arrayContaining(both));
+  });
+
+  it('a credit that doesn’t fit the franked amount makes Performance’s row Needs review, which counts it', () => {
+    const dividend = act({ type: 'DIVIDEND', date: '2025-10-15', amount: 70 });
+    const row = (frankingCreditAud: number) => {
+      const r = compute([buy('2024-01-10', 100, 10), dividend], {
+        annotations: [
+          divAnn(dividend.id, {
+            fingerprint: activityFingerprint(dividend),
+            frankedAud: 70,
+            unfrankedAud: 0,
+            frankingCreditAud,
+          }),
+        ],
+        fingerprint: activityFingerprint,
+      });
+      return performanceReport({
+        activities: r.parcelInput.activities,
+        income: r.years.find((y) => y.fy === 2026)!.income,
+        statements: [],
+        prices: { VAS: [{ date: '2026-06-30', close: 10, currency: 'AUD' }] },
+        start: null,
+        end: '2026-06-30',
+        issues: r.issues,
+      }).rows[0]!;
+    };
+    expect(row(30).status).toBe('confirmed');
+    expect(row(1).status).toBe('needs_review');
+    expect(codes(row(1).reasons)).toEqual(['franking_credit_mismatch']);
   });
 
   it('20M short of its New Zealand credit and the credit unconfirmed: both reasons (s 220-25)', () => {

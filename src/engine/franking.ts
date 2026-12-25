@@ -2,11 +2,12 @@ import { roundCents } from './money';
 import type { StatementResult } from './statements';
 import { type HoldingPeriodResult, holdingPeriodTest } from './holding-period';
 import type { IncomeItem } from './income';
-import { combine, type Reviewed } from './review';
+import { combine, type Reviewed, uniqueReasons } from './review';
 import { worstStatus } from './status';
 import type {
   DividendAnnotation,
   EntityType,
+  IsoDate,
   Issue,
   OpeningParcel,
   ReviewReason,
@@ -24,9 +25,61 @@ export function frankingCreditFor(frankedAud: number, companyTaxRate: 0.3 | 0.25
   return roundCents((frankedAud * companyTaxRate) / (1 - companyTaxRate));
 }
 
+/**
+ * Company tax rates and the payment dates they can apply to: 30% since 2001-02, or a base rate
+ * entity's, 27.5% to 2019-20, 26% in 2020-21 and 25% since (ATO, "Changes to company tax rates").
+ * A company's own income year can start up to seven months before 1 July or end months after 30 June,
+ * so the dates are wider than the years.
+ */
+const FRANKING_RATES = [
+  { rate: 0.3, from: '2001-01-01', before: '9999' },
+  { rate: 0.25, from: '2020-12-01', before: '9999' },
+  { rate: 0.26, from: '2019-12-01', before: '2022-07-01' },
+  { rate: 0.275, from: '2015-12-01', before: '2021-07-01' },
+];
+/** Dividends before this can have been franked at older rates (34%, 36%), so aren't checked. */
+const RATES_KNOWN_FROM = '2002-07-01';
+
+/** A tax rate for a sentence: 0.275 × 100 isn't exactly 27.5. */
+export const ratePercent = (rate: number) => `${Number((rate * 100).toFixed(1))}%`;
+
+export interface ExpectedCredit {
+  rate: number;
+  creditAud: number;
+}
+
+/**
+ * What a credit copied from a statement should have been, when it fits the franked amount at none of
+ * the rates it can have been franked at (ITAA 1997 s 202-60); undefined when it fits. Registries
+ * round per share, so a few cents, or 0.1% of a large credit, is let go. `rate` is the company's,
+ * when the user has said.
+ */
+export function creditMismatch(
+  creditAud: number,
+  frankedAud: number,
+  paid: IsoDate,
+  rate?: number,
+): ExpectedCredit[] | undefined {
+  if (paid < RATES_KNOWN_FROM) return undefined;
+  const expected = FRANKING_RATES.filter((r) => paid >= r.from && paid < r.before).map((r) => ({
+    rate: r.rate,
+    creditAud: roundCents((frankedAud * r.rate) / (1 - r.rate)),
+  }));
+  const fits = expected.some(
+    (e) => Math.abs(creditAud - e.creditAud) <= Math.max(0.05, e.creditAud * 0.001) + 1e-9,
+  );
+  if (fits) return undefined;
+  if (frankedAud === 0) return expected.slice(0, 1);
+  const said = expected.filter((e) => e.rate === rate);
+  return said.length > 0 ? said : expected;
+}
+
 /** Small shareholder exemption threshold: total franking tax offsets of $5,000 or less
  * (former ITAA 1936 s 160APHT, applied by ITAA 1997 s 207-145). */
 export const SMALL_SHAREHOLDER_THRESHOLD_AUD = 5000;
+
+/** A payment with a franking credit, or one saved as 0 that its franked amount says should be more. */
+export const hasCredit = (i: IncomeItem) => i.frankingCreditAud > 0 || i.creditReview != null;
 
 /** ETFs and managed funds are trusts: their franking credits come from the annual tax statement. */
 export const isTrustStructure = (s: string) => s === 'etf_amit' || s === 'managed_fund';
@@ -143,7 +196,7 @@ function smallShareholderTotal(
         (st) => (st.statement.labels['13Q'] ?? 0) !== 0 || (st.statement.labels['20F'] ?? 0) !== 0,
       )
       .map((st) => st.status),
-    ...companyItems.filter((c) => c.frankingCreditAud > 0).map((c) => c.amountsStatus),
+    ...companyItems.filter(hasCredit).flatMap((c) => [c.amountsStatus, c.creditReview?.status]),
   );
   return {
     totalCredits,
@@ -187,13 +240,19 @@ export function frankingLines(
   };
   return items.map((i): IncomeLine => {
     const base = { ...i, eligibleCreditAud: i.frankingCreditAud, holdingPeriod: null };
-    const amounts: Reviewed = { status: i.amountsStatus, reasons: i.amountsReasons };
-    // A credit waiting on an answer still says it is in a foreign currency: the credit is in that
-    // currency too. Its other amount reasons stay with the amounts (11T), not what holds it up.
-    const currency = (i.amountsReasons ?? []).filter(
-      (r) => r.kind === 'issue' && r.issue.code === 'non_aud_currency',
+    const amounts = combine([
+      { status: i.amountsStatus, reasons: i.amountsReasons },
+      i.creditReview,
+    ]);
+    // A credit waiting on an answer still says it is in a foreign currency, as the credit is in
+    // that currency too, or that it doesn't fit the franked amount. Its other amount reasons stay with the amounts (11T), not what holds it up.
+    const ofCredit = uniqueReasons(
+      i.creditReview?.reasons,
+      (i.amountsReasons ?? []).filter(
+        (r) => r.kind === 'issue' && r.issue.code === 'non_aud_currency',
+      ),
     );
-    const waiting = currency.length ? { creditReasons: currency } : {};
+    const waiting = ofCredit.length ? { creditReasons: ofCredit } : {};
     if (i.frankingCreditAud === 0) return { ...base, ...credit(amounts), creditNote: null };
     const own = annotations.get(i.activityId)?.relatedPayment;
     const related = own ?? (declaration?.noneMade ? 'none' : 'unknown');

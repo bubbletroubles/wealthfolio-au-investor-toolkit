@@ -3,7 +3,7 @@ import { notDueReview } from './income';
 import type { NetCapitalGainResult } from './cgt';
 import type { IncomeLine } from './franking';
 import type { StatementResult } from './statements';
-import { isTrustStructure } from './franking';
+import { isTrustStructure, hasCredit } from './franking';
 import { roundCents } from './money';
 import { nzCreditConfirmed } from './statement-fields';
 import { becauseOf, combine, noFix, type Reviewed, uniqueReasons, withReasons } from './review';
@@ -40,7 +40,7 @@ export function buildLabels(
   const australian = company.filter((i) => i.taxFieldMeans !== 'foreign');
   const foreignDividends = foreignShares.reduce((t, i) => t + i.frankedAud + i.unfrankedAud, 0);
   const foreignStatus = foreignShares.length > 0 ? combine(amountsOf(foreignShares)) : undefined;
-  const nzCredited = foreignShares.filter((i) => i.frankingCreditAud > 0);
+  const nzCredited = foreignShares.filter(hasCredit);
   const nzCredits = nzCredited.reduce((t, i) => t + i.eligibleCreditAud, 0);
   const foreignTax = foreignTaxPaid(income, statements);
   const overLimit = foreignTax > FITO_DE_MINIMIS_AUD;

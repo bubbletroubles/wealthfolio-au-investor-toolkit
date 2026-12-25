@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { frankingCreditFor } from './franking';
-import { attributeFy, incomeItem } from './income';
+import { creditMismatch, frankingCreditFor } from './franking';
+import { attributeFy, incomeItem, paymentReview } from './income';
 import { act, divAnn } from './test-helpers';
-import type { AssetDefaults } from './types';
+import type { AssetDefaults, DividendAnnotation } from './types';
 
 const etf: AssetDefaults = { assetId: 'VAS', structure: 'etf_amit' };
 const share: AssetDefaults = { assetId: 'VAS', structure: 'ordinary_share', frankingPct: 1 };
@@ -13,6 +13,81 @@ describe('franking credit gross-up (ITAA 1997 s 202-60 maximum franking credit)'
   });
   it('$75 fully franked at 25% (base rate entity) carries a $25 credit', () => {
     expect(frankingCreditFor(75, 0.25)).toBe(25);
+  });
+});
+
+describe('a saved franking credit has to fit the franked amount (ITAA 1997 s 202-60)', () => {
+  it.each([
+    [30, '2026-03-01', true],
+    [23.33, '2026-03-01', true], // 25%
+    [24.59, '2021-03-01', true], // 26%, 2020-21
+    [26.55, '2019-03-01', true], // 27.5%, to 2019-20
+    [26.55, '2026-03-01', false],
+    [23.33, '2015-03-01', false], // before there was a lower rate
+    [36.06, '2001-03-01', true], // 34%: rates this old aren't checked
+    [29.96, '2026-03-01', true], // rounding
+    [29.9, '2026-03-01', false],
+    [1, '2026-03-01', false],
+    [0, '2026-03-01', false],
+  ])('%s dollars on 70 franked, paid %s: %s', (credit, paid, fits) => {
+    expect(creditMismatch(credit, 70, paid) == null).toBe(fits);
+  });
+  it('per-share rounding on a large credit is let go', () => {
+    expect(creditMismatch(6005, 14000, '2026-03-01')).toBeUndefined();
+    expect(creditMismatch(6010, 14000, '2026-03-01')).toBeDefined();
+  });
+  it('each rate starts and ends on its own payment dates', () => {
+    const fits = (credit: number, paid: string) => creditMismatch(credit, 70, paid) == null;
+    const [at275, at26, at25, wrong] = [26.55, 24.59, 23.33, 1];
+    // Unchecked until 1 July 2002, as older rates applied.
+    expect([fits(wrong, '2002-06-30'), fits(wrong, '2002-07-01')]).toEqual([true, false]);
+    expect([fits(at275, '2015-11-30'), fits(at275, '2015-12-01')]).toEqual([false, true]);
+    expect([fits(at275, '2021-06-30'), fits(at275, '2021-07-01')]).toEqual([true, false]);
+    expect([fits(at26, '2019-11-30'), fits(at26, '2019-12-01')]).toEqual([false, true]);
+    expect([fits(at26, '2022-06-30'), fits(at26, '2022-07-01')]).toEqual([true, false]);
+    expect([fits(at25, '2020-11-30'), fits(at25, '2020-12-01')]).toEqual([false, true]);
+  });
+  it('is checked against the holding’s usual franking % when the amounts are left to it', () => {
+    const a = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 70, id: 'd1' });
+    const item = (frankingCreditAud: number) =>
+      incomeItem(a, divAnn('d1', { frankingCreditAud }), share);
+    expect(paymentReview(item(300)).status).toBe('needs_review');
+    expect(item(300).issues.map((i) => i.code)).toEqual(['franking_credit_mismatch']);
+    expect(paymentReview(item(30)).status).toBe('estimated');
+  });
+  it('names the 27.5% rate as such', () => {
+    const a = act({ type: 'DIVIDEND', date: '2019-03-01', amount: 70, id: 'd1' });
+    const r = incomeItem(
+      a,
+      divAnn('d1', { frankedAud: 70, unfrankedAud: 0, frankingCreditAud: 25.55 }),
+      share,
+    );
+    expect(r.issues[0]!.message).toContain('or $26.55 at a 27.5% company tax rate:');
+  });
+  it('what is expected: at each rate it could be, or the company’s when that is known', () => {
+    const rates = (...args: Parameters<typeof creditMismatch>) =>
+      creditMismatch(...args)!.map((e) => e.rate);
+    expect(rates(25.55, 70, '2019-03-01')).toEqual([0.3, 0.275]);
+    expect(rates(1, 70, '2026-03-01')).toEqual([0.3, 0.25]);
+    expect(rates(1, 70, '2026-03-01', 0.25)).toEqual([0.25]);
+  });
+  it('one that doesn’t is Needs review, with an item saying what is expected', () => {
+    const a = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 70, id: 'd1' });
+    const r = incomeItem(
+      a,
+      divAnn('d1', { frankedAud: 70, unfrankedAud: 0, frankingCreditAud: 1 }),
+      share,
+    );
+    expect(r).toMatchObject({
+      frankingCreditAud: 1,
+      amountsStatus: 'confirmed',
+      creditReview: { status: 'needs_review' },
+    });
+    expect(paymentReview(r).status).toBe('needs_review');
+    expect(r.issues.map((i) => i.code)).toEqual(['franking_credit_mismatch']);
+    expect(r.issues[0]!.message).toContain(
+      '$70.00 franked carries $30.00 at a 30% company tax rate or $23.33 at a 25% company tax rate:',
+    );
   });
 });
 
@@ -106,6 +181,29 @@ describe('dividend amounts', () => {
       share,
     );
     expect(r.amountsStatus).toBe('needs_review');
+  });
+  it('an unfranked amount left blank is not taken as the rest: Needs review, with the same figures', () => {
+    const a = act({ type: 'DIVIDEND', date: '2025-09-26', amount: 65.34, id: 'd3' });
+    const item = (extra: Partial<DividendAnnotation>) =>
+      incomeItem(a, divAnn('d3', { frankingCreditAud: undefined, ...extra }), {
+        assetId: 'VAS',
+        structure: 'ordinary_share',
+      });
+    const short = item({ frankedAud: 18.5 });
+    expect(short).toMatchObject({
+      frankedAud: 18.5,
+      unfrankedAud: 46.84,
+      amountsStatus: 'needs_review',
+      amountsOff: { expectedAud: 65.34, enteredAud: 18.5 },
+    });
+    expect(short.issues[0]!.message).toContain(
+      '$46.84 less than Wealthfolio shows, counting any tax taken out, with the unfranked amount left blank',
+    );
+    // Entered, or with nothing left over, it is Confirmed.
+    expect(item({ frankedAud: 18.5, unfrankedAud: 46.84 }).amountsStatus).toBe('confirmed');
+    const whole = item({ frankedAud: 65.34 });
+    expect(whole.amountsStatus).toBe('confirmed');
+    expect(whole.amountsOff).toBeUndefined();
   });
   it('trust distributions are taxed on the AMMA, not the cash: no franking from the payment', () => {
     const r = incomeItem(act({ type: 'DIVIDEND', date: '2026-07-16', amount: 88 }), undefined, etf);

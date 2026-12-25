@@ -2,18 +2,24 @@
 // jsdom lays nothing out.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-async function openPayment(page: Page) {
+async function openPayment(page: Page, { more = false, path = '/' } = {}) {
   await page.clock.setFixedTime(new Date('2026-12-21T01:00:00Z'));
-  await page.goto('/');
+  await page.goto(path);
   await page.getByRole('button', { name: 'I agree' }).click();
   await page.getByRole('tab', { name: 'Income', exact: true }).click();
   if (page.viewportSize()!.width < 640) {
     // A phone's list: the payment opens in place first.
     await page.getByRole('button', { name: /^CO\b/ }).click();
     await page.getByRole('button', { name: 'Edit' }).click();
-  } else await page.getByRole('row', { name: /^CO/ }).getByRole('button', { name: 'Edit' }).click();
+  } else
+    await page
+      .getByRole('row', { name: /^CO/ })
+      .first()
+      .getByRole('button', { name: 'Edit' })
+      .click();
   const sheet = page.getByRole('dialog', { name: /^CO · paid/ });
   await expect(sheet).toBeVisible();
+  if (more) await sheet.getByText(/^More:/).click();
   // Slid all the way in.
   await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   return sheet;
@@ -58,7 +64,7 @@ for (const [size, width, height] of [
     page,
   }) => {
     await page.setViewportSize({ width, height });
-    const sheet = await openPayment(page);
+    const sheet = await openPayment(page, { more: true });
     const title = await boxOf(sheet.getByRole('heading', { name: /^CO · paid/ }));
     const notes = await boxOf(sheet.getByLabel('Notes'));
     const save = await boxOf(sheet.getByRole('button', { name: 'Save', exact: true }));
@@ -69,6 +75,36 @@ for (const [size, width, height] of [
     const body = sheet.locator('[data-slot=sheet-body]');
     expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
     expect((await boxOf(body)).bottom).toBeLessThanOrEqual(save.top);
+  });
+
+/**
+ * Wealthfolio's default font and field height, in place of the test page's. What fits depends on
+ * them, and "monospace" is a different font, with other widths, from one computer to the next.
+ */
+async function usualTheme(page: Page) {
+  await page.addStyleTag({
+    content:
+      ":root { --spacing-input-height: 2.5rem !important } body { font-family: 'Inter Variable' !important }",
+  });
+  await page.evaluate(() => document.fonts.load("14px 'Inter Variable'"));
+  expect(await page.evaluate(() => document.fonts.check("14px 'Inter Variable'"))).toBe(true);
+}
+
+// Partly reinvested, it has the question about its two parts as well.
+for (const [what, path, height, franked] of [
+  ['a company dividend', '/', 730, '70'],
+  ['one partly reinvested', '/?reinvested', 740, '135.10'],
+] as const)
+  test(`${what} fits a laptop window without scrolling`, async ({ page }) => {
+    await page.setViewportSize({ width: 1536, height });
+    const sheet = await openPayment(page, { path });
+    await usualTheme(page);
+    await sheet.getByLabel('Franked amount', { exact: true }).fill(franked);
+    await expect(sheet.getByText('Confirmed')).toBeVisible();
+    const over = await sheet
+      .locator('[data-slot=sheet-body]')
+      .evaluate((el) => el.scrollHeight - el.clientHeight);
+    expect(over).toBeLessThanOrEqual(0);
   });
 
 test('on a phone, a choice opens over the sheet and comes back to it', async ({ page }) => {

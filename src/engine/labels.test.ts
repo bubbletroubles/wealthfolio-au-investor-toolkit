@@ -123,6 +123,28 @@ describe('a directly held foreign share (ITAA 1936 s 44(1)(a)(i); ITAA 1997 s 6-
     expect(label(r, 2026, '20O').amountAud).toBe(5);
   });
 
+  it('shows 20F as Needs review when a New Zealand dividend’s credit is wrongly saved as 0 (s 220-25)', () => {
+    const nz = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 95, tax: 5, ...fph });
+    const with20F = (frankedAud: number) =>
+      computeTax({
+        activities: [buy('2025-01-01', 10, 10, fph), nz],
+        annotations: [
+          divAnn(nz.id, {
+            taxFieldMeans: 'foreign',
+            frankedAud,
+            unfrankedAud: 100 - frankedAud,
+            frankingCreditAud: 0,
+          }),
+        ],
+        assetDefaults: defaults,
+      })
+        .years.find((y) => y.fy === 2026)!
+        .labels.find((l) => l.label === '20F');
+    expect(with20F(70)).toMatchObject({ amountAud: 0, status: 'needs_review' });
+    // With nothing franked, no credit is right, and there is no 20F to show.
+    expect(with20F(0)).toBeUndefined();
+  });
+
   it('keeps 11S as certain as the Australian dividends in it, whatever the foreign ones are (s 44(1)(a)(i))', () => {
     // The foreign dividend has no franking details, so it is Needs review; BHP is Confirmed.
     const r = computeTax({

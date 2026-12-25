@@ -306,6 +306,33 @@ describe('who gets the small shareholder exemption, and how sure (former ITAA 19
     expect(r.issues.some((i) => i.code === 'ex_date_missing' && i.activityId === 'd1')).toBe(true);
   });
 
+  it('a credit relying on the exemption is Estimated while another dividend’s credit is wrongly 0', () => {
+    const dividends = [
+      act({ type: 'DIVIDEND', date: '2026-03-01', amount: 700, id: 'd1' }),
+      act({ type: 'DIVIDEND', date: '2026-04-01', amount: 14000, id: 'd2' }),
+    ];
+    const statusWith = (d2Credit: number | undefined) =>
+      computeTax({
+        activities: [buy('2025-01-10', 100, 10), ...dividends],
+        annotations: [
+          divAnn('d1', { frankedAud: 700, unfrankedAud: 0, frankingCreditAud: 300 }),
+          divAnn('d2', {
+            frankedAud: d2Credit == null ? 0 : 14000,
+            unfrankedAud: d2Credit == null ? 14000 : 0,
+            frankingCreditAud: d2Credit,
+          }),
+        ],
+        assetDefaults: share,
+        settings: settings(),
+        asOf: '2026-11-30',
+      })
+        .years.find((y) => y.fy === 2026)!
+        .income.find((i) => i.activityId === 'd1')!.creditStatus;
+    expect(statusWith(undefined)).toBe('confirmed');
+    // $14,000 franked carries $6,000, which would be over the limit.
+    expect(statusWith(0)).toBe('estimated');
+  });
+
   it('a credit relying on the exemption is Estimated while a statement in the $5,000 total is in review', () => {
     const d = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 7000, id: 'd1' });
     const pay = act({

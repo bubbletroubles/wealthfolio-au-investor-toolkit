@@ -32,6 +32,7 @@ Decided 24 Dec 2026, from Wealthfolio's own editors, so fields line up in every 
 - **A label, its box and its help:** `Field`, or `DateField` for a date. Labels are a few words that stay on one line in half a sheet, even in the Terminal theme's wide font; a question or explanation goes in the help below the box. A label that wraps pushes its box below the one beside it.
 - **Fields side by side:** `FieldRow`, two columns at most, one on a phone. An amount and a date can share a row.
 - **Side sheets with buttons:** `SideSheetContent`, `SideSheetHeader`, `SideSheetBody` and `SideSheetFooter` (`src/ui/shared/SheetLayout.tsx`). The title, fields and buttons share the sheet's edges, so nothing inside adds side padding of its own. Only the middle scrolls and the buttons stay in sight, except on a screen too short for both (a phone with its keyboard open), where the whole sheet scrolls. Save is last, and the one that deletes is at the other end.
+- **Width:** `SideSheetContent` is by default (`form`) as wide as Wealthfolio's activity editor; a sheet with a table can take `xl` or `3xl`. What is seldom needed goes in a fold (a dividend's "More": tax rate, related payments, notes), open from the start when a note is saved, and help is a line or two, so a company dividend fits a laptop window without scrolling.
 - **Kept so by:** `pnpm check:rules`, which refuses a browser `<select>` and a side sheet with buttons laid out elsewhere, and `e2e/layout.spec.ts`, which measures the payment sheet's rows, columns and edges in a browser.
 
 ### Columns

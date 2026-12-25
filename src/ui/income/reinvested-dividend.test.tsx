@@ -168,7 +168,7 @@ describe('a dividend partly reinvested', () => {
     expect(within(sheet).getByText(/^Another payment that day is saved as one/)).toBeTruthy();
     expect(within(sheet).queryByText('Confirmed')).toBeNull();
     // Its $70 is checked against this entry's $68 alone.
-    expect(within(sheet).getByText(/\$2\.00 more than Wealthfolio shows/)).toBeTruthy();
+    expect(sheet.textContent).toContain('should come to $68.00, but come to $70.00 ($2.00 over)');
     fireEvent.click(combine());
     expect(within(sheet).queryByText(/^Another payment that day is saved as one/)).toBeNull();
   });

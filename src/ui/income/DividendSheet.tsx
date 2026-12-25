@@ -2,7 +2,6 @@ import {
   Alert,
   AlertDescription,
   Button,
-  Input,
   Sheet,
   SheetDescription,
   SheetTitle,
@@ -38,7 +37,6 @@ import {
   nameOf,
   PAYMENT_SOURCE_OPTIONS,
   REGISTRY_OPTIONS,
-  SOURCE_DOC_LABEL,
   STRUCTURE_OPTIONS,
   TAX_TAKEN_OPTIONS,
 } from '../shared/options';
@@ -49,6 +47,7 @@ import {
   SideSheetHeader,
 } from '../shared/SheetLayout';
 import { CombineParts, Received } from './CombineParts';
+import { DividendAmounts } from './DividendAmounts';
 import { type CompanyRate, MoreDividendFields, type RelatedAnswer } from './MoreDividendFields';
 import { PaymentSummary } from './PaymentSummary';
 import { TrustPaymentFields } from './TrustPaymentFields';
@@ -289,14 +288,6 @@ export function DividendSheet(props: Props) {
     <StatusChip {...paymentReview({ ...preview, ...(recordDates && { recordDates }) })} />
   );
 
-  const sourceLabel = [
-    nameOf(REGISTRY_OPTIONS, registry || undefined),
-    SOURCE_DOC_LABEL[sourceDoc],
-    sourceDoc !== 'estimate' && isDate(statementDate) ? formatDate(statementDate) : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
   // Only the dates on screen: one left unfinished in a box since hidden isn't saved, and couldn't be
   // put right.
   const datesShown = trust
@@ -346,6 +337,18 @@ export function DividendSheet(props: Props) {
     }
   };
 
+  const notesField = (
+    <Field label="Notes" htmlFor="au-notes">
+      <Textarea
+        id="au-notes"
+        rows={2}
+        maxLength={2000}
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
+      />
+    </Field>
+  );
+
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SideSheetContent>
@@ -372,7 +375,7 @@ export function DividendSheet(props: Props) {
             <Field
               label="Holding type"
               htmlFor="au-structure"
-              help="Decides how every payment from this holding is taxed."
+              help="Sets how all its payments are taxed."
             >
               <OptionSelect
                 id="au-structure"
@@ -447,43 +450,17 @@ export function DividendSheet(props: Props) {
                 )}
               </FieldRow>
 
-              <FieldRow>
-                <Field label="Franked amount" htmlFor="au-franked">
-                  <Input
-                    id="au-franked"
-                    inputMode="decimal"
-                    autoComplete="off"
-                    value={franked}
-                    onChange={(e) => setFranked(e.target.value)}
-                  />
-                </Field>
-                <Field label="Unfranked amount" htmlFor="au-unfranked">
-                  <Input
-                    id="au-unfranked"
-                    inputMode="decimal"
-                    autoComplete="off"
-                    value={unfranked}
-                    onChange={(e) => setUnfranked(e.target.value)}
-                  />
-                </Field>
-              </FieldRow>
-              <FieldRow>
-                <Field label="Franking credit" htmlFor="au-credit" help="Blank: calculated.">
-                  <Input
-                    id="au-credit"
-                    inputMode="decimal"
-                    autoComplete="off"
-                    value={credit}
-                    onChange={(e) => setCredit(e.target.value)}
-                  />
-                </Field>
-                <DateField
-                  label="Ex-dividend date"
-                  value={exDate}
-                  onChange={setExDate}
-                  help="From the payment advice. Needed for the 45-day holding period rule when your franking credits for the year are over $5,000, or you made a related payment."
-                />
-              </FieldRow>
+              <DividendAmounts
+                franked={franked}
+                onFranked={setFranked}
+                unfranked={unfranked}
+                onUnfranked={setUnfranked}
+                credit={credit}
+                onCredit={setCredit}
+                exDate={exDate}
+                onExDate={setExDate}
+                preview={preview}
+              />
 
               {taxTaken > 0 && (
                 <Field
@@ -518,25 +495,18 @@ export function DividendSheet(props: Props) {
                 onRate={setRate}
                 related={related}
                 onRelated={setRelated}
+                notes={notesField}
+                startOpen={ann?.notes != null}
               />
             </>
           )}
 
-          <Field label="Notes" htmlFor="au-notes">
-            <Textarea
-              id="au-notes"
-              rows={2}
-              maxLength={2000}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-          </Field>
+          {(!structure || trust) && notesField}
 
           {structure && (
             <PaymentSummary
               preview={preview}
               trust={trust}
-              sourceLabel={sourceLabel}
               chip={
                 previewFixes ? (
                   <FixProvider value={previewFixes}>{previewChip}</FixProvider>

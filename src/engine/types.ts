@@ -385,6 +385,7 @@ export type IssueCode =
   | 'proceeds_unknown'
   | 'dividend_without_franking'
   | 'dividend_amounts_mismatch'
+  | 'franking_credit_mismatch'
   | 'trust_distribution_without_period_end'
   | 'tax_field_unknown'
   | 'asset_structure_unknown'

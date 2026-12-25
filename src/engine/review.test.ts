@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
+import { paymentReview } from './income';
 import { performanceReport } from './performance';
 import { convertPrices, type PriceQuote } from './prices';
 import { combine, issueKey, noFix, uniqueReasons } from './review';
@@ -105,7 +106,15 @@ describe('income says why it needs review', () => {
 
   it('details saved before the activity changed: the item saying so', () => {
     const r = compute([dividend], {
-      annotations: [divAnn(dividend.id, { frankedAud: 70, unfrankedAud: 0, fingerprint: 'old' })],
+      annotations: [
+        divAnn(dividend.id, {
+          frankedAud: 70,
+          unfrankedAud: 0,
+          frankingCreditAud: 30,
+          relatedPayment: 'none',
+          fingerprint: 'old',
+        }),
+      ],
       fingerprint: activityFingerprint,
     });
     const line = r.years.find((y) => y.fy === 2026)!.income[0]!;
@@ -119,6 +128,8 @@ describe('income says why it needs review', () => {
         divAnn(dividend.id, {
           frankedAud: 50,
           unfrankedAud: 0,
+          frankingCreditAud: 21.43,
+          relatedPayment: 'none',
           fingerprint: activityFingerprint(dividend),
         }),
       ],
@@ -159,6 +170,50 @@ describe('franking credits and tax return labels say only their own reasons', ()
     expect(codes(label(r, '11U').reasons)).toEqual(['missing_opening_parcel']);
   });
 
+  it('a credit that doesn’t fit the franked amount: on 11U, not on 11S or 11T, which add up', () => {
+    const dividend = act({ type: 'DIVIDEND', date: '2025-10-15', amount: 100 });
+    const r = compute([buy('2024-01-10', 100, 10), dividend], {
+      annotations: [
+        details(dividend, {
+          frankedAud: 70,
+          unfrankedAud: 30,
+          frankingCreditAud: 1,
+          relatedPayment: 'none',
+        }),
+      ],
+      fingerprint: activityFingerprint,
+    });
+    expect(label(r, '11S').status).toBe('confirmed');
+    expect(label(r, '11T').status).toBe('confirmed');
+    expect(label(r, '11U').status).toBe('needs_review');
+    expect(codes(label(r, '11U').reasons)).toEqual(['franking_credit_mismatch']);
+    const line = r.years.find((y) => y.fy === 2026)!.income[0]!;
+    expect(codes(paymentReview(line).reasons)).toEqual(['franking_credit_mismatch']);
+  });
+
+  it('a credit that doesn’t fit says so while it waits on another answer too (s 202-60, s 207-145)', () => {
+    const dividend = act({ type: 'DIVIDEND', date: '2025-10-15', amount: 70 });
+    const reasons = (relatedPayment: 'made' | 'unknown') =>
+      codes(
+        label(
+          compute([buy('2024-01-10', 100, 10), dividend], {
+            annotations: [
+              details(dividend, {
+                frankedAud: 70,
+                unfrankedAud: 0,
+                frankingCreditAud: 1,
+                relatedPayment,
+              }),
+            ],
+            fingerprint: activityFingerprint,
+          }),
+          '11U',
+        ).reasons,
+      ).sort();
+    expect(reasons('made')).toEqual(['ex_date_missing', 'franking_credit_mismatch']);
+    expect(reasons('unknown')).toEqual(['franking_credit_mismatch', 'related_payment_unsure']);
+  });
+
   it('11T lists what is wrong with the amounts, and 11U what holds up the credit', () => {
     // Franked $50 of a $70 payment: the amounts don't add up. A related payment is made and
     // there is no ex-dividend date, so the 45-day test (s 207-145) can't be done.
@@ -168,7 +223,7 @@ describe('franking credits and tax return labels say only their own reasons', ()
         details(dividend, {
           frankedAud: 50,
           unfrankedAud: 0,
-          frankingCreditAud: 21,
+          frankingCreditAud: 21.43,
           relatedPayment: 'made',
         }),
       ],
