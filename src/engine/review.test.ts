@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
+import { paymentReview } from './income';
 import { performanceReport } from './performance';
 import { convertPrices, type PriceQuote } from './prices';
 import { combine, issueKey, noFix, uniqueReasons } from './review';
@@ -167,6 +168,27 @@ describe('franking credits and tax return labels say only their own reasons', ()
     expect(line.creditStatus).toBe('needs_review');
     expect(codes(line.creditReasons)).toEqual(['missing_opening_parcel']);
     expect(codes(label(r, '11U').reasons)).toEqual(['missing_opening_parcel']);
+  });
+
+  it('a credit that doesn’t fit the franked amount: on 11U, not on 11S or 11T, which add up', () => {
+    const dividend = act({ type: 'DIVIDEND', date: '2025-10-15', amount: 100 });
+    const r = compute([buy('2024-01-10', 100, 10), dividend], {
+      annotations: [
+        details(dividend, {
+          frankedAud: 70,
+          unfrankedAud: 30,
+          frankingCreditAud: 1,
+          relatedPayment: 'none',
+        }),
+      ],
+      fingerprint: activityFingerprint,
+    });
+    expect(label(r, '11S').status).toBe('confirmed');
+    expect(label(r, '11T').status).toBe('confirmed');
+    expect(label(r, '11U').status).toBe('needs_review');
+    expect(codes(label(r, '11U').reasons)).toEqual(['franking_credit_mismatch']);
+    const line = r.years.find((y) => y.fy === 2026)!.income[0]!;
+    expect(codes(paymentReview(line).reasons)).toEqual(['franking_credit_mismatch']);
   });
 
   it('11T lists what is wrong with the amounts, and 11U what holds up the credit', () => {

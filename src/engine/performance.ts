@@ -209,8 +209,10 @@ function creditsByPayment(income: IncomeLine[], statements: StatementResult[]) {
     return {
       franking: line.frankingCreditAud,
       foreign: line.foreignTaxAud,
-      status: line.amountsStatus,
-      reasons: line.amountsReasons ?? line.reasons,
+      ...combine([
+        { status: line.amountsStatus, reasons: line.amountsReasons ?? line.reasons },
+        line.creditReview,
+      ]),
     };
   };
 }

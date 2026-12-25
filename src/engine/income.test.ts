@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { creditFits, frankingCreditFor } from './franking';
-import { attributeFy, incomeItem } from './income';
+import { creditMismatch, frankingCreditFor } from './franking';
+import { attributeFy, incomeItem, paymentReview } from './income';
 import { act, divAnn } from './test-helpers';
 import type { AssetDefaults, DividendAnnotation } from './types';
 
@@ -23,16 +23,25 @@ describe('a saved franking credit has to fit the franked amount (ITAA 1997 s 202
     [24.59, '2021-03-01', true], // 26%, 2020-21
     [26.55, '2019-03-01', true], // 27.5%, to 2019-20
     [26.55, '2026-03-01', false],
+    [23.33, '2015-03-01', false], // before there was a lower rate
+    [36.06, '2001-03-01', true], // 34%: rates this old aren't checked
     [29.96, '2026-03-01', true], // rounding
     [29.9, '2026-03-01', false],
     [1, '2026-03-01', false],
     [0, '2026-03-01', false],
   ])('$%s on $70 franked, paid %s: %s', (credit, paid, fits) => {
-    expect(creditFits(credit, 70, paid)).toBe(fits);
+    expect(creditMismatch(credit, 70, paid) == null).toBe(fits);
   });
   it('per-share rounding on a large credit is let go', () => {
-    expect(creditFits(6005, 14000, '2026-03-01')).toBe(true);
-    expect(creditFits(6010, 14000, '2026-03-01')).toBe(false);
+    expect(creditMismatch(6005, 14000, '2026-03-01')).toBeUndefined();
+    expect(creditMismatch(6010, 14000, '2026-03-01')).toBeDefined();
+  });
+  it('what is expected: at each rate it could be, or the company’s when that is known', () => {
+    const rates = (...args: Parameters<typeof creditMismatch>) =>
+      creditMismatch(...args)!.map((e) => e.rate);
+    expect(rates(25.55, 70, '2019-03-01')).toEqual([0.3, 0.275]);
+    expect(rates(1, 70, '2026-03-01')).toEqual([0.3, 0.25]);
+    expect(rates(1, 70, '2026-03-01', 0.25)).toEqual([0.25]);
   });
   it('one that doesn’t is Needs review, with an item saying what is expected', () => {
     const a = act({ type: 'DIVIDEND', date: '2026-03-01', amount: 70, id: 'd1' });
@@ -43,11 +52,14 @@ describe('a saved franking credit has to fit the franked amount (ITAA 1997 s 202
     );
     expect(r).toMatchObject({
       frankingCreditAud: 1,
-      amountsStatus: 'needs_review',
-      creditOff: { expectedAud: 30 },
+      amountsStatus: 'confirmed',
+      creditReview: { status: 'needs_review' },
     });
+    expect(paymentReview(r).status).toBe('needs_review');
     expect(r.issues.map((i) => i.code)).toEqual(['franking_credit_mismatch']);
-    expect(r.issues[0]!.message).toContain('$70.00 franked carries $30.00 at a 30% company');
+    expect(r.issues[0]!.message).toContain(
+      '$70.00 franked carries $30.00 at a 30% company tax rate or $23.33 at a 25% company tax rate:',
+    );
   });
 });
 

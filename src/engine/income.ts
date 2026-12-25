@@ -2,7 +2,7 @@
 // year each belongs to (design spec, "Financial year attribution", "Franking
 // credits and dividends").
 import { fyLabel, fyOf, fyRange, parseIsoDate } from './dates';
-import { creditFits, frankingCreditFor } from './franking';
+import { creditMismatch, type ExpectedCredit, frankingCreditFor } from './franking';
 import { isAudCode } from './foreign-currency';
 import { roundCents } from './money';
 import { SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
@@ -48,7 +48,9 @@ export interface IncomeItem {
   /** The saved franked and unfranked amounts, while they don't come to the dividend. */
   amountsOff?: { expectedAud: number; enteredAud: number };
   /** What the franking credit should be, while the one saved doesn't fit the franked amount. */
-  creditOff?: { expectedAud: number };
+  creditOff?: ExpectedCredit[];
+  /** How sure the credit itself is, while it doesn't: no label of amounts reads it. */
+  creditReview?: Reviewed;
   /** The activity's tax field as entered, whatever it means. */
   taxWithheldAud: number;
   taxFieldMeans: TaxFieldMeans | null;
@@ -97,6 +99,7 @@ export const notDueReview = (i: IncomeItem): Reviewed => ({
 export const paymentReview = (i: IncomeItem & { creditStatus?: Status }): Reviewed =>
   combine([
     { status: worstStatus(i.amountsStatus, i.fyStatus, i.creditStatus), reasons: i.reasons },
+    i.creditReview,
     i.recordDates,
   ]);
 
@@ -390,6 +393,31 @@ function incomeItemAud(
   // amount the user says isn't tax (a fee, say) is not part of the dividend.
   const gross = cash + (wh.means === 'none' ? 0 : wh.taxField);
 
+  /** A credit copied from a statement has to fit the franked amount (ITAA 1997 s 202-60). */
+  const checkCredit = (franked: number) => {
+    const saved = annotation?.frankingCreditAud;
+    const expected =
+      saved != null &&
+      creditMismatch(
+        saved,
+        franked,
+        a.date,
+        annotation?.companyTaxRate ?? defaults?.companyTaxRate,
+      );
+    if (!expected) return {};
+    const wrong: Issue = {
+      code: 'franking_credit_mismatch',
+      activityId: a.id,
+      assetId: a.assetId,
+      message: `The franking credit saved for this payment is $${saved.toFixed(2)}, but $${franked.toFixed(2)} franked carries ${expected.map((e) => `$${e.creditAud.toFixed(2)} at a ${e.rate * 100}% company tax rate`).join(' or ')}: check both against the payment advice.`,
+    };
+    issues.push(wrong);
+    return {
+      creditOff: expected,
+      creditReview: { status: 'needs_review' as const, reasons: becauseOf(wrong) },
+    };
+  };
+
   if (annotation && (annotation.frankedAud != null || annotation.unfrankedAud != null)) {
     const rate = annotation.companyTaxRate ?? defaults?.companyTaxRate ?? 0.3;
     const franked = annotation.frankedAud ?? 0;
@@ -414,22 +442,9 @@ function incomeItemAud(
         }
       : undefined;
     if (mismatched) issues.push(mismatched);
-    const expectedCredit = frankingCreditFor(franked, rate);
-    const wrongCredit: Issue | undefined =
-      annotation.frankingCreditAud == null ||
-      creditFits(annotation.frankingCreditAud, franked, a.date)
-        ? undefined
-        : {
-            code: 'franking_credit_mismatch',
-            activityId: a.id,
-            assetId: a.assetId,
-            message: `The franking credit saved for this payment is $${credit.toFixed(2)}, but $${franked.toFixed(2)} franked carries $${expectedCredit.toFixed(2)} at a ${rate * 100}% company tax rate: check both against the payment advice.`,
-          };
-    if (wrongCredit) issues.push(wrongCredit);
-    const wrong = [mismatched, wrongCredit].filter((i) => i != null);
     const amounts = combine(
       [annotation, { status: withholdingStatus ?? 'confirmed' }],
-      wrong.length > 0 && becauseOf(...wrong),
+      mismatched && becauseOf(mismatched),
     );
     return {
       ...base,
@@ -439,8 +454,8 @@ function incomeItemAud(
       ...(mismatch && {
         amountsOff: { expectedAud: roundCents(expected), enteredAud: roundCents(entered) },
       }),
-      ...(wrongCredit && { creditOff: { expectedAud: expectedCredit } }),
       ...explained(amounts.status, amounts.reasons),
+      ...checkCredit(franked),
       issues,
     };
   }
@@ -466,6 +481,7 @@ function incomeItemAud(
         ),
         annotation?.reasons,
       ),
+      ...checkCredit(franked),
       issues,
     };
   }

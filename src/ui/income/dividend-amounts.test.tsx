@@ -103,12 +103,29 @@ describe('franked and unfranked amounts in the payment editor', () => {
     type('Franked amount', '65.34');
     type('Franking credit', '1');
     expect(outline('Franking credit')).toBe('border-destructive');
-    expect(sheet().textContent).toContain('Expected $28.00 on this franked amount.');
+    expect(sheet().textContent).toContain('Expected $28.00 (30% rate) or $21.78 (25% rate).');
     expect(status('Confirmed')).toBe(false);
     expect(save().disabled).toBe(false);
     type('Franking credit', '28');
     expect(outline('Franking credit')).toBeNull();
     expect(status('Confirmed')).toBe(true);
+  });
+});
+
+describe('a credit typed with the amounts left to the holding’s usual franking %', () => {
+  it('is checked against that', async () => {
+    await renderWith([paid], (s) =>
+      s.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share', frankingPct: 1 }),
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    await screen.findByLabelText('Franking credit');
+    type('Franking credit', '280');
+    expect(outline('Franking credit')).toBe('border-destructive');
+    expect(status('Needs review')).toBe(true);
+    type('Franking credit', '28');
+    expect(outline('Franking credit')).toBeNull();
+    expect(status('Estimated')).toBe(true);
   });
 });
 

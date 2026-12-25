@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import type { IncomeItem } from '../../engine';
 import { Money, StatusChip } from '../shared/bits';
 import { DateField } from '../shared/DateField';
@@ -84,8 +85,14 @@ export function DividendAmounts({
           help={
             wrongCredit ? (
               <>
-                Expected <Money value={wrongCredit.expectedAud} /> on this franked amount. Check
-                both.
+                Expected{' '}
+                {wrongCredit.map((e, i) => (
+                  <Fragment key={e.rate}>
+                    {i > 0 && ' or '}
+                    <Money value={e.creditAud} /> ({e.rate * 100}% rate)
+                  </Fragment>
+                ))}
+                .
               </>
             ) : (
               'Blank: calculated.'
