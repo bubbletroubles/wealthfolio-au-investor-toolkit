@@ -35,6 +35,8 @@ Keep every file, tests included, under 600 lines; aim for under 400. When a chan
 
 The add-on ships no CSS: it uses the Tailwind classes Wealthfolio compiles from its own source. Use only classes the host already uses (check `apps/frontend/src` in the Wealthfolio checkout); arbitrary values like `grid-cols-[1fr_9rem]` silently do nothing. Use `@wealthfolio/ui` components and native elements.
 
+Build forms and side sheets from the shared parts: `Field`, `FieldRow` and `OptionSelect` (`src/ui/shared/forms.tsx`), `DateField`, and `src/ui/shared/SheetLayout.tsx`. Never a browser `<select>`, a field with its own height, corners or colours, more than two fields in a row, side padding inside a sheet, or a label long enough to wrap (put the question in the help). See the design spec, "Forms and sheets".
+
 Use a plain hyphen (-), never an en dash (–), in UI text, code and docs, including ranges such as 2025-26.
 
 When a status (Confirmed, Estimated, Needs review) appears in a sentence of UI text, render it with `<StatusChip status="…" />` from `src/ui/shared/bits.tsx`, never as plain words, so it reads as the same status shown on figures.
@@ -51,7 +53,7 @@ pnpm (esbuild's build script is allowed in `pnpm-workspace.yaml`).
 - Local dev host (Windows): `pnpm dev:host` (`scripts/dev-host.ps1`; reuses the debug build from `pnpm tauri dev` in the Wealthfolio checkout)
 - Tests: `pnpm test` (Vitest; `src/**/*.test.ts` and `*.test.tsx`; screens in jsdom). Tests are organised by feature: a test goes in the file for the area it covers, named for the behaviour, never in a file per review or PR. When a test fails or is awkward to write, fix the root cause in the code; never change the test's inputs or expectations just to make it pass. Change a test only when the behaviour it describes is meant to change, and say why
 - Type check: `pnpm type-check`
-- Project rules: `pnpm check:rules` (`scripts/check-rules.mjs`: imports between layers, file size, en dashes)
+- Project rules: `pnpm check:rules` (`scripts/check-rules.mjs`: imports between layers, shared form parts, file size, en dashes)
 - Browser test: `pnpm build && pnpm test:browser` (Playwright, `e2e/`): the packaged add-on in a real browser. Only for what jsdom can't show; what a screen says goes in its screen test
 - Format: `pnpm format` (oxfmt, the formatter Wealthfolio uses; settings in `.oxfmtrc.json`, print width 100). Run it before handing over changes: CI (`.github/workflows/ci.yml`) runs `pnpm format:check`, project rules, type check, tests (in UTC and Sydney time), bundle and a browser test on every pull request, and `main` needs them to pass. Markdown is not formatted, so docs keep their own line breaks and tables
 - Package add-on zip: `pnpm bundle` → `dist/au-investor-toolkit-wealthfolio-<version>.zip` (versions in `package.json` and `manifest.json` must match)

@@ -12,7 +12,7 @@ import {
 import { useRef, useState } from 'react';
 import type { Acknowledgement } from '../../store/annotations';
 import { DisclaimerParagraphs } from '../shared/bits';
-import { Field, NativeSelect } from '../shared/forms';
+import { Field, OptionSelect } from '../shared/forms';
 import type { Props } from './shared';
 import { inSettingsQueue, useSaveSettings } from '../shared/useSaveSettings';
 
@@ -36,7 +36,7 @@ export function CoreWritesCard({ adapter, settings, onSaved }: Props) {
       <CardContent className="space-y-2">
         <div className="max-w-xl">
           <Field label="Add them" htmlFor="au-core-status">
-            <NativeSelect
+            <OptionSelect
               id="au-core-status"
               value={settings.coreActivityStatus ?? 'draft'}
               onChange={(v) => v && save((s) => ({ ...s, coreActivityStatus: v }))}

@@ -172,12 +172,9 @@ describe('Settings saves, statement payments and switching taxpayer', () => {
       { accounts, activities: [] },
     );
     await openView('Settings');
-    fireEvent.change(await screen.findByLabelText('Taxpayer for Account acc1'), {
-      target: { value: kid },
-    });
-    fireEvent.change(screen.getByLabelText('Taxpayer for Account acc2'), {
-      target: { value: 'excluded' },
-    });
+    await screen.findByLabelText('Taxpayer for Account acc1');
+    await select('Taxpayer for Account acc1', 'Kid');
+    await select('Taxpayer for Account acc2', 'Not included in any tax return');
     await waitFor(async () => {
       const saved = await store.loadSettings();
       expect(saved?.accounts.map((a) => [a.accountId, a.taxpayerId])).toEqual([
@@ -272,8 +269,7 @@ describe('Settings saves, statement payments and switching taxpayer', () => {
       },
     );
     fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
-    await screen.findByLabelText('Financial year');
-    await select('Financial year', 'FY 2024/25');
+    await tickYears('FY 2025/26', 'FY 2024/25');
     expect((await screen.findAllByText('$11.00')).length).toBeGreaterThan(0);
     await select('Taxpayer', 'Kid');
     expect((await screen.findAllByText('$13.00')).length).toBeGreaterThan(0);

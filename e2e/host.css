@@ -2,3 +2,12 @@
 @import 'tailwindcss';
 @source '../src';
 @source '../node_modules/@wealthfolio/ui/dist/index.js';
+
+/* The field height Wealthfolio's themes set, here unlike any of Tailwind's own, so a box with a
+   height of its own stands out. The wide font is the Terminal theme's, where labels wrap first. */
+@theme {
+  --spacing-input-height: 2.6rem;
+}
+body {
+  font-family: monospace;
+}

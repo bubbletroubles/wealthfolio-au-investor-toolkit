@@ -63,7 +63,7 @@ export function ReviewChip({ reasons, label }: { reasons?: ReviewReason[]; label
             <SheetHeader>
               <SheetTitle>{TITLE}</SheetTitle>
             </SheetHeader>
-            <div className="px-4 pb-6">{body}</div>
+            <div className="pb-6">{body}</div>
           </SheetContent>
         </Sheet>
       </Contained>

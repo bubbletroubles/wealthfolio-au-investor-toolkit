@@ -32,7 +32,7 @@ import {
   setMatchingDefault,
 } from '../../engine';
 import { DateField, isDate } from '../shared/DateField';
-import { Field, NativeSelect } from '../shared/forms';
+import { Field, OptionSelect } from '../shared/forms';
 import { type Props, useCardTaxpayer } from './shared';
 import { useSaveSettings } from '../shared/useSaveSettings';
 
@@ -136,7 +136,7 @@ export function MatchingCard({
               <TableRow key={m.from}>
                 <TableCell>{m.from}</TableCell>
                 <TableCell className="min-w-48">
-                  <NativeSelect
+                  <OptionSelect
                     aria-label={`Method from ${m.from}`}
                     value={m.method}
                     onChange={(v) =>
@@ -173,7 +173,7 @@ export function MatchingCard({
           </div>
           <div className="w-60">
             <Field label="Method" htmlFor="au-matching-method">
-              <NativeSelect
+              <OptionSelect
                 id="au-matching-method"
                 value={method}
                 onChange={(v) => v && setMethod(v as MatchingMethod)}

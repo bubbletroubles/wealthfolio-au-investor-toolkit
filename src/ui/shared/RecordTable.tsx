@@ -135,10 +135,14 @@ export function RecordTable<R, T extends Reviewed = never>({
         r.original.row == null || chosen.includes(r.getValue(id)),
       header: ({ column, table }) => {
         grid.current = table;
+        const help = c.help && <HeadingHelp label={c.label} help={c.help} />;
         return c.actions ? null : (
           <div className={`flex items-center gap-1 ${c.right ? 'justify-end' : ''}`}>
+            {/* Before a heading on the right, which has to end where its figures do. Clear of the
+                heading's button, which reaches back over what is before it. */}
+            {c.right && help && <span className="me-2 flex">{help}</span>}
             <DataTableColumnHeader column={column} title={c.label} />
-            {c.help && <HeadingHelp label={c.label} help={c.help} />}
+            {!c.right && help}
           </div>
         );
       },
@@ -168,13 +172,15 @@ export function RecordTable<R, T extends Reviewed = never>({
             );
         }
         const total = row.original.row == null ? 'font-medium' : '';
-        // Amounts sit under their heading's text, which its button insets.
+        // Under its heading's text, which the button of a heading that sorts insets.
+        const sorts = c.id === 'status' || c.sort != null;
+        const inset = c.actions || !sorts ? '' : c.right ? 'pe-4' : 'ps-1';
         return (
           // Keyed by record: the table keys rows by position, so an open Needs review panel would
           // otherwise move to whichever row takes that place.
           <div
             key={row.original.row == null ? 'total' : now.rowKey(row.original.row)}
-            className={`${c.right ? 'pe-3 text-end' : ''} ${c.right || c.nowrap ? 'whitespace-nowrap' : ''} ${total}`}
+            className={`${inset} ${c.right ? 'text-end' : ''} ${c.right || c.nowrap ? 'whitespace-nowrap' : ''} ${total}`}
           >
             {content}
           </div>

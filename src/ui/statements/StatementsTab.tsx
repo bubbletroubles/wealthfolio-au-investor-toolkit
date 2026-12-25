@@ -20,6 +20,22 @@ import { Money, StatusChip } from '../shared/bits';
 import type { StatementTarget } from '../shared/navigation';
 import { isTicked, NO_YEARS_TICKED, type YearTicks } from '../shared/year-ticks';
 
+/**
+ * One set of widths for every holding's table, so the columns line up from card to card (design
+ * spec, "Columns"). A wider card shares out what is left in proportion. Styles, as Wealthfolio has
+ * no such classes.
+ */
+const WIDTHS = {
+  table: { minWidth: '61rem' },
+  year: { width: '7.5rem' },
+  payments: { width: '7rem' },
+  cash: { width: '9.5rem' },
+  statement: { width: '10rem' },
+  // Fits its button, which stays on one line.
+  costBase: { width: '15.5rem' },
+  action: { width: '11.5rem' },
+};
+
 interface Row {
   fy: number;
   payments: number;
@@ -176,15 +192,19 @@ export function StatementsTab({
               <CardDescription>{accountName(g.accountId)}</CardDescription>
             </CardHeader>
             <CardContent>
-              <Table>
+              <Table className="table-fixed" style={WIDTHS.table}>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Year</TableHead>
-                    <TableHead className="text-end">Payments</TableHead>
-                    <TableHead className="text-end">Cash received</TableHead>
-                    <TableHead>Statement</TableHead>
-                    <TableHead>Cost base change</TableHead>
-                    <TableHead />
+                    <TableHead style={WIDTHS.year}>Year</TableHead>
+                    <TableHead className="text-end" style={WIDTHS.payments}>
+                      Payments
+                    </TableHead>
+                    <TableHead className="text-end" style={WIDTHS.cash}>
+                      Cash received
+                    </TableHead>
+                    <TableHead style={WIDTHS.statement}>Statement</TableHead>
+                    <TableHead style={WIDTHS.costBase}>Cost base change</TableHead>
+                    <TableHead style={WIDTHS.action} />
                   </TableRow>
                 </TableHeader>
                 <TableBody>

@@ -4,10 +4,7 @@ import {
   Button,
   Input,
   Sheet,
-  SheetContent,
   SheetDescription,
-  SheetFooter,
-  SheetHeader,
   SheetTitle,
   Textarea,
 } from '@wealthfolio/ui';
@@ -15,14 +12,15 @@ import { useMemo, useRef, useState } from 'react';
 import {
   activityFingerprint,
   fingerprintMatches,
-  fyLabel,
   fyOf,
   incomeItem,
   inferTaxField,
   distributionDatesProblem,
+  noFix,
   paymentReview,
   recordDateReview,
   unitsChangedNear,
+  type Annotation,
   type AssetDefaults,
   type AssetStructure,
   type DividendAnnotation,
@@ -35,7 +33,7 @@ import type { DataAdapter } from '../../sdk/adapter';
 import { Money, StatusChip } from '../shared/bits';
 import { FixProvider, useOptionalFixes } from '../shared/FixActions';
 import { DateField, dateOk, isDate } from '../shared/DateField';
-import { amountText, Field, NativeSelect, parseAmount, amountOk } from '../shared/forms';
+import { amountText, Field, FieldRow, OptionSelect, parseAmount, amountOk } from '../shared/forms';
 import {
   nameOf,
   PAYMENT_SOURCE_OPTIONS,
@@ -44,18 +42,17 @@ import {
   STRUCTURE_OPTIONS,
   TAX_TAKEN_OPTIONS,
 } from '../shared/options';
+import {
+  SideSheetBody,
+  SideSheetContent,
+  SideSheetFooter,
+  SideSheetHeader,
+} from '../shared/SheetLayout';
+import { CombineParts, Received } from './CombineParts';
+import { type CompanyRate, MoreDividendFields, type RelatedAnswer } from './MoreDividendFields';
+import { PaymentSummary } from './PaymentSummary';
 import { TrustPaymentFields } from './TrustPaymentFields';
-
-const RATE_OPTIONS = [
-  { value: '0.3', label: '30%' },
-  { value: '0.25', label: '25% (base rate entity)' },
-] as const;
-
-const RELATED_OPTIONS = [
-  { value: 'none', label: 'None made' },
-  { value: 'made', label: 'Made' },
-  { value: 'unknown', label: 'Not sure' },
-] as const;
+import { useDividendParts } from './useDividendParts';
 
 const isTrust = (s: AssetStructure | '') => s === 'etf_amit' || s === 'managed_fund';
 const formatDate = (iso: string) =>
@@ -69,6 +66,8 @@ interface Props {
   adapter: DataAdapter;
   activity: TaxActivity;
   annotation: DividendAnnotation | undefined;
+  /** Everything saved, for the other part of the dividend. */
+  annotations: Annotation[];
   defaults: AssetDefaults | undefined;
   /** The annual tax statement this payment is on, if any. */
   statement: StatementResult | undefined;
@@ -93,6 +92,7 @@ export function DividendSheet(props: Props) {
     adapter,
     activity,
     annotation: ann,
+    annotations,
     defaults,
     statement,
     datesNeededIn,
@@ -112,15 +112,13 @@ export function DividendSheet(props: Props) {
   const [franked, setFranked] = useState(amountText(ann?.frankedAud));
   const [unfranked, setUnfranked] = useState(amountText(ann?.unfrankedAud));
   const [credit, setCredit] = useState(amountText(ann?.frankingCreditAud));
-  const [rate, setRate] = useState<'0.3' | '0.25' | ''>(
-    ann?.companyTaxRate ? (String(ann.companyTaxRate) as '0.3' | '0.25') : '',
+  const [rate, setRate] = useState<CompanyRate>(
+    ann?.companyTaxRate ? (String(ann.companyTaxRate) as CompanyRate) : '',
   );
   const [taxMeans, setTaxMeans] = useState<TaxFieldMeans | ''>(
     ann?.taxFieldMeans ?? defaults?.taxFieldMeans ?? '',
   );
-  const [related, setRelated] = useState<'none' | 'made' | 'unknown' | ''>(
-    ann?.relatedPayment ?? '',
-  );
+  const [related, setRelated] = useState<RelatedAnswer>(ann?.relatedPayment ?? '');
   const [sourceDoc, setSourceDoc] = useState<SourceDoc>(
     ann?.sourceDoc && ann.sourceDoc !== 'annual_statement'
       ? ann.sourceDoc
@@ -134,9 +132,13 @@ export function DividendSheet(props: Props) {
   const [error, setError] = useState<string | null>(null);
 
   const trust = isTrust(structure);
+  // The rest of the same dividend, when part was reinvested (design spec, "Reinvested dividends").
+  const together = useDividendParts({ activity, saved: ann, activities, annotations, trust });
+  const { other, otherDetails, pairedWith, parts, conflict } = together;
   const shardFy = fyOf(activity.date, fyStart);
-  const taxTaken = Math.abs(activity.tax ?? 0);
-  const stale = ann != null && !fingerprintMatches(activity, ann.fingerprint);
+  const taxTaken = Math.abs(activity.tax ?? 0) + Math.abs(pairedWith?.tax ?? 0);
+  const stale =
+    ann != null && (!fingerprintMatches(activity, ann.fingerprint) || together.otherChanged);
   const guess = inferTaxField(activity, resident);
 
   const draft = useMemo((): DividendAnnotation => {
@@ -151,13 +153,18 @@ export function DividendSheet(props: Props) {
       ...(company && isDate(statementDate) && sourceDoc !== 'estimate' && { statementDate }),
       updatedAt: new Date().toISOString(),
       takenAs: ann?.takenAs ?? (activity.subtype === 'DRIP' ? 'drp' : 'cash'),
+      ...(pairedWith && {
+        pairedWith: {
+          activityId: pairedWith.id,
+          fingerprint: activityFingerprint(pairedWith),
+        },
+      }),
       ...(ann?.drpUnits != null && { drpUnits: ann.drpUnits }),
       ...(ann?.drpPrice != null && { drpPrice: ann.drpPrice }),
       ...(ann?.drpResidualAud != null && { drpResidualAud: ann.drpResidualAud }),
       ...(trust
         ? isDate(recordDate) && { recordDate }
         : ann?.recordDate && { recordDate: ann.recordDate }),
-      // Kept from the saved details: TFN withheld entered from a statement (no field for it here).
       ...(ann?.tfnWithheldAud != null && { tfnWithheldAud: ann.tfnWithheldAud }),
       ...(trust && isDate(periodEnd) && { periodEnd }),
       ...(isDate(exDate) && { exDate }),
@@ -172,6 +179,7 @@ export function DividendSheet(props: Props) {
   }, [
     activity,
     ann,
+    pairedWith,
     trust,
     sourceDoc,
     statementDate,
@@ -192,12 +200,15 @@ export function DividendSheet(props: Props) {
     () =>
       incomeItem(
         activity,
-        draft,
+        // Counted separately all the same, as another payment's details have one of the parts.
+        conflict ? { ...draft, status: 'needs_review', reasons: noFix(conflict) } : draft,
         structure ? { ...defaults, assetId: activity.assetId ?? '', structure } : undefined,
         {
           fyStart,
           resident,
           today,
+          pairedWith: conflict ? undefined : pairedWith,
+          otherPart: other,
           ...(statement && {
             statementFy: statement.statement.fy,
             statementStatus: statement.status,
@@ -205,7 +216,19 @@ export function DividendSheet(props: Props) {
           }),
         },
       ),
-    [activity, draft, defaults, structure, fyStart, resident, today, statement],
+    [
+      activity,
+      draft,
+      defaults,
+      structure,
+      fyStart,
+      resident,
+      today,
+      statement,
+      pairedWith,
+      other,
+      conflict,
+    ],
   );
 
   const holding = { accountId: activity.accountId, assetId: activity.assetId ?? '' };
@@ -237,6 +260,7 @@ export function DividendSheet(props: Props) {
   // What is typed, not the draft worked out from it: text that isn't an amount yet (12x) changes
   // no draft, and would still be lost.
   const current = JSON.stringify([
+    pairedWith?.id,
     structure,
     registry,
     periodEnd,
@@ -287,20 +311,24 @@ export function DividendSheet(props: Props) {
     setSaving(true);
     setError(null);
     try {
-      if (
-        activity.assetId &&
-        structure &&
-        (structure !== defaults?.structure || (registry || undefined) !== defaults?.registry)
-      ) {
-        await adapter.store.updateAssetDefaults(activity.assetId, {
-          structure,
-          registry: registry || undefined,
-        });
-      }
-      await adapter.store.save(draft, shardFy);
+      const changed =
+        structure !== defaults?.structure || (registry || undefined) !== defaults?.registry;
+      await adapter.store.save(draft, shardFy, {
+        replaces: together.replaces,
+        ...(activity.assetId &&
+          structure &&
+          changed && {
+            defaults: {
+              assetId: activity.assetId,
+              patch: { structure, registry: registry || undefined },
+            },
+          }),
+      });
       onSaved();
       onClose();
     } catch (e) {
+      // Shows what is saved now, if it was changed elsewhere.
+      onSaved();
       setError(e instanceof Error ? e.message : String(e));
       setSaving(false);
     }
@@ -320,23 +348,17 @@ export function DividendSheet(props: Props) {
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
-        <SheetHeader>
+      <SideSheetContent>
+        <SideSheetHeader>
           <SheetTitle>
             {activity.symbol ?? 'Payment'} · paid {formatDate(activity.date)}
           </SheetTitle>
           <SheetDescription>
-            From Wealthfolio: <Money value={Math.abs(activity.amount ?? 0)} /> received
-            {taxTaken > 0 && (
-              <>
-                , <Money value={taxTaken} /> tax taken out
-              </>
-            )}
-            {activity.subtype === 'DRIP' && ', reinvested'}.
+            <Received activity={activity} parts={parts} taxTaken={taxTaken} />
           </SheetDescription>
-        </SheetHeader>
+        </SideSheetHeader>
 
-        <div className="space-y-4 px-4">
+        <SideSheetBody>
           {stale && (
             <Alert variant="warning">
               <AlertDescription>
@@ -346,13 +368,13 @@ export function DividendSheet(props: Props) {
             </Alert>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <FieldRow>
             <Field
               label="Holding type"
               htmlFor="au-structure"
               help="Decides how every payment from this holding is taxed."
             >
-              <NativeSelect
+              <OptionSelect
                 id="au-structure"
                 value={structure}
                 onChange={setStructure}
@@ -365,7 +387,7 @@ export function DividendSheet(props: Props) {
               htmlFor="au-registry"
               help="Who sends the payment advices."
             >
-              <NativeSelect
+              <OptionSelect
                 id="au-registry"
                 value={registry}
                 onChange={setRegistry}
@@ -373,7 +395,7 @@ export function DividendSheet(props: Props) {
                 placeholder="Not set"
               />
             </Field>
-          </div>
+          </FieldRow>
 
           {trust && (
             <TrustPaymentFields
@@ -395,9 +417,21 @@ export function DividendSheet(props: Props) {
 
           {structure && !trust && (
             <>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Where are these figures from?" htmlFor="au-source-doc">
-                  <NativeSelect
+              {other && (
+                <CombineParts
+                  activity={activity}
+                  other={other}
+                  otherDetails={otherDetails}
+                  detailsChanged={together.detailsChanged}
+                  taxMeans={taxMeans || guess}
+                  checked={pairedWith != null}
+                  conflict={conflict}
+                  onChange={together.setCombined}
+                />
+              )}
+              <FieldRow>
+                <Field label="Source" htmlFor="au-source-doc">
+                  <OptionSelect
                     id="au-source-doc"
                     value={sourceDoc}
                     onChange={(v) => v && setSourceDoc(v)}
@@ -411,9 +445,9 @@ export function DividendSheet(props: Props) {
                     onChange={setStatementDate}
                   />
                 )}
-              </div>
+              </FieldRow>
 
-              <div className="grid gap-4 sm:grid-cols-3">
+              <FieldRow>
                 <Field label="Franked amount" htmlFor="au-franked">
                   <Input
                     id="au-franked"
@@ -432,6 +466,8 @@ export function DividendSheet(props: Props) {
                     onChange={(e) => setUnfranked(e.target.value)}
                   />
                 </Field>
+              </FieldRow>
+              <FieldRow>
                 <Field label="Franking credit" htmlFor="au-credit" help="Blank: calculated.">
                   <Input
                     id="au-credit"
@@ -441,29 +477,33 @@ export function DividendSheet(props: Props) {
                     onChange={(e) => setCredit(e.target.value)}
                   />
                 </Field>
-              </div>
-
-              <DateField
-                label="Ex-dividend date"
-                value={exDate}
-                onChange={setExDate}
-                help="From the payment advice. Needed for the 45-day holding period rule when your franking credits for the year are over $5,000, or you made a related payment."
-              />
+                <DateField
+                  label="Ex-dividend date"
+                  value={exDate}
+                  onChange={setExDate}
+                  help="From the payment advice. Needed for the 45-day holding period rule when your franking credits for the year are over $5,000, or you made a related payment."
+                />
+              </FieldRow>
 
               {taxTaken > 0 && (
                 <Field
-                  label={`Wealthfolio shows $${taxTaken.toFixed(2)} taken out of this payment as tax. What was it?`}
+                  label="Tax taken out"
                   htmlFor="au-tax-taken"
                   help={
-                    taxMeans ? undefined : (
-                      <>
-                        If you don’t say, it’s treated as: {nameOf(TAX_TAKEN_OPTIONS, guess)}{' '}
-                        <StatusChip status="estimated" />
-                      </>
-                    )
+                    <>
+                      Wealthfolio shows <Money value={taxTaken} /> taken out of this payment as tax.
+                      What was it?
+                      {!taxMeans && (
+                        <>
+                          {' '}
+                          If you don’t say, it’s treated as: {nameOf(TAX_TAKEN_OPTIONS, guess)}{' '}
+                          <StatusChip status="estimated" />
+                        </>
+                      )}
+                    </>
                   }
                 >
-                  <NativeSelect
+                  <OptionSelect
                     id="au-tax-taken"
                     value={taxMeans}
                     onChange={setTaxMeans}
@@ -473,41 +513,12 @@ export function DividendSheet(props: Props) {
                 </Field>
               )}
 
-              <details className="text-sm">
-                <summary className="text-muted-foreground cursor-pointer">
-                  More: tax rate, related payments
-                </summary>
-                <div className="mt-3 space-y-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field
-                      label="Company tax rate"
-                      htmlFor="au-rate"
-                      help="Only used when the credit is blank."
-                    >
-                      <NativeSelect
-                        id="au-rate"
-                        value={rate}
-                        onChange={setRate}
-                        options={RATE_OPTIONS}
-                        placeholder="30% (default)"
-                      />
-                    </Field>
-                    <Field
-                      label="Related payments"
-                      htmlFor="au-related"
-                      help="Did you pass this dividend’s benefit on to someone else (s 207-145)? Blank: use the year’s answer in Settings."
-                    >
-                      <NativeSelect
-                        id="au-related"
-                        value={related}
-                        onChange={setRelated}
-                        options={RELATED_OPTIONS}
-                        placeholder="Use the year’s answer"
-                      />
-                    </Field>
-                  </div>
-                </div>
-              </details>
+              <MoreDividendFields
+                rate={rate}
+                onRate={setRate}
+                related={related}
+                onRelated={setRelated}
+              />
             </>
           )}
 
@@ -522,35 +533,18 @@ export function DividendSheet(props: Props) {
           </Field>
 
           {structure && (
-            <div className="bg-muted/50 space-y-1 rounded-md p-3 text-sm">
-              <div className="flex items-center justify-between">
-                <span>
-                  Financial year: <strong>{fyLabel(preview.fy)}</strong>
-                </span>
-                {previewFixes ? (
+            <PaymentSummary
+              preview={preview}
+              trust={trust}
+              sourceLabel={sourceLabel}
+              chip={
+                previewFixes ? (
                   <FixProvider value={previewFixes}>{previewChip}</FixProvider>
                 ) : (
                   previewChip
-                )}
-              </div>
-              {!trust && (
-                <>
-                  <p className="text-muted-foreground text-xs">
-                    Franked <Money value={preview.frankedAud} />, unfranked{' '}
-                    <Money value={preview.unfrankedAud} />, credit{' '}
-                    <Money value={preview.frankingCreditAud} /> before the 45-day holding period
-                    rule, which the Income tab applies when it’s needed.
-                  </p>
-                  <p className="text-muted-foreground text-xs">Source: {sourceLabel}</p>
-                </>
-              )}
-              {preview.fyNote && <p className="text-muted-foreground text-xs">{preview.fyNote}</p>}
-              {preview.issues.map((i) => (
-                <p key={i.code} className="text-xs text-amber-700 dark:text-amber-400">
-                  {i.message}
-                </p>
-              ))}
-            </div>
+                )
+              }
+            />
           )}
 
           {datesProblem && datesValid && <p className="text-destructive text-sm">{datesProblem}</p>}
@@ -560,26 +554,25 @@ export function DividendSheet(props: Props) {
             </p>
           )}
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
-        </div>
+        </SideSheetBody>
 
-        <SheetFooter className="flex-row justify-between gap-2">
-          {ann ? (
-            <Button variant="ghost" onClick={remove} disabled={saving}>
-              Delete details
-            </Button>
-          ) : (
-            <span />
-          )}
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button onClick={save} disabled={!canSave}>
-              Save
-            </Button>
-          </div>
-        </SheetFooter>
-      </SheetContent>
+        <SideSheetFooter
+          start={
+            ann && (
+              <Button variant="ghost" onClick={remove} disabled={saving}>
+                Delete details
+              </Button>
+            )
+          }
+        >
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={save} disabled={!canSave}>
+            Save
+          </Button>
+        </SideSheetFooter>
+      </SideSheetContent>
     </Sheet>
   );
 }

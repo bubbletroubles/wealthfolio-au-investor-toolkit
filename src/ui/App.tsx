@@ -31,7 +31,8 @@ import { sheetShown, Sheets, useSheets } from './Sheets';
 import { nameList } from './shared/names';
 import { useNarrow } from './shared/narrow';
 import { useSelection } from './shared/selection';
-import { type TickedYears, ticksKept, ticksOnOffer, type YearTicks } from './shared/year-ticks';
+import { isTicked } from './shared/year-ticks';
+import { useYearTicks } from './shared/useYearTicks';
 import {
   HeaderActions,
   MainTabs,
@@ -77,8 +78,6 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   // Shared by both sidebar entries: taxpayer, year, filters and the Performance period.
   const selection = useSelection();
   const { taxpayerId: selectedTaxpayer, fy: selectedFy } = selection;
-  // Years ticked on Tax statements and Needs data, and the taxpayer they were ticked for.
-  const [ticked, setTicked] = useState<TickedYears | null>(null);
   const [report, setReport] = useState<ReportId>(FIRST_REPORT);
 
   // One tax return per taxpayer (design spec, "Taxpayers and filters").
@@ -192,24 +191,24 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   // The tax agent files always cover the whole taxpayer, so they offer no list filters.
   const showListFilters = LIST_TABS.has(tab) && !(tab === 'reports' && report === 'files');
   const inboxYears = yearsWithItems(years, issues, byActivity, fyStart);
-  const ticks = ticksKept(ticked, taxpayerId, { statements: years, inbox: inboxYears });
-  if (data && ticks !== ticked) setTicked(ticks);
-  // Tax statements show the toolbar's year until years are ticked there; Needs data, all years.
-  const chosenStatementYears = ticksOnOffer(ticks?.statements, years);
-  const statementTicks: YearTicks = chosenStatementYears ?? (fy == null ? 'all' : [fy]);
-  const inboxTicks: YearTicks = ticksOnOffer(ticks?.inbox, inboxYears) ?? 'all';
-  const setTicks = (t: YearTicks) =>
-    setTicked({ ...ticks, taxpayerId, [tab === 'statements' ? 'statements' : 'inbox']: t });
+  const yearTicks = useYearTicks({
+    loaded: data != null,
+    taxpayerId,
+    fy,
+    years,
+    inboxYears,
+    selectFy: selection.selectFy,
+  });
   const canReset =
     showListFilters &&
     (isFiltered(filter) ||
-      (tab === 'statements' && chosenStatementYears != null) ||
-      (tab === 'inbox' && inboxTicks !== 'all'));
+      ((tab === 'income' || tab === 'statements') && yearTicks.incomeChosen) ||
+      (tab === 'inbox' && yearTicks.inboxChosen));
   const resetFilters = () => {
     setFilter(NO_FILTER);
-    setTicked(null);
+    yearTicks.reset();
   };
-  const inboxIssues = itemsShown(issues, { byActivity, fyStart, filter, ticks: inboxTicks });
+  const inboxIssues = itemsShown(issues, { byActivity, fyStart, filter, ticks: yearTicks.inbox });
   // Sales using their own parcel choice: a change of default method doesn't reach them. A
   // saved choice that no longer fits falls back to the default, so it isn't one of them.
   const chosenSaleIds = useMemo(
@@ -354,11 +353,12 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                       onTaxpayer={selection.selectTaxpayer}
                       years={years}
                       fy={fy}
-                      onFy={selection.selectFy}
+                      onFy={yearTicks.onYear}
                       yearMode={yearMode}
                       tickYears={tab === 'inbox' ? inboxYears : years}
-                      ticks={tab === 'inbox' ? inboxTicks : statementTicks}
-                      onTicks={setTicks}
+                      ticks={tab === 'inbox' ? yearTicks.inbox : yearTicks.income}
+                      onTicks={tab === 'inbox' ? yearTicks.onInbox : yearTicks.onIncome}
+                      onTicksDone={yearTicks.done}
                       showListFilters={showListFilters}
                       filter={filter}
                       onFilter={setFilter}
@@ -433,19 +433,20 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                   )}
                 </ViewPanel>
                 <ViewPanel view="income" className="space-y-3">
-                  {yearResults.length === 0 ? (
-                    <Empty />
-                  ) : (
-                    yearResults.map((y) => (
-                      <Income
-                        key={y.taxpayer.id}
-                        income={y.income.filter((i) => shown(i.accountId, i.assetId))}
-                        statements={data.result.statements}
-                        onEdit={setEditing}
-                        onStatement={setStatementTarget}
-                      />
-                    ))
-                  )}
+                  <Income
+                    // Another taxpayer's table starts afresh, without the Status filter set here.
+                    key={taxpayerId}
+                    income={taxpayerYears
+                      .filter((y) => isTicked(yearTicks.income, y.fy))
+                      .sort((a, b) => a.fy - b.fy)
+                      .flatMap((y) => y.income)
+                      .filter((i) => shown(i.accountId, i.assetId))}
+                    noYears={yearTicks.income.length === 0}
+                    severalYears={yearTicks.severalYears}
+                    statements={data.result.statements}
+                    onEdit={setEditing}
+                    onStatement={setStatementTarget}
+                  />
                 </ViewPanel>
                 <ViewPanel view="statements" className="space-y-3">
                   <StatementsTab
@@ -455,7 +456,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     result={data.result}
                     accounts={data.portfolio.accounts}
                     include={shown}
-                    ticks={statementTicks}
+                    ticks={yearTicks.income}
                     onOpen={setStatementTarget}
                   />
                 </ViewPanel>
@@ -490,7 +491,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                 <ViewPanel view="inbox" className="space-y-3">
                   <Inbox
                     issues={inboxIssues}
-                    noYears={inboxTicks.length === 0}
+                    noYears={yearTicks.inbox.length === 0}
                     activities={data.portfolio.activities}
                     settings={data.settings}
                     total={issues.length}
@@ -563,12 +564,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                 onSaved={refresh}
                 onOpenStatement={setStatementTarget}
                 onOpenStatements={(year) => {
-                  // On the payment's year, whatever was ticked there before.
-                  setTicked({
-                    ...ticks,
-                    taxpayerId,
-                    statements: year == null || year === fy ? undefined : [year],
-                  });
+                  yearTicks.showIncomeYear(year);
                   setTab('statements');
                 }}
               />

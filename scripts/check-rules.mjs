@@ -1,5 +1,5 @@
 // Fails on a break of the project rules a script can see (CLAUDE.md): what the engine, store and
-// screens may import, the file size limit, and hyphens rather than en dashes.
+// screens may import, the shared form parts, the file size limit, and hyphens rather than en dashes.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 // Git lists files with forward slashes on every system, Windows included.
@@ -48,6 +48,16 @@ function checkImports(file, text) {
   }
 }
 
+/** Screens use the shared form parts (design spec, "Forms and sheets"). */
+function checkForms(file, text) {
+  if (!/^src\/ui\/.*\.tsx$/.test(file) || isTest(file)) return;
+  for (const { index } of text.matchAll(/<select\b/g))
+    report(file, lineAt(text, index), 'use OptionSelect, not a browser <select>');
+  if (file.startsWith('src/ui/shared/')) return;
+  for (const { index } of text.matchAll(/<SheetFooter\b|<SheetContent\s+side="right"/g))
+    report(file, lineAt(text, index), 'lay a side sheet out with src/ui/shared/SheetLayout.tsx');
+}
+
 // Tracked files, and new ones not ignored, so it can be run before committing. With -z, Git gives
 // names with accents and the like as they are, not quoted.
 const files = execFileSync('git', ['ls-files', '-coz', '--exclude-standard'], { encoding: 'utf8' })
@@ -65,6 +75,7 @@ for (const file of files) {
     for (let i = text.indexOf(EN_DASH); i !== -1; i = text.indexOf(EN_DASH, i + 1))
       report(file, lineAt(text, i), 'use a plain hyphen, not an en dash');
   checkImports(file, text);
+  checkForms(file, text);
 }
 
 for (const { file, line, message } of problems) {

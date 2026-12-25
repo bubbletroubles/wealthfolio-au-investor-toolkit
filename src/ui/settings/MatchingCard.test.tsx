@@ -5,7 +5,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { activityFingerprint, defaultSettings, lockMatching } from '../../engine';
 import { buy, sell } from '../../engine/test-helpers';
-import { dateBox, openView, renderWith, setDate } from '../shared/test-utils'; // also cleanup after each test
+import { dateBox, openView, renderWith, select, setDate } from '../shared/test-utils'; // also cleanup after each test
 
 const activities = [
   buy('2020-01-10', 100, 4, { id: 'b1' }),
@@ -22,17 +22,11 @@ const twoTaxpayers = () => {
 };
 
 /** The Settings card with this title. */
-const card = (title: string) => {
-  let el: HTMLElement | null = screen.getByText(title);
-  // Up from the title past the header, to the element with the taxpayer picker and the buttons.
-  while (el && !(within(el).queryAllByLabelText('Taxpayer').length && el.querySelector('button')))
-    el = el.parentElement;
-  return el!;
-};
+const card = (title: string) => screen.getByText(title).closest<HTMLElement>('[data-slot="card"]')!;
 
 async function addChange(from: string, method: string) {
   await setDate(await screen.findByRole('group', { name: 'From' }), from);
-  fireEvent.change(screen.getByLabelText('Method'), { target: { value: method } });
+  await select('Method', method);
   fireEvent.click(screen.getByRole('button', { name: 'Add change' }));
 }
 
@@ -42,7 +36,7 @@ describe('default method from a past date (TD 33 para 4)', () => {
       s.saveSettings(defaultSettings(['acc1'])),
     );
     await openView('Settings');
-    await addChange('2023-07-01', 'lifo');
+    await addChange('2023-07-01', 'Last in, first out');
     expect(await screen.findByText(/1 in FY 2023\/24/)).toBeTruthy();
     expect((await store.loadSettings())?.matchingDefaults ?? []).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: 'Change them' }));
@@ -69,7 +63,7 @@ describe('default method from a past date (TD 33 para 4)', () => {
       );
     });
     await openView('Settings');
-    await addChange('2023-07-01', 'lifo');
+    await addChange('2023-07-01', 'Last in, first out');
     expect(await screen.findByText(/1 in FY 2023\/24/)).toBeTruthy();
     expect((await store.loadSettings())?.matchingDefaults ?? []).toEqual([]);
   });
@@ -77,13 +71,13 @@ describe('default method from a past date (TD 33 para 4)', () => {
   it('a change waiting for confirmation is dropped when another taxpayer is chosen', async () => {
     const { store } = await renderWith(activities, (s) => s.saveSettings(twoTaxpayers()));
     await openView('Settings');
-    await addChange('2023-07-01', 'lifo');
+    await addChange('2023-07-01', 'Last in, first out');
     expect(await screen.findByRole('button', { name: 'Change them' })).toBeTruthy();
     const matching = card('Portfolio default: which parcels a sale uses');
-    fireEvent.change(within(matching).getByLabelText('Taxpayer'), { target: { value: 'sam' } });
+    await select('Taxpayer', 'Sam', matching);
     expect(screen.queryByRole('button', { name: 'Change them' })).toBeNull();
     // Gone, not kept for coming back to.
-    fireEvent.change(within(matching).getByLabelText('Taxpayer'), { target: { value: 'default' } });
+    await select('Taxpayer', 'Me', matching);
     expect(screen.queryByRole('button', { name: 'Change them' })).toBeNull();
     expect((await store.loadSettings())?.matchingDefaults ?? []).toEqual([]);
   });
@@ -93,7 +87,7 @@ describe('default method from a past date (TD 33 para 4)', () => {
       s.saveSettings(defaultSettings(['acc1'])),
     );
     await openView('Settings');
-    await addChange('2025-07-01', 'minimise_cgt');
+    await addChange('2025-07-01', 'Minimise CGT');
     await waitFor(async () =>
       expect((await store.loadSettings())?.matchingDefaults).toHaveLength(1),
     );
@@ -115,7 +109,7 @@ describe('locking past sales', () => {
     expect((await store.loadSettings())?.matchingLocks?.[0]?.sales?.map((x) => x.assetId)).toEqual([
       'VAS',
     ]);
-    await addChange('2023-07-01', 'lifo');
+    await addChange('2023-07-01', 'Last in, first out');
     expect(await screen.findByText(/Sales up to 2024-06-30 are locked/)).toBeTruthy();
     expect((await store.loadSettings())?.matchingDefaults ?? []).toEqual([]);
   });
@@ -168,9 +162,9 @@ describe('locking past sales', () => {
     const locks = card('Locking past sales');
     fireEvent.click(within(locks).getByRole('button', { name: 'Unlock' }));
     expect(within(locks).getByText(/Unlock Me's sales/)).toBeTruthy();
-    fireEvent.change(within(locks).getByLabelText('Taxpayer'), { target: { value: 'sam' } });
+    await select('Taxpayer', 'Sam', locks);
     expect(within(locks).queryByText(/Unlock .*sales/)).toBeNull();
-    fireEvent.change(within(locks).getByLabelText('Taxpayer'), { target: { value: 'default' } });
+    await select('Taxpayer', 'Me', locks);
     expect(within(locks).queryByText(/Unlock .*sales/)).toBeNull();
     expect((await store.loadSettings())?.matchingLocks?.at(-1)?.through).toBe('2024-06-30');
   });

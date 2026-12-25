@@ -7,7 +7,13 @@ import type { Disposal, TaxYearResult } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import { AnnotationStore } from '../../store/annotations';
 import { CapitalGains } from './CapitalGainsTab';
-import { atPhoneWidth, PHONE_ACTIVITIES, renderWith, pickFilter } from '../shared/test-utils';
+import {
+  atPhoneWidth,
+  PHONE_ACTIVITIES,
+  pickFilter,
+  renderWith,
+  select,
+} from '../shared/test-utils';
 
 describe('choosing a sale’s parcels from Capital gains (design spec, "Parcel management")', () => {
   it('a save that finishes after its sheet was cancelled doesn’t close the sheet opened again for the same sale', async () => {
@@ -51,9 +57,8 @@ describe('choosing a sale’s parcels from Capital gains (design spec, "Parcel m
     );
     fireEvent.click(await screen.findByRole('tab', { name: 'Capital gains' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Parcels sold' }));
-    fireEvent.change(await screen.findByLabelText('Parcels for this sale'), {
-      target: { value: 'lifo' },
-    });
+    await screen.findByLabelText('Parcels for this sale');
+    await select('Parcels for this sale', 'Last in, first out');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByLabelText('Parcels for this sale')).toBeNull());

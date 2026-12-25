@@ -100,6 +100,7 @@ export function ScopeBar({
   tickYears,
   ticks,
   onTicks,
+  onTicksDone,
   showListFilters,
   filter,
   onFilter,
@@ -122,6 +123,8 @@ export function ScopeBar({
   tickYears: number[];
   ticks: YearTicks;
   onTicks: (t: YearTicks) => void;
+  /** The year menu was closed. */
+  onTicksDone: () => void;
   /** Account and Holding (list tabs only). */
   showListFilters: boolean;
   filter: RegisterFilter;
@@ -158,7 +161,13 @@ export function ScopeBar({
         <span className={`flex h-8 items-center px-3 text-sm ${yearWidth}`}>Held now</span>
       )}
       {yearMode === 'ticks' && (
-        <YearTicksMenu years={tickYears} ticks={ticks} onTicks={onTicks} className={yearWidth} />
+        <YearTicksMenu
+          years={tickYears}
+          ticks={ticks}
+          onTicks={onTicks}
+          onDone={onTicksDone}
+          className={yearWidth}
+        />
       )}
       {yearMode === 'required' && (
         <ToolbarSelect
@@ -238,7 +247,12 @@ function ToolbarSelect({
       onValueChange={(v) => v != null && onValue(v)}
       disabled={options.length === 0}
     >
-      <SelectTrigger aria-label={label} className={`h-8 ${className}`}>
+      {/* As tall as the filter buttons beside it, at every width; a plain h-8 loses to the theme's
+          field height. */}
+      <SelectTrigger
+        aria-label={label}
+        className={`!h-8 max-lg:min-h-11 pointer-coarse:min-h-11 ${className}`}
+      >
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>

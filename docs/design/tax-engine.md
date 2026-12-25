@@ -174,7 +174,7 @@ The franking credit is the cash franked amount grossed up by the company tax rat
 - **An amount in the tax field that isn't tax** (`taxFieldMeans: none`, e.g. a fee) is not added to the gross dividend. A franking credit copied from a statement is used even when the franked and unfranked amounts are left to the default %.
 - **Amounts typed in the editors** must be blank or a number of zero or more; negative or garbled text blocks Save (and is marked in red in the statement editor) rather than being dropped.
 - **The activity's tax field is an amount withheld, not a label.** Users are never asked about "the tax field".
-  - On a company dividend with tax taken out, the editor asks in plain words: "Wealthfolio shows $X taken out of this payment as tax. What was it?" (my TFN wasn't quoted / foreign tax deducted overseas / non-resident withholding / it isn't tax). The answer is stored as `taxFieldMeans`.
+  - On a company dividend with tax taken out, the editor asks in plain words, under **Tax taken out**: "Wealthfolio shows $X taken out of this payment as tax. What was it?" (my TFN wasn't quoted / foreign tax deducted overseas / non-resident withholding / it isn't tax). The answer is stored as `taxFieldMeans`.
   - Unanswered, it is inferred and the payment is Estimated with a "confirm it" item: non-AUD payment → `foreign`; foreign-resident taxpayer (Taxpayer.residency) → `non_resident` (ITAA 1936 s 128B); otherwise `tfn` (TAA 1953 Sch 1 s 12-140). The per-asset `taxFieldMeans` default is no longer shown.
   - Trust payments ask nothing: the AMMA's 13R and 13A are the figures.
   - `tfn` on a company dividend: 11V. On a trust distribution: the AMMA's 13R is the figure reported; the tax fields of that fund year's distributions only check it, and a difference is flagged. They are never added on top of the AMMA.
@@ -191,6 +191,20 @@ The franking credit is the cash franked amount grossed up by the company tax rat
     - On a trust distribution the FITO comes from the AMMA only.
   - `non_resident`: a foreign resident withholding credit (13A for trusts). Shown for completeness; v1 taxpayers are residents.
   - `none`: the field holds something else (for example a fee) and is ignored for tax labels.
+
+### Reinvested dividends
+
+Decided 24 Dec 2026. A dividend reinvestment plan (DRP) seldom spends the whole dividend: the shares take most of it, and the rest is carried forward by the registry. Wealthfolio's DRIP entry counts its whole amount as spent on the shares, so the way to keep the leftover is two entries on the same day: the shares (`DIVIDEND`, subtype `DRIP`) and the leftover as a cash `DIVIDEND`. The statement covers both, and the whole dividend is assessable (ITAA 1936 s 44(1)).
+
+- **One payment:** the details are saved once, on either entry, with `pairedWith` naming the other. The amounts are then checked against both together, and the dividend is one row in Income and counts once in every label, report and Needs data item. Parcels still read each activity, so the shares keep their own units and cost base.
+- **Never combined unasked:** the payment editor has a tick box when the holding has exactly one other dividend in the account that day and one of the two is reinvested. It starts ticked only for a payment with no saved details, whose other part has none either, and nothing is saved until Save. With more than two that day nothing is offered, as there is no telling which belong together.
+- **Saved separately before:** they stay two payments. The items for amounts that don't add up and for missing franking details name the other part and say to combine them.
+- **Details on both parts:** combining replaces the other part's details, which the editor says before saving. The new details are stored before the old are removed, so a failed save can't lose both. If the other part's details have changed since they were shown (another device, say), nothing is saved, the holding's type included, until the box is ticked again with the new ones shown. Reopening a combined dividend is not agreement either: details the other part has by then are kept until the box is ticked again.
+- **A later change in Wealthfolio:** `pairedWith` carries the other part's fingerprint, so a change to either is Needs review (`annotation_stale`). If the other part is gone, or its day, account, holding, currency or kind no longer fits, the two are counted separately, Needs review. The same goes for details on both parts, or two payments naming the same one (a restored backup): each part counts for one dividend only. A link that can't be used (its payment deleted, moved to another account, or no longer a dividend) takes nothing from another. The part left without details is Needs review until it is saved, and an entry that takes the other part's place has to be ticked again.
+- **Tax taken out of both parts:** one answer to "Tax taken out" covers both. If the other part's was saved with a different answer, the editor says so: to keep them separate when both have tax, or to check the answer when only the other part does.
+- **When the balance carried forward falls,** the shares cost more than the dividend. That is one DRIP entry with the dividend as its amount and no cash entry; the shares' cost is their number times their price.
+- **Company dividends only.** A trust's figures come from its annual tax statement, so its payments are never combined, and a pair saved before the holding's type was changed is ignored.
+- **Code:** `src/engine/drp-pairs.ts`; `CombineParts.tsx` in the payment editor.
 
 ### Status and source
 

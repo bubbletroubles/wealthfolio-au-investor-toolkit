@@ -15,7 +15,7 @@ import {
 import { useState } from 'react';
 import { fyLabel, setCarriedLoss } from '../../engine';
 import { Money } from '../shared/bits';
-import { Field, NativeSelect, parseAmount } from '../shared/forms';
+import { Field, OptionSelect, parseAmount } from '../shared/forms';
 import { type Props, useCardTaxpayer } from './shared';
 import { useSaveSettings } from '../shared/useSaveSettings';
 
@@ -84,7 +84,7 @@ export function LossesCard({
         <div className="flex flex-wrap items-end gap-2">
           <div className="w-44">
             <Field label="Year" htmlFor="au-loss-fy">
-              <NativeSelect
+              <OptionSelect
                 id="au-loss-fy"
                 value={fy}
                 onChange={setFy}

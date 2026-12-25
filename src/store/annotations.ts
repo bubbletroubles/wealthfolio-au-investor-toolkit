@@ -3,10 +3,25 @@
 import { annotationKeyOf } from '../engine/keys';
 import type { Annotation, AssetDefaults, DividendAnnotation, Settings } from '../engine/types';
 import { BACKUP_FORMAT, type BackupFile, parseBackup } from './backup';
+import { type AnnotationMap, byteLength, splitIntoParts } from './shard-parts';
 import { isShardKeyFor, KEYS, type StorageIndex } from './storage-keys';
 
 export * from './backup';
 export * from './storage-keys';
+
+/** What goes with saving some details: all of it is refused if `replaces` no longer holds. */
+export interface SavedWith {
+  /** Details to remove once these are stored, as they were when the user agreed to it. */
+  replaces?:
+    | {
+        key: string;
+        /** Undefined: there were none, so any found now are kept and nothing is saved. */
+        was: Annotation | undefined;
+      }
+    | undefined;
+  /** A change to the holding's defaults. */
+  defaults?: { assetId: string; patch: Partial<AssetDefaults> } | undefined;
+}
 
 export interface KeyValueStore {
   get(key: string): Promise<string | null>;
@@ -17,8 +32,6 @@ export interface KeyValueStore {
 /** Storage holds values up to about 250 KB; shards split above this. */
 export const SHARD_LIMIT_BYTES = 200_000;
 
-type AnnotationMap = Record<string, Annotation>;
-
 export interface Acknowledgement {
   acceptedAt: string;
   /** Version of the disclaimer text accepted; bump it to ask again. */
@@ -27,8 +40,6 @@ export interface Acknowledgement {
 
 /** `<kind>:<id>`: id is the parcelId for opening parcels, else the activityId. */
 export const annotationKey = annotationKeyOf;
-
-const byteLength = (s: string) => new TextEncoder().encode(s).length;
 
 function parse<T>(raw: string | null, fallback: T): T {
   if (raw == null) return fallback;
@@ -46,6 +57,17 @@ interface FoundShard {
   key: string;
   fy: number;
   raw: string;
+}
+
+/** A key should be stored once; if a failed write or an older version left copies, the newest counts. */
+function newestOfEach(shards: FoundShard[]): AnnotationMap {
+  const newest: AnnotationMap = {};
+  for (const { raw } of shards)
+    for (const [key, a] of Object.entries(parse<AnnotationMap>(raw, {}))) {
+      const prev = newest[key];
+      if (!prev || (a.updatedAt ?? '') >= (prev.updatedAt ?? '')) newest[key] = a;
+    }
+  return newest;
 }
 
 export class AnnotationStore {
@@ -109,21 +131,11 @@ export class AnnotationStore {
   }
 
   async loadAll(): Promise<Annotation[]> {
-    const maps = (await this.findShards()).map((sh) => parse<AnnotationMap>(sh.raw, {}));
-    // A key should live in one shard; if an older version left copies, keep the newest.
-    const byKey = new Map<string, Annotation>();
-    for (const m of maps) {
-      for (const [k, a] of Object.entries(m)) {
-        const prev = byKey.get(k);
-        if (!prev || (a.updatedAt ?? '') >= (prev.updatedAt ?? '')) byKey.set(k, a);
-      }
-    }
-    return latestOpeningSets([...byKey.values()]);
+    return latestOpeningSets(Object.values(newestOfEach(await this.findShards())));
   }
 
   async loadFy(fy: number): Promise<AnnotationMap> {
-    const maps = (await this.findShards(fy)).map((sh) => parse<AnnotationMap>(sh.raw, {}));
-    return Object.assign({}, ...maps);
+    return newestOfEach(await this.findShards(fy));
   }
 
   /**
@@ -131,8 +143,8 @@ export class AnnotationStore {
    * remove any copy in another FY's shard: the activity's date may have moved
    * to another year in Wealthfolio since it was last saved.
    */
-  async save(annotation: Annotation, fy: number): Promise<void> {
-    return this.serial(() => this.saveNow(annotation, fy));
+  async save(annotation: Annotation, fy: number, also?: SavedWith): Promise<void> {
+    return this.serial(() => this.saveNow(annotation, fy, also));
   }
 
   /**
@@ -153,13 +165,28 @@ export class AnnotationStore {
     });
   }
 
-  private async saveNow(annotation: Annotation, fy: number): Promise<void> {
+  private async saveNow(
+    annotation: Annotation,
+    fy: number,
+    { replaces, defaults }: SavedWith = {},
+  ): Promise<void> {
+    if (replaces) {
+      // Gone is fine: a save that failed part way is being tried again.
+      const now = (await this.loadAll()).find((a) => annotationKey(a) === replaces.key);
+      if (now && JSON.stringify(now) !== JSON.stringify(replaces.was))
+        throw new Error(
+          'The other entry’s details have changed since you agreed to replace them. Untick the box and tick it again to replace the ones saved now.',
+        );
+    }
+    if (defaults) await this.updateDefaultsNow(defaults.assetId, defaults.patch);
     const key = annotationKey(annotation);
     // New copy first: if a write fails, the old copy is still there (loadAll keeps the newest).
     const map = await this.loadFy(fy);
     map[key] = annotation;
     await this.writeFy(fy, map);
     await this.removeKey(key, fy);
+    // Last: a year in several parts is several writes, and one failing must not lose both.
+    if (replaces) await this.removeKey(replaces.key);
   }
 
   /**
@@ -186,7 +213,7 @@ export class AnnotationStore {
         const map = await this.loadFy(fy);
         for (const [k, a] of Object.entries(map)) if (ofTransfer(a)) delete map[k];
         for (const p of parcels) map[annotationKey(p)] = p;
-        await this.writeFy(fy, map);
+        await this.writeFy(fy, map, ofTransfer);
       };
       // Copies in other years' shards (the transfer's date may have moved).
       const cleanOthers = async () => {
@@ -246,28 +273,26 @@ export class AnnotationStore {
   }
 
   /** Rewrite an FY's shards, splitting entries across parts when one would exceed the limit. */
-  private async writeFy(fy: number, map: AnnotationMap): Promise<void> {
-    const parts: AnnotationMap[] = [{}];
-    let size = 2;
-    for (const [key, value] of Object.entries(map)) {
-      const entryBytes = byteLength(JSON.stringify({ [key]: value }));
-      if (
-        size + entryBytes > SHARD_LIMIT_BYTES &&
-        Object.keys(parts[parts.length - 1]!).length > 0
-      ) {
-        parts.push({});
-        size = 2;
-      }
-      parts[parts.length - 1]![key] = value;
-      size += entryBytes;
-    }
-
+  private async writeFy(
+    fy: number,
+    map: AnnotationMap,
+    /** Details replaced as one set, stored together as if new: part of a new set hides the old. */
+    asNew: (a: Annotation) => boolean = () => false,
+  ): Promise<void> {
     const index = await this.readIndex();
-    const oldKeys = (await this.findShards(fy)).map((sh) => sh.key);
+    const old = await this.findShards(fy);
+    const oldKeys = old.map((sh) => sh.key);
+    const partOf = (key: string) => (key === KEYS.shard(fy) ? 0 : Number(key.split(':').pop()) - 1);
+    const homes = new Map<string, number>();
+    for (const sh of old)
+      for (const [k, a] of Object.entries(parse<AnnotationMap>(sh.raw, {})))
+        if (!asNew(a)) homes.set(k, Math.max(homes.get(k) ?? 0, partOf(sh.key)));
+    const parts = splitIntoParts(map, homes, SHARD_LIMIT_BYTES);
     const written: StorageIndex['shards'] = [];
-    const isEmpty = Object.keys(map).length === 0;
-    if (!isEmpty) {
-      for (let i = 0; i < parts.length; i++) {
+    // Last part first: see `splitIntoParts`. An emptied part before others stays, as parts are
+    // looked for until one is missing.
+    if (Object.keys(map).length > 0) {
+      for (let i = parts.length - 1; i >= 0; i--) {
         const key = KEYS.shard(fy, i + 1);
         const json = JSON.stringify(parts[i]);
         await this.kv.set(key, json);
@@ -312,16 +337,21 @@ export class AnnotationStore {
    * are removed. Returns false, saving nothing, when the result has no structure.
    */
   async updateAssetDefaults(assetId: string, patch: Partial<AssetDefaults>): Promise<boolean> {
-    return this.serial(async () => {
-      const map = parse<Record<string, AssetDefaults>>(await this.kv.get(KEYS.assetDefaults), {});
-      const next = { ...map[assetId], ...patch, assetId } as AssetDefaults;
-      for (const k of Object.keys(next) as (keyof AssetDefaults)[])
-        if (next[k] === undefined) delete next[k];
-      if (!next.structure) return false;
-      map[assetId] = next;
-      await this.kv.set(KEYS.assetDefaults, JSON.stringify(map));
-      return true;
-    });
+    return this.serial(() => this.updateDefaultsNow(assetId, patch));
+  }
+
+  private async updateDefaultsNow(
+    assetId: string,
+    patch: Partial<AssetDefaults>,
+  ): Promise<boolean> {
+    const map = parse<Record<string, AssetDefaults>>(await this.kv.get(KEYS.assetDefaults), {});
+    const next = { ...map[assetId], ...patch, assetId } as AssetDefaults;
+    for (const k of Object.keys(next) as (keyof AssetDefaults)[])
+      if (next[k] === undefined) delete next[k];
+    if (!next.structure) return false;
+    map[assetId] = next;
+    await this.kv.set(KEYS.assetDefaults, JSON.stringify(map));
+    return true;
   }
 
   async deleteAssetDefaults(assetId: string): Promise<void> {

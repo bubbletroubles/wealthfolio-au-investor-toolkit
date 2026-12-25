@@ -4,12 +4,12 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { STATEMENT_LABELS } from '../../engine';
-import { renderApp } from '../shared/test-utils';
+import { ISSUER_OPTIONS, nameOf } from '../shared/options';
+import { renderApp, select, selected } from '../shared/test-utils';
 import { parseSum, sumOk } from './statement-form';
 import { ALL_FIELDS, fieldsOf, type FormField, layoutFor } from './statement-layouts';
 
-const issuedBy = (id: string) =>
-  fireEvent.change(screen.getByLabelText(/^Issued by/), { target: { value: id } });
+const issuedBy = (id: string) => select(/^Issued by/, nameOf(ISSUER_OPTIONS, id)!);
 const box = (label: RegExp) => screen.getByLabelText(label) as HTMLInputElement;
 const type = (label: RegExp, value: string) => fireEvent.change(box(label), { target: { value } });
 /** The boxes in page order, by the label in front of each. */
@@ -43,23 +43,23 @@ describe('the layouts', () => {
 describe('choosing who issued the statement', () => {
   it('puts the boxes in the order and wording of that fund’s statement', async () => {
     await renderApp();
-    issuedBy('betashares');
+    await issuedBy('betashares');
     expect(codes()).toEqual('13U 13C 13Q 13R 13A 18A 18H 19K 20E 20M 20F 20O'.split(' '));
     expect(box(/^Gross cash distribution/)).toBeTruthy();
     expect(screen.queryByLabelText(/Cash Distribution column/)).toBeNull();
     expect(screen.queryByLabelText(/Attribution column/)).toBeNull();
     expect(screen.getByText(/“Other non-attributable amounts” and the total/)).toBeTruthy();
-    issuedBy('ishares');
+    await issuedBy('ishares');
     expect(codes()).toEqual('13U 13C 13Q 13R 13A 18A 18H 20E 20M 20O 20F 19K'.split(' '));
     expect(box(/^Gross amount - Cash Distribution column/)).toBeTruthy();
-    issuedBy('vanguard');
+    await issuedBy('vanguard');
     // Not on every Vanguard statement, but some funds may have it.
     expect(box(/^20F.*\(if shown\)/)).toBeTruthy();
   });
 
   it('a Betashares statement with an NZ franking credit can be fully checked', async () => {
     await renderApp();
-    issuedBy('betashares');
+    await issuedBy('betashares');
     for (const [label, value] of [
       [/^13U/, '10'],
       [/^13C/, '5'],
@@ -91,7 +91,7 @@ describe('choosing who issued the statement', () => {
 
   it('20E typed as the total foreign income marks only that box, says why, and clears once corrected', async () => {
     await renderApp();
-    issuedBy('betashares');
+    await issuedBy('betashares');
     for (const [label, value] of [
       [/^13U/, '100'],
       [/^13C/, '500'],
@@ -122,11 +122,11 @@ describe('choosing who issued the statement', () => {
 
   it('never loses or hides a figure the new layout has no box for', async () => {
     await renderApp();
-    issuedBy('betashares');
+    await issuedBy('betashares');
     type(/^13U/, '5');
     type(/^Net exempt income/, '7');
     expect(screen.queryByText('Other figures entered')).toBeNull();
-    issuedBy('vanguard');
+    await issuedBy('vanguard');
     expect(screen.getByText('Other figures entered')).toBeTruthy();
     expect(box(/^Net exempt income/).value).toBe('7');
     expect(box(/^13U/).value).toBe('5');
@@ -137,7 +137,7 @@ describe('choosing who issued the statement', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
     await screen.findByText('Other figures entered');
     // Remembered for the holding.
-    expect((screen.getByLabelText(/^Issued by/) as HTMLSelectElement).value).toBe('vanguard');
+    expect(selected(/^Issued by/)).toBe('Vanguard');
     expect(box(/^Net exempt income/).value).toBe('8');
   });
 });
@@ -198,13 +198,13 @@ describe('moving between funds keeps every value', () => {
     'entered on %s: every box, check result and saved figure is the same after every move',
     async (first) => {
       const store = await renderApp();
-      issuedBy(first);
+      await issuedBy(first);
       const entered = fill(fieldsOf(layoutFor(first)));
       expect(filled()).toEqual(entered);
       const before = results();
       expect(before.length).toBeGreaterThan(0);
       for (const fund of everyMove(first)) {
-        issuedBy(fund);
+        await issuedBy(fund);
         // Nothing lost or altered, nothing filled in that wasn't typed, nothing shown twice.
         expect(filled()).toEqual(entered);
         expect(results()).toEqual(before);
@@ -232,7 +232,7 @@ describe('moving between funds keeps every value', () => {
     'a saved statement reopened and saved under %s has the same figures',
     async (fund) => {
       const store = await renderApp();
-      issuedBy('other');
+      await issuedBy('other');
       fill(fieldsOf(layoutFor('other')));
       await save();
       const before = await saved(store);
@@ -240,7 +240,7 @@ describe('moving between funds keeps every value', () => {
       await screen.findByText(/annual tax statement · year ended 30 June 2026/);
       const shown = filled();
       expect(shown).toHaveLength(ALL_FIELDS.length);
-      issuedBy(fund);
+      await issuedBy(fund);
       expect(filled()).toEqual(shown);
       await save();
       expect(await saved(store)).toEqual(before);

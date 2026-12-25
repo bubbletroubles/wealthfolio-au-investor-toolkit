@@ -23,6 +23,26 @@ Decided 20 Dec 2026. The add-on should feel like part of Wealthfolio, not a sepa
   - The year tick boxes (`YearTicksMenu.tsx`) use Wealthfolio's dropdown menu, not its filter picker: in the picker nothing ticked means everything, and here it means no years.
   - Column choices in a table last only while its screen is open: Wealthfolio's table saves them in browser storage, which it blocks in add-ons.
 
+### Forms and sheets
+
+Decided 24 Dec 2026, from Wealthfolio's own editors, so fields line up in every theme (they differ in font, corners, borders and fills). Build every form from these parts rather than laying one out again:
+
+- **One choice from a list:** `OptionSelect` (`src/ui/shared/forms.tsx`), which is Wealthfolio's `Select`. Never a browser `<select>`: it doesn't follow the theme.
+- **No looks of their own:** a field isn't given a height, corners, border or background. Wealthfolio's `Input`, `Select`, `Textarea` and date field take them from the theme. Its date field ignores some theme settings, so its corners and border can differ slightly from the others; it is left as it is in the rest of Wealthfolio.
+- **A label, its box and its help:** `Field`, or `DateField` for a date. Labels are a few words that stay on one line in half a sheet, even in the Terminal theme's wide font; a question or explanation goes in the help below the box. A label that wraps pushes its box below the one beside it.
+- **Fields side by side:** `FieldRow`, two columns at most, one on a phone. An amount and a date can share a row.
+- **Side sheets with buttons:** `SideSheetContent`, `SideSheetHeader`, `SideSheetBody` and `SideSheetFooter` (`src/ui/shared/SheetLayout.tsx`). The title, fields and buttons share the sheet's edges, so nothing inside adds side padding of its own. Only the middle scrolls and the buttons stay in sight, except on a screen too short for both (a phone with its keyboard open), where the whole sheet scrolls. Save is last, and the one that deletes is at the other end.
+- **Kept so by:** `pnpm check:rules`, which refuses a browser `<select>` and a side sheet with buttons laid out elsewhere, and `e2e/layout.spec.ts`, which measures the payment sheet's rows, columns and edges in a browser.
+
+### Columns
+
+Decided 25 Dec 2026.
+
+- **A heading lines up with what is under it:** amounts and counts on the right, with their heading's text ending where they do; everything else on the left. In long tables a heading that sorts is a button that insets its text, so `RecordTable` insets the cells to match, and a help icon goes on the side away from the figures.
+- **The same table repeated on a screen has the same column widths each time,** so the columns line up from card to card. Left alone, a browser sizes each table to its own contents. Tax statements, with a table per holding, sets them (`WIDTHS` in `StatementsTab.tsx`); on a narrow screen its tables scroll sideways inside their cards.
+- **Toolbar controls share one height,** that of Wealthfolio's filter buttons.
+- **Kept so by** `e2e/columns.spec.ts`, which measures them in a browser.
+
 ### Navigation
 
 Laid out so it fits a phone without hiding anything, following common practice for tabs: a handful of main sections, one level of tabs, setup kept out of the main sections, and warnings in sight on every screen.
@@ -43,10 +63,13 @@ Laid out so it fits a phone without hiding anything, following common practice f
 - **A Wealthfolio profile per person** needs nothing: each profile is its own database with its own add-on storage.
 - **One toolbar, below the tabs,** holds Taxpayer, Year, Account and Holding, in that order. A tab's toggle (Gains | Parcels, Payments | Tax statements) goes first on the same row.
   - **Layout:** a control that does not apply on a tab is dropped from the right end, so nothing to its left moves. It always shows (even with one taxpayer, account or holding) so the layout never changes, except on a phone (see Narrow screens) and on AU Reports, where the taxpayer shows only when there is more than one, to fit one row. The page header holds only Needs data and Settings (see Navigation), never a filter.
-  - **Year per tab:** one year required on Summary, Capital gains, Income and Reports (except Performance, which has range buttons instead, and Unrealised CGT, held now); a tick box per year on Tax statements (default the chosen year) and Needs data (default All years); "Held now" on Parcels, as plain text in the same slot since there is nothing to choose.
+  - **Year per tab:** one year required on Summary, Capital gains and Reports (except Performance, which has range buttons instead, and Unrealised CGT, held now); a tick box per year on Income (Payments and Tax statements share them; default the chosen year) and Needs data (default All years); "Held now" on Parcels, as plain text in the same slot since there is nothing to choose.
   - **Ticking years** (decided 20 Dec 2026; `YearTicksMenu.tsx`, `year-ticks.ts`): an "All years" box ticks or unticks every year, and the closed control reads "All years", "FY 2025/26", "3 years" or "No years".
     - All years is kept as such, not as a list, so a year that appears later is included. With nothing ticked the list is empty and says no years are chosen.
-    - Ticks belong to their tab: they never change the year the other tabs use. Tax statements follow that year until years are ticked there. Reset filters and a change of taxpayer go back to the defaults, as does a tab whose ticked years are all gone from the data. "Go to Tax statements" on a payment opens the payment's year.
+    - **Income has it and Capital gains doesn't** (decided 25 Dec 2026). Payments and statements are lists to work through, with no yearly total. The net capital gain belongs to one year: losses carry forward from one to the next and the discount comes after them, so there is no such figure for several.
+    - **Income and the other tabs:** Income follows their year until years are ticked there. Ticking exactly one makes it their year too, once the menu is closed; several, or none, leave theirs alone. Choosing a year on another tab puts Income back on it.
+    - With several years ticked, Payments has a Year column (on a phone, the year on each row): a trust payment can belong to the year before the one it was paid in.
+    - Needs data's ticks never change another tab's year. Reset filters and a change of taxpayer go back to the defaults, as does a tab whose ticked years are all gone from the data. "Go to Tax statements" on a payment opens the payment's year.
     - A Needs data item with no year shows whatever is ticked, and a year that only an item is in can be ticked too.
   - **Controls:** Taxpayer and a single Year are Wealthfolio's `Select`; Account and Holding its `FacetedFilter`, as on its Activity page.
   - **Account and Holding** show on the list tabs (Capital gains, Income, Tax statements, Parcels, Needs data).

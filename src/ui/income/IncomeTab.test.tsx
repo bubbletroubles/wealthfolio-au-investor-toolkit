@@ -10,6 +10,7 @@ import {
   dateBox,
   PHONE_ACTIVITIES,
   renderWith,
+  select,
   setDate,
 } from '../shared/test-utils';
 import { Income } from './IncomeTab';
@@ -219,9 +220,7 @@ describe('a date half cleared', () => {
     await setDate(dateBox('Date on the document'), '2025-10-01');
     await clearDate(dateBox('Date on the document'), ['day']);
     expect(save().disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Where are these figures from?'), {
-      target: { value: 'estimate' },
-    });
+    await select('Source', 'No statement yet: these are estimates');
     expect(save().disabled).toBe(false);
   });
 });

@@ -10,7 +10,7 @@ import {
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import type { Acknowledgement } from '../../store/annotations';
-import { NativeSelect } from '../shared/forms';
+import { OptionSelect } from '../shared/forms';
 
 export interface Props {
   adapter: DataAdapter;
@@ -49,7 +49,7 @@ export function useCardTaxpayer(settings: Settings, initial: string) {
   const picker =
     settings.taxpayers.length > 1 ? (
       <div className="w-44">
-        <NativeSelect
+        <OptionSelect
           aria-label="Taxpayer"
           value={taxpayerId}
           onChange={(v) => v && setId(v)}

@@ -147,11 +147,18 @@ export async function renderWith(
  * Open a screen the way a user reaches it: Parcels and Tax statements through their main
  * tab, then the toggle inside it; Needs data and Settings from the page header.
  */
-export async function openView(name: 'Parcels' | 'Tax statements' | 'Needs data' | 'Settings') {
+export async function openView(
+  name: 'Income' | 'Capital gains' | 'Parcels' | 'Tax statements' | 'Needs data' | 'Settings',
+) {
   if (name === 'Needs data' || name === 'Settings') {
     fireEvent.click(
       await screen.findByRole('button', { name: name === 'Settings' ? 'Settings' : /^Needs data/ }),
     );
+    return;
+  }
+  // A main tab opens on the view last open in it.
+  if (name === 'Income' || name === 'Capital gains') {
+    fireEvent.click(await screen.findByRole('tab', { name }));
     return;
   }
   fireEvent.click(
@@ -206,18 +213,19 @@ globalThis.ResizeObserver ??= class {
 };
 Element.prototype.scrollIntoView ??= () => undefined;
 
-/** What a one-choice control (Taxpayer, Financial year) shows. */
-export const selected = (label: string) =>
+/** What a one-choice control (Taxpayer, Holding type) shows. */
+export const selected = (label: string | RegExp) =>
   screen.getByRole('combobox', { name: label }).textContent;
 
-/** Open a one-choice control, list its options, and choose one when named. */
-export async function select(label: string, option?: string) {
-  fireEvent.click(screen.getByRole('combobox', { name: label }));
+/** Open a one-choice control (in one card, when given), list its options, and choose one when named. */
+export async function select(label: string | RegExp, option?: string, card?: HTMLElement) {
+  fireEvent.click((card ? within(card) : screen).getByRole('combobox', { name: label }));
   const options = await screen.findAllByRole('option');
   const names = options.map((o) => o.textContent);
   if (option) {
     // As with a mouse: the list ignores a click on an option the pointer never moved over.
-    const el = options[names.indexOf(option)]!;
+    const el = options[names.indexOf(option)];
+    if (!el) throw new Error(`${label} has no option ${option}: it has ${names.join(', ')}`);
     fireEvent.mouseMove(el);
     fireEvent.pointerDown(el);
     fireEvent.click(el);

@@ -1,6 +1,7 @@
 // Annotation integrity (design spec, "Integrity"): an annotation whose activity
 // changed in Wealthfolio since it was saved is stale; one whose activity no longer
 // exists (or is no longer POSTED) is orphaned.
+import { pairProblem, partsLeftOver } from './drp-pairs';
 import { annotationKeyOf } from './keys';
 import { fingerprintMatches } from './fingerprint';
 import { becauseOf } from './review';
@@ -10,6 +11,8 @@ export interface IntegrityResult {
   /** Annotation keys (`<kind>:<id>`) whose activity changed since save. */
   stale: Set<string>;
   orphaned: Annotation[];
+  /** Payments left without the details they shared, by activity, and why they need review. */
+  leftOver: Map<string, Issue>;
   issues: Issue[];
 }
 
@@ -17,6 +20,8 @@ export function checkAnnotations(
   activities: TaxActivity[],
   annotations: Annotation[],
   fingerprint: (a: TaxActivity) => string,
+  /** A trust's payments are never combined, so a pair saved before its type was set isn't read. */
+  isTrust: (assetId: string) => boolean = () => false,
 ): IntegrityResult {
   const byId = new Map(activities.map((a) => [a.id, a]));
   const stale = new Set<string>();
@@ -35,7 +40,18 @@ export function checkAnnotations(
         message:
           'Saved details for an activity that no longer exists or is no longer posted: delete them or keep them.',
       });
-    } else if (!fingerprintMatches(activity, ann.fingerprint, fingerprint)) {
+      continue;
+    }
+    // A dividend saved as one with the activity for its other part depends on both.
+    const paired =
+      ann.kind === 'dividend' && ann.pairedWith && !isTrust(activity.assetId ?? '') ? ann : null;
+    const pair = paired?.pairedWith;
+    const problem = paired && pairProblem(paired, byId, annotations);
+    const changed =
+      !fingerprintMatches(activity, ann.fingerprint, fingerprint) ||
+      (pair != null &&
+        !fingerprintMatches(byId.get(pair.activityId), pair.fingerprint, fingerprint));
+    if (problem != null || changed) {
       stale.add(annotationKeyOf(ann));
       issues.push({
         code: 'annotation_stale',
@@ -43,11 +59,25 @@ export function checkAnnotations(
         assetId: activity.assetId,
         annotationKey: annotationKeyOf(ann),
         message:
+          problem ??
           'Activity changed in Wealthfolio since its details were saved: check them and save again.',
       });
     }
   }
-  return { stale, orphaned, issues };
+  const leftOver = new Map<string, Issue>();
+  for (const a of partsLeftOver(byId, annotations)) {
+    if (isTrust(a.assetId ?? '')) continue;
+    const issue: Issue = {
+      code: 'annotation_stale',
+      activityId: a.id,
+      assetId: a.assetId,
+      message:
+        'This was saved as one dividend with another payment, which has since changed or gone from Wealthfolio: check this payment and save its details.',
+    };
+    leftOver.set(a.id, issue);
+    issues.push(issue);
+  }
+  return { stale, orphaned, leftOver, issues };
 }
 
 /** Why details whose activity changed need review: their annotation_stale item. */

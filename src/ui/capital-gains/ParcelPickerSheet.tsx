@@ -4,10 +4,7 @@ import {
   Button,
   Input,
   Sheet,
-  SheetContent,
   SheetDescription,
-  SheetFooter,
-  SheetHeader,
   SheetTitle,
   Table,
   TableBody,
@@ -50,8 +47,14 @@ import {
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { formatUnits, Money, StatusChip } from '../shared/bits';
-import { Field, NativeSelect, parseAmount } from '../shared/forms';
+import { Field, OptionSelect, parseAmount } from '../shared/forms';
 import { inSettingsQueue } from '../shared/useSaveSettings';
+import {
+  SideSheetBody,
+  SideSheetContent,
+  SideSheetFooter,
+  SideSheetHeader,
+} from '../shared/SheetLayout';
 
 interface Props {
   adapter: DataAdapter;
@@ -251,8 +254,8 @@ export function ParcelPickerSheet({
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-3xl">
-        <SheetHeader>
+      <SideSheetContent width="3xl">
+        <SideSheetHeader>
           <SheetTitle>{sale.symbol ?? 'Holding'} · parcels sold</SheetTitle>
           <SheetDescription>
             From Wealthfolio: {formatUnits(pool.units)} units sold on {pool.date} from {accountName}
@@ -267,9 +270,9 @@ export function ParcelPickerSheet({
             {converted && `${conversionText(converted)} `}
             Choose which parcels they came from.
           </SheetDescription>
-        </SheetHeader>
+        </SideSheetHeader>
 
-        <div className="space-y-4 px-4">
+        <SideSheetBody>
           {locked && (
             <Alert variant="warning">
               <AlertDescription>
@@ -301,7 +304,7 @@ export function ParcelPickerSheet({
               htmlFor="au-pick-method"
               help={method ? METHOD_HELP[method] : 'Enter the units sold from each parcel.'}
             >
-              <NativeSelect
+              <OptionSelect
                 id="au-pick-method"
                 value={choice}
                 onChange={(v) => v && setChoice(v)}
@@ -439,17 +442,17 @@ export function ParcelPickerSheet({
             the oldest first.
           </p>
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
-        </div>
+        </SideSheetBody>
 
-        <SheetFooter className="flex-row justify-end gap-2">
+        <SideSheetFooter>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button onClick={save} disabled={!canSave || saving}>
             Save
           </Button>
-        </SheetFooter>
-      </SheetContent>
+        </SideSheetFooter>
+      </SideSheetContent>
     </Sheet>
   );
 }

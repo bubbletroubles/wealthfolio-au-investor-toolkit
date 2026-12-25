@@ -4,6 +4,7 @@ import { cgtRulesFor } from './cgt-2027';
 import { applyPost2027Rules } from './cgt-2027-sales';
 import { fyLabel, fyOf, fyRange } from './dates';
 import { applyFrankingRules, isTrustStructure, trustFrankingStatus } from './franking';
+import { otherPartOf, pairedDividends } from './drp-pairs';
 import { checkAnnotations, type IntegrityResult, reviewIfStale, staleReasons } from './integrity';
 import {
   incomeItem,
@@ -70,8 +71,10 @@ export function computeTax(input: ComputeInput): ComputeResult {
   // Integrity looks at every activity, so details saved for an excluded account
   // are not reported as orphaned.
   const integrity: IntegrityResult = input.fingerprint
-    ? checkAnnotations(input.activities, input.annotations, input.fingerprint)
-    : { stale: new Set(), orphaned: [], issues: [] };
+    ? checkAnnotations(input.activities, input.annotations, input.fingerprint, (assetId) =>
+        input.assetDefaults.some((d) => d.assetId === assetId && isTrustStructure(d.structure)),
+      )
+    : { stale: new Set(), orphaned: [], leftOver: new Map(), issues: [] };
 
   // Accounts assigned to no tax return are left out of everything else.
   const excluded = new Set(
@@ -100,6 +103,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
       .map((a) => [a.activityId, stale(a)]),
   );
   const defaultsByAsset = new Map(input.assetDefaults.map((d) => [d.assetId, d]));
+  const structureOf = (a: TaxActivity) =>
+    defaultsByAsset.get(a.assetId ?? '')?.structure ?? 'unknown';
   const activityById = new Map(activities.map((a) => [a.id, a]));
 
   const taxpayers = settings?.taxpayers.length ? settings.taxpayers : [DEFAULT_TAXPAYER];
@@ -144,7 +149,14 @@ export function computeTax(input: ComputeInput): ComputeResult {
   for (const st of checkedStatements)
     for (const p of st.statement.payments) statementByPayment.set(p.activityId, st);
 
-  const payments = activities.filter(isIncomeDividend).map((a) => {
+  // Two activities saved as one dividend are one payment (design spec, "Reinvested dividends").
+  const pairs = pairedDividends(dividendAnn.values(), activityById, annotations);
+  for (const [id] of pairs)
+    if (isTrustStructure(structureOf(activityById.get(id)!))) pairs.delete(id);
+  const counted = new Set([...pairs.values()].map((other) => other.id));
+  const dividends = activities.filter(isIncomeDividend);
+  const payments = dividends.flatMap((a) => {
+    if (counted.has(a.id)) return [];
     const st = statementByPayment.get(a.id);
     const opts: IncomeOptions = {
       fyStart,
@@ -155,6 +167,9 @@ export function computeTax(input: ComputeInput): ComputeResult {
         statementStatus: st.status,
         statementReasons: st.reasons,
       }),
+      pairedWith: pairs.get(a.id),
+      otherPart: otherPartOf(a, dividends),
+      leftOver: integrity.leftOver.get(a.id),
     };
     return incomeItem(
       a,

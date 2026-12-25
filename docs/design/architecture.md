@@ -52,7 +52,7 @@ Checked against a real AUD account holding an ASX ETF with DRP, via the Wealthfo
   - Proceeds are quantity × price − fee on the same rule.
   - With this rule the add-on's open cost base equals core's `costBasis` for the holding to the cent.
 - **Dates come in two encodings.** Manually entered rows are UTC midnight (`…T00:00:00+00:00`); CSV-imported rows are local midnight stored in UTC (`2026-02-09T13:00:00Z` = 10 February in Sydney). The adapter converts every timestamp to a calendar day in the Wealthfolio timezone setting (default `Australia/Sydney`), never by slicing the string.
-- **DRP can be recorded as a cash DIVIDEND plus a separate BUY** for the allotment, instead of DIVIDEND subtype `DRIP`. Both shapes produce one parcel; the dividend stays income either way.
+- **DRP can be recorded as a cash DIVIDEND plus a separate BUY** for the allotment, instead of DIVIDEND subtype `DRIP`. Both shapes produce one parcel; the dividend stays income either way. It can also be a DRIP entry plus a cash DIVIDEND for the leftover (Tax engine, "Reinvested dividends").
 - **VOID rows are returned** by the activities API, as expected; only POSTED rows are used.
 - **An ETF is reported as `instrumentType` `EQUITY`**, so the add-on cannot tell an ETF (trust) from a company share by itself. Per-asset `AssetDefaults.structure` is required; until it is set, payments are Needs review with "Set whether this holding is a company share, ETF or managed fund".
 - **The activity `tax` field is used for TFN withholding** on AU distributions ("TFN not quoted withholding"), not only foreign tax. Its meaning now comes from `taxFieldMeans` (see Franking credits and dividends).
@@ -208,6 +208,7 @@ interface DividendAnnotation extends AnnotationBase {   // one per DIVIDEND acti
   drpPrice?: number;
   drpResidualAud?: number;   // cash carried to the next DRP allotment
   relatedPayment?: 'none' | 'made' | 'unknown';   // overrides Settings.relatedPaymentsDeclaration for this dividend
+  pairedWith?: { activityId: string; fingerprint: string };   // the reinvested or cash part of the same dividend (Tax engine, "Reinvested dividends")
 }
 
 // One per AMMA: account (HIN) + asset + FY, because each HIN gets its own statement.
@@ -294,7 +295,7 @@ Storage has get/set/delete only (no key listing), values up to about 250 KB, key
 | `au:v1:assetdefaults` | Map of assetId → AssetDefaults |
 | `au:v1:ack` | Disclaimer acceptance record: `{ acceptedAt, textVersion }`; a higher text version asks again |
 
-A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it.
+A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it. Entries stay in the part they are in; a transfer's opening parcels are replaced as one set, stored together in one write (a set too big for one part, hundreds of parcels, takes several); a part that grows past the limit sends some on to the next, and the last part is written first, so an entry that moves is stored in its new part before the one it leaves is rewritten and a failed write never loses it (`src/store/shard-parts.ts`).
 
 ### Integrity
 
@@ -302,11 +303,12 @@ A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it.
   - The fingerprint includes every activity field a calculation reads.
   - Versions have been published, so its fields are never changed in place: a change needs a versioned comparison (each new version is prefixed, and a saved fingerprint is compared using the version it was made with), so existing saved details are not all flagged at once.
   - Version 1 (no prefix) was saved up to 0.5.0. Version 2 (`v2:`, from 0.6.0) adds the exchange rate, which converted trades use. Details saved with version 1 can't notice a changed exchange rate until they are saved again. Details with no fingerprint (an edited backup) don't match, so they are Needs review.
-- **One copy per key:** saving details writes them to the shard of the activity's current year and removes any copy in another year's shard (the date may have moved in Wealthfolio); delete removes every copy. If an older version left copies, the newest `updatedAt` wins on load.
+- **One copy per key:** saving details writes them to the shard of the activity's current year and removes any copy in another year's shard (the date may have moved in Wealthfolio); delete removes every copy. If a failed write or an older version left copies, the newest `updatedAt` wins, on load and when the year is next saved.
 - **Settings saves** apply each change to the latest saved settings, one save at a time, so two quick changes can't overwrite each other.
 - **Orphaned:** the activity id no longer exists → listed in the inbox to delete or keep.
 - **Backup reminder:** once anything is saved, the Summary shows a reminder when no backup has been exported, or the last export was more than 30 days ago. The export date is kept in `au:v1:lastbackup`, which is not itself in backups.
 - **Migrations:** `schemaVersion` bump runs a migration on load and writes a backup copy first.
 - **Backup:** Settings → Export saves a single JSON (`{ format: "au-investor-toolkit-backup", version: 1, exportedAt, values }`, every `au:v1:*` key) via `files.openSaveDialog`.
   - Restore reads the file with a browser file picker (the SDK has no file-open dialog that returns content), validates it (format, version, only `au:v1:*` keys, every indexed shard present) before writing, writes shards before the index, and deletes keys the backup lacks.
+  - Decided 25 Dec 2026: only backups the add-on exported are supported, not ones edited by hand. Restore's checks are there to refuse a damaged file, and nothing is built for details only an edited file could hold.
   - A reminder appears after 30 days without a backup (not built yet).
