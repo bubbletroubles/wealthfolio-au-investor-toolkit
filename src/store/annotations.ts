@@ -300,13 +300,25 @@ export class AnnotationStore {
     }
 
     const index = await this.readIndex();
-    const oldKeys = (await this.findShards(fy)).map((sh) => sh.key);
+    const old = await this.findShards(fy);
+    const oldKeys = old.map((sh) => sh.key);
+    // An entry that moves to another part is stored there before the part it leaves is rewritten, so
+    // a failed write never loses it. One change moves entries one way only: later when the parts
+    // before them grow, so the last part goes first; earlier when they shrink, so the first does.
+    const partOf = new Map(
+      old.flatMap((sh) => Object.keys(parse<AnnotationMap>(sh.raw, {})).map((k) => [k, sh.key])),
+    );
+    const order = parts.map((part, i) => ({ part, key: KEYS.shard(fy, i + 1) }));
+    const newKeys = order.map((o) => o.key);
+    const movesLater = order.some(({ part }, i) =>
+      Object.keys(part).some((k) => newKeys.slice(0, i).includes(partOf.get(k) ?? '')),
+    );
+    if (movesLater) order.reverse();
     const written: StorageIndex['shards'] = [];
     const isEmpty = Object.keys(map).length === 0;
     if (!isEmpty) {
-      for (let i = 0; i < parts.length; i++) {
-        const key = KEYS.shard(fy, i + 1);
-        const json = JSON.stringify(parts[i]);
+      for (const { part, key } of order) {
+        const json = JSON.stringify(part);
         await this.kv.set(key, json);
         written.push({ key, fy, bytes: byteLength(json) });
       }

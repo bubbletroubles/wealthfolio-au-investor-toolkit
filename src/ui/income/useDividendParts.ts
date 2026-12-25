@@ -39,11 +39,13 @@ export function useDividendParts({
     annotations.find((a): a is DividendAnnotation => a.kind === 'dividend' && a.activityId === id);
   const otherDetails = other && detailsOf(other.id);
   // What was agreed to: which entry, and replacing its details as they were then. Another entry in
-  // its place, or details changed since, have to be agreed to again.
-  const agreeTo = (id: string | undefined) =>
-    id == null ? undefined : { id, details: detailsOf(id) };
-  const [agreed, setAgreed] = useState(() =>
-    agreeTo(saved ? saved.pairedWith?.activityId : otherDetails ? undefined : other?.id),
+  // its place, or details changed since, have to be agreed to again. Opening this agrees to replace
+  // none: a saved pair's other part has details only if they were saved since, or a save was cut off.
+  const [agreed, setAgreed] = useState<{ id: string; details?: DividendAnnotation } | undefined>(
+    () => {
+      const id = saved ? saved.pairedWith?.activityId : otherDetails ? undefined : other?.id;
+      return id == null ? undefined : { id };
+    },
   );
   const pairedWith = other && agreed?.id === other.id ? other : undefined;
   const pair = pairedWith && {
@@ -57,7 +59,8 @@ export function useDividendParts({
     pairedWith,
     pair,
     parts: pairedWith && dividendParts(activity, pairedWith),
-    setCombined: (on: boolean) => setAgreed(on ? agreeTo(other?.id) : undefined),
+    setCombined: (on: boolean) =>
+      setAgreed(on && other ? { id: other.id, details: otherDetails } : undefined),
     /** What saving the two as one replaces. */
     replaces: pairedWith && { key: `dividend:${pairedWith.id}`, was: agreed?.details },
     /** The details to be replaced aren't those agreed to. */

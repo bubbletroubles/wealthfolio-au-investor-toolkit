@@ -116,14 +116,31 @@ describe('a dividend partly reinvested', () => {
     ).toBeTruthy();
     expect(await dividends(store)).toContainEqual(expect.objectContaining({ frankedAud: 60 }));
     // Now that they are shown, trying again without agreeing to it still doesn't.
-    const note = await screen.findByText(/They have changed since you ticked this/);
+    const note = await screen.findByText(/saved or changed since the two were combined/);
     expect(note.textContent).toContain('franked $60.00');
     save();
     await screen.findByText(/Could not save/);
     expect(await dividends(store)).toHaveLength(2);
     fireEvent.click(combine());
     fireEvent.click(combine());
-    expect(screen.queryByText(/They have changed since you ticked this/)).toBeNull();
+    expect(screen.queryByText(/saved or changed since the two were combined/)).toBeNull();
+    save();
+    await waitFor(async () => expect(await dividends(store)).toHaveLength(1));
+  });
+
+  it('reopened after the other part got details of its own: asks before replacing them', async () => {
+    const pairedWith = { activityId: 'drip', fingerprint: activityFingerprint(drip) };
+    const theirs = own('drip', drip, { frankedAud: 60 });
+    const store = await open(own('cash', cash, { pairedWith }), theirs);
+    await edit('$2.00');
+    expect(ticked()).toBe(true);
+    const note = screen.getByText(/saved or changed since the two were combined/);
+    expect(note.textContent).toContain('franked $60.00');
+    save();
+    await screen.findByText(/Could not save/);
+    expect(await dividends(store)).toContainEqual(theirs);
+    fireEvent.click(combine());
+    fireEvent.click(combine());
     save();
     await waitFor(async () => expect(await dividends(store)).toHaveLength(1));
   });

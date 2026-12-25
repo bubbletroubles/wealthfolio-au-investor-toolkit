@@ -51,7 +51,7 @@ export function CombineParts({
           <Money value={otherDetails.unfrankedAud ?? 0} />
           ).{' '}
           {detailsChanged
-            ? 'They have changed since you ticked this. To replace them as they are now, untick it and tick it again.'
+            ? 'They were saved or changed since the two were combined here. To replace them as they are now, untick it and tick it again.'
             : 'Saving these replaces them. To keep those instead, cancel and combine from that entry.'}
         </p>
       )}

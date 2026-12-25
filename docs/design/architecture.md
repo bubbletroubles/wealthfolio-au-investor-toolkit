@@ -295,7 +295,7 @@ Storage has get/set/delete only (no key listing), values up to about 250 KB, key
 | `au:v1:assetdefaults` | Map of assetId → AssetDefaults |
 | `au:v1:ack` | Disclaimer acceptance record: `{ acceptedAt, textVersion }`; a higher text version asks again |
 
-A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it.
+A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it. An entry that moves to another part is written there before the part it leaves is rewritten, so a failed write never loses it.
 
 ### Integrity
 
