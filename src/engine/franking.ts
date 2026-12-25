@@ -7,6 +7,7 @@ import { worstStatus } from './status';
 import type {
   DividendAnnotation,
   EntityType,
+  IsoDate,
   Issue,
   OpeningParcel,
   ReviewReason,
@@ -22,6 +23,25 @@ import type {
  */
 export function frankingCreditFor(frankedAud: number, companyTaxRate: 0.3 | 0.25 = 0.3): number {
   return roundCents((frankedAud * companyTaxRate) / (1 - companyTaxRate));
+}
+
+/**
+ * Company tax rates a dividend can have been franked at: 30%, or a base rate entity's, 25% since
+ * 2021-22, 26% in 2020-21 and 27.5% before (ATO, "Changes to company tax rates"). A company's
+ * income year can end months after 30 June, so the older rates are taken a year longer.
+ */
+const frankingRates = (paid: IsoDate) =>
+  paid < '2022-07-01' ? [0.3, 0.25, 0.26, 0.275] : [0.3, 0.25];
+
+/**
+ * Whether a credit copied from a statement fits the franked amount at one of those rates (ITAA
+ * 1997 s 202-60). Registries round per share, so a few cents, or 0.1% of a large credit, is let go.
+ */
+export function creditFits(creditAud: number, frankedAud: number, paid: IsoDate): boolean {
+  return frankingRates(paid).some((t) => {
+    const expected = (frankedAud * t) / (1 - t);
+    return Math.abs(creditAud - expected) <= Math.max(0.05, expected * 0.001) + 1e-9;
+  });
 }
 
 /** Small shareholder exemption threshold: total franking tax offsets of $5,000 or less
@@ -188,12 +208,14 @@ export function frankingLines(
   return items.map((i): IncomeLine => {
     const base = { ...i, eligibleCreditAud: i.frankingCreditAud, holdingPeriod: null };
     const amounts: Reviewed = { status: i.amountsStatus, reasons: i.amountsReasons };
-    // A credit waiting on an answer still says it is in a foreign currency: the credit is in that
-    // currency too. Its other amount reasons stay with the amounts (11T), not what holds it up.
-    const currency = (i.amountsReasons ?? []).filter(
-      (r) => r.kind === 'issue' && r.issue.code === 'non_aud_currency',
+    // A credit waiting on an answer still says it is in a foreign currency, as the credit is in
+    // that currency too, or that it doesn't fit the franked amount. Its other amount reasons stay with the amounts (11T), not what holds it up.
+    const ofCredit = (i.amountsReasons ?? []).filter(
+      (r) =>
+        r.kind === 'issue' &&
+        (r.issue.code === 'non_aud_currency' || r.issue.code === 'franking_credit_mismatch'),
     );
-    const waiting = currency.length ? { creditReasons: currency } : {};
+    const waiting = ofCredit.length ? { creditReasons: ofCredit } : {};
     if (i.frankingCreditAud === 0) return { ...base, ...credit(amounts), creditNote: null };
     const own = annotations.get(i.activityId)?.relatedPayment;
     const related = own ?? (declaration?.noneMade ? 'none' : 'unknown');

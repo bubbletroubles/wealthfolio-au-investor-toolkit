@@ -45,9 +45,9 @@ export function CombineParts({
         <Label htmlFor="au-combine">Reinvested and cash parts are one dividend</Label>
       </div>
       <p className="text-muted-foreground text-xs">
-        Wealthfolio has two entries that day: <Money value={reinvestedAud} /> reinvested and{' '}
-        <Money value={cashAud} /> in cash, <Money value={reinvestedAud + cashAud} /> together. If
-        one statement covers both, tick this and enter its figures once.
+        Wealthfolio has <Money value={reinvestedAud} /> reinvested and <Money value={cashAud} /> in
+        cash (<Money value={reinvestedAud + cashAud} />
+        ). Tick if one statement covers both.
       </p>
       {conflict && <p className="text-warning text-xs">{conflict}</p>}
       {checked && otherDetails && (

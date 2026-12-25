@@ -1,4 +1,5 @@
 import {
+  Input,
   Label,
   Select,
   SelectContent,
@@ -16,19 +17,63 @@ export function Field({
   label,
   htmlFor,
   help,
+  labelClass,
   children,
 }: {
   label: string;
   htmlFor: string;
   help?: ReactNode;
+  /** The label's colour, when it marks a problem. */
+  labelClass?: string;
   children: ReactNode;
 }) {
   return (
     <div className={FIELD_CLASS}>
-      <Label htmlFor={htmlFor}>{label}</Label>
+      <Label htmlFor={htmlFor} className={labelClass}>
+        {label}
+      </Label>
       {children}
       {help && <p className="text-muted-foreground text-xs">{help}</p>}
     </div>
+  );
+}
+
+/**
+ * An amount in a `Field`. `mark` outlines it and colours its label, as on an annual tax statement:
+ * amber for a blank one that may be missing, red for one that is wrong.
+ */
+export function AmountField({
+  id,
+  label,
+  value,
+  onChange,
+  help,
+  mark,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  help?: ReactNode;
+  mark?: 'missing' | 'invalid';
+}) {
+  return (
+    <Field
+      label={label}
+      htmlFor={id}
+      help={help}
+      labelClass={mark && (mark === 'invalid' ? 'text-destructive' : 'text-warning')}
+    >
+      <Input
+        id={id}
+        inputMode="decimal"
+        autoComplete="off"
+        aria-invalid={mark === 'invalid' || undefined}
+        className={mark && (mark === 'invalid' ? 'border-destructive' : 'border-warning')}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </Field>
   );
 }
 

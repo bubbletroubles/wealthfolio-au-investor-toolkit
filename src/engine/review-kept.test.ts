@@ -91,6 +91,7 @@ describe('a new cause joins the reasons already there', () => {
           fingerprint: activityFingerprint(dividend),
           frankedAud: 50,
           unfrankedAud: 0,
+          frankingCreditAud: 21.43,
         }),
       ],
       fingerprint: activityFingerprint,

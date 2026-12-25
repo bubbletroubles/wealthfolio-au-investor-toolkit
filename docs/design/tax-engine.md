@@ -167,6 +167,10 @@ The franking credit is the cash franked amount grossed up by the company tax rat
 ```
 
 - A statement figure always wins over the calculated one.
+- **Confirmed only when it adds up** (decided 25 Dec 2026). Franked plus unfranked must come to the cash plus any tax taken out, and a credit copied from a statement must fit the franked amount; otherwise the payment is Needs review, with an item in Needs data.
+  - **A blank amount counts as 0 in that check.** The rest of the payment is still counted as unfranked income, so no total is short, but nobody has said it is unfranked. A franked amount that is the whole payment needs no unfranked 0.
+  - **A credit fits** at 30%, or a base rate entity's 25% (also 26% and 27.5% for payments before 1 July 2022, since those rates ended with the 2020-21 income year and a company's year can end late), within 5 cents or 0.1%, whichever is more, as registries round per share (`creditFits`; ITAA 1997 s 202-60).
+  - **In the editor,** outlined as on an annual tax statement (see "Amber for blank figures"), box and label: amber for a blank amount while the two are short, red for amounts that don't add up and a credit that doesn't fit. A line beside them says what was expected. None of it blocks Save. With neither amount entered, nothing is outlined.
 - Per-asset defaults (franking %, company tax rate) fill in new dividends as Estimated.
 - Assessable dividend = unfranked + franked + **eligible** franking credit. A credit denied by the holding period rule (no exemption) or the related payments rule is left out of both assessable income and 11U.
 - **Missing values are not zero.** A buy with no price or amount has an unknown cost base, and a sale with no price or amount has unknown proceeds: each raises an item and is Needs review, while an amount entered as 0 is used as 0.

@@ -1,17 +1,18 @@
 import type { ReactNode } from 'react';
-import { fyLabel, type IncomeItem } from '../../engine';
+import { fyLabel, type IncomeItem, type IssueCode } from '../../engine';
 import { Money } from '../shared/bits';
+
+/** Said beside the boxes they are about (DividendAmounts.tsx). */
+const BESIDE_BOXES = new Set<IssueCode>(['dividend_amounts_mismatch', 'franking_credit_mismatch']);
 
 /** What the payment editor's details come to: the year, the amounts and what is wrong with them. */
 export function PaymentSummary({
   preview,
   trust,
-  sourceLabel,
   chip,
 }: {
   preview: IncomeItem;
   trust: boolean;
-  sourceLabel: string;
   /** The payment's status, with its reasons. */
   chip: ReactNode;
 }) {
@@ -24,22 +25,20 @@ export function PaymentSummary({
         {chip}
       </div>
       {!trust && (
-        <>
-          <p className="text-muted-foreground text-xs">
-            Franked <Money value={preview.frankedAud} />, unfranked{' '}
-            <Money value={preview.unfrankedAud} />, credit{' '}
-            <Money value={preview.frankingCreditAud} /> before the 45-day holding period rule, which
-            the Income tab applies when it’s needed.
-          </p>
-          <p className="text-muted-foreground text-xs">Source: {sourceLabel}</p>
-        </>
+        <p className="text-muted-foreground text-xs">
+          Franked <Money value={preview.frankedAud} />, unfranked{' '}
+          <Money value={preview.unfrankedAud} />, credit <Money value={preview.frankingCreditAud} />{' '}
+          before the 45-day rule.
+        </p>
       )}
       {preview.fyNote && <p className="text-muted-foreground text-xs">{preview.fyNote}</p>}
-      {preview.issues.map((i) => (
-        <p key={i.code} className="text-xs text-amber-700 dark:text-amber-400">
-          {i.message}
-        </p>
-      ))}
+      {preview.issues
+        .filter((i) => !BESIDE_BOXES.has(i.code))
+        .map((i) => (
+          <p key={i.code} className="text-xs text-amber-700 dark:text-amber-400">
+            {i.message}
+          </p>
+        ))}
     </div>
   );
 }

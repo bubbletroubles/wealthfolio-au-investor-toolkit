@@ -43,13 +43,6 @@ export const PAYMENT_SOURCE_OPTIONS = [
   { value: 'estimate', label: 'No statement yet: these are estimates' },
 ] as const satisfies readonly { value: SourceDoc; label: string }[];
 
-export const SOURCE_DOC_LABEL: Record<SourceDoc, string> = {
-  payment_advice: 'Payment advice',
-  annual_statement: 'Annual tax statement',
-  holding_statement: 'Holding statement',
-  estimate: 'Estimate',
-};
-
 /** The question asked about a payment's tax amount, in plain words. */
 export const TAX_TAKEN_OPTIONS = [
   { value: 'tfn', label: 'Withheld because my TFN wasn’t quoted' },

@@ -4,10 +4,11 @@
 import { SheetContent, SheetFooter, SheetHeader } from '@wealthfolio/ui';
 import type { ReactNode } from 'react';
 
-const WIDTH = { lg: 'sm:max-w-lg', xl: 'sm:max-w-xl', '3xl': 'sm:max-w-3xl' };
+/** `form` is the width of Wealthfolio's activity editor. */
+const WIDTH = { form: 'sm:max-w-[39.0625rem]', xl: 'sm:max-w-xl', '3xl': 'sm:max-w-3xl' };
 
 export function SideSheetContent({
-  width = 'lg',
+  width = 'form',
   children,
 }: {
   width?: keyof typeof WIDTH;

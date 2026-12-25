@@ -16,6 +16,7 @@ export const INBOX_TITLES: Record<IssueCode, string> = {
   asset_structure_unknown: 'Holdings without a type (company share, ETF or managed fund)',
   dividend_without_franking: 'Dividends without franking details',
   dividend_amounts_mismatch: 'Dividends whose franked and unfranked amounts don’t add up',
+  franking_credit_mismatch: 'Dividends whose franking credit doesn’t fit the franked amount',
   trust_distribution_without_period_end:
     'Trust distributions that may belong to the year before (period end needed)',
   tax_field_unknown: 'Payments with tax withheld of an unknown kind',
@@ -78,6 +79,7 @@ export const ISSUE_KINDS: Record<
   asset_structure_unknown: { category: 'holdings', leaves: 'needs_review' },
   dividend_without_franking: { category: 'payments', leaves: 'needs_review' },
   dividend_amounts_mismatch: { category: 'payments', leaves: 'needs_review' },
+  franking_credit_mismatch: { category: 'payments', leaves: 'needs_review' },
   trust_distribution_without_period_end: { category: 'payments', leaves: 'estimated' },
   tax_field_unknown: { category: 'payments', leaves: 'needs_review' },
   tax_field_inferred: { category: 'payments', leaves: 'estimated' },
@@ -132,6 +134,7 @@ export const DIVIDEND_CODES = new Set<IssueCode>([
   'asset_structure_unknown',
   'dividend_without_franking',
   'dividend_amounts_mismatch',
+  'franking_credit_mismatch',
   'trust_distribution_without_period_end',
   'tax_field_unknown',
   'tax_field_inferred',

@@ -105,7 +105,15 @@ describe('income says why it needs review', () => {
 
   it('details saved before the activity changed: the item saying so', () => {
     const r = compute([dividend], {
-      annotations: [divAnn(dividend.id, { frankedAud: 70, unfrankedAud: 0, fingerprint: 'old' })],
+      annotations: [
+        divAnn(dividend.id, {
+          frankedAud: 70,
+          unfrankedAud: 0,
+          frankingCreditAud: 30,
+          relatedPayment: 'none',
+          fingerprint: 'old',
+        }),
+      ],
       fingerprint: activityFingerprint,
     });
     const line = r.years.find((y) => y.fy === 2026)!.income[0]!;
@@ -119,6 +127,8 @@ describe('income says why it needs review', () => {
         divAnn(dividend.id, {
           frankedAud: 50,
           unfrankedAud: 0,
+          frankingCreditAud: 21.43,
+          relatedPayment: 'none',
           fingerprint: activityFingerprint(dividend),
         }),
       ],
@@ -168,7 +178,7 @@ describe('franking credits and tax return labels say only their own reasons', ()
         details(dividend, {
           frankedAud: 50,
           unfrankedAud: 0,
-          frankingCreditAud: 21,
+          frankingCreditAud: 21.43,
           relatedPayment: 'made',
         }),
       ],

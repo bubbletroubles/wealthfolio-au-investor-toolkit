@@ -52,6 +52,13 @@ const activities = [
   activity('div2', 'DIVIDEND', 'ETF', '2025-10-16', { amount: '12' }),
 ];
 
+// CO's dividend partly reinvested (`?reinvested`): two transactions that are one dividend.
+if (new URLSearchParams(location.search).has('reinvested'))
+  activities.push({
+    ...activity('drip1', 'DIVIDEND', 'CO', '2025-10-15', { amount: '65.10' }),
+    subtype: 'DRIP',
+  } as (typeof activities)[number]);
+
 // A second trust (`?trusts=2`), with longer contents and a year whose statement isn't due.
 const trusts = Number(new URLSearchParams(location.search).get('trusts') ?? 1);
 if (trusts === 2)
