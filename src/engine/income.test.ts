@@ -36,6 +36,15 @@ describe('a saved franking credit has to fit the franked amount (ITAA 1997 s 202
     expect(creditMismatch(6005, 14000, '2026-03-01')).toBeUndefined();
     expect(creditMismatch(6010, 14000, '2026-03-01')).toBeDefined();
   });
+  it('names the 27.5% rate as such', () => {
+    const a = act({ type: 'DIVIDEND', date: '2019-03-01', amount: 70, id: 'd1' });
+    const r = incomeItem(
+      a,
+      divAnn('d1', { frankedAud: 70, unfrankedAud: 0, frankingCreditAud: 25.55 }),
+      share,
+    );
+    expect(r.issues[0]!.message).toContain('or $26.55 at a 27.5% company tax rate:');
+  });
   it('what is expected: at each rate it could be, or the company’s when that is known', () => {
     const rates = (...args: Parameters<typeof creditMismatch>) =>
       creditMismatch(...args)!.map((e) => e.rate);

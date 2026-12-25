@@ -2,7 +2,7 @@
 // year each belongs to (design spec, "Financial year attribution", "Franking
 // credits and dividends").
 import { fyLabel, fyOf, fyRange, parseIsoDate } from './dates';
-import { creditMismatch, type ExpectedCredit, frankingCreditFor } from './franking';
+import { creditMismatch, type ExpectedCredit, frankingCreditFor, ratePercent } from './franking';
 import { isAudCode } from './foreign-currency';
 import { roundCents } from './money';
 import { SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
@@ -409,7 +409,7 @@ function incomeItemAud(
       code: 'franking_credit_mismatch',
       activityId: a.id,
       assetId: a.assetId,
-      message: `The franking credit saved for this payment is $${saved.toFixed(2)}, but $${franked.toFixed(2)} franked carries ${expected.map((e) => `$${e.creditAud.toFixed(2)} at a ${e.rate * 100}% company tax rate`).join(' or ')}: check both against the payment advice.`,
+      message: `The franking credit saved for this payment is $${saved.toFixed(2)}, but $${franked.toFixed(2)} franked carries ${expected.map((e) => `$${e.creditAud.toFixed(2)} at a ${ratePercent(e.rate)} company tax rate`).join(' or ')}: check both against the payment advice.`,
     };
     issues.push(wrong);
     return {

@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import type { IncomeItem } from '../../engine';
+import { type IncomeItem, ratePercent } from '../../engine';
 import { Money, StatusChip } from '../shared/bits';
 import { DateField } from '../shared/DateField';
 import { AmountField, amountOk, FieldRow, parseAmount } from '../shared/forms';
@@ -89,7 +89,7 @@ export function DividendAmounts({
                 {wrongCredit.map((e, i) => (
                   <Fragment key={e.rate}>
                     {i > 0 && ' or '}
-                    <Money value={e.creditAud} /> ({e.rate * 100}% rate)
+                    <Money value={e.creditAud} /> ({ratePercent(e.rate)} rate)
                   </Fragment>
                 ))}
                 .

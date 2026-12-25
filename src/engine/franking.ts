@@ -40,6 +40,9 @@ const FRANKING_RATES = [
 /** Dividends before this can have been franked at older rates (34%, 36%), so aren't checked. */
 const RATES_KNOWN_FROM = '2002-07-01';
 
+/** A tax rate for a sentence: 0.275 × 100 isn't exactly 27.5. */
+export const ratePercent = (rate: number) => `${Number((rate * 100).toFixed(1))}%`;
+
 export interface ExpectedCredit {
   rate: number;
   creditAud: number;
@@ -74,6 +77,9 @@ export function creditMismatch(
 /** Small shareholder exemption threshold: total franking tax offsets of $5,000 or less
  * (former ITAA 1936 s 160APHT, applied by ITAA 1997 s 207-145). */
 export const SMALL_SHAREHOLDER_THRESHOLD_AUD = 5000;
+
+/** A payment with a franking credit, or one saved as 0 that its franked amount says should be more. */
+export const hasCredit = (i: IncomeItem) => i.frankingCreditAud > 0 || i.creditReview != null;
 
 /** ETFs and managed funds are trusts: their franking credits come from the annual tax statement. */
 export const isTrustStructure = (s: string) => s === 'etf_amit' || s === 'managed_fund';
@@ -190,9 +196,7 @@ function smallShareholderTotal(
         (st) => (st.statement.labels['13Q'] ?? 0) !== 0 || (st.statement.labels['20F'] ?? 0) !== 0,
       )
       .map((st) => st.status),
-    ...companyItems
-      .filter((c) => c.frankingCreditAud > 0)
-      .flatMap((c) => [c.amountsStatus, c.creditReview?.status]),
+    ...companyItems.filter(hasCredit).flatMap((c) => [c.amountsStatus, c.creditReview?.status]),
   );
   return {
     totalCredits,
