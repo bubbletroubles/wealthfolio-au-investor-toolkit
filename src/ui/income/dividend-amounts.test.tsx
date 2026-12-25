@@ -112,6 +112,26 @@ describe('franked and unfranked amounts in the payment editor', () => {
   });
 });
 
+describe('what a screen reader says on a marked box', () => {
+  const described = (name: string) =>
+    (box(name).getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ');
+  it('includes what is wrong, while it is', async () => {
+    await open();
+    expect(box('Franked amount').getAttribute('aria-describedby')).toBeNull();
+    type('Franked amount', '18.5');
+    for (const name of ['Franked amount', 'Unfranked amount'])
+      expect(described(name)).toContain('($46.84 short)');
+    type('Franked amount', '65.34');
+    expect(box('Unfranked amount').getAttribute('aria-describedby')).toBeNull();
+    expect(described('Franking credit')).toBe('Blank: calculated.');
+    type('Franking credit', '1');
+    expect(described('Franking credit')).toContain('Expected $28.00');
+  });
+});
+
 describe('a credit typed with the amounts left to the holding’s usual franking %', () => {
   it('is checked against that', async () => {
     await renderWith([paid], (s) =>

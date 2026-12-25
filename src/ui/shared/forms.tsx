@@ -33,7 +33,11 @@ export function Field({
         {label}
       </Label>
       {children}
-      {help && <p className="text-muted-foreground text-xs">{help}</p>}
+      {help && (
+        <p id={`${htmlFor}-help`} className="text-muted-foreground text-xs">
+          {help}
+        </p>
+      )}
     </div>
   );
 }
@@ -49,6 +53,7 @@ export function AmountField({
   onChange,
   help,
   mark,
+  describedBy,
 }: {
   id: string;
   label: string;
@@ -56,6 +61,8 @@ export function AmountField({
   onChange: (value: string) => void;
   help?: ReactNode;
   mark?: 'missing' | 'invalid';
+  /** The ID of a message elsewhere about it, for screen readers, read with its help. */
+  describedBy?: string;
 }) {
   return (
     <Field
@@ -69,6 +76,9 @@ export function AmountField({
         inputMode="decimal"
         autoComplete="off"
         aria-invalid={mark === 'invalid' || undefined}
+        aria-describedby={
+          [help && `${id}-help`, describedBy].filter(Boolean).join(' ') || undefined
+        }
         className={mark && (mark === 'invalid' ? 'border-destructive' : 'border-warning')}
         value={value}
         onChange={(e) => onChange(e.target.value)}

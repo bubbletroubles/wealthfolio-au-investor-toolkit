@@ -56,6 +56,7 @@ export function DividendAmounts({
             value={franked}
             onChange={onFranked}
             mark={mark(franked)}
+            describedBy={off && 'au-amounts-off'}
           />
           <AmountField
             id="au-unfranked"
@@ -63,10 +64,11 @@ export function DividendAmounts({
             value={unfranked}
             onChange={onUnfranked}
             mark={mark(unfranked)}
+            describedBy={off && 'au-amounts-off'}
           />
         </FieldRow>
         {off && (
-          <p className="text-xs">
+          <p id="au-amounts-off" className="text-xs">
             These should come to <Money value={off.expectedAud} />, but come to{' '}
             <Money value={off.enteredAud} /> (
             <Money value={Math.abs(off.expectedAud - off.enteredAud)} /> {short ? 'short' : 'over'}
