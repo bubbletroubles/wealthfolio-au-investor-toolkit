@@ -295,7 +295,7 @@ Storage has get/set/delete only (no key listing), values up to about 250 KB, key
 | `au:v1:assetdefaults` | Map of assetId → AssetDefaults |
 | `au:v1:ack` | Disclaimer acceptance record: `{ acceptedAt, textVersion }`; a higher text version asks again |
 
-A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it. An entry that moves to another part is written there before the part it leaves is rewritten, so a failed write never loses it.
+A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it. Entries stay in the part they are in; a part that grows past the limit sends some on to the next, and the last part is written first, so an entry that moves is stored in its new part before the one it leaves is rewritten and a failed write never loses it (`src/store/shard-parts.ts`).
 
 ### Integrity
 
@@ -303,7 +303,7 @@ A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it. 
   - The fingerprint includes every activity field a calculation reads.
   - Versions have been published, so its fields are never changed in place: a change needs a versioned comparison (each new version is prefixed, and a saved fingerprint is compared using the version it was made with), so existing saved details are not all flagged at once.
   - Version 1 (no prefix) was saved up to 0.5.0. Version 2 (`v2:`, from 0.6.0) adds the exchange rate, which converted trades use. Details saved with version 1 can't notice a changed exchange rate until they are saved again. Details with no fingerprint (an edited backup) don't match, so they are Needs review.
-- **One copy per key:** saving details writes them to the shard of the activity's current year and removes any copy in another year's shard (the date may have moved in Wealthfolio); delete removes every copy. If an older version left copies, the newest `updatedAt` wins on load.
+- **One copy per key:** saving details writes them to the shard of the activity's current year and removes any copy in another year's shard (the date may have moved in Wealthfolio); delete removes every copy. If a failed write or an older version left copies, the newest `updatedAt` wins, on load and when the year is next saved.
 - **Settings saves** apply each change to the latest saved settings, one save at a time, so two quick changes can't overwrite each other.
 - **Orphaned:** the activity id no longer exists → listed in the inbox to delete or keep.
 - **Backup reminder:** once anything is saved, the Summary shows a reminder when no backup has been exported, or the last export was more than 30 days ago. The export date is kept in `au:v1:lastbackup`, which is not itself in backups.

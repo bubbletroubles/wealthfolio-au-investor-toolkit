@@ -3,6 +3,7 @@
 import { annotationKeyOf } from '../engine/keys';
 import type { Annotation, AssetDefaults, DividendAnnotation, Settings } from '../engine/types';
 import { BACKUP_FORMAT, type BackupFile, parseBackup } from './backup';
+import { type AnnotationMap, byteLength, splitIntoParts } from './shard-parts';
 import { isShardKeyFor, KEYS, type StorageIndex } from './storage-keys';
 
 export * from './backup';
@@ -18,8 +19,11 @@ export interface SavedWith {
         was: Annotation | undefined;
       }
     | undefined;
-  /** Another payment's, of the same date, unless it has some in any year. Stored first. */
-  adds?: Annotation | undefined;
+  /**
+   * Another payment's, of the same date, stored first. If it has some in any year those stay, given
+   * only the TFN withheld if they have none.
+   */
+  adds?: DividendAnnotation | undefined;
   /** A change to the holding's defaults. */
   defaults?: { assetId: string; patch: Partial<AssetDefaults> } | undefined;
 }
@@ -33,8 +37,6 @@ export interface KeyValueStore {
 /** Storage holds values up to about 250 KB; shards split above this. */
 export const SHARD_LIMIT_BYTES = 200_000;
 
-type AnnotationMap = Record<string, Annotation>;
-
 export interface Acknowledgement {
   acceptedAt: string;
   /** Version of the disclaimer text accepted; bump it to ask again. */
@@ -43,8 +45,6 @@ export interface Acknowledgement {
 
 /** `<kind>:<id>`: id is the parcelId for opening parcels, else the activityId. */
 export const annotationKey = annotationKeyOf;
-
-const byteLength = (s: string) => new TextEncoder().encode(s).length;
 
 function parse<T>(raw: string | null, fallback: T): T {
   if (raw == null) return fallback;
@@ -62,6 +62,17 @@ interface FoundShard {
   key: string;
   fy: number;
   raw: string;
+}
+
+/** A key should be stored once; if a failed write or an older version left copies, the newest counts. */
+function newestOfEach(shards: FoundShard[]): AnnotationMap {
+  const newest: AnnotationMap = {};
+  for (const { raw } of shards)
+    for (const [key, a] of Object.entries(parse<AnnotationMap>(raw, {}))) {
+      const prev = newest[key];
+      if (!prev || (a.updatedAt ?? '') >= (prev.updatedAt ?? '')) newest[key] = a;
+    }
+  return newest;
 }
 
 export class AnnotationStore {
@@ -125,21 +136,11 @@ export class AnnotationStore {
   }
 
   async loadAll(): Promise<Annotation[]> {
-    const maps = (await this.findShards()).map((sh) => parse<AnnotationMap>(sh.raw, {}));
-    // A key should live in one shard; if an older version left copies, keep the newest.
-    const byKey = new Map<string, Annotation>();
-    for (const m of maps) {
-      for (const [k, a] of Object.entries(m)) {
-        const prev = byKey.get(k);
-        if (!prev || (a.updatedAt ?? '') >= (prev.updatedAt ?? '')) byKey.set(k, a);
-      }
-    }
-    return latestOpeningSets([...byKey.values()]);
+    return latestOpeningSets(Object.values(newestOfEach(await this.findShards())));
   }
 
   async loadFy(fy: number): Promise<AnnotationMap> {
-    const maps = (await this.findShards(fy)).map((sh) => parse<AnnotationMap>(sh.raw, {}));
-    return Object.assign({}, ...maps);
+    return newestOfEach(await this.findShards(fy));
   }
 
   /**
@@ -183,20 +184,32 @@ export class AnnotationStore {
         );
     }
     if (defaults) await this.updateDefaultsNow(defaults.assetId, defaults.patch);
+    // Before the details it was taken from change, so a failed write loses neither.
+    if (adds) await this.addNow(adds, fy);
     const key = annotationKey(annotation);
     // New copy first: if a write fails, the old copy is still there (loadAll keeps the newest).
     const map = await this.loadFy(fy);
-    // Stored before the details it was taken from change, so a failed write loses neither. Looked
-    // for in every year, as the newest copy wins and this would hide the user's own.
-    if (adds && !(await this.loadAll()).some((a) => annotationKey(a) === annotationKey(adds))) {
-      map[annotationKey(adds)] = adds;
-      await this.writeFy(fy, map);
-    }
     map[key] = annotation;
     await this.writeFy(fy, map);
     await this.removeKey(key, fy);
     // Last: a year in several parts is several writes, and one failing must not lose both.
     if (replaces) await this.removeKey(replaces.key);
+  }
+
+  /** Store `adds` (see `SavedWith`). Every year is checked, as the newest copy wins and would hide the user's own. */
+  private async addNow(adds: DividendAnnotation, fy: number): Promise<void> {
+    const key = annotationKey(adds);
+    const own = (await this.loadAll()).find((a) => annotationKey(a) === key);
+    if (own && (own.kind !== 'dividend' || own.tfnWithheldAud != null)) return;
+    const { tfnWithheldAud } = adds;
+    if (own && tfnWithheldAud == null) return;
+    const years = own ? new Set((await this.findShards()).map((sh) => sh.fy)) : [fy];
+    for (const year of years) {
+      const map = await this.loadFy(year);
+      if (own && !(key in map)) continue;
+      map[key] = own ? ({ ...own, tfnWithheldAud } as DividendAnnotation) : adds;
+      await this.writeFy(year, map);
+    }
   }
 
   /**
@@ -284,41 +297,22 @@ export class AnnotationStore {
 
   /** Rewrite an FY's shards, splitting entries across parts when one would exceed the limit. */
   private async writeFy(fy: number, map: AnnotationMap): Promise<void> {
-    const parts: AnnotationMap[] = [{}];
-    let size = 2;
-    for (const [key, value] of Object.entries(map)) {
-      const entryBytes = byteLength(JSON.stringify({ [key]: value }));
-      if (
-        size + entryBytes > SHARD_LIMIT_BYTES &&
-        Object.keys(parts[parts.length - 1]!).length > 0
-      ) {
-        parts.push({});
-        size = 2;
-      }
-      parts[parts.length - 1]![key] = value;
-      size += entryBytes;
-    }
-
     const index = await this.readIndex();
     const old = await this.findShards(fy);
     const oldKeys = old.map((sh) => sh.key);
-    // An entry that moves to another part is stored there before the part it leaves is rewritten, so
-    // a failed write never loses it. One change moves entries one way only: later when the parts
-    // before them grow, so the last part goes first; earlier when they shrink, so the first does.
-    const partOf = new Map(
-      old.flatMap((sh) => Object.keys(parse<AnnotationMap>(sh.raw, {})).map((k) => [k, sh.key])),
-    );
-    const order = parts.map((part, i) => ({ part, key: KEYS.shard(fy, i + 1) }));
-    const newKeys = order.map((o) => o.key);
-    const movesLater = order.some(({ part }, i) =>
-      Object.keys(part).some((k) => newKeys.slice(0, i).includes(partOf.get(k) ?? '')),
-    );
-    if (movesLater) order.reverse();
+    const partOf = (key: string) => (key === KEYS.shard(fy) ? 0 : Number(key.split(':').pop()) - 1);
+    const homes = new Map<string, number>();
+    for (const sh of old)
+      for (const k of Object.keys(parse<AnnotationMap>(sh.raw, {})))
+        homes.set(k, Math.max(homes.get(k) ?? 0, partOf(sh.key)));
+    const parts = splitIntoParts(map, homes, SHARD_LIMIT_BYTES);
     const written: StorageIndex['shards'] = [];
-    const isEmpty = Object.keys(map).length === 0;
-    if (!isEmpty) {
-      for (const { part, key } of order) {
-        const json = JSON.stringify(part);
+    // Last part first: see `splitIntoParts`. An emptied part before others stays, as parts are
+    // looked for until one is missing.
+    if (Object.keys(map).length > 0) {
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const key = KEYS.shard(fy, i + 1);
+        const json = JSON.stringify(parts[i]);
         await this.kv.set(key, json);
         written.push({ key, fy, bytes: byteLength(json) });
       }

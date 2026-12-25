@@ -84,6 +84,20 @@ describe('details saved with a change to another payment’s', () => {
     expect(await store.loadAll()).toContainEqual(expect.objectContaining({ notes: 'Own' }));
   });
 
+  it('gives TFN withheld back to details without any, keeping the rest and their year', async () => {
+    const store = new AnnotationStore(new MemoryStore());
+    const adds = divAnn('drip', { tfnWithheldAud: 5 });
+    await store.save(divAnn('drip', { notes: 'Own' }), 2025);
+    await store.save(divAnn('cash'), 2026, { adds });
+    const given = divAnn('drip', { notes: 'Own', tfnWithheldAud: 5 });
+    expect(Object.values(await store.loadFy(2025))).toEqual([given]);
+    expect(Object.keys(await store.loadFy(2026))).toEqual(['dividend:cash']);
+    // An amount of its own stays.
+    await store.save(divAnn('drip', { tfnWithheldAud: 3 }), 2025);
+    await store.save(divAnn('cash'), 2026, { adds });
+    expect(await store.loadAll()).toContainEqual(divAnn('drip', { tfnWithheldAud: 3 }));
+  });
+
   it('stores what it adds before changing the details it came from', async () => {
     const kv = new MemoryStore();
     const store = new AnnotationStore(kv);

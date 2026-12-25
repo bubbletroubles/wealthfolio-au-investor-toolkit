@@ -283,6 +283,22 @@ describe('TFN withheld entered from a statement (TAA 1953 Sch 1 s 12-140)', () =
     expect(tfnForParts({ ...base, saved: theirs })).toEqual({ givenBack: 5 });
   });
 
+  it('counts each part once when combined from the other part after a save was cut off', () => {
+    // The first part's details already cover both, and the other part's were never removed.
+    const swap = { ...base, activity: other, other: own };
+    const both = together({ saved: entered(1), otherSaved });
+    expect(tfnForParts({ ...swap, saved: otherSaved, otherSaved: both })).toEqual({
+      tfnWithheldAud: 6,
+      entered: { own: 5, other: 1 },
+    });
+    // Entered for one part only: the other's is its tax.
+    const theirs = together({ saved: undefined, otherSaved });
+    expect(tfnForParts({ ...swap, saved: undefined, otherSaved: theirs })).toEqual({
+      tfnWithheldAud: 6,
+      entered: { own: 5 },
+    });
+  });
+
   it('is left to the tax fields when nothing was entered', () => {
     expect(tfnForParts({ ...base, saved: undefined, other }).tfnWithheldAud).toBeUndefined();
   });

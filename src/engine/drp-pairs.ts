@@ -124,9 +124,14 @@ export function tfnForParts(p: {
   const was = p.saved?.pairedWith;
   const total = p.saved?.tfnWithheldAud;
   if (was?.activityId === p.other?.id) return { tfnWithheldAud: total, entered: was?.tfn };
-  const own = was?.tfn ? was.tfn.own : total;
+  // Details of the other part that cover both (a save cut off before these were removed) hold both
+  // parts' amounts: take each part's own from them, not the total.
+  const theirs = p.otherSaved?.pairedWith?.tfn;
+  const coversThis = p.otherSaved?.pairedWith?.activityId === p.activity.id;
+  const own =
+    (was?.tfn ? was.tfn.own : total) ?? (p.other && coversThis ? theirs?.other : undefined);
   const givenBack = was?.tfn?.other;
-  const other = p.other && p.otherSaved?.tfnWithheldAud;
+  const other = p.other && (theirs ? theirs.own : p.otherSaved?.tfnWithheldAud);
   if (!p.other || (own == null && other == null)) return { tfnWithheldAud: own, givenBack };
   const field = (a: TaxActivity) => (p.fieldIsTfn ? Math.abs(a.tax ?? 0) : 0);
   return {

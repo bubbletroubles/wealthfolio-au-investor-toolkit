@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { divAnn } from '../engine/test-helpers';
-import type { OpeningParcel } from '../engine/types';
+import type { Annotation, OpeningParcel } from '../engine/types';
 import {
   AnnotationStore,
   KEYS,
@@ -30,21 +30,18 @@ describe('annotation storage (design spec, "Storage keys")', () => {
     ['longer', 'n'.repeat(2000), 'n'.repeat(9000)],
     ['shorter', 'n'.repeat(9000), ''],
   ])(
-    'keeps every other payment’s details when a %s one moves them and a write fails',
-    async (_, from, to) => {
-      const setUp = async () => {
+    'keeps every other payment’s details when one gets %s and a write fails',
+    async (change, from, to) => {
+      for (const part of [1, 2]) {
         const kv = new MemoryStore();
         const store = new AnnotationStore(kv);
         await store.save(divAnn('first', { notes: from }), 2026);
         const notes = 'n'.repeat(2000);
         for (let i = 0; i * notes.length < SHARD_LIMIT_BYTES * 1.5; i++)
           await store.save(divAnn(`p${i}`, { notes }), 2026);
-        return { kv, store };
-      };
-      for (const part of [1, 2]) {
-        const { kv, store } = await setUp();
-        const keys = async () => (await store.loadAll()).map((a) => annotationKey(a)).sort();
-        const before = await keys();
+        const saved = async () =>
+          Object.fromEntries((await store.loadAll()).map((a) => [annotationKey(a), a]));
+        const { 'dividend:first': _, ...others } = await saved();
         const inPart2 = async () => Object.keys(JSON.parse((await kv.get(KEYS.shard(2026, 2)))!));
         const was = await inPart2();
         const write = kv.set.bind(kv);
@@ -54,15 +51,31 @@ describe('annotation storage (design spec, "Storage keys")', () => {
         };
         const saving = () => store.save(divAnn('first', { notes: to }), 2026);
         await expect(saving()).rejects.toThrow('disk full');
-        expect(await keys()).toEqual(before);
+        expect(await saved()).toMatchObject(others);
         kv.set = write;
         await saving();
-        expect(await keys()).toEqual(before);
-        // Entries did move between the parts, or this shows nothing.
-        expect(await inPart2()).not.toEqual(was);
+        expect(await saved()).toEqual({
+          ...others,
+          'dividend:first': divAnn('first', { notes: to }),
+        });
+        // Only a part that is too big sends any on to the next.
+        if (change === 'longer') expect((await inPart2()).length).toBeGreaterThan(was.length);
+        else expect(await inPart2()).toEqual(was);
       }
     },
   );
+
+  it('with an older copy left in a later part, saving another payment keeps the newest', async () => {
+    const kv = new MemoryStore();
+    const store = new AnnotationStore(kv);
+    const newer = divAnn('d1', { notes: 'Newer', updatedAt: '2026-02-01T00:00:00Z' });
+    const older = divAnn('d1', { notes: 'Older', updatedAt: '2026-01-01T00:00:00Z' });
+    await kv.set(KEYS.shard(2026), JSON.stringify({ 'dividend:d1': newer }));
+    await kv.set(KEYS.shard(2026, 2), JSON.stringify({ 'dividend:d1': older }));
+    await store.save(divAnn('d2'), 2026);
+    expect(await store.loadAll()).toContainEqual(newer);
+    expect(Object.keys(JSON.parse((await kv.get(KEYS.shard(2026)))!))).toEqual([]);
+  });
 
   it('saves into an FY shard and records it in the index', async () => {
     const kv = new MemoryStore();
@@ -302,6 +315,44 @@ describe('replacing a transfer’s opening parcels (design spec, "Onboarding exi
 });
 
 describe('replacing opening parcels when a write fails', () => {
+  it.each([1, 2])(
+    'other details in the year are all kept when writing part %i fails',
+    async (part) => {
+      const kv = new MemoryStore();
+      const store = new AnnotationStore(kv);
+      const parcel = (costBaseAud: number) => ({
+        kind: 'opening_parcel' as const,
+        activityId: 'tin',
+        fingerprint: 'fp',
+        parcelId: 'op_tin_1',
+        acquired: '2020-01-01',
+        units: 10,
+        costBaseAud,
+        status: 'confirmed' as const,
+        updatedAt: '2026-01-01T00:00:00Z',
+      });
+      const sized = (id: string, share: number) =>
+        divAnn(id, { notes: 'n'.repeat(SHARD_LIMIT_BYTES * share) });
+      // Packed again from the start, b would move to the first part and the parcel to the second.
+      const [a, b, c] = [sized('a', 0.75), sized('b', 0.2), sized('c', 0.6)];
+      const stored = (...all: Annotation[]) =>
+        JSON.stringify(Object.fromEntries(all.map((x) => [annotationKey(x), x])));
+      await kv.set(KEYS.shard(2026), stored(parcel(100), a));
+      await kv.set(KEYS.shard(2026, 2), stored(b, c));
+      const write = kv.set.bind(kv);
+      kv.set = async (key, value) => {
+        if (key === KEYS.shard(2026, part)) throw new Error('disk full');
+        await write(key, value);
+      };
+      const saving = () => store.replaceOpeningParcels('tin', [parcel(200)], 2026);
+      await expect(saving()).rejects.toThrow('disk full');
+      expect(await store.loadAll()).toEqual(expect.arrayContaining([a, b, c]));
+      kv.set = write;
+      await saving();
+      expect(await store.loadAll()).toEqual(expect.arrayContaining([a, b, c, parcel(200)]));
+    },
+  );
+
   it('the new set is written first, so a failed save keeps the old set', async () => {
     class FailingStore extends MemoryStore {
       failKey: string | null = null;
