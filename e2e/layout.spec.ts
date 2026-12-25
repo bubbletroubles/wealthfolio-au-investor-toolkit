@@ -77,15 +77,28 @@ for (const [size, width, height] of [
     expect((await boxOf(body)).bottom).toBeLessThanOrEqual(save.top);
   });
 
-// Partly reinvested, it has the question about its two parts as well. The test page's font is wider
-// than most themes', so that takes a slightly taller window here.
+/**
+ * Wealthfolio's default font and field height, in place of the test page's. What fits depends on
+ * them, and "monospace" is a different font, with other widths, from one computer to the next.
+ */
+async function usualTheme(page: Page) {
+  await page.addStyleTag({
+    content:
+      ":root { --spacing-input-height: 2.5rem !important } body { font-family: 'Inter Variable' !important }",
+  });
+  await page.evaluate(() => document.fonts.load("14px 'Inter Variable'"));
+  expect(await page.evaluate(() => document.fonts.check("14px 'Inter Variable'"))).toBe(true);
+}
+
+// Partly reinvested, it has the question about its two parts as well.
 for (const [what, path, height, franked] of [
   ['a company dividend', '/', 730, '70'],
-  ['one partly reinvested', '/?reinvested', 760, '135.10'],
+  ['one partly reinvested', '/?reinvested', 740, '135.10'],
 ] as const)
   test(`${what} fits a laptop window without scrolling`, async ({ page }) => {
     await page.setViewportSize({ width: 1536, height });
     const sheet = await openPayment(page, { path });
+    await usualTheme(page);
     await sheet.getByLabel('Franked amount', { exact: true }).fill(franked);
     await expect(sheet.getByText('Confirmed')).toBeVisible();
     const over = await sheet

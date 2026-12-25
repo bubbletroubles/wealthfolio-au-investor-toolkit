@@ -1,5 +1,7 @@
 /* Enough of Wealthfolio's styles to lay the screens out, without its colours. */
 @import 'tailwindcss';
+/* Wealthfolio's default font, for a test that measures what fits (`usualTheme` in layout.spec.ts). */
+@import '@fontsource-variable/inter';
 @source '../src';
 @source '../node_modules/@wealthfolio/ui/dist/index.js';
 
