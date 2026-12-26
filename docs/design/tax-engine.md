@@ -156,8 +156,20 @@ Built (`src/engine/matching-locks.ts`, Settings → Locking past sales). Decided
     - Its CGT schedule line names no matching method (no parcels were matched); one made at a sale carries the sale's.
   - **Transfers:** units transferred to the taxpayer's other account keep the weight they earned; units still on their way when the change is applied take their share when they arrive.
     - Units that leave with no matching transfer in take their share with them: it is applied to no parcel, and the adjustment is Needs review with a Needs data item naming the amount (if they left the taxpayer's ownership, the transfer should be a sale).
-  - **Spread by units held instead:** adjustments on holdings not set up as a trust, and cash returns of capital (`DIVIDEND` subtype `RETURN_OF_CAPITAL`), are spread by units held on their date, Estimated, with their own Needs data item (record dates don't change them).
+  - **Spread by units held instead:** a `NOTIONAL_DISTRIBUTION` on a holding not set up as a trust, or a `RETURN_OF_CAPITAL` adjustment on a holding with no type set (it could be an AMIT change), is spread by units held on its date, Estimated, with a Needs data item to set the type. Other returns of capital follow "Returns of capital" below.
 - **Effect on the core self-check:** core spreads `NOTIONAL_DISTRIBUTION` and `RETURN_OF_CAPITAL` its own way, so per-parcel figures can differ from core. The check compares totals per holding, which must match; per-parcel differences are expected and not flagged.
+
+### Returns of capital
+
+A cash return of capital (`DIVIDEND` subtype `RETURN_OF_CAPITAL`), or a `RETURN_OF_CAPITAL` adjustment on a company share, is paid to whoever was on the register at its record date (`capital-returns.ts`; ATO class rulings CR 2025/17, CR 2025/92 and CR 2026/20). It is never income.
+
+- **Record date:** saved in the payment's details (a dividend annotation with only its dates), with the payment's fingerprint. Without one it is shared by the units held when it was paid, Estimated, with a Needs data item (`return_record_date_missing`) that takes the date. A parcel's details open the same sheet, so a date can be changed later.
+- **Always asked for** (decided 27 Dec 2026), even when units look unchanged: how far back to look can't be known without the date.
+- **Ex-date:** worked out from the record date and asked for only when units changed in the 7 days before it, as for AMIT distributions.
+- **Units still owned when it is paid:** their cost base is lowered (CGT event G1, s 104-135; E4, s 104-70, for a trust), and any excess over it is a gain. A sale on the payment date is of units still owned.
+- **Units bought from the ex-date:** no share.
+- **Units sold from the ex-date and before the payment:** the right to be paid is an asset of its own that ends when it is paid (CGT event C2, s 104-25). The sale used the units' whole cost base, so the right has none and their share is all a gain, on the payment date. It is a discount capital gain if the units were bought at least 12 months before the payment (s 115-25(1)). The sale itself is unchanged.
+- **Transfers and splits:** units moved to the taxpayer's other account take their share with them; a split doesn't change a parcel's share.
 
 ### Franking credits and dividends
 
@@ -341,7 +353,10 @@ In the year's results:
     - Units still held whose 45 days haven't run yet pass, Estimated, until they have.
   - **Result:** the credit on units that fail is left out of 11U (the franked amount stays in 11T; Example 6), and a part pass allows the credit on the passing units only (Example 7). The Income tab's Credit allowed column shows what goes in 11U, with the statement's credit under it when they differ.
   - **Missing data:** a missing ex-dividend date where the test applies is Needs review with a Needs data item; no units held on the ex-date is Needs review; a payment with no holding in Wealthfolio can't be tested and says so.
-  - **Not modelled:** preference shares (90 days) and days of materially diminished risk (hedges, options); shares are taken as ordinary shares held at risk. Trust franking credits (13Q, 20F) over the threshold stay Needs review: for a widely held trust the rule applies to the units in the trust, which isn't built yet.
+  - **Not modelled:** preference shares (90 days) and days of materially diminished risk (hedges, options); shares are taken as ordinary shares held at risk. For trust franking credits (13Q, 20F) see the next point.
+  - **Trust credits the rule applies to** (over the threshold, or a taxpayer that isn't an individual): for a widely held trust the rule applies to the units in the trust, which the add-on doesn't test, so it asks what the taxpayer claims (`trust-credits.ts`, `trustCreditClaims` in Settings). It is asked in Needs data and on the Summary: all of them, or an amount for each statement's 13Q and 20F.
+    - 13Q and 20F take what is claimed. 13C stays as printed: a credit not allowed is still in income, and the same amount can be deducted (s 207-150(1)(g), (3)). The taxable income report says how much; the add-on doesn't place the deduction on the return.
+    - The answer is kept with the credits it was given for. If one changes, it is asked again. It doesn't apply in a year the small shareholder exemption does.
 - **Threshold boundary.** Settled: exactly $5,000.00 qualifies.
   - Former ITAA 1936 s 160APHT(1)(b) says the total of the franking rebates "does not exceed $5000" (ITAA 1936 compilation of 1 July 2006, which still prints Division 1A).
   - A credit relying on the exemption is only as certain as the credit amounts in that total: while a statement with 13Q or 20F is in review, or a dividend's credit is estimated, the credit is Estimated (a statement in review with no franking credits doesn't count).

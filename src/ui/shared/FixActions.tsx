@@ -5,6 +5,7 @@ import { Button } from '@wealthfolio/ui';
 import { createContext, useContext } from 'react';
 import {
   issueKey,
+  taxpayerOfAccount,
   type Issue,
   type Settings,
   type StatementResult,
@@ -13,8 +14,9 @@ import {
 import type { DataAdapter } from '../../sdk/adapter';
 import { AmitDraftButton } from './AmitDraftButton';
 import { ForeignTaxClaimQuestion } from './ForeignTaxClaimQuestion';
-import { fixesFor, INLINE_CODES, type Fix } from './fixes';
+import { canDelete, fixesFor, INLINE_CODES, type Fix } from './fixes';
 import { RelatedPaymentsQuestion } from './RelatedPaymentsQuestion';
+import { TrustCreditsQuestion } from './TrustCreditsQuestion';
 
 export interface FixContextValue {
   adapter: DataAdapter;
@@ -49,6 +51,12 @@ export function useFixes(): FixContextValue {
   return value;
 }
 
+/** One taxpayer's statements for a year. */
+const statementsOf = (f: FixContextValue, taxpayerId: string, fy: number) =>
+  f.statements.filter(
+    ({ statement: s }) => s.fy === fy && taxpayerOfAccount(f.settings, s.accountId) === taxpayerId,
+  );
+
 /** The question an item asks, answered in place (AU Investor only). */
 export function IssueQuestion({ issue: i }: { issue: Issue }) {
   const f = useFixes();
@@ -61,6 +69,20 @@ export function IssueQuestion({ issue: i }: { issue: Issue }) {
           settings={f.settings}
           taxpayerId={i.taxpayerId}
           fy={i.fy}
+          onSaved={f.onRefresh}
+        />
+      </div>
+    );
+  if (i.code === 'trust_credits_over_threshold')
+    return (
+      <div className="pt-2">
+        <TrustCreditsQuestion
+          adapter={f.adapter}
+          settings={f.settings}
+          taxpayerId={i.taxpayerId}
+          fy={i.fy}
+          statements={statementsOf(f, i.taxpayerId, i.fy)}
+          accounts={f.accounts}
           onSaved={f.onRefresh}
         />
       </div>
@@ -88,9 +110,11 @@ export function IssueActions({ issue: i, activity: a }: { issue: Issue; activity
     i.code === 'amit_adjustment_not_posted'
       ? f.statements.find((x) => x.key === i.annotationKey)
       : undefined;
+  const buttons = fixesFor(i, a);
+  const deletable = canDelete(i, a);
   return (
     <>
-      {f.reporting && INLINE_CODES.has(i.code) && (
+      {f.reporting && (INLINE_CODES.has(i.code) || deletable) && (
         <Button
           variant="outline"
           size="sm"
@@ -109,14 +133,14 @@ export function IssueActions({ issue: i, activity: a }: { issue: Issue; activity
           posted={f.postDirectly}
         />
       )}
-      {fixesFor(i, a).map((b) => (
+      {buttons.map((b) => (
         <Button key={b.label} variant="outline" size="sm" onClick={() => f.open(b.fix)}>
           {b.label}
         </Button>
       ))}
-      {!f.reporting && i.code === 'annotation_orphaned' && i.annotationKey && (
+      {!f.reporting && deletable && (
         <Button variant="ghost" size="sm" onClick={() => f.deleteAnnotation(i.annotationKey!)}>
-          Delete
+          {i.code === 'annotation_orphaned' ? 'Delete' : 'Delete saved details'}
         </Button>
       )}
     </>

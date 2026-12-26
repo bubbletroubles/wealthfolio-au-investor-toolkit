@@ -270,13 +270,13 @@ describe('what the panel lists', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('an item with no fix of its own opens Needs data on it', () => {
-    const item: Issue = { code: 'cost_adjustment_by_units', assetId: 'VAS', message: 'Spread.' };
+  it('an item whose transaction isn’t there to fix opens Needs data on it', () => {
+    const item: Issue = { code: 'dividend_without_franking', assetId: 'VAS', message: 'None.' };
     const opened = withFixes(
       <ReviewReasons reasons={[{ kind: 'issue', issue: item }]} onLeave={() => undefined} />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Open in Needs data' }));
-    expect(opened).toEqual([{ kind: 'inbox', key: expect.stringContaining('cost_adjustment') }]);
+    expect(opened).toEqual([{ kind: 'inbox', key: expect.stringContaining('dividend_without') }]);
   });
 
   it('groups the reasons by holding when they cover more than one', () => {

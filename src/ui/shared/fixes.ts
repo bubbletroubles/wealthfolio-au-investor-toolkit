@@ -1,6 +1,12 @@
 // What fixes a Needs data item and where (design spec, "Why a figure needs review"), shared by
 // Needs data and the panel that says why a figure needs review.
-import type { Issue, IssueCode, Status, TaxActivity } from '../../engine';
+import {
+  isCapitalReturn,
+  type Issue,
+  type IssueCode,
+  type Status,
+  type TaxActivity,
+} from '../../engine';
 import type { StatementTarget } from './navigation';
 
 /** Group titles for the Needs data inbox (design spec, "UI and screens"). */
@@ -10,7 +16,6 @@ export const INBOX_TITLES: Record<IssueCode, string> = {
   transfer_between_taxpayers: 'Transfers between accounts of different taxpayers',
   split_without_ratio: 'Splits with no usable ratio',
   cost_adjustment_without_parcels: 'Cost base changes with no units to apply to',
-  leap_day_anniversary: 'Sales on the anniversary of a 29 February purchase',
   cost_base_unknown: 'Purchases with no price or amount',
   proceeds_unknown: 'Sales with no price or amount',
   asset_structure_unknown: 'Holdings without a type (company share, ETF or managed fund)',
@@ -32,7 +37,7 @@ export const INBOX_TITLES: Record<IssueCode, string> = {
   related_payments_undeclared: 'Years with no answer on related payments (franking credits)',
   related_payment_unsure: 'Dividends with related payments marked "Not sure"',
   trust_credits_over_threshold:
-    'ETF and managed fund franking credits over $5,000 (45-day rule not checked for trusts)',
+    'ETF and managed fund franking credits the 45-day rule applies to: say what you can claim',
   foreign_tax_over_limit: 'Years with over $1,000 of foreign tax (offset limit to work out)',
   statement_20f_unconfirmed: 'Annual tax statements whose 20F no check confirms',
   holding_period_no_units: 'Dividends with no units held on the ex-dividend date',
@@ -46,7 +51,8 @@ export const INBOX_TITLES: Record<IssueCode, string> = {
   non_aud_currency: 'Amounts in a foreign currency that are not converted',
   fx_rate_check: 'Foreign currency trades whose exchange rate needs checking',
   transition_value_missing: '30 June 2027 values not recorded (Parcels)',
-  cost_adjustment_by_units: 'Cost base changes spread by units held on their date',
+  cost_adjustment_by_units: 'Cost base changes on holdings not set as an ETF or managed fund',
+  return_record_date_missing: 'Returns of capital needing a record date or ex-date',
   amit_adjustment_unmatched: 'AMIT cost base changes not matched to an annual tax statement',
   amit_share_unapplied:
     'AMIT cost base changes with a share on units transferred out with no transfer in',
@@ -105,13 +111,13 @@ export const ISSUE_KINDS: Record<
   locked_sales_changed: { category: 'parcels', leaves: 'needs_review' },
   cost_adjustment_without_parcels: { category: 'parcels', leaves: 'needs_review' },
   cost_adjustment_by_units: { category: 'parcels', leaves: 'estimated' },
+  return_record_date_missing: { category: 'parcels', leaves: 'estimated' },
   amit_adjustment_not_posted: { category: 'parcels', leaves: 'needs_review' },
   amit_adjustment_unmatched: { category: 'parcels', leaves: 'estimated' },
   // Named for what it would be with record dates; without any it is Needs review (parcel-reasons.ts).
   amit_apportionment_estimated: { category: 'parcels', leaves: 'needs_review' },
   amit_share_unapplied: { category: 'parcels', leaves: 'needs_review' },
   amit_record_dates_missing: { category: 'parcels', leaves: 'needs_review' },
-  leap_day_anniversary: { category: 'parcels', leaves: 'needs_review' },
   transition_value_missing: { category: 'parcels', leaves: 'needs_review' },
   cost_base_unknown: { category: 'prices', leaves: 'needs_review' },
   proceeds_unknown: { category: 'prices', leaves: 'needs_review' },
@@ -154,12 +160,36 @@ export const STATEMENT_CODES = new Set<IssueCode>([
   'statement_payments_changed',
   'statement_20f_unconfirmed',
   'amit_record_dates_missing',
+  'amit_adjustment_unmatched',
+]);
+
+/**
+ * Codes put right in Wealthfolio, on the transaction itself: something it should say is missing or
+ * wrong. Also a second way to fix a few that are usually fixed here.
+ */
+export const WEALTHFOLIO_CODES = new Set<IssueCode>([
+  'oversold',
+  'transfer_unpaired',
+  'transfer_between_taxpayers',
+  'split_without_ratio',
+  'cost_adjustment_without_parcels',
+  'cost_adjustment_by_units',
+  'cost_base_unknown',
+  'proceeds_unknown',
+  'non_aud_currency',
+  'fx_rate_check',
+  'dividend_without_holding',
+  'holding_period_no_units',
+  'amit_apportionment_estimated',
+  'amit_share_unapplied',
 ]);
 
 /** A fix that opens somewhere: a sheet, the statement editor, Settings, or Needs data on the item. */
 export type Fix =
   | { kind: 'dividend'; activityId: string }
   | { kind: 'opening'; activityId: string }
+  | { kind: 'return'; activityId: string }
+  | { kind: 'activity'; activityId: string }
   | { kind: 'parcels'; saleId: string }
   | { kind: 'statement'; target: StatementTarget }
   | { kind: 'settings' }
@@ -178,6 +208,7 @@ export const INLINE_CODES = new Set<IssueCode>([
   'annotation_orphaned',
   'related_payments_undeclared',
   'foreign_tax_over_limit',
+  'trust_credits_over_threshold',
 ]);
 
 /** The buttons that open one item's fix, as its row in Needs data shows them. */
@@ -198,12 +229,26 @@ export function fixesFor(i: Issue, a: TaxActivity | undefined): FixButton[] {
       label:
         code === 'trust_statement_missing'
           ? 'Enter'
-          : code === 'amit_record_dates_missing'
-            ? 'Enter record dates'
-            : 'Open',
+          : code === 'amit_adjustment_unmatched'
+            ? 'Enter statement'
+            : code === 'amit_record_dates_missing'
+              ? 'Enter record dates'
+              : 'Open',
       fix: { kind: 'statement', target: statement },
     });
-  if (a?.type === 'DIVIDEND' && DIVIDEND_CODES.has(code) && !statement)
+  // A return of capital's saved details are its dates, whatever kind of transaction it is.
+  const isReturn = a != null && isCapitalReturn(a);
+  if (
+    isReturn &&
+    (code === 'return_record_date_missing' ||
+      (code === 'annotation_stale' && i.annotationKey?.startsWith('dividend:')) ||
+      (code === 'cost_adjustment_without_parcels' && a.type === 'DIVIDEND'))
+  )
+    buttons.push({
+      label: code === 'annotation_stale' ? 'Check dates' : 'Enter record date',
+      fix: { kind: 'return', activityId: a.id },
+    });
+  if (a?.type === 'DIVIDEND' && !isReturn && DIVIDEND_CODES.has(code) && !statement)
     buttons.push({ label: 'Fix', fix: { kind: 'dividend', activityId: a.id } });
   if (
     (code === 'missing_opening_parcel' ||
@@ -225,12 +270,26 @@ export function fixesFor(i: Issue, a: TaxActivity | undefined): FixButton[] {
   // Recorded on the Parcels page, in its 30 June 2027 card.
   if (code === 'transition_value_missing')
     buttons.push({ label: 'Open Parcels', fix: { kind: 'transition' } });
+  if (i.activityId && WEALTHFOLIO_CODES.has(code))
+    buttons.push({
+      label: 'Open in Wealthfolio',
+      fix: { kind: 'activity', activityId: i.activityId },
+    });
   return buttons;
 }
 
+/**
+ * Whether an item's saved details can be deleted: there is nothing left to check them against, or
+ * the transaction is now another kind, which no form edits them for.
+ */
+export const canDelete = (i: Issue, a: TaxActivity | undefined): boolean =>
+  i.annotationKey != null &&
+  (i.code === 'annotation_orphaned' ||
+    (i.code === 'annotation_stale' && fixesFor(i, a).length === 0));
+
 /** The button a whole group of items shares in Needs data, beside its title. */
 export function groupFix(code: IssueCode): FixButton | undefined {
-  return code === 'asset_structure_unknown'
+  return code === 'asset_structure_unknown' || code === 'cost_adjustment_by_units'
     ? { label: 'Set holding types in Settings', fix: { kind: 'settings' } }
     : code === 'locked_sales_changed'
       ? { label: 'Open Settings', fix: { kind: 'settings' } }

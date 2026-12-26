@@ -1,5 +1,9 @@
 // Engine types. No SDK imports: the adapter in src/sdk/ converts SDK rows into these.
 
+import type { ForeignTaxClaim, TrustCreditClaim } from './claim-types';
+
+export type * from './claim-types';
+
 /** Calendar date as YYYY-MM-DD, already converted to the taxpayer's local day. */
 export type IsoDate = string;
 
@@ -100,7 +104,7 @@ export interface DividendAnnotation extends AnnotationBase {
   kind: 'dividend';
   /** Last day of the distribution period: sets the FY of a trust distribution. */
   periodEnd?: IsoDate;
-  /** AMIT apportionment weighting. */
+  /** AMIT apportionment weighting, and who a return of capital was paid to. */
   recordDate?: IsoDate;
   exDate?: IsoDate;
   frankedAud?: number;
@@ -350,6 +354,11 @@ export interface Settings {
    * longer applies and the year asks again.
    */
   foreignTaxClaim?: ForeignTaxClaim[];
+  /**
+   * The trust franking credits claimed for a year the holding period rule applies to them
+   * (trust-credits.ts). Each keeps the credit it was given for: if one changes, the year asks again.
+   */
+  trustCreditClaims?: TrustCreditClaim[];
   disclaimerAcceptedAt?: string;
   /**
    * How activities the add-on adds to Wealthfolio are saved: 'draft' (default)
@@ -375,10 +384,10 @@ export type IssueCode =
   | 'cost_adjustment_without_parcels'
   | 'amit_apportionment_estimated'
   | 'cost_adjustment_by_units'
+  | 'return_record_date_missing'
   | 'amit_adjustment_unmatched'
   | 'amit_share_unapplied'
   | 'amit_ex_date_estimated'
-  | 'leap_day_anniversary'
   | 'non_aud_currency'
   | 'fx_rate_check'
   | 'cost_base_unknown'
@@ -409,13 +418,6 @@ export type IssueCode =
   | 'record_date_missing'
   | 'transition_value_missing'
   | 'locked_sales_changed';
-
-export interface ForeignTaxClaim {
-  taxpayerId: string;
-  fy: number;
-  claimAud: number;
-  taxPaidAud: number;
-}
 
 /**
  * Why a figure is Needs review (design spec, "Why a figure needs review"): a Needs data item,

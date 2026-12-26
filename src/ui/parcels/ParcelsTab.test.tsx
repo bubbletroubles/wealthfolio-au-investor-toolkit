@@ -69,9 +69,7 @@ describe('Parcels page explains each parcel (design spec, "Parcel management")',
       screen.getByText(/From Wealthfolio, in Australian dollars, with nothing missing/),
     ).toBeTruthy();
     expect(screen.getByText('2025-07-15: lowered by')).toBeTruthy();
-    expect(
-      screen.getByText(/spread across parcels by units held on the activity date/),
-    ).toBeTruthy();
+    expect(screen.getByText(/shared by the units held on its date/)).toBeTruthy();
   });
 
   it('links to the purchase and the adjustment in Wealthfolio, and to the annual tax statement the adjustment matches', async () => {

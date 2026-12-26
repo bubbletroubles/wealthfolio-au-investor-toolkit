@@ -4,6 +4,7 @@ import { type HoldingPeriodResult, holdingPeriodTest } from './holding-period';
 import type { IncomeItem } from './income';
 import { combine, type Reviewed, uniqueReasons } from './review';
 import { worstStatus } from './status';
+import { trustCreditClaimFor } from './trust-credits';
 import type {
   DividendAnnotation,
   EntityType,
@@ -204,6 +205,18 @@ function smallShareholderTotal(
   };
 }
 
+/**
+ * Whether the 45-day holding period rule applies to the year's trust credits. Only individuals get
+ * the small shareholder exemption (former ITAA 1936 s 160APHT(1)(a)).
+ */
+export const holdingRuleCoversTrusts = (
+  items: IncomeItem[],
+  statements: StatementResult[],
+  entity: EntityType,
+): boolean =>
+  entity !== 'individual' ||
+  smallShareholderTotal(items, statements).totalCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD;
+
 export function frankingLines(
   items: IncomeItem[],
   statements: StatementResult[],
@@ -359,13 +372,16 @@ export function trustFrankingStatus(
     0,
   );
   if (trustCredits === 0) return undefined;
-  const { totalCredits, exemptionStatus } = smallShareholderTotal(items, statements);
-  // Only individuals get the small shareholder exemption (former ITAA 1936 s 160APHT(1)(a)).
-  if (entity !== 'individual' || totalCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD)
-    return 'needs_review';
+  const { exemptionStatus } = smallShareholderTotal(items, statements);
   const declaration = settings?.relatedPaymentsDeclaration?.find(
     (d) => d.taxpayerId === taxpayerId && d.fy === fy,
   );
+  // Without it the rule applies to the units held, and the taxpayer says what they can claim.
+  if (holdingRuleCoversTrusts(items, statements, entity))
+    return declaration?.noneMade &&
+      trustCreditClaimFor(settings, taxpayerId, fy, statements).current
+      ? 'confirmed'
+      : 'needs_review';
   // Under the threshold only on an estimate: Estimated, as for company credits in 11U.
   return declaration?.noneMade ? exemptionStatus : 'needs_review';
 }

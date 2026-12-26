@@ -69,7 +69,7 @@ Also not covered:
 - converting dividends and interest paid in a foreign currency
 - gains and losses on foreign cash itself, including a rate change between a trade and its payment
 - cost base changes from funds that aren't AMITs (tax-deferred amounts and returns of capital): add these in Wealthfolio yourself, as a return of capital
-- the 45-day rule for ETF and managed fund franking credits once your franking credits for the year are over $5,000 (these stay Needs review)
+- the 45-day rule for ETF and managed fund franking credits once your franking credits for the year are over $5,000 (you say which credits you can claim)
 
 ## Help
 

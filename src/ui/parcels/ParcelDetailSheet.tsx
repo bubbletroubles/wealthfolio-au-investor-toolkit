@@ -43,6 +43,8 @@ export function ParcelDetailSheet({
   today,
   statementFor,
   onEditOpening,
+  takesRecordDate,
+  onEditReturn,
   onOpenActivity,
   onOpenStatement,
   onClose,
@@ -58,6 +60,10 @@ export function ParcelDetailSheet({
   /** The annual tax statement an adjustment was matched to, if any. */
   statementFor: (activityId: string) => StatementTarget | undefined;
   onEditOpening: (activityId: string) => void;
+  /** Whether a cost base change is a return of capital shared by its own record date. */
+  takesRecordDate: (activityId: string) => boolean;
+  /** Enter or change a return of capital's record date. */
+  onEditReturn: (activityId: string) => void;
   /** Show the activity in Wealthfolio. */
   onOpenActivity: (activityId: string) => void;
   onOpenStatement: (target: StatementTarget) => void;
@@ -203,7 +209,7 @@ export function ParcelDetailSheet({
                     {statement && ` It matches the ${fyLabel(statement.fy)} annual tax statement.`}
                     {!increase &&
                       adj.amountAud === 0 &&
-                      ' The cost base was already nil, so all of it was a capital gain (CGT event E10, s 104-107E).'}
+                      ` The cost base was already nil, so all of it was a capital gain (CGT event ${a && takesRecordDate(a.id) ? 'G1, s 104-135, for a company or E4, s 104-70, for a trust' : 'E10, s 104-107E'}).`}
                   </p>
                   <Reasons
                     reasons={reasonsFor([adj.activityId])}
@@ -212,6 +218,11 @@ export function ParcelDetailSheet({
                     fallback="Its share is worked out from details that are estimated: see Needs data for this holding."
                   />
                   <div className="flex flex-wrap gap-2">
+                    {a && takesRecordDate(a.id) && (
+                      <Button variant="outline" size="sm" onClick={() => onEditReturn(a.id)}>
+                        Record date
+                      </Button>
+                    )}
                     {a && (
                       <Button variant="outline" size="sm" onClick={() => onOpenActivity(a.id)}>
                         Open the adjustment in Wealthfolio

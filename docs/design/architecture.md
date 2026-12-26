@@ -278,6 +278,7 @@ interface Settings {
   minTaxEstimate?: { taxpayerId: string; fy: number; taxableIncomeAud: number; incomeSupportExempt: boolean }[];
   carriedLosses: { taxpayerId: string; fy: number; amountAud: number }[];
   relatedPaymentsDeclaration?: { taxpayerId: string; fy: number; noneMade: boolean }[];  // "I made no related payments this year"
+  trustCreditClaims?: { taxpayerId: string; fy: number; credits: { id: string; creditAud: number; claimAud: number }[] }[];  // 13Q and 20F claimed where the 45-day rule applies, and the credits it was given for
   foreignTaxClaim?: { taxpayerId: string; fy: number; claimAud: number; taxPaidAud: number }[];  // 20O claimed over $1,000 of foreign tax, and the tax it was given for
   disclaimerAcceptedAt?: string;
 }

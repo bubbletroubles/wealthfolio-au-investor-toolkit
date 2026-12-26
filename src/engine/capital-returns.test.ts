@@ -1,0 +1,208 @@
+// Returns of capital shared by who held the units at the record date (design spec, "Returns of
+// capital"). The rates per share are Leo Lithium's published ones (ATO class rulings CR 2025/17, CR
+// 2025/92 and CR 2026/20); the holdings are synthetic.
+import { describe, expect, it } from 'vitest';
+import { computeTax } from './compute';
+import { fnv1a } from './fingerprint';
+import { act, buy, divAnn, sell } from './test-helpers';
+import type { AssetStructure, DividendAnnotation, TaxActivity } from './types';
+
+const PAID = '2025-11-11';
+const RECORD = '2025-10-31';
+const EX = '2025-10-30';
+
+const paid = (units: number, extra: Partial<TaxActivity> = {}) =>
+  act({
+    id: 'roc',
+    type: 'DIVIDEND',
+    subtype: 'RETURN_OF_CAPITAL',
+    date: PAID,
+    amount: units * 0.047,
+    ...extra,
+  });
+
+const run = (
+  activities: TaxActivity[],
+  dates?: Partial<DividendAnnotation>,
+  structure: AssetStructure | null = 'ordinary_share',
+  fingerprint?: (a: TaxActivity) => string,
+) =>
+  computeTax({
+    activities,
+    annotations: dates ? [divAnn('roc', dates)] : [],
+    assetDefaults: structure ? [{ assetId: 'VAS', structure }] : [],
+    ...(fingerprint && { fingerprint }),
+  });
+const codes = (r: ReturnType<typeof run>) => r.issues.map((i) => i.code);
+const lowered = (r: ReturnType<typeof run>) =>
+  r.parcels.map((p) => Number(p.adjustments.reduce((t, a) => t + a.amountAud, 0).toFixed(2)));
+const gains = (r: ReturnType<typeof run>) =>
+  r.years.flatMap((y) => y.disposals.filter((d) => d.kind === 'capital_return_excess'));
+
+describe('units held at the record date and the payment (CGT event G1, s 104-135; CR 2025/92 paras 14-16)', () => {
+  it('without a record date it is shared by units held when paid, Estimated, and asks for the date', () => {
+    const r = run([buy('2023-01-10', 1000, 1), paid(1000)]);
+    expect(lowered(r)).toEqual([-47]);
+    expect(r.parcels[0]!.adjustments[0]!.status).toBe('estimated');
+    expect(codes(r)).toEqual(['return_record_date_missing']);
+  });
+
+  it('with it, and no units changed, it is Confirmed with nothing left to fix', () => {
+    const r = run([buy('2023-01-10', 1000, 1), buy('2024-01-10', 500, 1), paid(1500)], {
+      recordDate: RECORD,
+    });
+    expect(lowered(r)).toEqual([-47, -23.5]);
+    expect(r.parcels.flatMap((p) => p.adjustments.map((a) => a.status))).toEqual([
+      'confirmed',
+      'confirmed',
+    ]);
+    expect(codes(r)).toEqual([]);
+  });
+
+  it('more than the cost base is a capital gain on the payment date (s 104-135(3))', () => {
+    const r = run([buy('2023-01-10', 1000, 0.01), paid(1000)], { recordDate: RECORD });
+    expect(r.parcels[0]!.costBase).toBe(0);
+    expect(gains(r)).toMatchObject([
+      { disposed: PAID, status: 'confirmed', discountEligible: true },
+    ]);
+    expect(gains(r)[0]!.gainOrLoss).toBeCloseTo(37);
+  });
+
+  it('works for an ADJUSTMENT on a company share as for a payment', () => {
+    const roc = paid(1000, { type: 'ADJUSTMENT' });
+    expect(codes(run([buy('2023-01-10', 1000, 1), roc]))).toEqual(['return_record_date_missing']);
+    expect(codes(run([buy('2023-01-10', 1000, 1), roc], { recordDate: RECORD }))).toEqual([]);
+  });
+
+  it('an ADJUSTMENT on a holding with no type asks for the type, as it could be an AMIT change', () => {
+    const roc = paid(1000, { type: 'ADJUSTMENT' });
+    const r = run([buy('2023-01-10', 1000, 1), roc], { recordDate: RECORD }, null);
+    expect(codes(r)).toEqual(['cost_adjustment_by_units']);
+    expect(r.parcels[0]!.adjustments[0]!.status).toBe('estimated');
+  });
+});
+
+describe('units changed between the ex-date and the payment', () => {
+  it('units bought from the ex-date get no share', () => {
+    const r = run([buy('2023-01-10', 1000, 1), buy('2025-11-05', 1000, 1), paid(1000)], {
+      recordDate: RECORD,
+    });
+    expect(lowered(r)).toEqual([-47, 0]);
+    expect(codes(r)).toEqual([]);
+  });
+
+  it('units sold make a gain of their own when it is paid, with no cost base (CGT event C2, s 104-25; CR 2025/92 paras 18-21)', () => {
+    const r = run([buy('2023-01-10', 1000, 1), sell('2025-11-05', 400, 2), paid(1000)], {
+      recordDate: RECORD,
+    });
+    expect(lowered(r)).toEqual([-28.2]);
+    expect(gains(r)).toMatchObject([
+      { disposed: PAID, acquired: '2023-01-10', costBase: 0, status: 'confirmed' },
+    ]);
+    expect(gains(r)[0]!.gainOrLoss).toBeCloseTo(18.8);
+    // The sale keeps its whole cost base.
+    const sale = r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'sale')!;
+    expect(sale.costBase).toBeCloseTo(400);
+  });
+
+  it('the discount on that gain needs 12 months from the purchase to the payment (s 115-25(1); CR 2025/92 para 22)', () => {
+    const on = (bought: string) =>
+      gains(
+        run([buy(bought, 1000, 1), sell('2025-11-05', 1000, 2), paid(1000)], {
+          recordDate: RECORD,
+        }),
+      )[0]!.discountEligible;
+    expect(on('2024-11-10')).toBe(true);
+    expect(on('2024-11-11')).toBe(false);
+  });
+
+  it('all sold before it was paid: the item says so, and the record date makes it a gain', () => {
+    const activities = [buy('2023-01-10', 1000, 1), sell('2025-11-05', 1000, 2), paid(1000)];
+    expect(codes(run(activities))).toEqual(['cost_adjustment_without_parcels']);
+    const r = run(activities, { recordDate: RECORD });
+    expect(codes(r)).toEqual([]);
+    expect(gains(r)[0]!.gainOrLoss).toBeCloseTo(47);
+  });
+
+  it('a sale on the payment date is of units still owned then: their cost base is lowered', () => {
+    const r = run([buy('2023-01-10', 1000, 1), sell(PAID, 1000, 2), paid(1000)], {
+      recordDate: RECORD,
+    });
+    expect(gains(r)).toEqual([]);
+    expect(r.years[0]!.disposals[0]!.costBase).toBeCloseTo(953);
+  });
+
+  it('units moved to the taxpayer’s other account take their share with them', () => {
+    const r = run(
+      [
+        buy('2023-01-10', 1000, 1, { accountId: 'A' }),
+        act({ type: 'TRANSFER_OUT', date: '2025-11-05', accountId: 'A', quantity: 1000 }),
+        act({ type: 'TRANSFER_IN', date: '2025-11-05', accountId: 'B', quantity: 1000 }),
+        paid(1000, { accountId: 'A' }),
+      ],
+      { recordDate: RECORD },
+    );
+    const moved = r.parcels.find((p) => p.accountId === 'B')!;
+    expect(moved.costBase).toBeCloseTo(953);
+    expect(codes(r)).toEqual([]);
+  });
+
+  it('a split in between keeps each parcel’s share', () => {
+    const r = run(
+      [
+        buy('2023-01-10', 1000, 1),
+        buy('2024-01-10', 500, 1),
+        act({ type: 'SPLIT', date: '2025-11-05', amount: 2 }),
+        paid(1500),
+      ],
+      { recordDate: RECORD },
+    );
+    expect(lowered(r)).toEqual([-47, -23.5]);
+  });
+
+  it('no units at the record date: says to check the date', () => {
+    const r = run([buy('2025-11-05', 1000, 1), paid(1000)], { recordDate: RECORD });
+    expect(codes(r)).toEqual(['cost_adjustment_without_parcels']);
+    expect(r.issues[0]!.message).toContain('at its record date');
+  });
+});
+
+describe('units changed just before the record date', () => {
+  const activities = [buy('2023-01-10', 1000, 1), buy('2025-10-29', 1000, 1), paid(2000)];
+
+  it('asks for the ex-date, Estimated until it is entered', () => {
+    const r = run(activities, { recordDate: RECORD });
+    expect(codes(r)).toEqual(['return_record_date_missing']);
+    expect(r.issues[0]!.message).toContain('ex-date');
+    expect(r.parcels[0]!.adjustments[0]!.status).toBe('estimated');
+    const dated = run(activities, { recordDate: RECORD, exDate: EX });
+    expect(codes(dated)).toEqual([]);
+    expect(lowered(dated)).toEqual([-47, -47]);
+  });
+
+  it('an ex-date entered decides who was paid', () => {
+    const r = run(activities, { recordDate: RECORD, exDate: '2025-10-29' });
+    expect(lowered(r)).toEqual([-94, 0]);
+  });
+});
+
+describe('dates saved for a payment that has since changed in Wealthfolio', () => {
+  it('make it Needs review until they are checked (design spec, "Integrity")', () => {
+    const r = run(
+      [buy('2023-01-10', 1000, 1), paid(1000)],
+      { recordDate: RECORD, fingerprint: 'old' },
+      'ordinary_share',
+      (a) => fnv1a([a.id]),
+    );
+    expect(codes(r)).toEqual(['annotation_stale']);
+    expect(r.parcels[0]!.adjustments[0]!.status).toBe('needs_review');
+  });
+
+  it('a payment in a foreign currency stays Needs review with its date', () => {
+    const r = run([buy('2023-01-10', 1000, 1), paid(1000, { currency: 'USD' })], {
+      recordDate: RECORD,
+    });
+    expect(codes(r)).toContain('non_aud_currency');
+    expect(r.parcels[0]!.adjustments[0]!.status).toBe('needs_review');
+  });
+});

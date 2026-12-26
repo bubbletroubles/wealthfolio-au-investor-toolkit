@@ -50,6 +50,8 @@ export const requestedFix = (): Fix | null => requested?.fix ?? null;
 export const FIX_VIEW: Record<Fix['kind'], View> = {
   dividend: 'income',
   opening: 'parcels',
+  return: 'parcels',
+  activity: 'inbox',
   parcels: 'cgt',
   statement: 'statements',
   settings: 'settings',

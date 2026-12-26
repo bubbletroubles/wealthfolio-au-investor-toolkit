@@ -20,6 +20,7 @@ import type {
   Status,
   TaxActivity,
   Taxpayer,
+  TrustCreditClaim,
 } from './types';
 
 export interface ComputeInput {
@@ -65,6 +66,8 @@ export interface TaxYearResult {
   trustCreditStatus?: Status;
   /** Why the trust franking credits need review, while they do. */
   trustCreditReasons?: ReviewReason[];
+  /** What the taxpayer claims of the trust franking credits, given for the credits as they are now. */
+  trustCreditClaim?: TrustCreditClaim;
   issues: Issue[];
   status: Status;
 }

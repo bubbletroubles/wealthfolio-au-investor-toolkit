@@ -8,6 +8,8 @@ export * from './parcels';
 export * from './activity-steps';
 export * from './ex-dates';
 export * from './record-dates';
+export * from './capital-returns';
+export * from './trust-credits';
 export * from './transfers';
 export * from './matching';
 export * from './matching-locks';

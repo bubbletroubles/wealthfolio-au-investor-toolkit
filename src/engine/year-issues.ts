@@ -3,9 +3,10 @@
 import type { IncomeLine } from './franking';
 import type { StatementResult } from './statements';
 import { fyLabel } from './dates';
-import { isTrustStructure, SMALL_SHAREHOLDER_THRESHOLD_AUD } from './franking';
+import { holdingRuleCoversTrusts, isTrustStructure } from './franking';
 import { FITO_DE_MINIMIS_AUD, foreignTaxPaid } from './labels';
 import { claimForForeignTax } from './settings';
+import { trustCreditClaimFor } from './trust-credits';
 import { becauseOf, linkIssues, noFix, uniqueReasons } from './review';
 import type { DividendAnnotation, EntityType, Issue, Settings, Status } from './types';
 
@@ -26,7 +27,7 @@ export const YEAR_ISSUE_CODES = new Set<Issue['code']>([
  * on related payments (s 207-145), or trust credits over the $5,000 small shareholder
  * threshold (former ITAA 1936 s 160APHT, applied by s 207-145; You and your shares 2026,
  * "Holding period rule"), where the holding period rule applies to the units in a widely
- * held trust and isn't checked yet.
+ * held trust and the taxpayer says what they can claim.
  */
 export function yearLevelIssues(
   income: IncomeLine[],
@@ -72,18 +73,18 @@ export function yearLevelIssues(
       message: `Say whether you made any related payments in ${fyLabel(fy)}. Until you do, that year's franking credits can't be confirmed.`,
     });
   }
-  const companyCredits = income
-    .filter((i) => !isTrustStructure(i.structure))
-    .reduce((t, i) => t + i.frankingCreditAud, 0);
+  // The answer clears it (Settings.trustCreditClaims).
+  const trustClaim = trustCreditClaimFor(settings, taxpayerId, fy, statements);
   if (
     trustCredits > 0 &&
-    (entity !== 'individual' || companyCredits + trustCredits > SMALL_SHAREHOLDER_THRESHOLD_AUD)
+    holdingRuleCoversTrusts(income, statements, entity) &&
+    !trustClaim.current
   ) {
     issues.push({
       code: 'trust_credits_over_threshold',
       taxpayerId,
       fy,
-      message: `${entity === 'individual' ? `Your franking credits for ${fyLabel(fy)} are over $5,000` : 'The small shareholder exemption is for individuals only'}, so the 45-day holding period rule applies to your ETF and managed fund credits (13Q, 20F) too. The add-on doesn't check it for trust units yet: check you held the units for 45 days around each ex-date, and confirm with your tax agent.`,
+      message: `${trustClaim.changed ? 'Your answer was for other credits, which have changed: answer again. ' : ''}${entity === 'individual' ? `Your franking credits for ${fyLabel(fy)} are over $5,000` : 'The small shareholder exemption is for individuals only'}, so the 45-day holding period rule applies to your ETF and managed fund credits (13Q, 20F) too. The add-on doesn't work it out for these units: say which credits you can claim.`,
     });
   }
   // Over $1,000 of foreign tax, the offset is capped at a limit worked out from the whole

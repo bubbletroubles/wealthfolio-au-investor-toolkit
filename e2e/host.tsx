@@ -59,6 +59,13 @@ if (new URLSearchParams(location.search).has('reinvested'))
     subtype: 'DRIP',
   } as (typeof activities)[number]);
 
+// CO also returned capital (`?returned`): its record date is still to be entered.
+if (new URLSearchParams(location.search).has('returned'))
+  activities.push({
+    ...activity('roc1', 'DIVIDEND', 'CO', '2025-11-11', { amount: '2.82' }),
+    subtype: 'RETURN_OF_CAPITAL',
+  } as (typeof activities)[number]);
+
 // A second trust (`?trusts=2`), with longer contents and a year whose statement isn't due.
 const trusts = Number(new URLSearchParams(location.search).get('trusts') ?? 1);
 if (trusts === 2)

@@ -404,6 +404,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                         year={y}
                         adapter={adapter}
                         settings={data.settings}
+                        accounts={data.portfolio.accounts}
                         onSaved={refresh}
                       />
                     ))
