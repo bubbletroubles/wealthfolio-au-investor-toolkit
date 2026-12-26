@@ -94,7 +94,7 @@ describe('Reports tab', () => {
     expect(within(row).getByText('$60.00')).toBeTruthy();
     expect(within(row).getByText('$72.00')).toBeTruthy();
     expect(within(row).getByText('$6.00')).toBeTruthy();
-    expect(within(row).getByText('Now')).toBeTruthy();
+    expect(within(row).getByText('Eligible')).toBeTruthy();
   });
 
   it('saves the unrealised CGT CSV with a footer saying the 2027 rules are applied, not that they are not', async () => {

@@ -118,6 +118,7 @@ export function ReportsTab(p: Props) {
           years={p.years}
           parcels={p.parcels}
           accounts={p.accounts}
+          today={today}
         />
       )}
       {report === 'performance' && (

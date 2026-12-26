@@ -2,8 +2,6 @@
 import { useMemo } from 'react';
 import {
   UNIT_EPSILON,
-  NOTE_NO_TRANSITION_PRE_CGT,
-  RULE_TEXT,
   unrealisedCsv,
   unrealisedReport,
   unrealisedTotals,
@@ -142,7 +140,12 @@ export function UnrealisedReport(p: Props) {
                 cell: (r) => <Gain row={r} />,
                 total: (t) => <Figure value={t.gain} />,
               },
-              { id: 'discount', label: 'Discount from', sort: discountText, cell: discountText },
+              {
+                id: 'discount',
+                label: 'Discount',
+                sort: (r) => r.discount,
+                cell: (r) => r.discount,
+              },
               {
                 id: 'taxable',
                 label: 'Est. taxable gain',
@@ -176,20 +179,4 @@ function Gain({ row: r }: { row: UnrealisedRow }) {
       )}
     </>
   );
-}
-
-/** When the parcel gets the discount, under the rules that apply on the date. */
-export function discountText(r: UnrealisedRow): string {
-  if (r.rule === 'current') return r.discountEligibleNow ? 'Now' : r.discountEligibleFrom;
-  // The deferred gain keeps the discount only for a taxpayer who gets one (s 112-160(3)).
-  if (r.rule === 'deemed_sale' && r.discountEligibleNow)
-    return `${RULE_TEXT[r.rule]}: gain to then only`;
-  if (r.rule === 'pre_cgt') {
-    // From 1 July 2027 with no 30 June 2027 value, the post-2027 gain isn't known yet.
-    if (r.notes.includes(NOTE_NO_TRANSITION_PRE_CGT)) return 'Needs the 30 June 2027 value';
-    if (r.post2027Gain == null) return 'Not needed: gain disregarded';
-    if (r.discountEligibleNow) return 'Now (from the 1 July 2027 reset)';
-  }
-  const rule = RULE_TEXT[r.rule];
-  return `None (${rule.charAt(0).toLowerCase()}${rule.slice(1)})`;
 }

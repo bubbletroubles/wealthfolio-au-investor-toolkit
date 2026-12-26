@@ -46,7 +46,7 @@ The summary shows one column per holding plus a total. ETF distributions are ent
 - **CGT schedule:** one row per parcel consumed — asset, acquired, disposed, units, cost base, proceeds, gain, discount method, matching method.
 - **Income schedule:** one row per payment — date, asset, cash, franked, unfranked, credit, withholding, 45-day result, status.
 - **Unrealised gains:** open parcels with cost base, market value, gain, the date each becomes discount-eligible, and from 30 June 2027 the locked-in pre-2027 gain. Built as the Unrealised CGT portfolio report (below), with the deferred pre-2027 gain from 1 July 2027 and, since Phase 2, CPI indexation of the gain after it where the CPI quarters are published.
-- **Cost base register:** per asset, parcels with every AMIT and return-of-capital adjustment applied, and the first day a sale of each gets the discount (`discount_eligible_from`).
+- **Cost base register:** per asset, parcels with every AMIT and return-of-capital adjustment applied, and the first day a sale of each passes the 12-month test (`discount_eligible_from`) and what the discount covers (`cgt_discount`).
 
 ### Portfolio reports
 
@@ -102,7 +102,7 @@ The summary shows one column per holding plus a total. ETF distributions are ent
   - The columns follow the discount, not the holding period: from 1 July 2027, for an individual or trust, only a deferred gain to 30 June 2027 is discountable, and the gain after it is in the other column. A super fund's gain keeps its discount. A deferred loss counts as a loss.
   - When the year has deferred gains, an **Of which deferred** column (`deferred_gain` in the CSV) shows how much of the gains they are.
   - Its totals agree with the CGT method statement before losses and the discount; trust capital gains are in the taxable income report.
-- **Unrealised CGT report** (`unrealisedReport`): each parcel held now at today's price: cost base (AMIT changes applied), market value, gain, the first day a sale gets the discount, and the estimated taxable gain if sold on the date, before capital losses from other parcels.
+- **Unrealised CGT report** (`unrealisedReport`): each parcel held now at today's price: cost base (AMIT changes applied), market value, gain, what the discount covers and from when, and the estimated taxable gain if sold on the date, before capital losses from other parcels.
   - Every figure is at least Estimated, and no more certain than the parcel's cost base adjustments.
   - Which rules apply (`cgt-2027.ts`, following "CGT changes from 1 July 2027"):
   - **Before 1 July 2027, and always for super funds and companies:** the taxpayer's discount (50% individuals and trusts, 33⅓% super funds, none for companies) on a gain held 12 months or more.
@@ -115,7 +115,9 @@ The summary shows one column per holding plus a total. ETF distributions are ent
   - **Bought from 1 July 2027:** no discount; indexed after 12 months.
   - **Pre-CGT (bought before 20 September 1985), any taxpayer:** before 1 July 2027 the estimated taxable gain is $0; from then it is value now - (30 June 2027 value + later cost base adjustments), with the discount (super funds only) counted from 1 July 2027, and the reset cost base indexed from the quarter starting 1 July 2027 once the parcel has been held 12 months, counted from the original purchase (s 112-175, s 114-10(9); see "Pre-CGT assets").
     - Without a 30 June 2027 value the row is Needs review, and its discount column says it needs that value. Every pre-CGT row notes when CGT event K6 could apply.
-  - The discount column says "None" when the taxpayer gets no discount (a foreign resident).
+  - **Discount column** (decided 26 Dec 2026): the same words as the Parcels page (`discountToday`, `discount-wording.ts`; see "Parcel holdings"), so a parcel that reaches 12 months from 1 July 2027 reads "Gain to 30 June 2027, from <date>", not a bare date, and a taxpayer with no discount reads "None".
+    - Two cases depend on the 30 June 2027 value, which only this report reads: "Needs the 30 June 2027 value" without one, and "None (no gain to 30 June 2027)" when there is no deferred gain to discount.
+    - The CSV has the words in `cgt_discount`, beside `discount_eligible_from`, which stays the 12-month date.
   - **Indexation:** the cost base the post-2027 gain is worked from is indexed by the bundled CPI (`cpi.ts`; "Calculating the two gains"), for individuals and trusts that are not foreign residents, held 12 months. Where the quarter's index number isn't in the add-on yet the gain is shown unindexed, with a note. Losses are never indexed.
   - The CSV adds the rules applied, the deferred gain and the post-2027 gain. Its footer says the 2027 rules are applied, indexing by the CPI quarters the add-on has.
 - **CSV:** taxable income and sold securities use the tax files' header (DRAFT while unconfirmed) and footer, and file names `au-tax-<taxpayer>-fy<year>-taxable-income.csv` and `-sold-securities.csv`.

@@ -1,7 +1,7 @@
-// The parcel detail sheet and Parcels page wording (design spec, "Parcel management"). Synthetic dates only.
+// What the discount covers, as the Parcels page, Unrealised CGT report and CSVs word it (design spec, "Parcel management"). Synthetic dates only.
 import { describe, expect, it } from 'vitest';
-import { cgtRulesFor } from '../../engine';
-import { discountToday } from './ParcelDetailSheet';
+import { cgtRulesFor } from './cgt-2027';
+import { discountToday } from './discount-wording';
 
 describe('whether a sale today gets the CGT discount (s 115-25(1); from 1 July 2027 only on the deferred gain, s 112-160)', () => {
   it('held over 12 months before 1 July 2027: eligible', () => {
@@ -57,5 +57,12 @@ describe('the discount guidance follows the taxpayer (cgtRulesFor; s 115-100, s 
     expect(d.short).toBe('Reset at 30 June 2027');
     expect(d.sentence).toContain('disregarded');
     expect(d.sentence).not.toMatch(/discount/);
+  });
+
+  it("a super fund's pre-CGT parcel counts its 12 months from the reset on 1 July 2027 (s 112-175, s 115-25(1))", () => {
+    const fund = cgtRulesFor({ entity: 'smsf' });
+    expect(discountToday('1980-03-01', '2027-07-01', fund).short).toBe('From 2028-07-02');
+    expect(discountToday('1980-03-01', '2028-07-01', fund).short).toBe('From 2028-07-02');
+    expect(discountToday('1980-03-01', '2028-07-02', fund).short).toBe('Eligible');
   });
 });

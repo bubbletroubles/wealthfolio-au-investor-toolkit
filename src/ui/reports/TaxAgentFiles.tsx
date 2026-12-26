@@ -20,12 +20,14 @@ interface Props {
   /** Parcels in this taxpayer's accounts. */
   parcels: Parcel[];
   accounts: { id: string; name: string }[];
+  /** Today in the portfolio's time zone. */
+  today: string;
 }
 
 const EXPORTS: {
   id: string;
   label: string;
-  build: (y: TaxYearResult, parcels: Parcel[], ctx: ReportContext) => CsvReport;
+  build: (y: TaxYearResult, parcels: Parcel[], ctx: ReportContext, today: string) => CsvReport;
 }[] = [
   {
     id: 'labels',
@@ -37,12 +39,12 @@ const EXPORTS: {
   {
     id: 'register',
     label: 'Cost base register (held now)',
-    build: (y, p, c) => costBaseRegisterReport(y, p, c),
+    build: (y, p, c, today) => costBaseRegisterReport(y, p, c, today),
   },
 ];
 
 /** Year exports for the accountant (design spec, "Reports and exports"). */
-export function TaxAgentFiles({ adapter, years, parcels, accounts }: Props) {
+export function TaxAgentFiles({ adapter, years, parcels, accounts, today }: Props) {
   const { save, message } = useSaveCsv(adapter);
   if (years.length === 0)
     return (
@@ -72,7 +74,7 @@ export function TaxAgentFiles({ adapter, years, parcels, accounts }: Props) {
                   key={e.id}
                   variant="outline"
                   size="sm"
-                  onClick={() => save(e.build(y, parcels, reportContext(accounts)))}
+                  onClick={() => save(e.build(y, parcels, reportContext(accounts), today))}
                 >
                   {e.label}
                 </Button>
