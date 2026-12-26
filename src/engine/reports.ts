@@ -2,7 +2,9 @@
 // CGT schedule, income schedule and cost base register, as CSV. Pure functions: the UI
 // saves the text through the host's save dialog.
 import { cgtRulesFor } from './cgt-2027';
-import { discountEligibleFrom } from './discount';
+import { isPreCgt } from './cgt-1985';
+import { POST_2027_START } from './dates';
+import { discountEligibleFrom, requiresPost2027Rules } from './discount';
 import { discountToday } from './discount-wording';
 import type { TaxYearResult } from './compute';
 import { conversionText } from './foreign-currency';
@@ -261,8 +263,11 @@ export function costBaseRegisterReport(
       p.symbol ?? p.assetId,
       p.id,
       p.acquired,
-      // A sale from this day passes the 12-month test (s 115-25(1)).
-      discountEligibleFrom(p.acquired),
+      // A sale from this day passes the 12-month test (s 115-25(1)). From 1 July 2027 a pre-CGT
+      // parcel counts as bought again that day (s 112-175(2)(b), note 4).
+      discountEligibleFrom(
+        isPreCgt(p.acquired) && requiresPost2027Rules(today) ? POST_2027_START : p.acquired,
+      ),
       // From 1 July 2027 that can be only the gain to 30 June 2027, or none (s 112-160(3)).
       discountToday(p.acquired, today, rules).short,
       p.units,

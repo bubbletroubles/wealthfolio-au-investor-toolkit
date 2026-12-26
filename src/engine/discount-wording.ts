@@ -1,7 +1,7 @@
 // What the CGT discount covers for a parcel, in words: shared by the Parcels page, the Unrealised
 // CGT report and the CSV files, so they can't disagree (design spec, "Parcel management" and
 // "CGT changes from 1 July 2027").
-import { cgtRulesFor, type CgtRules } from './cgt-2027';
+import { cgtRulesFor, type CgtRules, FOREIGN_RESIDENT_DISCOUNT_END } from './cgt-2027';
 import { isPreCgt } from './cgt-1985';
 import { POST_2027_START } from './dates';
 import { discountEligibleFrom, requiresPost2027Rules } from './discount';
@@ -51,6 +51,14 @@ export function discountToday(
         (rules.indexation ? ' The gain after it is indexed (s 110-36(1A)).' : ''),
     };
   }
+  // Only a foreign-resident individual is in the 2027 rules with no discount rate. The percentage
+  // under s 115-115 has no 1 July 2027 cut-off (s 115-100(c)).
+  if (rules.post2027Regime && rules.discountRate === 0 && acquired <= FOREIGN_RESIDENT_DISCOUNT_END)
+    return {
+      short: 'May be partial (bought by 8 May 2012)',
+      sentence:
+        'Bought by 8 May 2012: a foreign resident can keep part of the discount for the gain up to then, which needs the 8 May 2012 value (s 115-115).',
+    };
   if (rules.discountRate === 0)
     return { short: 'None', sentence: 'This taxpayer gets no CGT discount (s 115-10, s 115-105).' };
   if (rules.post2027Regime && after2027) {

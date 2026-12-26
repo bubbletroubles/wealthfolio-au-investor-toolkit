@@ -159,9 +159,13 @@ describe('parcel holdings (design spec, "Other reports": cost base register)', (
 });
 
 describe('what the discount covers, in the cost base register (s 112-160(3), s 115-100)', () => {
-  const lineFor = (entity: 'individual' | 'company', today: string) => {
+  const lineFor = (
+    entity: 'individual' | 'company' | 'smsf',
+    today: string,
+    bought = '2026-07-01',
+  ) => {
     const r = computeTax({
-      activities: [buy('2026-07-01', 100, 10)],
+      activities: [buy(bought, 100, 10)],
       annotations: [],
       assetDefaults: [],
       settings: settings({ taxpayers: [{ id: 'me', name: 'Me', entity }] }),
@@ -169,7 +173,7 @@ describe('what the discount covers, in the cost base register (s 112-160(3), s 1
     const year = { ...result().years[0]!, taxpayer: { id: 'me', name: 'Me', entity } };
     return costBaseRegisterReport(year, r.parcels, ctx, today)
       .csv.split('\r\n')
-      .find((l) => l.includes(',2026-07-01,'));
+      .find((l) => l.includes(`,${bought},`));
   };
 
   it('reaching 12 months after 1 July 2027, only the gain to 30 June 2027 gets it', () => {
@@ -178,6 +182,15 @@ describe('what the discount covers, in the cost base register (s 112-160(3), s 1
     );
     expect(lineFor('individual', '2027-07-02')).toContain(
       ',2026-07-01,2027-07-02,Gain to 30 June 2027,100,',
+    );
+  });
+
+  it("a super fund's pre-CGT parcel: the date and the words both count from the reset on 1 July 2027 (s 112-175)", () => {
+    expect(lineFor('smsf', '2027-06-30', '1980-03-01')).toContain(
+      ',1980-03-01,1981-03-02,Not needed (pre-CGT),100,',
+    );
+    expect(lineFor('smsf', '2027-07-01', '1980-03-01')).toContain(
+      ',1980-03-01,2028-07-02,From 2028-07-02,100,',
     );
   });
 
