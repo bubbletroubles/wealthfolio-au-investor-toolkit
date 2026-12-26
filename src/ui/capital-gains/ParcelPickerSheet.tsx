@@ -20,11 +20,11 @@ import {
   annotationKeyOf,
   cgtRulesFor,
   discountEligibleFrom,
-  discountPercentage,
   discountToday,
   fingerprintMatches,
   fyOf,
   isZeroUnits,
+  keptDiscountRate,
   MATCHING_METHODS,
   METHOD_HELP,
   METHOD_LABEL,
@@ -107,21 +107,17 @@ export function ParcelPickerSheet({
     keepsDiscount: pool.keepsDiscount,
     excess: pool.excess,
   };
-  // The taxpayer's rules, for what a discount still to come covers. A sale made before the
-  // account moved, or the entity changed, keeps its own discount: 50% is only ever an
-  // individual's or trust's (s 115-100).
+  // The rules for what a discount still to come covers. A sale made before the account moved, or
+  // the entity changed, keeps its own discount, whoever has the account now: 50% is only ever an
+  // individual's or trust's (s 115-100). Otherwise the taxpayer's own rules.
+  const kept = keptDiscountRate(parcelInput.settings, sale.accountId, pool.date);
   const taxpayerId = taxpayerOfAccount(parcelInput.settings, sale.accountId);
   const taxpayer = parcelInput.settings?.taxpayers?.find((t) => t.id === taxpayerId);
-  const entity = taxpayer?.entity ?? 'individual';
-  const rules = cgtRulesFor({
-    entity:
-      discountPercentage(entity) === pool.discountRate
-        ? entity
-        : pool.discountRate === 0.5
-          ? 'individual'
-          : 'smsf',
-    residency: taxpayer?.residency,
-  });
+  const rules = cgtRulesFor(
+    kept != null
+      ? { entity: kept === 0.5 ? 'individual' : 'smsf' }
+      : (taxpayer ?? { entity: 'individual' }),
+  );
   // Units as text: six decimal places unless that would change the value, so a prefilled
   // whole parcel never reads as more than it holds.
   const unitText = (u: number) => {

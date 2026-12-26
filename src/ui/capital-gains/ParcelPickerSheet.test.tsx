@@ -501,20 +501,27 @@ describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
     expect(screen.getAllByText('No')).toHaveLength(5);
   });
 
-  it("a sale made before the account became a super fund's keeps an individual's wording, as it keeps the 50% discount (s 115-100)", () => {
-    renderFor('smsf', beforeChange, undefined, {
-      accountMatching: [
-        {
-          accountId: beforeChange[0]!.accountId,
-          method: 'fifo',
-          from: '1900-01-01',
-          until: '2027-01-01',
-          discountRate: 0.5,
-        },
-      ],
-    });
-    expect(screen.getByText('Gain to 30 June 2027, from 2027-07-02')).toBeTruthy();
-  });
+  it.each([
+    ['a super fund', 'smsf', undefined],
+    ['a foreign-resident individual', 'individual', 'foreign_resident'],
+  ] as const)(
+    "a sale made before the account became %s's keeps an individual's wording, as it keeps the 50%% discount (s 115-100)",
+    (_who, entity, residency) => {
+      renderFor(entity, beforeChange, residency, {
+        accountMatching: [
+          {
+            accountId: beforeChange[0]!.accountId,
+            method: 'fifo',
+            from: '1900-01-01',
+            until: '2027-01-01',
+            discountRate: 0.5,
+          },
+        ],
+      });
+      expect(screen.getByText('From 2027-06-30')).toBeTruthy();
+      expect(screen.getByText('Gain to 30 June 2027, from 2027-07-02')).toBeTruthy();
+    },
+  );
 
   it('a foreign-resident trust has no discount to come from 1 July 2027 (s 115-100(ab))', () => {
     renderFor('trust', beforeChange, 'foreign_resident');
