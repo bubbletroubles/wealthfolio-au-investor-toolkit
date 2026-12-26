@@ -79,6 +79,18 @@ export const returnDateIssue = (a: TaxActivity, needs: 'recordDate' | 'exDate'):
       : 'Your units changed in the days before this record date, so the exact ex-date decides which of them were paid: enter the ex-date to confirm it. It is usually one business day before the record date.',
 });
 
+/** No units to share it between: when it was paid, or at the record date entered. */
+export const returnWithoutUnits = (a: TaxActivity, when: 'paid' | 'recordDate'): Issue => ({
+  code: 'return_without_units',
+  activityId: a.id,
+  assetId: a.assetId,
+  accountId: a.accountId,
+  message:
+    when === 'paid'
+      ? 'You had no units left in this account when this return of capital was paid. If you sold them after its ex-date, enter its record date: the payment is then a capital gain.'
+      : 'You had no units in this account at the record date entered for this return of capital: check the date.',
+});
+
 export const NOTE_RETURN_AFTER_SALE =
   'Return of capital paid after these units were sold: a separate capital gain (CGT event C2, s 104-25)';
 
@@ -93,6 +105,7 @@ export function gainOnSoldUnits(
   p: Parcel,
   amount: number,
   review: Reviewed,
+  paidAfterSale: { saleId: string; exDate: IsoDate },
 ): Disposal {
   const dt = discountTest(p.acquired, a.date);
   return {
@@ -112,6 +125,7 @@ export function gainOnSoldUnits(
     heldDays: dt.heldDays,
     discountEligible: dt.eligible,
     matching: null,
+    paidAfterSale,
     ...withReasons(combine([review, p], datingReasons(dt, p.assetId))),
     notes: [NOTE_RETURN_AFTER_SALE],
   };

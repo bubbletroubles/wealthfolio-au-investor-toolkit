@@ -4,7 +4,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { type Issue, type IssueCode, type TaxActivity } from '../../engine';
-import { act as activity, amma, buy, sell } from '../../engine/test-helpers';
+import { act as activity, amma, buy, divAnn, sell } from '../../engine/test-helpers';
 import { IssueActions, IssueQuestion } from './FixActions';
 import { groupFix, INBOX_TITLES } from './fixes';
 import { dateBox, dateIn, openItems, openView, renderWith, setDate, withFixes } from './test-utils';
@@ -32,6 +32,7 @@ const EXAMPLES: Record<IssueCode, [TaxActivity | null, Partial<Issue>?]> = {
   cost_adjustment_without_parcels: [returned],
   cost_adjustment_by_units: [returned],
   return_record_date_missing: [returned],
+  return_without_units: [{ ...returned, type: 'ADJUSTMENT' }],
   cost_base_unknown: [bought],
   proceeds_unknown: [sold],
   asset_structure_unknown: [dividend],
@@ -157,6 +158,43 @@ describe('a return of capital', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Record date' }));
     await screen.findByRole('dialog', { name: /return of capital paid 2025-11-11/ });
     expect(dateIn(dateBox('Record date'))).toBe('2025-10-31');
+  });
+
+  it('with every unit sold first, entered as an adjustment too, takes the date and shows it again on Capital gains', async () => {
+    const all = sell('2025-11-05', 1000, 2, { id: 'all' });
+    await renderWith([bought, all, { ...returned, type: 'ADJUSTMENT' }], share as never);
+    const items = await openItems(INBOX_TITLES.return_without_units);
+    fireEvent.click(within(items).getByRole('button', { name: 'Enter record date' }));
+    const sheet = await screen.findByRole('dialog', { name: /return of capital paid/ });
+    await setDate(dateBox('Record date'), '2025-10-31');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await openView('Capital gains');
+    fireEvent.click(await screen.findByRole('button', { name: 'Record date' }));
+    await screen.findByRole('dialog', { name: /return of capital paid/ });
+    expect(dateIn(dateBox('Record date'))).toBe('2025-10-31');
+  });
+
+  it('that was saved as one dividend with another payment is resolved by saving its dates', async () => {
+    const drip = activity({
+      id: 'drip',
+      type: 'DIVIDEND',
+      subtype: 'DRIP',
+      date: '2025-11-11',
+      quantity: 1,
+      amount: 5,
+    });
+    const { store } = await renderWith([bought, returned, drip], async (s) => {
+      await s.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' });
+      await s.save(divAnn('roc', { pairedWith: { activityId: 'drip', fingerprint: 'fp' } }), 2026);
+    });
+    const items = await openItems(INBOX_TITLES.annotation_stale);
+    fireEvent.click(within(items).getByRole('button', { name: 'Check dates' }));
+    const sheet = await screen.findByRole('dialog', { name: /return of capital paid/ });
+    await setDate(dateBox('Record date'), '2025-10-31');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByText(INBOX_TITLES.annotation_stale)).toBeNull());
+    expect((await store.loadAll())[0]).not.toHaveProperty('pairedWith.activityId');
   });
 
   it('asks for the ex-date only when units changed just before the record date', async () => {

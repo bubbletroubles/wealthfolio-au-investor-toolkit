@@ -55,7 +55,27 @@ describe('what is claimed of trust credits over $5,000 (s 207-150; You and your 
     expect(label(r, 2026, '13C').amountAud).toBe(20000);
     const row = taxableIncomeReport(r.years[0]!).rows[0]!;
     expect(row.frankingCredits).toBe(1500);
-    expect(row.notes.join()).toContain('4500.00 are not claimed');
+    expect(row.notes.join()).toContain('4500.00 (13Q) are not claimed');
+  });
+
+  it('20F not claimed is in no income shown, so nothing is said to be deductible for it', () => {
+    const s = amma([pay], { labels: { '13C': 20000, '13Q': 6000, '20E': 300, '20F': 300 } });
+    const input = { activities: [pay], assetDefaults: [etf], annotations: [s] };
+    const { statements } = computeTax({ ...input, settings: settings(declared) });
+    const credits = trustCreditsOf(statements).map((c) => ({
+      id: c.id,
+      creditAud: c.creditAud,
+      claimAud: c.label === '20F' ? 0 : c.creditAud,
+    }));
+    const r = computeTax({
+      ...input,
+      settings: setTrustCreditClaim(settings(declared), 'me', 2026, credits),
+    });
+    const row = taxableIncomeReport(r.years[0]!).rows[0]!;
+    expect(row.frankingCredits).toBe(6000);
+    expect(row.notes.join()).toContain('300.00 (20F) are not claimed');
+    expect(row.notes.join()).toContain('nothing to deduct');
+    expect(row.notes.join()).not.toContain('can be deducted');
   });
 
   it('is still Needs review until related payments are answered (s 207-145)', () => {

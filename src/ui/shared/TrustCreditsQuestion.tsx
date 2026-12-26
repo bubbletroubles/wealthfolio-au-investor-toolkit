@@ -149,8 +149,8 @@ export function TrustCreditsQuestion({
       <p className="text-muted-foreground text-xs">
         The rule applies when your franking credits for the year are over $5,000, or the taxpayer
         isn’t an individual. Units bought and sold again within 45 days of a distribution usually
-        fail it. A credit you don’t claim comes off 13Q or 20F. It stays in your income, and you can
-        deduct the same amount: ask your tax agent where to show it.
+        fail it. A credit you don’t claim comes off 13Q or 20F. One at 13Q stays in your income at
+        13C, and you can deduct the same amount: ask your tax agent where to show it.
       </p>
       {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
     </div>

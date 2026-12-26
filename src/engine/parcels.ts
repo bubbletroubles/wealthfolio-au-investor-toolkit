@@ -27,6 +27,7 @@ import {
   gainOnSoldUnits,
   returnDateIssue,
   returnWeighting,
+  returnWithoutUnits,
 } from './capital-returns';
 import { datingReasons, weightedReview } from './parcel-reasons';
 import { becauseOf, combine, type Reviewed, withReasons } from './review';
@@ -247,7 +248,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     /** Weight on units that left the taxpayer's accounts (an unpaired transfer out). */
     lost: number;
     /** A return of capital: the units sold since its ex-date, which are paid but not lowered. */
-    soldBeforePaid?: { parcel: Parcel; weight: number }[];
+    soldBeforePaid?: { parcel: Parcel; weight: number; saleId: string }[];
   }
   const weighted: Weighted[] = [];
   for (const a of ordered) {
@@ -653,20 +654,28 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     x.applied = true;
     if (isZeroAmount(x.amount)) return;
     if (!(x.totalWeight > 0)) {
-      issues.push({
-        code: 'cost_adjustment_without_parcels',
-        activityId: x.activity.id,
-        assetId: x.assetId,
-        message: x.soldBeforePaid
-          ? 'Return of capital on a holding with no units in this account at its record date: check the date.'
-          : 'AMIT cost base change on a holding with no units in this account on the year’s record dates.',
-      });
+      issues.push(
+        x.soldBeforePaid
+          ? returnWithoutUnits(x.activity, 'recordDate')
+          : {
+              code: 'cost_adjustment_without_parcels',
+              activityId: x.activity.id,
+              assetId: x.assetId,
+              message:
+                'AMIT cost base change on a holding with no units in this account on the year’s record dates.',
+            },
+      );
       return;
     }
     reportLost(x);
     for (const s of x.soldBeforePaid ?? []) {
       const amount = (x.amount * s.weight) / x.totalWeight;
-      disposals.push(gainOnSoldUnits(x.activity, s.parcel, amount, x.review));
+      disposals.push(
+        gainOnSoldUnits(x.activity, s.parcel, amount, x.review, {
+          saleId: s.saleId,
+          exDate: x.snapshots[0]!,
+        }),
+      );
     }
     // Every open parcel still holding weight, including units since moved to another account.
     for (const list of open.values()) {
@@ -738,7 +747,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         x.weights.set(p.id, wgt - sold);
         // Sold with the return of capital still to be paid: a gain of its own when it is.
         if (x.soldBeforePaid) {
-          x.soldBeforePaid.push({ parcel: { ...p }, weight: sold });
+          x.soldBeforePaid.push({ parcel: { ...p }, weight: sold, saleId: sale.id });
           continue;
         }
         const share = (x.amount * sold) / x.totalWeight;
@@ -861,14 +870,16 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     const list = holding(a.accountId, assetId);
     const totalUnits = list.reduce((t, p) => t + p.units, 0);
     if (isZeroUnits(totalUnits)) {
-      issues.push({
-        code: 'cost_adjustment_without_parcels',
-        activityId: a.id,
-        assetId,
-        message: input.capitalReturns?.has(a.id)
-          ? 'Return of capital on a holding with no units left in this account when it was paid. If you sold them after its ex-date, enter its record date: the payment is then a capital gain.'
-          : 'Cost base adjustment on a holding with no open parcels in this account.',
-      });
+      issues.push(
+        input.capitalReturns?.has(a.id)
+          ? returnWithoutUnits(a, 'paid')
+          : {
+              code: 'cost_adjustment_without_parcels',
+              activityId: a.id,
+              assetId,
+              message: 'Cost base adjustment on a holding with no open parcels in this account.',
+            },
+      );
       return;
     }
     const increase = a.subtype === SUBTYPE_NOTIONAL_DISTRIBUTION;

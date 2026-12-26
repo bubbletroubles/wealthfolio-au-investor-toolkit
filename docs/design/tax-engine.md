@@ -169,6 +169,8 @@ A cash return of capital (`DIVIDEND` subtype `RETURN_OF_CAPITAL`), or a `RETURN_
 - **Units still owned when it is paid:** their cost base is lowered (CGT event G1, s 104-135; E4, s 104-70, for a trust), and any excess over it is a gain. A sale on the payment date is of units still owned.
 - **Units bought from the ex-date:** no share.
 - **Units sold from the ex-date and before the payment:** the right to be paid is an asset of its own that ends when it is paid (CGT event C2, s 104-25). The sale used the units' whole cost base, so the right has none and their share is all a gain, on the payment date. It is a discount capital gain if the units were bought at least 12 months before the payment (s 115-25(1)). The sale itself is unchanged.
+  - **From 1 July 2027:** a right that began after 30 June 2027 is a plain gain by the taxpayer's discount rules. One held on 30 June 2027 (ex-date before 1 July 2027, paid after) is Needs review: its value that day could make it a deferred gain, which isn't worked out.
+  - **Changing the date later:** the gain's line on Capital gains opens the same sheet, as there may be no parcel left to open it from.
 - **Transfers and splits:** units moved to the taxpayer's other account take their share with them; a split doesn't change a parcel's share.
 
 ### Franking credits and dividends
@@ -355,7 +357,7 @@ In the year's results:
   - **Missing data:** a missing ex-dividend date where the test applies is Needs review with a Needs data item; no units held on the ex-date is Needs review; a payment with no holding in Wealthfolio can't be tested and says so.
   - **Not modelled:** preference shares (90 days) and days of materially diminished risk (hedges, options); shares are taken as ordinary shares held at risk. For trust franking credits (13Q, 20F) see the next point.
   - **Trust credits the rule applies to** (over the threshold, or a taxpayer that isn't an individual): for a widely held trust the rule applies to the units in the trust, which the add-on doesn't test, so it asks what the taxpayer claims (`trust-credits.ts`, `trustCreditClaims` in Settings). It is asked in Needs data and on the Summary: all of them, or an amount for each statement's 13Q and 20F.
-    - 13Q and 20F take what is claimed. 13C stays as printed: a credit not allowed is still in income, and the same amount can be deducted (s 207-150(1)(g), (3)). The taxable income report says how much; the add-on doesn't place the deduction on the return.
+    - 13Q and 20F take what is claimed. 13C stays as printed: a credit not allowed is still in income, and the same amount can be deducted (s 207-150(1)(g), (3)). 20F is not in the 20E shown, so nothing is deducted for it. The taxable income report says how much; the add-on doesn't place the deduction on the return.
     - The answer is kept with the credits it was given for. If one changes, it is asked again. It doesn't apply in a year the small shareholder exemption does.
 - **Threshold boundary.** Settled: exactly $5,000.00 qualifies.
   - Former ITAA 1936 s 160APHT(1)(b) says the total of the franking rebates "does not exceed $5000" (ITAA 1936 compilation of 1 July 2006, which still prints Division 1A).

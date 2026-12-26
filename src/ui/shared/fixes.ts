@@ -52,6 +52,7 @@ export const INBOX_TITLES: Record<IssueCode, string> = {
   fx_rate_check: 'Foreign currency trades whose exchange rate needs checking',
   transition_value_missing: '30 June 2027 values not recorded (Parcels)',
   cost_adjustment_by_units: 'Cost base changes on holdings not set as an ETF or managed fund',
+  return_without_units: 'Returns of capital with no units to share them between',
   return_record_date_missing: 'Returns of capital needing a record date or ex-date',
   amit_adjustment_unmatched: 'AMIT cost base changes not matched to an annual tax statement',
   amit_share_unapplied:
@@ -111,6 +112,7 @@ export const ISSUE_KINDS: Record<
   locked_sales_changed: { category: 'parcels', leaves: 'needs_review' },
   cost_adjustment_without_parcels: { category: 'parcels', leaves: 'needs_review' },
   cost_adjustment_by_units: { category: 'parcels', leaves: 'estimated' },
+  return_without_units: { category: 'parcels', leaves: 'needs_review' },
   return_record_date_missing: { category: 'parcels', leaves: 'estimated' },
   amit_adjustment_not_posted: { category: 'parcels', leaves: 'needs_review' },
   amit_adjustment_unmatched: { category: 'parcels', leaves: 'estimated' },
@@ -174,6 +176,7 @@ export const WEALTHFOLIO_CODES = new Set<IssueCode>([
   'split_without_ratio',
   'cost_adjustment_without_parcels',
   'cost_adjustment_by_units',
+  'return_without_units',
   'cost_base_unknown',
   'proceeds_unknown',
   'non_aud_currency',
@@ -241,8 +244,8 @@ export function fixesFor(i: Issue, a: TaxActivity | undefined): FixButton[] {
   if (
     isReturn &&
     (code === 'return_record_date_missing' ||
-      (code === 'annotation_stale' && i.annotationKey?.startsWith('dividend:')) ||
-      (code === 'cost_adjustment_without_parcels' && a.type === 'DIVIDEND'))
+      code === 'return_without_units' ||
+      (code === 'annotation_stale' && i.annotationKey?.startsWith('dividend:')))
   )
     buttons.push({
       label: code === 'annotation_stale' ? 'Check dates' : 'Enter record date',

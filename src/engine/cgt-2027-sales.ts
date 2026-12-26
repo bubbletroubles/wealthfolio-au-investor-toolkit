@@ -33,6 +33,8 @@ const NOTE_CPI_MISSING =
   'The CPI for the quarter of the sale is not in the add-on yet, so the cost base is not indexed and the gain may be too high. Update the add-on once the ABS has published it.';
 const NOTE_RETURN_AFTER_2027 =
   'From 1 July 2027 the cost base of units held on 30 June 2027 is their value that day (s 112-155, s 112-175), so a return of capital is a gain only once it exceeds that. The gain shown uses the purchase cost: check it.';
+const NOTE_RIGHT_OVER_2027 =
+  'You sold these units with this return of capital still to be paid, and held the right to it on 30 June 2027. Its value that day could make most of this a deferred gain (s 112-155), which can be discounted. The gain shown has no discount: check it with your tax agent.';
 
 /**
  * Applies the rules for CGT events from 1 July 2027 to each line that needs them, by the
@@ -80,6 +82,16 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
   const notes: string[] = [];
   const reasons: ReviewReason[] = [];
   let status: Status | undefined;
+
+  // A return of capital paid after the units were sold (CGT event C2, s 104-25): all of it is a gain
+  // on the right to be paid. A right that began after 30 June 2027 has nothing to split at that day.
+  if (d.paidAfterSale) {
+    if (deemed && d.paidAfterSale.exDate < POST_2027_START) {
+      notes.push(NOTE_RIGHT_OVER_2027);
+      reasons.push(...noFix(NOTE_RIGHT_OVER_2027, d.assetId));
+    }
+    return finish(d, { ...plain }, discountEligible, notes, reasons, status);
+  }
 
   // E4, E10 and G1 aren't realisation events (s 977-5): no deferred gain is made.
   if (d.kind === 'capital_return_excess') {

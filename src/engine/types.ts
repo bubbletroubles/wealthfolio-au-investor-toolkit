@@ -385,6 +385,7 @@ export type IssueCode =
   | 'amit_apportionment_estimated'
   | 'cost_adjustment_by_units'
   | 'return_record_date_missing'
+  | 'return_without_units'
   | 'amit_adjustment_unmatched'
   | 'amit_share_unapplied'
   | 'amit_ex_date_estimated'
@@ -544,6 +545,11 @@ export interface Disposal {
   matching: MatchingLabel | null;
   /** An E10 line made just before a sale (its activityId is the adjustment's): that sale's activity. */
   atSale?: string;
+  /**
+   * A return of capital paid after the units were sold (CGT event C2; its activityId is the
+   * payment's): that sale's activity, and the ex-date the right to be paid dates from.
+   */
+  paidAfterSale?: { saleId: string; exDate: IsoDate };
   /**
    * A sale line's cost base changes for the units sold, as the parcel had them at the sale
    * (AMIT shares applied just before it included), and the parcel's splits: what the split of

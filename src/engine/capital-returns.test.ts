@@ -118,7 +118,7 @@ describe('units changed between the ex-date and the payment', () => {
 
   it('all sold before it was paid: the item says so, and the record date makes it a gain', () => {
     const activities = [buy('2023-01-10', 1000, 1), sell('2025-11-05', 1000, 2), paid(1000)];
-    expect(codes(run(activities))).toEqual(['cost_adjustment_without_parcels']);
+    expect(codes(run(activities))).toEqual(['return_without_units']);
     const r = run(activities, { recordDate: RECORD });
     expect(codes(r)).toEqual([]);
     expect(gains(r)[0]!.gainOrLoss).toBeCloseTo(47);
@@ -162,8 +162,60 @@ describe('units changed between the ex-date and the payment', () => {
 
   it('no units at the record date: says to check the date', () => {
     const r = run([buy('2025-11-05', 1000, 1), paid(1000)], { recordDate: RECORD });
-    expect(codes(r)).toEqual(['cost_adjustment_without_parcels']);
-    expect(r.issues[0]!.message).toContain('at its record date');
+    expect(codes(r)).toEqual(['return_without_units']);
+    expect(r.issues[0]!.message).toContain('at the record date');
+  });
+});
+
+describe('units sold before it was paid, around 30 June 2027', () => {
+  const gain = (ex: string, record: string, sale: string, bought = '2024-01-10') =>
+    gains(
+      run([buy(bought, 1000, 1), sell(sale, 1000, 2), paid(1000, { date: '2027-09-10' })], {
+        recordDate: record,
+        exDate: ex,
+      }),
+    )[0]!;
+
+  it('a right from after it is all a gain, Confirmed, with no discount for an individual (s 104-25, s 115-100(aa))', () => {
+    const d = gain('2027-08-30', '2027-08-31', '2027-09-01');
+    expect(d).toMatchObject({ status: 'confirmed', discountEligible: false });
+    expect(d.gainOrLoss).toBeCloseTo(47);
+    expect(d.notes.join()).not.toContain('only once it exceeds');
+  });
+
+  it('a right held on 30 June 2027 says its value that day could change the gain (s 112-155)', () => {
+    const d = gain('2027-06-24', '2027-06-25', '2027-06-28');
+    expect(d.status).toBe('needs_review');
+    expect(d.notes.join()).toContain('held the right to it on 30 June 2027');
+  });
+
+  it('of pre-CGT units, paid before then: disregarded as a right, not as an excess (s 104-25(5))', () => {
+    const d = gains(
+      run([buy('1984-01-10', 1000, 1), sell('2025-11-05', 1000, 2), paid(1000)], {
+        recordDate: RECORD,
+      }),
+    )[0]!;
+    expect(d.gainOrLoss).toBe(0);
+    expect(d.notes.join()).toContain('s 104-25(5)');
+  });
+});
+
+describe('one parcel sold in two sales before it was paid', () => {
+  it('gives a line for each, naming its sale', () => {
+    const r = run(
+      [
+        buy('2023-01-10', 1000, 1),
+        sell('2025-11-04', 300, 2, { id: 's1' }),
+        sell('2025-11-05', 200, 2, { id: 's2' }),
+        paid(1000),
+      ],
+      { recordDate: RECORD },
+    );
+    expect(gains(r).map((d) => d.paidAfterSale)).toEqual([
+      { saleId: 's1', exDate: EX },
+      { saleId: 's2', exDate: EX },
+    ]);
+    expect(lowered(r)).toEqual([-23.5]);
   });
 });
 

@@ -72,7 +72,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   useEffect(() => openInvestorOn(null), []);
   const { view: tab, go: setTab, viewIn } = useNavigation(firstView(page));
   const sheets = useSheets();
-  const { setEditing, setOpeningFor, openPicker, setViewingParcel } = sheets;
+  const { setEditing, setOpeningFor, setReturnFor, openPicker, setViewingParcel } = sheets;
   const [statementTarget, setStatementTarget] = useState<StatementTarget | null>(null);
 
   // Shared by both sidebar entries: taxpayer, year, filters and the Performance period.
@@ -429,6 +429,8 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                           )
                         }
                         onChooseParcels={openPicker}
+                        returns={new Set(data.result.parcelInput.capitalReturns?.keys())}
+                        onEditReturn={setReturnFor}
                       />
                     ))
                   )}

@@ -24,6 +24,8 @@ const NOTE_PRE_CGT_DISREGARDED =
   'Bought before 20 September 1985 (pre-CGT): the gain or loss is disregarded (s 104-10(5)).';
 const NOTE_PRE_CGT_RETURN =
   'Bought before 20 September 1985 (pre-CGT): the gain from a return of capital larger than the cost base is disregarded (s 104-71(7), s 104-107A(4), s 104-135(5)).';
+const NOTE_PRE_CGT_RIGHT =
+  'Bought before 20 September 1985 (pre-CGT): the gain on a return of capital paid after the units were sold is disregarded (s 104-25(5)).';
 /**
  * A disposal of a pre-CGT parcel. Before 1 July 2027 its gain or loss is disregarded: a sale
  * (CGT event A1, s 104-10(5)(a)), and the gain from a return of capital larger than the cost
@@ -41,7 +43,11 @@ export function applyPreCgt(d: Disposal): Disposal {
     discountEligible: false,
     notes: [
       ...d.notes,
-      d.kind === 'capital_return_excess' ? NOTE_PRE_CGT_RETURN : NOTE_PRE_CGT_DISREGARDED,
+      d.paidAfterSale
+        ? NOTE_PRE_CGT_RIGHT
+        : d.kind === 'capital_return_excess'
+          ? NOTE_PRE_CGT_RETURN
+          : NOTE_PRE_CGT_DISREGARDED,
       NOTE_PRE_CGT_K6,
     ],
   };
