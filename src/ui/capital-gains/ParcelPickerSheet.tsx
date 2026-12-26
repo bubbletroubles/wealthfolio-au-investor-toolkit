@@ -18,7 +18,10 @@ import {
   activityFingerprint,
   conversionText,
   annotationKeyOf,
+  cgtRulesFor,
   discountEligibleFrom,
+  discountPercentage,
+  discountToday,
   fingerprintMatches,
   fyOf,
   isZeroUnits,
@@ -104,6 +107,21 @@ export function ParcelPickerSheet({
     keepsDiscount: pool.keepsDiscount,
     excess: pool.excess,
   };
+  // The taxpayer's rules, for what a discount still to come covers. A sale made before the
+  // account moved, or the entity changed, keeps its own discount: 50% is only ever an
+  // individual's or trust's (s 115-100).
+  const taxpayerId = taxpayerOfAccount(parcelInput.settings, sale.accountId);
+  const taxpayer = parcelInput.settings?.taxpayers?.find((t) => t.id === taxpayerId);
+  const entity = taxpayer?.entity ?? 'individual';
+  const rules = cgtRulesFor({
+    entity:
+      discountPercentage(entity) === pool.discountRate
+        ? entity
+        : pool.discountRate === 0.5
+          ? 'individual'
+          : 'smsf',
+    residency: taxpayer?.residency,
+  });
   // Units as text: six decimal places unless that would change the value, so a prefilled
   // whole parcel never reads as more than it holds.
   const unitText = (u: number) => {
@@ -362,7 +380,8 @@ export function ParcelPickerSheet({
                           deferred gain to 30 June 2027 (s 112-160(3)); a super fund keeps its own. */}
                       {pool.keepsDiscount && pool.discountRate > 0
                         ? eligibleFrom > pool.date
-                          ? `From ${eligibleFrom}`
+                          ? // Reaching 12 months from 1 July 2027 can cover only the gain to 30 June.
+                            discountToday(p.acquired, pool.date, rules).short
                           : 'Yes'
                         : pool.deemedSale &&
                             !isPreCgt(p.acquired) &&

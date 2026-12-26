@@ -68,7 +68,7 @@ Built (`src/engine/matching.ts`, `src/ui/capital-gains/ParcelPickerSheet.tsx`).
 - **Why a parcel has its status:** selecting a parcel opens a sheet that splits its status into its parts: the purchase (with any transfers it came through to this account, kept on the parcel as `via`) and each cost base change, each with its own status and the Needs data messages raised on its activity. A parcel's status is the least certain of these.
   - Each part links to its activity in Wealthfolio (Activities, filtered to that one activity), and a cost base change matched to an annual tax statement also opens that statement.
   - A transfer in with no history, or an opening parcel, has a button to add or edit the opening parcels.
-- The picker's preview splits each gain from 1 July 2027 as the saved sale will (`applyPost2027Rules`). Its Discount column follows the taxpayer: "Yes" or the date where the sale keeps the discount, "Deferred gain" where only the gain to 30 June 2027 can get it, otherwise "No".
+- The picker's preview splits each gain from 1 July 2027 as the saved sale will (`applyPost2027Rules`). Its Discount column follows the taxpayer: "Yes" where the sale keeps the discount, or what a discount still to come covers in the Parcels page's words (`discountToday`, so "Gain to 30 June 2027, from <date>" for a parcel reaching 12 months from 1 July 2027), "Deferred gain" where only the gain to 30 June 2027 can get it, otherwise "No".
 - **Not built:** what-if sales that haven't happened.
 
 ### Locking past sales
