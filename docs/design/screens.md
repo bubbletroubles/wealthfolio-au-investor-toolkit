@@ -84,6 +84,7 @@ Laid out so it fits a phone without hiding anything, following common practice f
   - **The page never scrolls sideways.** The table sits in a box no taller than the window; what doesn't fit scrolls inside the box, with the headings staying at its top.
   - **Columns** menu: every figure can be shown or hidden, except the name and the status. Performance starts with Capital returns and Foreign tax credits hidden while every amount in them is $0, so a hidden column never hides an amount by default. One that gains an amount, say over a longer period, comes into view; the filter, sorting and other columns stay as set.
   - **Status** filter, and headings that sort. The total is the first row and stays there. While the filter is on it adds up the rows shown and says so ("Total of 3 shown"); its status is theirs too.
+  - **Row buttons** (Parcels sold on Capital gains, Edit on Income) are outlined, so they read as buttons in a column with no heading. A ticker that opens something is a link: a parcel's sheet on Parcels, a sale's parcels on Capital gains.
   - Neither changes the CSV, which always has every row and column, nor the toolbar's filters, which also decide what the chart and the CSV cover.
   - A trust payment on Income has "-" for its franked, unfranked and credit amounts, with the way to its statement under its name.
 

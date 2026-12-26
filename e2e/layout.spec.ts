@@ -107,6 +107,40 @@ for (const [what, path, height, franked] of [
     expect(over).toBeLessThanOrEqual(0);
   });
 
+test("a sale's Parcels sold looks like a button, fits a laptop window, and its ticker opens the same sheet", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1536, height: 730 });
+  await page.clock.setFixedTime(new Date('2026-12-21T01:00:00Z'));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'I agree' }).click();
+  await page.getByRole('tab', { name: 'Capital gains', exact: true }).click();
+  await usualTheme(page);
+  const button = page.getByRole('button', { name: 'Parcels sold', exact: true });
+  await expect(button).toBeVisible();
+  const border = await button.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { width: parseFloat(s.borderTopWidth), style: s.borderTopStyle };
+  });
+  expect(border).toEqual({ width: 1, style: 'solid' });
+  // Nothing to scroll sideways for: the button is in sight, in every box around it.
+  const over = await button.evaluate((el) => {
+    let most = 0;
+    for (let e = el.parentElement; e; e = e.parentElement)
+      if (e !== document.documentElement) most = Math.max(most, e.scrollWidth - e.clientWidth);
+    return most;
+  });
+  expect(over).toBeLessThanOrEqual(1);
+
+  const choice = page.getByLabel('Parcels for this sale', { exact: true });
+  await button.click();
+  await expect(choice).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(choice).toHaveCount(0);
+  await page.getByRole('button', { name: /^CO sold 2025-09-10: parcels sold$/ }).click();
+  await expect(choice).toBeVisible();
+});
+
 test('on a phone, a choice opens over the sheet and comes back to it', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 700 });
   const sheet = await openPayment(page);

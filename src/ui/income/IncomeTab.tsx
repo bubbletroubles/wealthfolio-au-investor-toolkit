@@ -108,7 +108,7 @@ export function Income({
     );
   };
   const edit = (i: Payment) => (
-    <Button variant="ghost" size="sm" onClick={() => onEdit(i.activityId)}>
+    <Button variant="outline" size="sm" onClick={() => onEdit(i.activityId)}>
       {isTrustStructure(i.structure) ? 'Payment details' : 'Edit'}
     </Button>
   );

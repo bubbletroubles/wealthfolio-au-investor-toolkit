@@ -80,10 +80,10 @@ export function CapitalGains({
     </>
   );
   // On every line of a sale: sorting and the Status filter can leave any one of them on its own.
+  const canChoose = (d: Disposal) => d.kind === 'sale' && choosable.has(d.activityId);
   const parcelsSold = (d: Disposal) =>
-    d.kind === 'sale' &&
-    choosable.has(d.activityId) && (
-      <Button variant="ghost" size="sm" onClick={() => onChooseParcels(d.activityId)}>
+    canChoose(d) && (
+      <Button variant="outline" size="sm" onClick={() => onChooseParcels(d.activityId)}>
         Parcels sold
       </Button>
     );
@@ -146,7 +146,20 @@ export function CapitalGains({
               id: 'asset',
               label: 'Asset',
               sort: (d) => d.symbol ?? d.assetId,
-              cell: (d) => d.symbol ?? d.assetId,
+              // Opens the same sheet as Parcels sold, as a parcel's ticker opens its own.
+              cell: (d) =>
+                canChoose(d) ? (
+                  <Button
+                    variant="link"
+                    className="h-auto p-0"
+                    aria-label={`${d.symbol ?? 'Holding'} sold ${d.disposed}: parcels sold`}
+                    onClick={() => onChooseParcels(d.activityId)}
+                  >
+                    {d.symbol ?? d.assetId}
+                  </Button>
+                ) : (
+                  (d.symbol ?? d.assetId)
+                ),
             },
             {
               id: 'acquired',

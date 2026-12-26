@@ -131,6 +131,43 @@ describe('one row per CGT event (design spec, "Parcel management")', () => {
     errors.mockRestore();
   });
 
+  it('the ticker and Parcels sold both open the sale on that row, on each of its lines; other CGT events have neither', () => {
+    const sale = (activityId: string, parcelId: string, disposed: string): Disposal => ({
+      ...e10('', disposed),
+      atSale: undefined,
+      activityId,
+      kind: 'sale',
+      parcelId,
+    });
+    const opened: string[] = [];
+    render(
+      <CapitalGains
+        year={{ cgt: { netCapitalGain: 10 } } as TaxYearResult}
+        disposals={[
+          sale('sale1', 'p1', '2026-02-01'),
+          sale('sale1', 'p2', '2026-02-01'),
+          sale('sale2', 'p3', '2026-03-01'),
+          e10('sale2', '2026-03-01'),
+        ]}
+        filtered={false}
+        choosable={new Set(['sale1', 'sale2'])}
+        chosenForSale={new Set()}
+        onChooseParcels={(id) => opened.push(id)}
+      />,
+    );
+    const first = screen.getAllByRole('button', { name: 'VAS sold 2026-02-01: parcels sold' });
+    const second = screen.getAllByRole('button', { name: 'VAS sold 2026-03-01: parcels sold' });
+    expect([first.length, second.length]).toEqual([2, 1]);
+    for (const b of [...first, ...second]) fireEvent.click(b);
+    expect(opened.splice(0)).toEqual(['sale1', 'sale1', 'sale2']);
+    // The E10 line has its ticker as plain text, and no button.
+    expect(screen.getAllByText('VAS')).toHaveLength(4);
+    const buttons = screen.getAllByRole('button', { name: 'Parcels sold' });
+    expect(buttons).toHaveLength(3);
+    for (const b of buttons) fireEvent.click(b);
+    expect(opened).toEqual(['sale1', 'sale1', 'sale2']);
+  });
+
   it('offers Parcels sold on whichever lines of a sale are shown, and sorts Discount by days held', async () => {
     const line = (parcelId: string, heldDays: number, status: Disposal['status']): Disposal => ({
       ...e10('', '2026-02-01'),
