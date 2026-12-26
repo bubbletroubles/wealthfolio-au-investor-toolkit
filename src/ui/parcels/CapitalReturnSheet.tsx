@@ -68,8 +68,6 @@ export function CapitalReturnSheet({
     try {
       await adapter.store.updateDividend(activity.id, fyOf(activity.date, fyStart), (saved) => ({
         ...withDistributionDates(saved, activity, { recordDate, exDate }),
-        // Saved with another payment while it was a dividend: a return of capital is never part of one.
-        pairedWith: undefined,
         // Checked against the payment on this sheet, so they are its details as it is now.
         fingerprint: activityFingerprint(activity),
       }));

@@ -3,7 +3,8 @@
 // 2025/92 and CR 2026/20); the holdings are synthetic.
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
-import { fnv1a } from './fingerprint';
+import { activityFingerprint, fnv1a } from './fingerprint';
+import { defaultSettings } from './settings';
 import { act, buy, divAnn, sell } from './test-helpers';
 import type { AssetStructure, DividendAnnotation, TaxActivity } from './types';
 
@@ -189,6 +190,33 @@ describe('units sold before it was paid, around 30 June 2027', () => {
     expect(d.notes.join()).toContain('held the right to it on 30 June 2027');
   });
 
+  // Reacquired on 1 July 2027 (s 112-175), so a super fund's 12 months start then.
+  it.each([
+    ['2027-08-30', '2027-08-31', '2027-09-01', '2027-09-10', false],
+    ['2028-08-30', '2028-08-31', '2028-09-01', '2028-09-10', true],
+  ])(
+    'of pre-CGT units in a super fund, ex-date %s: 12 months count from 1 July 2027 (s 112-175)',
+    (exDate, recordDate, sale, date, discountEligible) => {
+      const r = computeTax({
+        activities: [buy('1984-01-10', 1000, 1), sell(sale, 1000, 2), paid(1000, { date })],
+        annotations: [divAnn('roc', { exDate, recordDate })],
+        assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+        settings: {
+          ...defaultSettings(['acc1']),
+          taxpayers: [{ id: 'default', name: 'Fund', entity: 'smsf' }],
+        },
+      });
+      expect(gains(r)).toMatchObject([{ status: 'confirmed', discountEligible }]);
+    },
+  );
+
+  it('of pre-CGT units held on 30 June 2027: the gain to then could be disregarded (s 112-175)', () => {
+    const d = gain('2027-06-24', '2027-06-25', '2027-06-28', '1984-01-10');
+    expect(d.status).toBe('needs_review');
+    expect(d.notes.join()).toContain('could be disregarded (s 112-175)');
+    expect(d.notes.join()).not.toContain('deferred gain');
+  });
+
   it('of pre-CGT units, paid before then: disregarded as a right, not as an excess (s 104-25(5))', () => {
     const d = gains(
       run([buy('1984-01-10', 1000, 1), sell('2025-11-05', 1000, 2), paid(1000)], {
@@ -256,5 +284,29 @@ describe('dates saved for a payment that has since changed in Wealthfolio', () =
     });
     expect(codes(r)).toContain('non_aud_currency');
     expect(r.parcels[0]!.adjustments[0]!.status).toBe('needs_review');
+  });
+});
+
+describe('a payment once saved as one dividend with another', () => {
+  const roc = paid(1000);
+  const drip = act({ id: 'drip', type: 'DIVIDEND', subtype: 'DRIP', date: PAID, amount: 5 });
+  const link = divAnn('roc', {
+    recordDate: RECORD,
+    pairedWith: { activityId: 'drip', fingerprint: 'old' },
+    fingerprint: activityFingerprint(roc),
+  });
+  const stale = (annotations: DividendAnnotation[]) =>
+    computeTax({
+      activities: [buy('2023-01-10', 1000, 1), roc, drip],
+      annotations,
+      fingerprint: activityFingerprint,
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+    })
+      .issues.filter((i) => i.code === 'annotation_stale')
+      .map((i) => i.activityId);
+
+  it('is not stale itself, and the other payment needs review until it has its own details', () => {
+    expect(stale([link])).toEqual(['drip']);
+    expect(stale([link, divAnn('drip', { fingerprint: activityFingerprint(drip) })])).toEqual([]);
   });
 });

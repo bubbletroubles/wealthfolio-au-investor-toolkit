@@ -1,5 +1,6 @@
 // Engine types. No SDK imports: the adapter in src/sdk/ converts SDK rows into these.
 
+import type { IssueCode } from './issue-codes';
 import type { ForeignTaxClaim, TrustCreditClaim } from './claim-types';
 
 export type * from './claim-types';
@@ -372,53 +373,7 @@ export interface Settings {
 // Results
 // ---------------------------------------------------------------------------
 
-export type IssueCode =
-  | 'oversold'
-  | 'missing_opening_parcel'
-  | 'opening_parcel_units_mismatch'
-  | 'transfer_unpaired'
-  | 'transfer_between_taxpayers'
-  | 'split_without_ratio'
-  | 'bad_parcel_selection'
-  | 'parcel_choice_changed'
-  | 'cost_adjustment_without_parcels'
-  | 'amit_apportionment_estimated'
-  | 'cost_adjustment_by_units'
-  | 'return_record_date_missing'
-  | 'return_without_units'
-  | 'amit_adjustment_unmatched'
-  | 'amit_share_unapplied'
-  | 'amit_ex_date_estimated'
-  | 'non_aud_currency'
-  | 'fx_rate_check'
-  | 'cost_base_unknown'
-  | 'proceeds_unknown'
-  | 'dividend_without_franking'
-  | 'dividend_amounts_mismatch'
-  | 'franking_credit_mismatch'
-  | 'trust_distribution_without_period_end'
-  | 'tax_field_unknown'
-  | 'asset_structure_unknown'
-  | 'annotation_stale'
-  | 'annotation_orphaned'
-  | 'tax_field_inferred'
-  | 'trust_statement_missing'
-  | 'statement_does_not_add_up'
-  | 'statement_net_cash_missing'
-  | 'statement_payments_changed'
-  | 'amit_adjustment_not_posted'
-  | 'ex_date_missing'
-  | 'related_payments_undeclared'
-  | 'related_payment_unsure'
-  | 'trust_credits_over_threshold'
-  | 'foreign_tax_over_limit'
-  | 'statement_20f_unconfirmed'
-  | 'holding_period_no_units'
-  | 'dividend_without_holding'
-  | 'amit_record_dates_missing'
-  | 'record_date_missing'
-  | 'transition_value_missing'
-  | 'locked_sales_changed';
+export type { IssueCode };
 
 /**
  * Why a figure is Needs review (design spec, "Why a figure needs review"): a Needs data item,

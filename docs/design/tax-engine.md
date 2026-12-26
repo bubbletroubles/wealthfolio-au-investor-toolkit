@@ -170,6 +170,8 @@ A cash return of capital (`DIVIDEND` subtype `RETURN_OF_CAPITAL`), or a `RETURN_
 - **Units bought from the ex-date:** no share.
 - **Units sold from the ex-date and before the payment:** the right to be paid is an asset of its own that ends when it is paid (CGT event C2, s 104-25). The sale used the units' whole cost base, so the right has none and their share is all a gain, on the payment date. It is a discount capital gain if the units were bought at least 12 months before the payment (s 115-25(1)). The sale itself is unchanged.
   - **From 1 July 2027:** a right that began after 30 June 2027 is a plain gain by the taxpayer's discount rules. One held on 30 June 2027 (ex-date before 1 July 2027, paid after) is Needs review: its value that day could make it a deferred gain, which isn't worked out.
+  - **Pre-CGT units:** a super fund's 12 months count from 1 July 2027, as for a sale. A right held on 30 June 2027 says the gain to then could be disregarded.
+  - **Once saved as one dividend with another payment:** the return of capital needs only its own dates; the other payment stays Needs review until it has details of its own.
   - **Changing the date later:** the gain's line on Capital gains opens the same sheet, as there may be no parcel left to open it from.
 - **Transfers and splits:** units moved to the taxpayer's other account take their share with them; a split doesn't change a parcel's share.
 

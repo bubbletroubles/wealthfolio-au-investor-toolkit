@@ -35,6 +35,8 @@ const NOTE_RETURN_AFTER_2027 =
   'From 1 July 2027 the cost base of units held on 30 June 2027 is their value that day (s 112-155, s 112-175), so a return of capital is a gain only once it exceeds that. The gain shown uses the purchase cost: check it.';
 const NOTE_RIGHT_OVER_2027 =
   'You sold these units with this return of capital still to be paid, and held the right to it on 30 June 2027. Its value that day could make most of this a deferred gain (s 112-155), which can be discounted. The gain shown has no discount: check it with your tax agent.';
+const NOTE_PRE_CGT_RIGHT_OVER_2027 =
+  'Bought before 20 September 1985 (pre-CGT). You sold these units with this return of capital still to be paid, and held the right to it on 30 June 2027. The gain up to that day could be disregarded (s 112-175), so the gain shown may be too high: check it with your tax agent.';
 
 /**
  * Applies the rules for CGT events from 1 July 2027 to each line that needs them, by the
@@ -87,10 +89,16 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
   // on the right to be paid. A right that began after 30 June 2027 has nothing to split at that day.
   if (d.paidAfterSale) {
     if (deemed && d.paidAfterSale.exDate < POST_2027_START) {
-      notes.push(NOTE_RIGHT_OVER_2027);
-      reasons.push(...noFix(NOTE_RIGHT_OVER_2027, d.assetId));
+      const note = preCgt ? NOTE_PRE_CGT_RIGHT_OVER_2027 : NOTE_RIGHT_OVER_2027;
+      notes.push(note);
+      reasons.push(...noFix(note, d.assetId));
     }
-    return finish(d, { ...plain }, discountEligible, notes, reasons, status);
+    // Pre-CGT units were reacquired on 1 July 2027 (s 112-175), which starts a super fund's 12
+    // months, as for a sale.
+    const discounted = preCgt
+      ? !rules.post2027Regime && discountTest(POST_2027_START, d.disposed).eligible
+      : discountEligible;
+    return finish(d, { ...plain }, discounted, notes, reasons, status);
   }
 
   // E4, E10 and G1 aren't realisation events (s 977-5): no deferred gain is made.

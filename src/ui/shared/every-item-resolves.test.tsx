@@ -175,7 +175,7 @@ describe('a return of capital', () => {
     expect(dateIn(dateBox('Record date'))).toBe('2025-10-31');
   });
 
-  it('that was saved as one dividend with another payment is resolved by saving its dates', async () => {
+  it('that was saved as one dividend with another payment is resolved by its dates, and the other payment still asks for its own details', async () => {
     const drip = activity({
       id: 'drip',
       type: 'DIVIDEND',
@@ -184,7 +184,7 @@ describe('a return of capital', () => {
       quantity: 1,
       amount: 5,
     });
-    const { store } = await renderWith([bought, returned, drip], async (s) => {
+    await renderWith([bought, returned, drip], async (s) => {
       await s.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' });
       await s.save(divAnn('roc', { pairedWith: { activityId: 'drip', fingerprint: 'fp' } }), 2026);
     });
@@ -193,8 +193,8 @@ describe('a return of capital', () => {
     const sheet = await screen.findByRole('dialog', { name: /return of capital paid/ });
     await setDate(dateBox('Record date'), '2025-10-31');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByText(INBOX_TITLES.annotation_stale)).toBeNull());
-    expect((await store.loadAll())[0]).not.toHaveProperty('pairedWith.activityId');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Check dates' })).toBeNull());
+    expect(screen.getByText(INBOX_TITLES.annotation_stale)).toBeTruthy();
   });
 
   it('asks for the ex-date only when units changed just before the record date', async () => {
