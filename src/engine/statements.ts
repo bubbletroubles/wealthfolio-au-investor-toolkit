@@ -352,8 +352,9 @@ export function statementStatus(
 
 /**
  * How sure a statement's franking credits (13Q, 20F) are, for the year's total of them. The total
- * foreign income is no part of 13Q, so missing or wrong it leaves them as they are; with a 20F it
- * can be what shows where that credit is.
+ * foreign income is no part of 13Q, so missing or wrong it leaves them as they are. With a 20F it
+ * can be what shows where that credit is, and when too high by what a 20F left out could explain, a
+ * credit may be missing.
  */
 export function statementCreditsStatus(
   st: Pick<StatementResult, 'statement' | 'checks' | 'paymentsChanged' | 'status' | 'reasons'>,
@@ -367,7 +368,7 @@ export function statementCreditsStatus(
         r.issue.code !== 'statement_does_not_add_up'),
   );
   if (other) return st.status;
-  const checks = st.checks.filter((c) => c.id !== 'foreign_total');
+  const checks = st.checks.filter((c) => c.id !== 'foreign_total' || c.fields.includes('20F'));
   return statementStatus(st.statement, checks, st.paymentsChanged);
 }
 

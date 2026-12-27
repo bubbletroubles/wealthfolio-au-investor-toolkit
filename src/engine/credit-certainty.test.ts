@@ -65,6 +65,13 @@ describe('a franking credit under the small shareholder exemption (former ITAA 1
     expect(r.note).toContain('as VAS needs checking');
   });
 
+  it('is Estimated when the total is too high by what a 20F left out could explain (s 220-25)', () => {
+    // 60 against 20E 40: a New Zealand credit of 20 would count toward the $5,000.
+    expect(run({ foreignTotal: 60 })).toMatchObject({ credit: 'estimated', label: 'estimated' });
+    // Too low, or by more than the 20E it would come with: no 20F explains it.
+    expect(run({ foreignTotal: 30 }).credit).toBe('confirmed');
+  });
+
   it.each([
     ['another check fails', { cash: { net: 99 } }],
     ['its net cash is missing', { cash: {} }],
