@@ -16,9 +16,13 @@ const co = act({
 const fund = act({ id: 'fund', type: 'DIVIDEND', date: '2025-10-22', amount: 10 });
 const labels = { '13U': 10, '13Q': 3, '20E': 40, '20M': 40 };
 
-const run = (statement: Partial<DistributionAnnotation>, also: DistributionAnnotation[] = []) => {
+const run = (
+  statement: Partial<DistributionAnnotation>,
+  also: DistributionAnnotation[] = [],
+  paid: (typeof co)[] = [],
+) => {
   const r = computeTax({
-    activities: [co, fund],
+    activities: [co, fund, ...paid],
     annotations: [
       divAnn('co', { frankedAud: 70, unfrankedAud: 0, frankingCreditAud: 30 }),
       amma([fund], { labels, ...statement }),
@@ -27,6 +31,7 @@ const run = (statement: Partial<DistributionAnnotation>, also: DistributionAnnot
     assetDefaults: [
       { ...etf, issuer: 'ishares' },
       { assetId: 'CO', structure: 'ordinary_share' },
+      { assetId: 'B2', structure: 'etf_amit' },
     ],
     settings: settings({
       relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }],
@@ -66,6 +71,23 @@ describe('a franking credit under the small shareholder exemption (former ITAA 1
     ['it was saved as Needs review', { status: 'needs_review' as const }],
   ])('is Estimated when %s too', (_, extra) => {
     expect(run(extra).credit).toBe('estimated');
+  });
+
+  it('names each holding that needs checking', () => {
+    const other = act({
+      id: 'o',
+      type: 'DIVIDEND',
+      date: '2025-11-03',
+      amount: 10,
+      assetId: 'B2',
+      symbol: 'B2',
+    });
+    const r = run(
+      { cash: { net: 99 } },
+      [amma([other], { assetId: 'B2', labels, cash: { net: 99 } })],
+      [other],
+    );
+    expect(r.note).toMatch(/as (VAS, B2|B2, VAS) need checking/);
   });
 
   it('is Estimated when a payment is on two statements, whatever else is wrong', () => {

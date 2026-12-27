@@ -73,7 +73,12 @@ describe('a franked dividend’s status in its editor', () => {
   it('is Needs review in both while the year’s related payments question has no answer (s 207-145)', async () => {
     const { list, editor, sheet } = await open(undefined, false);
     expect([list(), editor()]).toEqual([['Needs review'], ['Needs review']]);
-    expect(sheet.textContent).toContain('No related payments answer for the year');
+    // Needs review opens to why, so the summary doesn't take a line to say it too.
+    expect(sheet.textContent).not.toContain('No related payments answer for the year');
+    const why = 'Say whether you made any related payments in';
+    expect(document.body.textContent).not.toContain(why);
+    fireEvent.click(within(sheet).getByRole('button', { name: /Needs review/ }));
+    await waitFor(() => expect(document.body.textContent).toContain(why));
   });
 
   it('follows what is typed: no franking credit leaves nothing in doubt', async () => {

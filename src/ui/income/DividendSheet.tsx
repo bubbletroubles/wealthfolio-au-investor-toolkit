@@ -518,7 +518,7 @@ export function DividendSheet(props: Props) {
             <PaymentSummary
               preview={preview}
               trust={trust}
-              creditNote={creditLine?.creditStatus !== 'confirmed' ? creditLine?.creditNote : null}
+              creditNote={creditLine?.creditStatus === 'estimated' ? creditLine?.creditNote : null}
               chip={
                 previewFixes ? (
                   <FixProvider value={previewFixes}>{previewChip}</FixProvider>

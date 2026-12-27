@@ -200,7 +200,7 @@ export function smallShareholderTotal(
   // an estimated dividend could move it over $5,000.
   // Only the figures that are credit amounts: statements with 13Q or 20F, and dividends
   // with a credit (a statement in review for another reason doesn't move the total).
-  const unsure = [
+  const names = [
     ...statements
       .filter(
         (st) => (st.statement.labels['13Q'] ?? 0) !== 0 || (st.statement.labels['20F'] ?? 0) !== 0,
@@ -212,10 +212,11 @@ export function smallShareholderTotal(
       .filter((c) => worstStatus(c.amountsStatus, c.creditReview?.status) !== 'confirmed')
       .map((c) => c.symbol ?? c.assetId ?? 'a payment'),
   ];
+  const unsure = [...new Set(names)];
   return {
     totalCredits,
     exemptionStatus: unsure.length === 0 ? undefined : 'estimated',
-    unsure: [...new Set(unsure)],
+    unsure,
   };
 }
 
@@ -304,7 +305,7 @@ export function frankingLines(
         creditNote: trustsMissing
           ? 'Small shareholder exemption assumed; trust franking credits from statements not yet entered are not counted toward the $5,000 limit.'
           : unsure.length > 0
-            ? `Small shareholder exemption assumed: the year’s franking credits could still change, as ${namesText(unsure)} needs checking, and the 45-day rule applies if they go over $5,000.`
+            ? `Small shareholder exemption assumed: the year’s franking credits could still change, as ${namesText(unsure)} ${unsure.length > 1 ? 'need' : 'needs'} checking, and the 45-day rule applies if they go over $5,000.`
             : 'Small shareholder exemption applies, so the 45-day holding period rule is not applied.',
       };
     }

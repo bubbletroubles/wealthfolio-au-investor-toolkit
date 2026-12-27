@@ -14,7 +14,7 @@ export function PaymentSummary({
 }: {
   preview: IncomeItem;
   trust: boolean;
-  /** Why the franking credit isn't confirmed. */
+  /** Why the franking credit is Estimated. Needs review opens its own reasons. */
   creditNote?: string | null | undefined;
   /** The payment's status, with its reasons. */
   chip: ReactNode;
