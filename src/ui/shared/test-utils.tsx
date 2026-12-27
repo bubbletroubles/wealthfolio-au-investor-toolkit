@@ -112,6 +112,16 @@ export async function finishSetup(store: AnnotationStore, accountIds = ['acc1'])
     );
 }
 
+/** Answer the year's related payments question for the first taxpayer: none were made. */
+export async function noRelatedPayments(store: AnnotationStore, fy = 2026) {
+  const s = (await store.loadSettings()) ?? defaultSettings(['acc1']);
+  const taxpayerId = s.taxpayers[0]!.id;
+  await store.saveSettings({
+    ...s,
+    relatedPaymentsDeclaration: [{ taxpayerId, fy, noneMade: true }],
+  });
+}
+
 /**
  * Render the app with given activities; returns the store and what was saved through the save
  * dialog. It opens on `view`, as if left there earlier in the session, or with null where the test

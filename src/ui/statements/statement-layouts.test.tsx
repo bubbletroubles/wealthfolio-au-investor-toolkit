@@ -172,14 +172,19 @@ describe('choosing who issued the statement', () => {
     expect(asked()).toBeTruthy();
     expect(screen.getByText('A figure is missing')).toBeTruthy();
     expect(screen.getByText(/You can still save/).textContent).toContain('Needs review');
-    // Amber once a box further down is filled in, like any other blank one that is needed.
-    type(/^Gross amount - Cash/, '40');
+    // Red as soon as it is asked for, label too, like a figure that fails a check.
     const total = box(/^Total Foreign income/);
-    expect(total.className).toContain('border-warning');
+    const red = () => total.classList.contains('border-destructive');
+    expect(red()).toBe(true);
+    expect(total.getAttribute('aria-invalid')).toBe('true');
+    expect(document.querySelector('label[for="au-st-foreignTotal"]')!.className).toContain(
+      'text-destructive',
+    );
     fireEvent.click(asked()!);
     expect(document.activeElement).toBe(total);
     type(/^Total Foreign income/, '40');
     expect(asked()).toBeNull();
+    expect(red()).toBe(false);
     type(/^Total Foreign income/, '');
     expect(asked()).toBeTruthy();
     await issuedBy('vanguard');

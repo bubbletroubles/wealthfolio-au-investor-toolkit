@@ -13,7 +13,7 @@ import {
   lockMatching,
   type Settings,
 } from '../../engine';
-import { act as activity, buy, sell } from '../../engine/test-helpers';
+import { act as activity, buy, divAnn, sell } from '../../engine/test-helpers';
 import type { PortfolioData } from '../../sdk/adapter';
 import type { View } from '../shared/sections';
 import {
@@ -137,6 +137,49 @@ describe('a fix for another taxpayer than the one chosen', () => {
     expect(screen.getByRole('button', { name: /^Financial years:/ }).textContent).toBe(
       'FY 2022/23',
     );
+  });
+
+  it('filtered to an account, leaves out what is about another person or a holding it never had', async () => {
+    vi.useFakeTimers({ now: new Date('2027-08-15T02:00:00Z'), toFake: ['Date'] });
+    const franked = (accountId: string, assetId: string) => {
+      const a = dividend(accountId, assetId);
+      return { a, ann: divAnn(a.id, { frankedAud: 12, unfrankedAud: 0, frankingCreditAud: 5.14 }) };
+    };
+    const held = (accountId: string, assetId: string) =>
+      buy('2025-01-10', 10, 10, { id: `b-${accountId}`, accountId, assetId, symbol: assetId });
+    const both = [franked('acc1', 'CO'), franked('acc2', 'KID')];
+    await renderWith(
+      [held('acc1', 'CO'), held('acc2', 'KID'), ...both.map((x) => x.a)],
+      async (s) => {
+        await s.saveSettings(two);
+        for (const assetId of ['CO', 'KID'])
+          await s.saveAssetDefaults({ assetId, structure: 'ordinary_share' });
+        for (const x of both) await s.save(x.ann, 2026);
+      },
+      {},
+      'inbox',
+      { accounts },
+    );
+    const listed = async (kind: string) => {
+      const sheet = await openItems(kind);
+      const items = within(sheet)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent!);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      return items;
+    };
+    const RELATED = 'Years with no answer on related payments';
+    const VALUES = '30 June 2027 values not recorded';
+    expect(await listed(RELATED)).toHaveLength(2);
+    expect(await listed(VALUES)).toHaveLength(2);
+    await pickFilter('Account', 'Kid’s broker');
+    const related = await listed(RELATED);
+    expect(related).toHaveLength(1);
+    expect(related[0]).toContain('Kid');
+    const values = await listed(VALUES);
+    expect(values).toHaveLength(1);
+    expect(values[0]).toContain('KID');
   });
 
   it('opens each person’s own lock card, with a changed lock for both', async () => {

@@ -434,7 +434,7 @@ function reportTo(
     const paid = reason.kind === 'no_rate' ? null : unpriced.payout(h.assetId, date);
     if (paid != null) {
       h.notes.add(
-        `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${date}. The holding has since been sold, so it is valued at what it went on to pay: $${paid.amount.toFixed(2)}.`,
+        `${start != null && date < start ? `It was held when this period starts, so it needs a value on ${date}. ` : ''}It had no market price on or within ${PRICE_MAX_AGE_DAYS} days before ${date}, so its value then is an estimate: the $${paid.amount.toFixed(2)} it went on to pay until it was sold.`,
       );
       for (const a of paid.doubtful)
         review(

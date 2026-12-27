@@ -9,6 +9,7 @@ import {
   type AssetDefaults,
   type ComputeResult,
   type Settings,
+  type ComputeInput,
 } from '../../engine';
 import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import type { Acknowledgement } from '../../store/annotations';
@@ -19,6 +20,8 @@ export const TAX_QUERY_KEY = ['au-tax', 'result'] as const;
 export interface TaxData {
   portfolio: PortfolioData;
   result: ComputeResult;
+  /** What the result was worked out from, to preview a change (previewPayment). */
+  input: ComputeInput;
   annotations: Annotation[];
   assetDefaults: AssetDefaults[];
   /** Saved settings with every current account present, or defaults when none are saved. */
@@ -62,7 +65,7 @@ export function useTaxData(adapter: DataAdapter) {
       ]);
       const accountIds = portfolio.accounts.map((a) => a.id);
       const settings = saved ? withAccounts(saved, accountIds) : defaultSettings(accountIds);
-      const result = computeTax({
+      const input: ComputeInput = {
         activities: portfolio.activities,
         annotations,
         assetDefaults,
@@ -72,10 +75,11 @@ export function useTaxData(adapter: DataAdapter) {
         draftActivities: portfolio.drafts,
         ...(portfolio.fx && { fx: portfolio.fx }),
         asOf: localToday(portfolio.timeZone),
-      });
+      };
       return {
         portfolio,
-        result,
+        result: computeTax(input),
+        input,
         annotations,
         assetDefaults,
         settings,

@@ -294,7 +294,9 @@ export function StatementEditor(props: Props) {
   );
   // Typed text that isn't a number of zero or more: never saved, never silently dropped.
   const invalid = order.filter((k) => !sumOk(amounts[k]));
-  const suspect = (k: FormField) => hasFigures && suspects.has(k);
+  const noForeignTotal = foreignTotalMissing(draft, issuer);
+  const suspect = (k: FormField) =>
+    hasFigures && (suspects.has(k) || (k === 'foreignTotal' && noForeignTotal));
   // Any amount on the form, Part A or Part B: a statement can be all Part B (a
   // distribution that is entirely a return of capital), and the user decides when
   // it is ready to save.
@@ -303,15 +305,7 @@ export function StatementEditor(props: Props) {
   // a field further down the form has a value. Fields not reached yet stay plain, so
   // nothing nags mid-entry. A saved statement being reopened has been finished.
   const lastFilled = order.reduce((last, k, i) => (amounts[k].trim() !== '' ? i : last), -1);
-  const noForeignTotal = foreignTotalMissing(draft, issuer);
-  const neededBlank = useMemo(
-    () =>
-      new Set([
-        ...unchecked.flatMap((u) => u.fields),
-        ...(noForeignTotal ? (['foreignTotal'] as const) : []),
-      ]),
-    [unchecked, noForeignTotal],
-  );
+  const neededBlank = useMemo(() => new Set(unchecked.flatMap((u) => u.fields)), [unchecked]);
   const missing = (k: FormField) =>
     hasFigures &&
     !suspect(k) &&

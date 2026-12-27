@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { activityFingerprint, type DividendAnnotation } from '../../engine';
 import { act as activity, divAnn } from '../../engine/test-helpers';
 import type { AnnotationStore } from '../../store/annotations';
-import { atPhoneWidth, openItems, renderWith } from '../shared/test-utils';
+import { atPhoneWidth, noRelatedPayments, openItems, renderWith } from '../shared/test-utils';
 
 const drip = activity({
   id: 'drip',
@@ -30,6 +30,7 @@ const share = { assetId: 'VAS', structure: 'ordinary_share' } as const;
 
 const openWith = async (activities: (typeof cash)[], ...saved: DividendAnnotation[]) => {
   const { store } = await renderWith(activities, async (s) => {
+    await noRelatedPayments(s);
     await s.saveAssetDefaults(share);
     for (const a of saved) await s.save(a, 2026);
   });

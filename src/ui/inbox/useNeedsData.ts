@@ -3,7 +3,7 @@
 // data").
 import { useMemo, useState } from 'react';
 import type { Issue, TaxActivity } from '../../engine';
-import { EXCLUDED_TAXPAYER_ID } from '../../engine';
+import { EXCLUDED_TAXPAYER_ID, taxpayerOfAccount } from '../../engine';
 import {
   holdingsIn,
   isFiltered,
@@ -51,7 +51,13 @@ export function useNeedsData(
   return {
     /** Every item there is, for the count beside the tabs. */
     all,
-    shown: itemsShown(all, { byActivity, fyStart, filter, ticks }),
+    shown: itemsShown(all, {
+      byActivity,
+      fyStart,
+      filter,
+      ticks,
+      ownerOf: (id) => taxpayerOfAccount(data?.settings, id),
+    }),
     years,
     ticks,
     onTicks: setTicked,

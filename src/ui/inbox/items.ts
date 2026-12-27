@@ -22,18 +22,41 @@ export function yearsWithItems(
   return [...new Set([...years, ...itemYears])].sort((a, b) => b - a);
 }
 
-/** The items the toolbar's choices leave. One with no account, holding or year always shows. */
+/**
+ * The items the toolbar's choices leave. With accounts chosen, one that names no account is shown
+ * for those of its taxpayer (a question about their year), or that have its holding. One with no
+ * account, taxpayer, holding or year always shows.
+ */
 export function itemsShown(
   issues: Issue[],
-  by: { byActivity: Activities; fyStart: string; filter: RegisterFilter; ticks: YearTicks },
+  by: {
+    byActivity: Activities;
+    fyStart: string;
+    filter: RegisterFilter;
+    ticks: YearTicks;
+    /** Whose tax return an account is in. */
+    ownerOf: (accountId: string) => string | undefined;
+  },
 ): Issue[] {
   const { byActivity, filter } = by;
+  const owners = new Set(filter.accountIds.map(by.ownerOf));
+  const theirs = new Set(
+    [...byActivity.values()]
+      .filter((a) => filter.accountIds.includes(a.accountId))
+      .map((a) => a.assetId),
+  );
   return issues.filter((i) => {
     const a = i.activityId ? byActivity.get(i.activityId) : undefined;
     const accountId = i.accountId ?? a?.accountId;
     const assetId = i.assetId ?? a?.assetId;
     if (accountId != null && !matchesFilter({ ...filter, assetIds: [] }, accountId, null))
       return false;
+    if (accountId == null && filter.accountIds.length > 0) {
+      if (
+        i.taxpayerId != null ? !owners.has(i.taxpayerId) : assetId != null && !theirs.has(assetId)
+      )
+        return false;
+    }
     if (assetId != null && filter.assetIds.length > 0 && !filter.assetIds.includes(assetId))
       return false;
     const fy = yearOf(i, byActivity, by.fyStart);

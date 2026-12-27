@@ -1,5 +1,5 @@
 import { roundCents } from './money';
-import type { StatementResult } from './statements';
+import { statementCreditsStatus, type StatementResult } from './statements';
 import { type HoldingPeriodResult, holdingPeriodTest } from './holding-period';
 import type { IncomeItem } from './income';
 import { combine, type Reviewed, uniqueReasons } from './review';
@@ -84,6 +84,10 @@ export const hasCredit = (i: IncomeItem) => i.frankingCreditAud > 0 || i.creditR
 
 /** ETFs and managed funds are trusts: their franking credits come from the annual tax statement. */
 export const isTrustStructure = (s: string) => s === 'etf_amit' || s === 'managed_fund';
+
+/** Up to three names for a sentence. */
+const namesText = (names: string[]) =>
+  names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
 
 /** Units for a sentence: up to 6 decimal places, without floating-point noise. */
 const unitsText = (n: number) => String(Number(n.toFixed(6)));
@@ -178,7 +182,12 @@ export function applyFrankingRules(
 export function smallShareholderTotal(
   items: IncomeItem[],
   statements: StatementResult[],
-): { totalCredits: number; exemptionStatus: Status | undefined } {
+): {
+  totalCredits: number;
+  exemptionStatus: Status | undefined;
+  /** The holdings whose credits could still change, which make it uncertain. */
+  unsure: string[];
+} {
   const companyItems = items.filter((i) => !isTrustStructure(i.structure));
   const totalCredits =
     companyItems.reduce((t, i) => t + i.frankingCreditAud, 0) +
@@ -191,17 +200,22 @@ export function smallShareholderTotal(
   // an estimated dividend could move it over $5,000.
   // Only the figures that are credit amounts: statements with 13Q or 20F, and dividends
   // with a credit (a statement in review for another reason doesn't move the total).
-  const thresholdStatus = worstStatus(
+  const unsure = [
     ...statements
       .filter(
         (st) => (st.statement.labels['13Q'] ?? 0) !== 0 || (st.statement.labels['20F'] ?? 0) !== 0,
       )
-      .map((st) => st.status),
-    ...companyItems.filter(hasCredit).flatMap((c) => [c.amountsStatus, c.creditReview?.status]),
-  );
+      .filter((st) => statementCreditsStatus(st) !== 'confirmed')
+      .map((st) => st.symbol ?? st.statement.assetId),
+    ...companyItems
+      .filter(hasCredit)
+      .filter((c) => worstStatus(c.amountsStatus, c.creditReview?.status) !== 'confirmed')
+      .map((c) => c.symbol ?? c.assetId ?? 'a payment'),
+  ];
   return {
     totalCredits,
-    exemptionStatus: thresholdStatus === 'confirmed' ? undefined : 'estimated',
+    exemptionStatus: unsure.length === 0 ? undefined : 'estimated',
+    unsure: [...new Set(unsure)],
   };
 }
 
@@ -227,7 +241,7 @@ export function frankingLines(
   entity: EntityType,
   test: (i: IncomeItem, secondary: boolean) => HoldingPeriodResult | null,
 ): IncomeLine[] {
-  const { totalCredits, exemptionStatus } = smallShareholderTotal(items, statements);
+  const { totalCredits, exemptionStatus, unsure } = smallShareholderTotal(items, statements);
   const linked = new Set(
     statements.flatMap((st) => st.statement.payments.map((p) => p.activityId)),
   );
@@ -289,7 +303,9 @@ export function frankingLines(
         }),
         creditNote: trustsMissing
           ? 'Small shareholder exemption assumed; trust franking credits from statements not yet entered are not counted toward the $5,000 limit.'
-          : 'Small shareholder exemption applies, so the 45-day holding period rule is not applied.',
+          : unsure.length > 0
+            ? `Small shareholder exemption assumed: the year’s franking credits could still change, as ${namesText(unsure)} needs checking, and the 45-day rule applies if they go over $5,000.`
+            : 'Small shareholder exemption applies, so the 45-day holding period rule is not applied.',
       };
     }
     // Above the threshold (primary period), or a related payment made, where the
