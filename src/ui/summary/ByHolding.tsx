@@ -30,6 +30,12 @@ const SECTION: Record<ReturnSection, { title: string; note: string }> = {
   },
 };
 
+const MISSING: Record<NonNullable<ReturnEntry['missing']>, string> = {
+  statement: 'No annual tax statement entered for this year: add it in Income → Tax statements.',
+  statement_not_due: 'Its annual tax statement is issued after the year ends.',
+  foreign_tax_claim: 'Answer how much you claim, in the question under this table.',
+};
+
 export function ByHolding({
   entries,
   accountName,
@@ -41,7 +47,7 @@ export function ByHolding({
   // The account is only worth saying when there is more than one.
   const several = new Set(entries.flatMap((e) => e.accountId ?? [])).size > 1;
   const nameOf = (e: ReturnEntry) => {
-    if (e.accountId == null) return 'Whole return: enter this';
+    if (e.accountId == null) return e.missing ? 'Whole return' : 'Whole return: enter this';
     if (e.section === 'interest') return accountName(e.accountId);
     const holding = e.symbol ?? e.assetId ?? 'Dividend with no holding';
     return several ? `${holding} · ${accountName(e.accountId)}` : holding;
@@ -64,11 +70,9 @@ export function ByHolding({
               className="font-medium whitespace-normal"
             >
               {nameOf(e)}
-              {e.statement && (
+              {e.missing && (
                 <div className="text-muted-foreground text-xs font-normal">
-                  {e.statement === 'missing'
-                    ? 'No annual tax statement entered for this year: add it in Income → Tax statements.'
-                    : 'Its annual tax statement is issued after the year ends.'}
+                  {MISSING[e.missing]}
                 </div>
               )}
             </TableCell>

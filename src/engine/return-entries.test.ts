@@ -278,7 +278,13 @@ describe('where a record’s figures come from', () => {
       const labels = { ...ammaStatement().labels, '20O': 1500 };
       const y = yearOf(mixed({ labels }));
       const claimed = y.labels.map((l) => (l.label === '20O' ? { ...l, amountAud: claim! } : l));
-      return claim == null ? y : { ...y, labels: claimed };
+      return claim == null
+        ? y
+        : {
+            ...y,
+            labels: claimed,
+            issues: y.issues.filter((i) => i.code !== 'foreign_tax_over_limit'),
+          };
     };
     const y = over(1000);
     const es = returnEntries(y);
@@ -291,6 +297,23 @@ describe('where a record’s figures come from', () => {
     expect(tableOf(returnByHoldingReport(y, ctx), 'section').rows).toContainEqual(
       expect.arrayContaining(['Foreign income tax offset', 'Whole return', '20O', '1000']),
     );
+    // Not answered yet: the tax paid is not shown as an amount to enter, on screen or in the file.
+    const asked = returnEntries(over()).find((e) => e.section === 'foreign_tax_offset')!;
+    expect(asked).toMatchObject({
+      lines: [],
+      missing: 'foreign_tax_claim',
+      status: 'needs_review',
+    });
+    expect(unexplainedReviews([asked])).toEqual([]);
+    expect(tableOf(returnByHoldingReport(over(), ctx), 'section').rows).toContainEqual([
+      'Foreign income tax offset',
+      'Whole return',
+      '',
+      '',
+      expect.stringContaining('not answered yet'),
+      '',
+      'Needs review',
+    ]);
     expect(returnEntries(yearOf(mixed())).some((e) => e.section === 'foreign_tax_offset')).toBe(
       false,
     );
@@ -361,7 +384,7 @@ describe('a fund with no annual tax statement', () => {
     expect(e).toMatchObject({
       symbol: 'VAS',
       lines: [],
-      statement: 'missing',
+      missing: 'statement',
       status: 'needs_review',
     });
     expect(unexplainedReviews([e])).toEqual([]);
@@ -374,7 +397,7 @@ describe('a fund with no annual tax statement', () => {
   });
 
   it('is only waiting while the year’s statements are not out', () => {
-    expect(waiting('2026-03-01')).toMatchObject({ lines: [], statement: 'not_due' });
+    expect(waiting('2026-03-01')).toMatchObject({ lines: [], missing: 'statement_not_due' });
   });
 });
 

@@ -188,7 +188,7 @@ Decided 27 Dec 2026. The Summary has a switch: **By label** (above) and **By hol
 - **Each record comes from its own source only:** a fund's from its statement, a company's from its dividends. A sale that needs review doesn't make a statement's figures less sure.
 - **Capital gains are entered as totals.** myTax asks for Total current year capital gains and Net capital gain for the whole return, funds included, not for each holding. Each holding's gains and losses are listed above them for checking, with a return of capital over the cost base on its own line, as nothing was sold.
 - **Dividends are the year's total** for a company. myTax may pre-fill each payment by itself; Income lists the payments.
-- **20O over $1,000** (s 770-75(2)): what can be claimed is worked out for the whole return, so each record's line says it is the foreign tax paid, not the amount to claim, and the claim is a record of its own, Foreign income tax offset, on screen and in the CSV.
+- **20O over $1,000** (s 770-75(2)): what can be claimed is worked out for the whole return, so each record's line says it is the foreign tax paid, not the amount to claim, and the claim is a record of its own, Foreign income tax offset, on screen and in the CSV. Until the taxpayer says what they claim, that record has no amount, only where to answer.
 - **A fund with no annual tax statement** is listed with no amounts, only where to add one: a $0 to copy would be wrong.
 - **The filters** leave out records, never the return's capital gains totals. The switch, like the filters, is kept between tabs for the session and not saved.
 - **CSV:** "Tax return by holding", with a row for every line.

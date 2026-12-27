@@ -28,10 +28,10 @@ export interface ReturnEntry {
   symbol: string | null;
   /** Null for the whole return's capital gains. */
   accountId: string | null;
-  /** What to enter. Empty for a fund whose annual tax statement isn't entered. */
+  /** What to enter. Empty while that isn't known: see `missing`. */
   lines: ReturnLine[];
-  /** A fund with no annual tax statement: its figures come from nowhere else. */
-  statement?: 'missing' | 'not_due';
+  /** What is still to come: a fund's annual tax statement, or how much foreign tax is claimed. */
+  missing?: 'statement' | 'statement_not_due' | 'foreign_tax_claim';
   status: Status;
   reasons?: ReviewReason[];
 }
@@ -104,7 +104,7 @@ export function returnEntries(year: TaxYearResult, shown: Shown = () => true): R
       add('funds', pick(FUND, fund, fundGains(statement, fund.get('18H')!)));
     if (trust.length > 0 && statements.length === 0)
       add('funds', [], {
-        statement: trust.every((i) => i.statementNotDue) ? 'not_due' : 'missing',
+        missing: trust.every((i) => i.statementNotDue) ? 'statement_not_due' : 'statement',
         ...withReasons(fund.get('13U')!),
       });
 
@@ -114,7 +114,11 @@ export function returnEntries(year: TaxYearResult, shown: Shown = () => true): R
   const at = (e: ReturnEntry) => SECTION_ORDER.indexOf(e.section);
   const name = (e: ReturnEntry) => e.symbol ?? e.assetId ?? '';
   entries.sort((a, b) => at(a) - at(b) || name(a).localeCompare(name(b)));
-  const wholeReturn = (section: ReturnSection, lines: LabelLine[]) =>
+  const wholeReturn = (
+    section: ReturnSection,
+    lines: LabelLine[],
+    more: Partial<ReturnEntry> = {},
+  ) =>
     entries.push({
       section,
       assetId: null,
@@ -122,12 +126,18 @@ export function returnEntries(year: TaxYearResult, shown: Shown = () => true): R
       accountId: null,
       lines,
       ...withReasons(combine(lines)),
+      ...more,
     });
-  if (overLimit)
-    wholeReturn(
-      'foreign_tax_offset',
-      year.labels.filter((l) => l.label === '20O'),
-    );
+  if (overLimit) {
+    const claim = year.labels.filter((l) => l.label === '20O');
+    // Until the taxpayer answers, 20O is the tax paid: not an amount to enter.
+    if (year.issues.some((i) => i.code === 'foreign_tax_over_limit'))
+      wholeReturn('foreign_tax_offset', [], {
+        missing: 'foreign_tax_claim',
+        ...withReasons(combine(claim)),
+      });
+    else wholeReturn('foreign_tax_offset', claim);
+  }
   const totals = year.labels.filter((l) => ['18H', '18A', '18V'].includes(l.label));
   // A fund with no statement leaves them at $0 and unsure: there is still something to enter.
   if (

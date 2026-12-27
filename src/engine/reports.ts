@@ -10,7 +10,7 @@ import type { TaxYearResult } from './compute';
 import { conversionText } from './foreign-currency';
 import { FIRST_UNPUBLISHED_RETURN_FY, NOTE_RETURN_NOT_PUBLISHED } from './labels';
 import { methodOriginText } from './matching';
-import { returnEntries, type ReturnSection } from './return-entries';
+import { returnEntries, type ReturnEntry, type ReturnSection } from './return-entries';
 import type { Disposal, IsoDate, Parcel, Status } from './types';
 import {
   csv,
@@ -64,6 +64,12 @@ const SECTION_TEXT: Record<ReturnSection, string> = {
   capital_gains: 'Capital gains or losses',
 };
 
+const MISSING_TEXT: Record<NonNullable<ReturnEntry['missing']>, string> = {
+  statement: 'No annual tax statement entered',
+  statement_not_due: 'Annual tax statement not issued yet',
+  foreign_tax_claim: 'Foreign income tax offset (20O): how much to claim is not answered yet',
+};
+
 /** What myTax asks for, holding by holding (design spec, "By holding"). */
 export function returnByHoldingReport(year: TaxYearResult, ctx: ReportContext): CsvReport {
   const entries = returnEntries(year);
@@ -75,17 +81,7 @@ export function returnByHoldingReport(year: TaxYearResult, ctx: ReportContext): 
       e.accountId == null ? '' : ctx.accountName(e.accountId),
     ];
     return e.lines.length === 0
-      ? [
-          [
-            ...who,
-            '',
-            e.statement === 'not_due'
-              ? 'Annual tax statement not issued yet'
-              : 'No annual tax statement entered',
-            '',
-            STATUS_TEXT[e.status],
-          ],
-        ]
+      ? [[...who, '', MISSING_TEXT[e.missing!], '', STATUS_TEXT[e.status]]]
       : e.lines.map((l) => [
           ...who,
           l.label,
