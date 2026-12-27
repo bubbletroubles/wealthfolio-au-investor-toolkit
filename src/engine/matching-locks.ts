@@ -251,7 +251,7 @@ export function assertNotLocked(
 
 /**
  * Sales that may use other parcels after a change of default method, counted by financial
- * year: each sale on the portfolio default (no choice of its own) whose method changes, and
+ * year: each sale on a default (no choice of its own) whose method changes, and
  * every later sale of that holding in that account, which draws from what the earlier ones
  * left. Shown before the change is saved, since past sales may already be on a return.
  */
@@ -286,8 +286,8 @@ export function salesRematched(
     const holding = `${a.accountId}|${a.assetId ?? ''}`;
     if (!reached.has(holding)) {
       if (chosen.has(a.id)) continue;
-      const was = defaultMethodFor(before, a.accountId, a.date);
-      if (was === defaultMethodFor(after, a.accountId, a.date)) continue;
+      const was = defaultMethodFor(before, a.accountId, a.date, a.assetId ?? undefined);
+      if (was === defaultMethodFor(after, a.accountId, a.date, a.assetId ?? undefined)) continue;
       reached.add(holding);
     }
     const fy = fyOf(a.date);

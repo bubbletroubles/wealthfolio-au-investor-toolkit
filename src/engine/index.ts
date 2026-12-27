@@ -14,6 +14,7 @@ export * from './trust-credits';
 export * from './transfers';
 export * from './matching';
 export * from './matching-locks';
+export * from './holding-matching';
 export * from './cgt';
 export * from './franking';
 export * from './drp-pairs';

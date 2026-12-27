@@ -220,36 +220,69 @@ export function suggestPicks(
   return picks;
 }
 
+type MethodSettings = Partial<
+  Pick<
+    Settings,
+    'accounts' | 'taxpayers' | 'matchingDefaults' | 'holdingMatching' | 'accountMatching'
+  >
+>;
+
+/** The entry in force on a day: the latest from that day or earlier. */
+function inForce<T extends { from: IsoDate }>(entries: T[], date: IsoDate): T | undefined {
+  let best: T | undefined;
+  for (const m of entries) if (m.from <= date && (!best || m.from >= best.from)) best = m;
+  return best;
+}
+
 /**
- * The method for a sale with no parcel selection: the taxpayer's default in force on the
- * sale date (the latest one chosen from that date or earlier), else FIFO. Each change of
- * default applies from the day it was made, so sales already reported keep the method they
- * were matched with. An account not assigned in Settings belongs to the first taxpayer. An
- * account moved from another taxpayer keeps, for sales before the move, the methods it had
- * then (`accountMatching`).
+ * The method for a sale with no parcel selection, and whether it is the holding's own. In order:
+ * the holding's method in the sale's account, the holding's in every account, the taxpayer's
+ * portfolio default, else FIFO, each being the latest chosen from the sale date or earlier. So a
+ * change applies from its own day, and sales already reported keep the method they were matched
+ * with. An account not assigned in Settings belongs to the first taxpayer. An account moved from
+ * another taxpayer keeps, for sales before the move, the methods it had then (`accountMatching`).
  */
-export function defaultMethodFor(
-  settings:
-    | Partial<Pick<Settings, 'accounts' | 'taxpayers' | 'matchingDefaults' | 'accountMatching'>>
-    | undefined,
+export function defaultFor(
+  settings: MethodSettings | undefined,
   accountId: string,
   saleDate: IsoDate,
-): MatchingMethod {
-  // Kept from before the account moved to this taxpayer.
-  const kept = settings?.accountMatching?.find(
+  assetId?: string,
+): { method: MatchingMethod; from: 'holding' | 'portfolio' } {
+  // Kept from before the account moved to this taxpayer: the holding's own first.
+  const kept = (settings?.accountMatching ?? []).filter(
     (m) => m.accountId === accountId && m.from <= saleDate && saleDate < m.until,
   );
-  if (kept) return kept.method;
+  const keptHolding = assetId != null && kept.find((m) => m.assetId === assetId);
+  if (keptHolding) return { method: keptHolding.method, from: 'holding' };
+  const keptAccount = kept.find((m) => m.assetId == null);
+  if (keptAccount) return { method: keptAccount.method, from: 'portfolio' };
   const taxpayerId =
     settings?.accounts?.find((a) => a.accountId === accountId)?.taxpayerId ??
     settings?.taxpayers?.[0]?.id;
-  let best: { method: MatchingMethod; from: IsoDate } | undefined;
-  for (const m of settings?.matchingDefaults ?? []) {
-    if (m.taxpayerId !== taxpayerId || m.from > saleDate) continue;
-    if (!best || m.from >= best.from) best = m;
+  const holding = (settings?.holdingMatching ?? []).filter(
+    (m) => m.taxpayerId === taxpayerId && m.assetId === assetId,
+  );
+  for (const scope of [accountId, undefined]) {
+    const own = inForce(
+      holding.filter((m) => m.accountId === scope),
+      saleDate,
+    );
+    if (own && own.method !== 'default') return { method: own.method, from: 'holding' };
   }
-  return best?.method ?? 'fifo';
+  const portfolio = inForce(
+    (settings?.matchingDefaults ?? []).filter((m) => m.taxpayerId === taxpayerId),
+    saleDate,
+  );
+  return { method: portfolio?.method ?? 'fifo', from: 'portfolio' };
 }
+
+/** The method alone (defaultFor). */
+export const defaultMethodFor = (
+  settings: MethodSettings | undefined,
+  accountId: string,
+  saleDate: IsoDate,
+  assetId?: string,
+): MatchingMethod => defaultFor(settings, accountId, saleDate, assetId).method;
 
 /**
  * The CGT discount a sale was ranked with when its account's methods were kept on a move or

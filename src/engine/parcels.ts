@@ -14,7 +14,7 @@ import { discountTest, requiresPost2027Rules } from './discount';
 import { exDateForRecordDate } from './ex-dates';
 import { conversionText, isUnconverted, RATE_MAX_AGE_DAYS } from './foreign-currency';
 import {
-  defaultMethodFor,
+  defaultFor,
   effectiveMethod,
   keptDiscountRate,
   METHOD_LABEL,
@@ -60,7 +60,12 @@ export interface ParcelInput {
   settings?: Partial<
     Pick<
       Settings,
-      'accounts' | 'taxpayers' | 'matchingDefaults' | 'accountMatching' | 'matchingLocks'
+      | 'accounts'
+      | 'taxpayers'
+      | 'matchingDefaults'
+      | 'holdingMatching'
+      | 'accountMatching'
+      | 'matchingLocks'
     >
   >;
   /**
@@ -970,7 +975,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         units: x.units,
       }));
     let picks: { parcel: Parcel; units: number }[] | null = null;
-    // No selection: the taxpayer's default method from the date it was chosen, else FIFO
+    // No selection: the holding's method, else the taxpayer's default, each from its date, else FIFO
     // (design spec, "Parcel management").
     const keepsDiscount = keepsDiscountOn(a.accountId, a.date);
     const saleContext = {
@@ -981,10 +986,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       excess,
     };
     // A gain-based method needs the proceeds; without them, oldest first (effectiveMethod).
-    const method = effectiveMethod(
-      defaultMethodFor(input.settings, a.accountId, a.date),
-      saleContext,
-    );
+    const byDefault = defaultFor(input.settings, a.accountId, a.date, assetId);
+    const method = effectiveMethod(byDefault.method, saleContext);
     let matching: MatchingLabel = METHOD_LABEL[method];
     let selection: Reviewed | undefined;
     const pool: SalePool = {
@@ -1002,6 +1005,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       excess,
       chosenForSale: false,
       defaultMethod: method,
+      defaultFrom: byDefault.from,
     };
     salePools[a.id] = pool;
 

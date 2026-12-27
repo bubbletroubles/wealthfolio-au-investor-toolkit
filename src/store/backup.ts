@@ -103,6 +103,16 @@ function validSettings(v: Record<string, unknown>): boolean {
       true,
     ) &&
     list(
+      v.holdingMatching,
+      (m) =>
+        isStr(m.taxpayerId) &&
+        isStr(m.assetId) &&
+        (m.accountId === undefined || isStr(m.accountId)) &&
+        (m.method === 'default' || MATCHING_METHODS.includes(m.method as never)) &&
+        isDate(m.from),
+      true,
+    ) &&
+    list(
       v.matchingLocks,
       (l) =>
         isStr(l.taxpayerId) &&
@@ -126,6 +136,7 @@ function validSettings(v: Record<string, unknown>): boolean {
       v.accountMatching,
       (m) =>
         isStr(m.accountId) &&
+        (m.assetId === undefined || isStr(m.assetId)) &&
         MATCHING_METHODS.includes(m.method as never) &&
         isDate(m.from) &&
         isDate(m.until) &&

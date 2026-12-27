@@ -1,6 +1,6 @@
 // Default settings and small helpers for editing them (design spec, "Types").
 import { discountPercentage } from './cgt';
-import { defaultMethodFor, keptDiscountRate } from './matching';
+import { defaultFor, keptDiscountRate } from './matching';
 import { assertNotLocked, lockedThrough } from './matching-locks';
 import type { ForeignTaxClaim, IsoDate, MatchingMethod, Settings, Taxpayer } from './types';
 
@@ -141,6 +141,9 @@ export function removeTaxpayer(settings: Settings, id: string, today: IsoDate): 
     ...(settings.matchingDefaults && {
       matchingDefaults: settings.matchingDefaults.filter((m) => m.taxpayerId !== id),
     }),
+    ...(settings.holdingMatching && {
+      holdingMatching: settings.holdingMatching.filter((m) => m.taxpayerId !== id),
+    }),
     ...(settings.matchingLocks && {
       matchingLocks: settings.matchingLocks.filter((l) => l.taxpayerId !== id),
     }),
@@ -179,6 +182,11 @@ export function assignAccount(
   if (current !== taxpayerId) settings = keepAccountMatching(settings, accountId, today);
   return {
     ...settings,
+    // Methods for a holding in this account alone were the old taxpayer's; past sales keep them.
+    ...(current !== taxpayerId &&
+      settings.holdingMatching && {
+        holdingMatching: settings.holdingMatching.filter((m) => m.accountId !== accountId),
+      }),
     accounts: exists
       ? settings.accounts.map((a) => (a.accountId === accountId ? { ...a, taxpayerId } : a))
       : [...settings.accounts, { accountId, taxpayerId, ownershipPct: 100 }],
@@ -241,24 +249,43 @@ export function keepAccountMatching(
     settings.accounts.find((a) => a.accountId === accountId)?.taxpayerId ??
     settings.taxpayers[0]?.id;
   const entity = settings.taxpayers.find((t) => t.id === taxpayerId)?.entity ?? 'individual';
-  // Every day the method can change on: the old taxpayer's changes, and earlier kept ranges.
+  const earlier = (settings.accountMatching ?? []).filter((k) => k.accountId === accountId);
+  const own = (settings.holdingMatching ?? []).filter((m) => m.taxpayerId === taxpayerId);
+  // Every day a method can change on: the old taxpayer's changes, and earlier kept ranges.
   const points = new Set<IsoDate>([FIRST_DAY]);
   for (const m of settings.matchingDefaults ?? [])
     if (m.taxpayerId === taxpayerId) points.add(m.from);
-  for (const k of settings.accountMatching ?? [])
-    if (k.accountId === accountId) points.add(k.from).add(k.until);
+  for (const m of own) points.add(m.from);
+  for (const k of earlier) points.add(k.from).add(k.until);
   const days = [...points].filter((d) => d < today).sort();
   const kept: NonNullable<Settings['accountMatching']> = [];
-  days.forEach((from, i) => {
-    const until = days[i + 1] ?? today;
-    const method = defaultMethodFor(settings, accountId, from);
-    // The discount Minimise CGT ranked with: kept from an earlier move, else the taxpayer's now.
-    const discountRate = keptDiscountRate(settings, accountId, from) ?? discountPercentage(entity);
-    const last = kept[kept.length - 1];
-    if (last && last.method === method && last.discountRate === discountRate && last.until === from)
-      last.until = until;
-    else kept.push({ accountId, method, from, until, discountRate });
-  });
+  // The account's methods, then those of each holding with its own.
+  const holdings = new Set([...own, ...earlier].flatMap((x) => x.assetId ?? []));
+  for (const assetId of [undefined, ...holdings]) {
+    let last: (typeof kept)[number] | undefined;
+    days.forEach((from, i) => {
+      const until = days[i + 1] ?? today;
+      const { method, from: source } = defaultFor(settings, accountId, from, assetId);
+      // Without a method of its own then, the holding used the account's.
+      if (assetId != null && source !== 'holding') return;
+      // The discount Minimise CGT ranked with: kept from an earlier move, else the taxpayer's now.
+      const discountRate =
+        keptDiscountRate(settings, accountId, from) ?? discountPercentage(entity);
+      if (last?.method === method && last.discountRate === discountRate && last.until === from)
+        last.until = until;
+      else {
+        last = {
+          accountId,
+          ...(assetId != null && { assetId }),
+          method,
+          from,
+          until,
+          discountRate,
+        };
+        kept.push(last);
+      }
+    });
+  }
   return {
     ...settings,
     accountMatching: [

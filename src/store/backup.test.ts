@@ -275,6 +275,16 @@ describe('backup validation of nested fields', () => {
     ).toThrow(/damaged/);
   });
 
+  it('accepts a holding’s own method, and rejects an unknown one or one with no holding', () => {
+    const own = { taxpayerId: 'default', assetId: 'VAS', method: 'lifo', from: '2026-01-01' };
+    const restore = (m: object) => () =>
+      parseBackup(file({ [KEYS.settings]: { ...goodSettings, holdingMatching: [m] } }));
+    expect(restore(own)).not.toThrow();
+    expect(restore({ ...own, accountId: 'a', method: 'default' })).not.toThrow();
+    expect(restore({ ...own, method: 'average' })).toThrow(/damaged/);
+    expect(restore({ ...own, assetId: undefined })).toThrow(/damaged/);
+  });
+
   it('a sale’s parcel choice needs its parcels list, and a known method if it has one', () => {
     const sel = {
       kind: 'parcel_selection',

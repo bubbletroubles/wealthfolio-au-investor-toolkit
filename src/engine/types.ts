@@ -299,6 +299,18 @@ export interface MatchingLock {
   sales?: { assetId: string; hash: string; fys: number[] }[];
 }
 
+/** A holding's own default method (design spec, "Matching sales to parcels"). */
+export interface HoldingMethod {
+  taxpayerId: string;
+  assetId: string;
+  /** Only sales in this account; missing: every account of the taxpayer's. */
+  accountId?: string;
+  /** 'default': back to what applies without it. */
+  method: MatchingMethod | 'default';
+  /** In force from this day until the next entry for the same holding and account. */
+  from: IsoDate;
+}
+
 export interface Settings {
   schemaVersion: 1;
   taxpayers: Taxpayer[];
@@ -310,6 +322,8 @@ export interface Settings {
    * first, and when missing: FIFO.
    */
   matchingDefaults?: { taxpayerId: string; method: MatchingMethod; from: IsoDate }[];
+  /** Methods for single holdings, ahead of `matchingDefaults`. */
+  holdingMatching?: HoldingMethod[];
   /**
    * Methods kept for an account's past sales when it moved to another taxpayer: sales in
    * [from, until) use `method`, whatever the new taxpayer's defaults say. Covers every day
@@ -317,6 +331,8 @@ export interface Settings {
    */
   accountMatching?: {
     accountId: string;
+    /** Set where the holding's own method was in force: ahead of the account's. */
+    assetId?: string;
     method: MatchingMethod;
     from: IsoDate;
     until: IsoDate;
@@ -554,6 +570,8 @@ export interface SalePool {
   chosenForSale: boolean;
   /** Whether the sale uses the parcels saved for it (they still fit); false when it has none. */
   savedPicksFit?: boolean;
-  /** Used when the sale has no selection (the taxpayer's default from its date, else FIFO). */
+  /** Used when the sale has no selection (defaultFor: the holding's, the portfolio's, else FIFO). */
   defaultMethod: MatchingMethod;
+  /** Whether that is the holding's own method or the portfolio default. */
+  defaultFrom: 'holding' | 'portfolio';
 }
