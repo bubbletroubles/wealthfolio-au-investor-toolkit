@@ -1,0 +1,140 @@
+// @vitest-environment jsdom
+// Whose accounts are these: each situation in the design spec's "Order of use" matrix. Synthetic
+// fixtures only (CLAUDE.md, "Data privacy").
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { addTaxpayer, assignAccount, confirmAccounts, defaultSettings } from '../engine';
+import type { Settings } from '../engine';
+import { buy, sell } from '../engine/test-helpers';
+import type { PortfolioData } from '../sdk/adapter';
+import { AnnotationStore, MemoryStore } from '../store/annotations';
+import { DISCLAIMER_VERSION } from './shared/bits';
+import { openView, renderWith, select, selected } from './shared/test-utils'; // also cleanup after each test
+
+const BROKER = { id: 'acc1', name: 'Broker' };
+const NEW = { id: 'acc2', name: 'New broker' };
+const old = [buy('2024-01-10', 100, 10, { id: 'b1' }), sell('2025-08-01', 10, 15, { id: 's1' })];
+const added = buy('2025-09-01', 10, 10, { id: 'b2', accountId: 'acc2' });
+const { settings: withSam, id: sam } = addTaxpayer(defaultSettings(['acc1']), 'Sam');
+
+/** Opens the add-on as saved: `accepted` when the notice was accepted before. */
+const open = async (o: {
+  accounts: { id: string; name: string }[];
+  activities?: typeof old;
+  settings?: Settings;
+  accepted?: boolean;
+}) => {
+  const store = new AnnotationStore(new MemoryStore());
+  if (o.accepted !== false)
+    await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
+  if (o.settings) await store.saveSettings(o.settings);
+  await renderWith(o.activities ?? [], undefined, { store }, 'main', {
+    accounts: o.accounts as PortfolioData['accounts'],
+  });
+  const saved = () => store.loadSettings();
+  const owner = async (id: string) =>
+    (await saved())?.accounts.find((a) => a.accountId === id)?.taxpayerId;
+  return { store, saved, owner };
+};
+const asks = () => screen.findByText('Whose accounts are these?');
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+
+describe('a new add-on', () => {
+  it('on a new Wealthfolio with no accounts asks nothing', async () => {
+    await open({ accounts: [], accepted: false });
+    fireEvent.click(await screen.findByRole('button', { name: 'I agree' }));
+    expect(await screen.findByRole('tabpanel', { name: 'Settings' })).toBeTruthy();
+    expect(screen.queryByText('Whose accounts are these?')).toBeNull();
+  });
+
+  it('on a Wealthfolio in use asks after the notice, before any figure, and one click confirms', async () => {
+    const { saved } = await open({ accounts: [BROKER], activities: old, accepted: false });
+    fireEvent.click(await screen.findByRole('button', { name: 'I agree' }));
+    await asks();
+    expect(screen.queryByRole('tab', { name: 'Income' })).toBeNull();
+    press('Confirm accounts');
+    expect(await screen.findByRole('tabpanel', { name: 'Settings' })).toBeTruthy();
+    expect((await saved())?.confirmedAccounts).toEqual(['acc1']);
+  });
+
+  it('takes someone else’s account: a person is added, given it, and the rest confirmed', async () => {
+    const { saved, owner } = await open({
+      accounts: [BROKER, NEW],
+      activities: [...old, added],
+    });
+    await asks();
+    press('Some are someone else’s');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add taxpayer' }));
+    expect(await screen.findByText(/No accounts yet for Taxpayer 2\./)).toBeTruthy();
+    await select('Taxpayer for New broker', 'Taxpayer 2');
+    await waitFor(async () => expect(await owner('acc2')).not.toBe('default'));
+    // Still on the setup screen until the whole list is confirmed.
+    await asks();
+    expect((await saved())?.confirmedAccounts).toBeUndefined();
+    press('Confirm accounts');
+    await waitFor(async () => expect((await saved())?.confirmedAccounts).toEqual(['acc1', 'acc2']));
+  });
+
+  it('can’t be confirmed while a move that affects past sales waits for an answer', async () => {
+    await open({ accounts: [BROKER], activities: old, settings: withSam });
+    await asks();
+    await select('Taxpayer for Broker', 'Sam');
+    await screen.findByText(/^This moves Broker/);
+    const confirm = () =>
+      screen.getByRole('button', { name: 'Confirm accounts' }) as HTMLButtonElement;
+    expect(confirm().disabled).toBe(true);
+    press('Cancel');
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+  });
+});
+
+describe('an add-on already in use', () => {
+  const inUse = confirmAccounts(defaultSettings(['acc1']), ['acc1']);
+
+  it('from before it asked shows the choices already made once, then not again', async () => {
+    const { store, owner } = await open({
+      accounts: [BROKER],
+      activities: old,
+      settings: assignAccount(withSam, 'acc1', sam),
+    });
+    await asks();
+    expect(selected('Taxpayer for Broker')).toBe('Sam');
+    press('Confirm accounts');
+    await screen.findByRole('tab', { name: 'Income' });
+    expect(await owner('acc1')).toBe(sam);
+    cleanup();
+    await renderWith(old, undefined, { store });
+    await screen.findByRole('tab', { name: 'Income' });
+    expect(screen.queryByText('Whose accounts are these?')).toBeNull();
+  });
+
+  it('asks about an account added later in Needs data, and confirming it in Settings settles it', async () => {
+    const { saved } = await open({
+      accounts: [BROKER, NEW],
+      activities: [...old, added],
+      settings: inUse,
+    });
+    await openView('Needs data');
+    fireEvent.click(await screen.findByText('New accounts: say whose tax return they belong to'));
+    expect(await screen.findByText('New broker')).toBeTruthy();
+    press('Choose in Settings');
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm New broker' }));
+    await waitFor(async () => expect((await saved())?.confirmedAccounts).toEqual(['acc1', 'acc2']));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Confirm New broker' })).toBeNull(),
+    );
+  });
+
+  it('with several taxpayers, asks whichever one is shown, as it could be theirs', async () => {
+    await open({
+      accounts: [BROKER, NEW],
+      activities: [...old, added],
+      settings: confirmAccounts(withSam, ['acc1']),
+    });
+    await openView('Needs data');
+    const title = 'Accounts that may be in the wrong person’s tax return';
+    expect(await screen.findByText(title)).toBeTruthy();
+    await select('Taxpayer', 'Sam');
+    expect(await screen.findByText(title)).toBeTruthy();
+  });
+});

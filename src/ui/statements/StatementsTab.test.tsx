@@ -10,7 +10,7 @@ import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { DISCLAIMER_VERSION } from '../shared/bits';
 import { App } from '../App';
-import { renderApp, openView, renderWith } from '../shared/test-utils';
+import { finishSetup, renderApp, openView, renderWith } from '../shared/test-utils';
 
 describe('Statement editor navigation', () => {
   it('Cancel goes back to the Tax statements tab', async () => {
@@ -256,6 +256,7 @@ describe('AMIT cost base draft (design spec, "AMMA statements")', () => {
       createAmitDraft: async (...args: unknown[]) => void created.push(args),
       log: () => undefined,
     } as unknown as DataAdapter;
+    await finishSetup(store);
     render(
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}

@@ -15,6 +15,36 @@ Part of the [design spec](../design-spec.md).
 - **Real-year check:** before relying on the add-on, reconcile at least one full year against an independent source: broker or registry tax statements, an accountant-prepared return, or another tracker.
 - **Sandbox tests:** use the repo's addon-sandbox Playwright config to check permissions and storage limits.
 
+### Order of use
+
+Decided 27 Dec 2026. A feature is designed for every order in which people meet it, not only for someone who has just installed it. Before building one, go through this matrix and write down in its spec section what happens in each situation that applies: what the user sees **before** using it, what they are asked **during**, and what happens **after**, when things change. Each situation that applies gets a test, named for the situation.
+
+| # | Wealthfolio | Add-on | What to check |
+| --- | --- | --- | --- |
+| 1 | New, nothing in it | New | Empty screens say what to do; nothing is asked about data that isn't there |
+| 2 | In use: accounts, holdings, years of sales | New | Defaults suit old data; past years aren't taken as checked; one step to accept what is right |
+| 3 | New account | In use | Asked about once it matters; its figures aren't silently put with someone else's |
+| 4 | New holding in a known account | In use | Which defaults it gets, and where the user sees that |
+| 5 | Old transactions added, edited or deleted | In use | Saved details, locked years and past figures that change say so |
+| 6 | In use | Updated from a version without the feature | A missing setting reads as "not asked yet", never as an answer; figures don't change without a word |
+| 7 | In use | Setting changed later | Applies to the whole history or from a date (say which); past sales it reaches are confirmed first |
+| 8 | In use | Backup restored, or a second device | An older backup without the setting still loads; changes made elsewhere aren't overwritten |
+
+Also check each with one taxpayer and with several, and with an account in no tax return.
+
+**Example: whose tax return an account belongs to**
+
+| # | Before | During | After |
+| --- | --- | --- | --- |
+| 1 | Nothing is asked: there are no accounts | - | The setup screen shows once there is an account |
+| 2 | No figures until answered | Setup screen, filled in with the first taxpayer; one click confirms | Not shown again |
+| 3 | Counts under the first taxpayer. One taxpayer: a reminder. Several: Needs review | Needs data opens Settings to choose or confirm | Settled by the answer |
+| 4 | Follows its account: nothing is asked | - | - |
+| 5 | Follows its account; a locked year's sales show Needs review | - | - |
+| 6 | Figures wait for the setup screen | It shows the choices already made | As 2 |
+| 7 | - | Lists the past sales that move, then asks; refused while their taxpayer has a lock | Corrects the whole history |
+| 8 | A backup without `confirmedAccounts` shows the setup screen once | As 6 | As 2 |
+
 ### Phasing
 
 1. **Phase 0 — Spike (2 days):** scaffold, read all activities, confirm field shapes on real data, test whether UI edits keep `metadata.addons`.
@@ -83,7 +113,8 @@ Each item is its own future pull request.
 | Name and repo | Australian Investor Toolkit (formerly Australian Tax Tracker); repo `wealthfolio-au-investor-toolkit`; MIT licence |
 | Stale annotations | Still applied, but the figures they feed become Needs review until saved again; checked by fingerprint on every load |
 | Holding type in the dividend editor | Setting it there saves the holding's AssetDefaults, so it applies to every payment from that holding |
-| First run | Figures stay hidden until the disclaimer is accepted; then Settings opens if none are saved |
+| First run | Figures stay hidden until the disclaimer is accepted and the owner of each account confirmed; then Settings opens if none are saved |
+| New features | Designed and tested for every order of use: see "Order of use" (27 Dec 2026) |
 | Needs review | A button on every screen, opening a panel of the figure's reasons, each with a way to its fix; Confirmed and Estimated stay plain (19 Dec 2026, see "Why a figure needs review") |
 
 ### Open questions

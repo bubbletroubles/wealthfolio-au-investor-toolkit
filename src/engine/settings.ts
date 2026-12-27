@@ -1,5 +1,5 @@
 // Default settings and small helpers for editing them (design spec, "Types").
-import { EXCLUDED_TAXPAYER_ID } from './accounts';
+import { confirmAccounts, EXCLUDED_TAXPAYER_ID } from './accounts';
 import { assertNotLocked, lockedThrough } from './matching-locks';
 import type { ForeignTaxClaim, IsoDate, MatchingMethod, Settings, Taxpayer } from './types';
 
@@ -157,6 +157,10 @@ export function assignAccount(settings: Settings, accountId: string, taxpayerId:
       holdingMatching: settings.holdingMatching.map((m) =>
         m.accountId === accountId ? { ...m, taxpayerId } : m,
       ),
+    }),
+    // Before the first setup is finished, nothing is confirmed yet (confirmAccounts).
+    ...(settings.confirmedAccounts && {
+      confirmedAccounts: confirmAccounts(settings, [accountId]).confirmedAccounts,
     }),
     accounts: exists
       ? settings.accounts.map((a) => (a.accountId === accountId ? { ...a, taxpayerId } : a))

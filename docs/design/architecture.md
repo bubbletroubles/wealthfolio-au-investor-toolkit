@@ -268,6 +268,7 @@ interface Settings {
   schemaVersion: 1;
   taxpayers: { id: string; name: string; entity: 'individual' | 'super_member_direct' | 'smsf' | 'company' | 'trust' }[];
   accounts: { accountId: string; taxpayerId: string; ownershipPct: number }[];
+  confirmedAccounts?: string[];  // accounts the user has said the owner of; missing until the first setup
   matching: 'fifo_account';   // per account (HIN); specific identification via ParcelSelection
   matchingDefaults?: { taxpayerId: string; method: 'fifo' | 'lifo' | 'maximise_gain' | 'minimise_gain' | 'minimise_cgt'; from: string }[];  // each change in force from its date until the next; FIFO before the first
   holdingMatching?: { taxpayerId: string; assetId: string; accountId?: string; method: 'fifo' | 'lifo' | 'maximise_gain' | 'minimise_gain' | 'minimise_cgt' | 'default'; from: string }[];  // a holding's own method, in one account or (no accountId) all; 'default' ends it

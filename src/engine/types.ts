@@ -326,6 +326,8 @@ export interface Settings {
   schemaVersion: 1;
   taxpayers: Taxpayer[];
   accounts: { accountId: string; taxpayerId: string; ownershipPct: number }[];
+  /** Accounts the user has said the owner of; missing until the first setup (accounts.ts). */
+  confirmedAccounts?: string[];
   matching: 'fifo_account';
   /**
    * Changes to a taxpayer's default matching method, each in force from `from` (the day it

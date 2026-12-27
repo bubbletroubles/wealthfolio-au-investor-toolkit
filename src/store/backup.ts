@@ -88,6 +88,8 @@ function validSettings(v: Record<string, unknown>): boolean {
     (optional && x === undefined) || (Array.isArray(x) && x.every((o) => isObj(o) && ok(o)));
   return (
     list(v.taxpayers, (t) => isStr(t.id) && typeof t.name === 'string' && isStr(t.entity)) &&
+    (v.confirmedAccounts === undefined ||
+      (Array.isArray(v.confirmedAccounts) && v.confirmedAccounts.every(isStr))) &&
     list(v.accounts, (a) => isStr(a.accountId) && isStr(a.taxpayerId) && isNum(a.ownershipPct)) &&
     list(v.carriedLosses, (c) => isStr(c.taxpayerId) && isNum(c.fy) && isNum(c.amountAud)) &&
     list(

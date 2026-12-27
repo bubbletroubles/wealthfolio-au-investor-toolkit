@@ -18,9 +18,11 @@ import { useEffect, useState } from 'react';
 import {
   addTaxpayer,
   assignAccount,
+  confirmAccounts,
   type EntityType,
   EXCLUDED_TAXPAYER_ID,
   fyOf,
+  isNewAccount,
   removeTaxpayer,
   salesReassigned,
   type Taxpayer,
@@ -49,6 +51,11 @@ const reassigned: Change['affects'] = (before, after, { activities }) =>
 export function TaxpayersCard(props: Props) {
   const { settings, onSelectTaxpayer } = props;
   const { change, notice, save } = useConfirmedChange(props);
+  // One added but not given an account: their income would stay in someone else's return.
+  const unassigned =
+    settings.taxpayers.length > 1
+      ? settings.taxpayers.filter((t) => !settings.accounts.some((a) => a.taxpayerId === t.id))
+      : [];
   const edit = (t: Taxpayer, patch: Partial<Omit<Taxpayer, 'id'>>) => {
     if (patch.entity == null) return void save((s) => updateTaxpayer(s, t.id, patch));
     const type = ENTITY_OPTIONS.find((o) => o.value === patch.entity)!.label;
@@ -114,6 +121,12 @@ export function TaxpayersCard(props: Props) {
         >
           Add taxpayer
         </Button>
+        {unassigned.length > 0 && (
+          <p className="text-muted-foreground text-sm">
+            No accounts yet for {unassigned.map((t) => t.name).join(', ')}. Choose theirs under
+            Accounts.
+          </p>
+        )}
         <p className="text-muted-foreground text-xs">
           Foreign tax residents are not supported. Only individual returns are calculated so far. A
           child under 18 is taxed at special rates on most investment income; the add-on shows their
@@ -179,9 +192,13 @@ export function TaxpayerRow({
 }
 
 /** Which taxpayer's return each Wealthfolio account belongs to, or none. */
-export function AccountsCard(props: Props) {
+export function AccountsCard({
+  onWaiting,
+  ...props
+}: Props & { onWaiting?: (waiting: boolean) => void }) {
   const { settings, accounts } = props;
-  const { change, notice } = useConfirmedChange(props);
+  const { change, notice, save, waiting } = useConfirmedChange(props);
+  useEffect(() => onWaiting?.(waiting), [onWaiting, waiting]);
   const move = (a: Props['accounts'][number], to: string) => {
     const name = settings.taxpayers.find((t) => t.id === to)?.name;
     change({
@@ -216,7 +233,22 @@ export function AccountsCard(props: Props) {
           <TableBody>
             {accounts.map((a) => (
               <TableRow key={a.id}>
-                <TableCell className="font-medium">{a.name}</TableCell>
+                <TableCell className="font-medium">
+                  {a.name}
+                  {isNewAccount(settings, a.id) && (
+                    <div className="flex items-center gap-2 text-xs font-normal">
+                      <span className="text-muted-foreground">New account: is this right?</span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Confirm ${a.name}`}
+                        onClick={() => save((s) => confirmAccounts(s, [a.id]))}
+                      >
+                        Confirm
+                      </Button>
+                    </div>
+                  )}
+                </TableCell>
                 <TableCell className="w-72">
                   <OptionSelect
                     aria-label={`Taxpayer for ${a.name}`}

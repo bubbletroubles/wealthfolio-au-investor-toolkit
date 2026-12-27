@@ -16,6 +16,7 @@ Full design: [docs/design-spec.md](docs/design-spec.md), an index of the files i
 - **Only `status === 'POSTED'` activities count.** Dates from the SDK arrive as ISO strings.
 - **Parcels are matched per account**: the portfolio default (Settings: FIFO, LIFO, maximise gain, minimise gain or minimise CGT; FIFO until changed, each change applying from its date only), or the holding's own method if it has one, unless a sale has its own method or chosen parcels. Never pool across accounts.
 - **Trust/ETF distributions belong to the FY their distribution period ends** (period ending 30 June 2026 = FY 2025/26), not the payment date. Without a period end the FY is estimated from the record date or payment date (design spec, "Financial year attribution").
+- **Design for every order of use.** Before building a feature, go through the matrix in the design spec, "Order of use" (new or existing Wealthfolio data, new or existing add-on, data or settings that change later, an update, a restore), say what happens before, during and after in each situation that applies, and test each one.
 
 ## Data privacy
 

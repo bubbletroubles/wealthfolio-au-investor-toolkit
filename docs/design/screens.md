@@ -59,6 +59,10 @@ Laid out so it fits a phone without hiding anything, following common practice f
   - Settings → Taxpayers lists the people (or later, entities) whose accounts are in this Wealthfolio profile
     - Settings → Accounts assigns each account to one of them or to "Not included in any tax return" (`taxpayerId: "excluded"`), whose activities are left out of every calculation (integrity checks still see them, so their saved details are not reported as orphaned).
     - Changing an account's taxpayer, changing a taxpayer's type or removing a taxpayer corrects the whole history. When past sales are affected, the card lists how many in each financial year and saves once confirmed (`salesReassigned`, `src/ui/settings/confirmed-change.tsx`); with none, as when first setting up, it saves at once. Sales in another account of units transferred there from the changed one count too. The Accounts card says that a real change of ownership is recorded as a sale and a purchase.
+    - **Whose accounts are these?** (decided 27 Dec 2026; `src/ui/SetupScreen.tsx`): shown once, after the notice and before any figure, with every account filled in as Settings has it (the first taxpayer unless changed). One click confirms it; "Some are someone else's" adds people. An add-on used before it asked shows it once too, with the choices already made.
+      - `confirmedAccounts` keeps the accounts the user has answered for. It is missing until the first setup is confirmed; changing an account's taxpayer afterwards counts as an answer.
+    - **An account added later** counts under the first taxpayer and is asked about in Needs data from its first transaction (`src/engine/accounts.ts`). With one taxpayer it is a reminder and marks nothing (`account_new`). With several its figures are Needs review, and every taxpayer sees the item, as it could be theirs (`account_owner_unknown`).
+    - A taxpayer with no account is named on the Taxpayers card, as their income would still be in someone else's return.
     - Settings → Holdings lists only holdings in included accounts, and counts only their payments. When that leaves some out, the card says so. Their saved defaults are kept, and come back when one of their accounts is included again.
   - With more than one taxpayer, a taxpayer picker sits beside the year picker; every tab, the Needs data count, carried losses and the related payments answer follow it.
   - Issues not tied to an account (a holding without a type) show for every taxpayer.
@@ -181,7 +185,7 @@ On a screen under 768px wide (Wealthfolio's own phone breakpoint, `useIsMobile`)
 
 **Flows**
 
-1. **First run** (on AU Reports, accepting the notice opens Settings in AU Investor): disclaimer acknowledgement → choose entity type for each account → enter prior-year carried-forward losses → Needs data inbox.
+1. **First run** (on AU Reports, accepting the notice opens Settings in AU Investor): disclaimer acknowledgement → whose accounts are these → Settings: enter prior-year carried-forward losses → Needs data inbox.
 2. **Fix a dividend:** inbox item → side panel with the dividend from Wealthfolio (read-only) and the annotation form (franked, unfranked, credit, ex-date) → Save marks it Confirmed.
 3. **AMMA import:** Income → Enter AMMA (a form laid out like the statement) → match rows to assets and distributions → preview of income and cost base changes → confirm.
 4. **Choose parcels for a sale:** Capital gains → sale row → Parcels sold → a method or the parcels, with the sale's gain shown → Save as Parcel selection (or back to the default).

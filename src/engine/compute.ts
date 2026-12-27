@@ -25,7 +25,7 @@ import {
   SUBTYPE_NOTIONAL_DISTRIBUTION,
   SUBTYPE_RETURN_OF_CAPITAL,
 } from './activity-steps';
-import { EXCLUDED_TAXPAYER_ID, includedActivities } from './accounts';
+import { excludedAccounts, includedActivities, newAccounts } from './accounts';
 import { reviewLockedSales } from './matching-locks';
 import { reviewSalesAgainstStatements } from './statement-sales';
 import { capitalReturns } from './capital-returns';
@@ -86,11 +86,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     : { stale: new Set(), orphaned: [], leftOver: new Map(), issues: [] };
 
   // Accounts assigned to no tax return are left out of everything else.
-  const excluded = new Set(
-    (settings?.accounts ?? [])
-      .filter((a) => a.taxpayerId === EXCLUDED_TAXPAYER_ID)
-      .map((a) => a.accountId),
-  );
+  const excluded = excludedAccounts(settings);
   // After the integrity check, which compares the activities as they are in Wealthfolio.
   const activities = convertTrades(includedActivities(input.activities, settings), input.fx);
   const annotations = excluded.size
@@ -116,6 +112,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     defaultsByAsset.get(a.assetId ?? '')?.structure ?? 'unknown';
   const activityById = new Map(activities.map((a) => [a.id, a]));
 
+  const owners = newAccounts(settings, activities);
   const taxpayers = settings?.taxpayers.length ? settings.taxpayers : [DEFAULT_TAXPAYER];
   const accountTaxpayer = new Map(
     (settings?.accounts ?? []).map((a) => [a.accountId, a.taxpayerId]),
@@ -139,7 +136,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
   for (const st of evaluated)
     for (const p of st.statement.payments)
       coverCount.set(p.activityId, (coverCount.get(p.activityId) ?? 0) + 1);
-  const checkedStatements = evaluated.map((st): StatementResult => {
+  const checkedStatements = evaluated.map((found): StatementResult => {
+    const st = owners.reviewed(found.statement.accountId, found);
     if (!st.statement.payments.some((p) => (coverCount.get(p.activityId) ?? 0) > 1)) return st;
     const twice: Issue = {
       code: 'statement_payments_changed',
@@ -318,7 +316,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
   );
   const income = payments.map((i): IncomeItem => {
     const recordDates = datesNeeded.get(i.activityId);
-    return recordDates ? { ...i, recordDates } : i;
+    return owners.reviewedPayment(recordDates ? { ...i, recordDates } : i);
   });
 
   const parcelInput: ParcelInput = {
@@ -387,7 +385,9 @@ export function computeTax(input: ComputeInput): ComputeResult {
     transitionValues: new Map(snapshots.map((x) => [x.assetId, x])),
     issues: transitionItems,
   };
-  const disposals = applyPost2027Rules(locked.disposals, post2027);
+  const disposals = applyPost2027Rules(locked.disposals, post2027).map((d) =>
+    owners.reviewed(d.accountId, d),
+  );
   const otherIssues = [
     ...statementIssues,
     ...missing.values(),
@@ -489,9 +489,10 @@ export function computeTax(input: ComputeInput): ComputeResult {
         amountAud: roundCents(Math.abs(i.amount ?? 0)),
         tfnWithheldAud: roundCents(Math.abs(i.tax ?? 0)),
         // Amounts are used as entered; foreign currency conversion is not supported yet.
-        ...(isAudCode(i.currency)
-          ? { status: 'confirmed' as const }
-          : { status: 'needs_review' as const, reasons: becauseOf(interestIssue(i, fy)) }),
+        ...owners.reviewed(
+          i.accountId,
+          combine([], !isAudCode(i.currency) && becauseOf(interestIssue(i, fy))),
+        ),
       }));
       const interestIssues: Issue[] = b.interest
         .filter((i) => !isAudCode(i.currency))
@@ -566,6 +567,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
   );
 
   const allIssues = [
+    ...owners.issues,
     ...transitionItems,
     ...integrity.issues,
     ...statementIssues,
@@ -581,7 +583,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     ),
   ];
   return {
-    parcels: parcelResult.parcels,
+    parcels: parcelResult.parcels.map((p) => owners.reviewed(p.accountId, p)),
     years,
     statements,
     issues: dedupeIssues(allIssues),

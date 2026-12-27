@@ -10,6 +10,7 @@ import { AnnotationStore, MemoryStore } from '../store/annotations';
 import { DISCLAIMER_TITLE, DISCLAIMER_VERSION, DisclaimerParagraphs } from './shared/bits';
 import { App } from './App';
 import {
+  finishSetup,
   filterPicker,
   openView,
   renderApp,
@@ -93,6 +94,7 @@ describe('Taxpayers and register filters (design spec, "Taxpayers and filters")'
       saveFile: async () => undefined,
       log: () => undefined,
     } as unknown as DataAdapter;
+    await finishSetup(store);
     render(
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -141,6 +143,10 @@ describe('Settings saves, statement payments and switching taxpayer', () => {
       saveFile: async () => undefined,
       log: () => undefined,
     } as unknown as DataAdapter;
+    await finishSetup(
+      store,
+      portfolio.accounts.map((a) => a.id),
+    );
     render(
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -290,6 +296,7 @@ describe('toolbar: taxpayer, year, account, holding', () => {
       saveFile: async () => true,
       log: () => undefined,
     } as unknown as DataAdapter;
+    await finishSetup(store);
     render(
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}

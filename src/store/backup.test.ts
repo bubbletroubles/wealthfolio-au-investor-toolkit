@@ -268,6 +268,15 @@ describe('backup validation of nested fields', () => {
     ).not.toThrow();
   });
 
+  it('accepts the accounts whose owner was confirmed, or none (from an older version), and rejects a damaged list', () => {
+    const restore = (confirmedAccounts?: unknown) => () =>
+      parseBackup(file({ [KEYS.settings]: { ...goodSettings, confirmedAccounts } }));
+    expect(restore(['a'])).not.toThrow();
+    expect(restore()).not.toThrow();
+    expect(restore([1])).toThrow(/damaged/);
+    expect(restore('a')).toThrow(/damaged/);
+  });
+
   it('accepts a holding’s own method, and rejects an unknown one or one with no holding', () => {
     const own = { taxpayerId: 'default', assetId: 'VAS', method: 'lifo', from: '2026-01-01' };
     const restore = (m: object) => () =>

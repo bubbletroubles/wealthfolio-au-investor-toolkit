@@ -3,7 +3,7 @@
 // 33). Synthetic fixtures only (CLAUDE.md, "Data privacy").
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { defaultSettings, lockMatching, type Settings } from '../../engine';
+import { confirmAccounts, defaultSettings, lockMatching, type Settings } from '../../engine';
 import { buy, sell } from '../../engine/test-helpers';
 import type { DataAdapter } from '../../sdk/adapter';
 import { dateBox, openView, renderWith, select, setDate } from '../shared/test-utils'; // also cleanup after each test
@@ -138,7 +138,7 @@ describe('a method for one holding (TD 33 para 4)', () => {
       ...defaultSettings(['acc1']),
       matchingDefaults: [lifo],
     });
-    await store.saveSettings(defaultSettings(['acc1']));
+    await store.saveSettings(confirmAccounts(defaultSettings(['acc1']), ['acc1']));
     await select('Holding', 'VAS');
     await setDate(dateBox('Applies from'), '2023-07-01');
     await select('Holding’s method', 'Last in, first out');

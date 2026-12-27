@@ -35,7 +35,7 @@ You need Wealthfolio 3.13 or later (desktop app or self-hosted).
 
 ## First steps
 
-The add-on starts with every account included, under one taxpayer. In **AU Investor**:
+The add-on first asks whose tax return each of your accounts belongs to. If they are all yours, one click confirms it. An account you add to Wealthfolio later is asked about in **Needs data**. Then, in **AU Investor**:
 
 1. **Settings → Holdings:** set each holding's type (company share, ETF or AMIT trust, or managed fund). Payments stay Needs review until this is done.
 2. **Settings → Taxpayers** and **Accounts:** if this Wealthfolio profile has more than one person's accounts, add a taxpayer for each person and assign their accounts. You can also leave an account out of every figure.

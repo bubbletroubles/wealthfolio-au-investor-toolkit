@@ -44,6 +44,7 @@ import {
   type View,
   ViewPanel,
 } from './shared/sections';
+import { SetupScreen } from './SetupScreen';
 import { SettingsTab } from './settings/SettingsTab';
 import { StatementEditor } from './statements/StatementEditor';
 import { StatementsTab } from './statements/StatementsTab';
@@ -178,6 +179,8 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   const issues = useMemo(
     () =>
       (data?.result.issues ?? []).filter((i) => {
+        // It could be anyone's, so everyone is asked.
+        if (i.code === 'account_owner_unknown') return true;
         if (i.taxpayerId) return i.taxpayerId === taxpayerId;
         const accountId =
           i.accountId ?? (i.activityId ? byActivity.get(i.activityId)?.accountId : undefined);
@@ -221,6 +224,29 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     [data],
   );
   const needsAck = data != null && (data.ack == null || data.ack.textVersion < DISCLAIMER_VERSION);
+  // Whose each account is, asked before any figure is shown (design spec, "Taxpayers and filters").
+  const needsSetup =
+    data != null &&
+    !needsAck &&
+    data.portfolio.accounts.length > 0 &&
+    data.settings.confirmedAccounts == null;
+  const settingsProps = data && {
+    adapter,
+    settings: data.settings,
+    taxpayerId,
+    onSelectTaxpayer: selection.selectTaxpayer,
+    accounts: data.portfolio.accounts,
+    activities: data.portfolio.activities,
+    chosenSaleIds,
+    openingParcels: data.result.parcelInput.openingParcels ?? [],
+    disposals: data.result.years.flatMap((y) => y.disposals),
+    fyStart,
+    assetDefaults: data.assetDefaults,
+    years,
+    ack: data.ack,
+    today: localToday(data.portfolio.timeZone),
+    onSaved: refresh,
+  };
   const reporting = page === 'reports';
   // Whether this page is still open, for a step that waits: it must not pull the user back.
   const mounted = useRef(false);
@@ -236,7 +262,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   };
   const { fixes, inbox, setInbox } = useFixOpener({
     adapter,
-    data: data && !error && !needsAck ? data : null,
+    data: data && !error && !needsAck && !needsSetup ? data : null,
     page,
     tab,
     setTab,
@@ -270,6 +296,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
               data &&
               !error &&
               !needsAck &&
+              !needsSetup &&
               !statementTarget && (
                 <HeaderActions view={tab} go={setTab} viewIn={viewIn} issueCount={issues.length} />
               )
@@ -306,6 +333,8 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     });
                 }}
               />
+            ) : needsSetup && settingsProps ? (
+              <SetupScreen {...settingsProps} />
             ) : statementTarget ? (
               <StatementEditor
                 key={statementTarget.accountId + statementTarget.assetId + statementTarget.fy}
@@ -523,23 +552,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                   />
                 </ViewPanel>
                 <ViewPanel view="settings">
-                  <SettingsTab
-                    adapter={adapter}
-                    settings={data.settings}
-                    taxpayerId={taxpayerId}
-                    onSelectTaxpayer={selection.selectTaxpayer}
-                    accounts={data.portfolio.accounts}
-                    activities={data.portfolio.activities}
-                    chosenSaleIds={chosenSaleIds}
-                    openingParcels={data.result.parcelInput.openingParcels ?? []}
-                    disposals={data.result.years.flatMap((y) => y.disposals)}
-                    fyStart={fyStart}
-                    assetDefaults={data.assetDefaults}
-                    years={years}
-                    ack={data.ack}
-                    today={localToday(data.portfolio.timeZone)}
-                    onSaved={refresh}
-                  />
+                  {settingsProps && <SettingsTab {...settingsProps} />}
                 </ViewPanel>
                 <ViewPanel view="diagnostics">
                   <Diagnostics

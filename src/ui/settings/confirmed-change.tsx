@@ -98,5 +98,5 @@ export function useConfirmedChange(
       {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
     </>
   );
-  return { change, notice, save };
+  return { change, notice, save, waiting: pending != null };
 }

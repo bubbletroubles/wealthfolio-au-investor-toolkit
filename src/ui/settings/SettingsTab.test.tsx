@@ -9,7 +9,7 @@ import type { DataAdapter } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { DISCLAIMER_VERSION } from '../shared/bits';
 import { App } from '../App';
-import { openView, renderWith, selected } from '../shared/test-utils'; // also the matchMedia shim, and cleanup after each test
+import { finishSetup, openView, renderWith, selected } from '../shared/test-utils'; // also the matchMedia shim, and cleanup after each test
 
 describe('taxpayers (design spec, "Out of scope")', () => {
   it('says foreign tax residents are not supported, and offers no residency to choose', async () => {
@@ -43,6 +43,7 @@ describe('backup export', () => {
       },
       log: () => undefined,
     } as unknown as DataAdapter;
+    await finishSetup(store);
     render(
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -70,6 +71,7 @@ describe('adding a taxpayer', () => {
     const store = new FailingStore(new MemoryStore());
     await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
     await store.saveSettings(defaultSettings(['acc1']));
+    await finishSetup(store);
     store.fail = true;
     const adapter = {
       store,
