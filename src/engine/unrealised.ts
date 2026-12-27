@@ -16,7 +16,6 @@ import {
 } from './cgt-2027';
 import { isPreCgt, NOTE_PRE_CGT_K6 } from './cgt-1985';
 import { indexedCostBase } from './cpi';
-import type { IncomeLine } from './franking';
 import { POST_2027_START } from './dates';
 import { discountToday } from './discount-wording';
 import { discountEligibleFrom, discountTest, requiresPost2027Rules } from './discount';
@@ -32,10 +31,9 @@ import type {
   Parcel,
   ReviewReason,
   Status,
-  TaxActivity,
   Taxpayer,
 } from './types';
-import { type OldPrice, oldPriceLookup, oldPriceText } from './unpriced';
+import { type HoldingHistory, type OldPrice, oldPriceLookup, oldPriceText } from './unpriced';
 
 /** Which CGT rules decide a parcel's estimated taxable gain. */
 export type UnrealisedRule =
@@ -114,7 +112,7 @@ export interface UnrealisedOptions {
    * The holdings' activities and income, which say whether an old price can still be used (design
    * spec, "Holdings with no recent price"). Without them only a recent price is.
    */
-  history?: { activities: TaxActivity[]; income: IncomeLine[] };
+  history?: HoldingHistory;
   /** CPI index numbers by quarter (CPI_INDEX, the bundled table, when left out). */
   cpi?: Readonly<Record<string, number>>;
 }

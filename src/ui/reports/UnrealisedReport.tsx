@@ -5,10 +5,9 @@ import {
   unrealisedCsv,
   unrealisedReport,
   unrealisedTotals,
-  type IncomeLine,
+  type HoldingHistory,
   type Parcel,
   type Status,
-  type TaxActivity,
   type Taxpayer,
   type UnrealisedRow,
   type Issue,
@@ -28,9 +27,8 @@ import {
 interface Props {
   adapter: DataAdapter;
   parcels: Parcel[];
-  /** The holdings' activities and income: what a holding with no recent price has paid since. */
-  activities: TaxActivity[];
-  income: IncomeLine[];
+  /** What the holdings paid, and their splits, for one with no recent price. */
+  history: HoldingHistory;
   taxpayer: Pick<Taxpayer, 'entity' | 'residency'>;
   /** 30 June 2027 values per unit saved in the Parcels tab, by asset id. */
   transitionValues: Record<string, { valuePerUnitAud: number; status: Status }>;
@@ -55,10 +53,10 @@ export function UnrealisedReport(p: Props) {
             taxpayer: p.taxpayer,
             transitionValues: p.transitionValues,
             issues: p.issues,
-            history: { activities: p.activities, income: p.income },
+            history: p.history,
           })
         : null,
-    [prices.data, open, p.today, p.taxpayer, p.transitionValues, p.issues, p.activities, p.income],
+    [prices.data, open, p.today, p.taxpayer, p.transitionValues, p.issues, p.history],
   );
   const ctx = reportContext(p.accounts, UNREALISED_FOOTER);
   return (

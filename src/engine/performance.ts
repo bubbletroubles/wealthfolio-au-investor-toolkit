@@ -26,7 +26,14 @@ import type { StatementResult } from './statements';
 import { worstStatus } from './status';
 import { pairTransfers } from './transfers';
 import type { IsoDate, Issue, ReviewReason, Status, TaxActivity } from './types';
-import { type DatedStep, oldPriceLookup, oldPriceText, payoutLookup, stepsOf } from './unpriced';
+import {
+  type DatedStep,
+  type HoldingHistory,
+  oldPriceLookup,
+  oldPriceText,
+  payoutLookup,
+  stepsOf,
+} from './unpriced';
 
 export interface PerformanceInput {
   /** POSTED activities in the accounts the report covers. */
@@ -41,6 +48,8 @@ export interface PerformanceInput {
   start: IsoDate | null;
   /** Last day of the period (today for a period still running). */
   end: IsoDate;
+  /** The holdings in all the taxpayer's accounts, when the report covers only some of them. */
+  history?: HoldingHistory;
   /** Needs data items, so a row in review links to the ones for its activities. */
   issues?: Issue[];
 }
@@ -218,7 +227,7 @@ export function preparePerformance(input: Omit<PerformanceInput, 'end'>): {
   const close = closeLookup(input.prices);
   const unpriced = {
     payout: payoutLookup(input, steps),
-    oldPrice: oldPriceLookup(input, steps),
+    oldPrice: oldPriceLookup({ ...(input.history ?? input), prices: input.prices }),
   };
   let first = steps[0]?.date;
   for (const line of input.income)

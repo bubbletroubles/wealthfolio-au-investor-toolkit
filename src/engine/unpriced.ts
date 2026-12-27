@@ -52,12 +52,17 @@ function byHolding(steps: DatedStep[]): Map<string, DatedStep[]> {
   return out;
 }
 
-/** The days a holding paid something in another currency, which isn't converted to dollars. */
-function foreignPayments(activities: TaxActivity[]): (assetId: string) => IsoDate[] {
-  const days = new Map<string, IsoDate[]>();
+interface Payment {
+  id: string;
+  date: IsoDate;
+}
+
+/** When a holding paid something in another currency, which isn't converted to dollars. */
+function foreignPayments(activities: TaxActivity[]): (assetId: string) => Payment[] {
+  const days = new Map<string, Payment[]>();
   for (const a of activities)
     if (a.type === 'DIVIDEND' && a.assetId && isUnconverted(a, false))
-      days.set(a.assetId, [...(days.get(a.assetId) ?? []), a.date]);
+      days.set(a.assetId, [...(days.get(a.assetId) ?? []), { id: a.id, date: a.date }]);
   return (assetId) => days.get(assetId) ?? [];
 }
 
@@ -116,7 +121,7 @@ export function payoutLookup(
     }
     if (sold == null) return null;
     const end = sold;
-    if (foreign(assetId).some((d) => d > from && d <= end)) return null;
+    if (foreign(assetId).some((d) => d.date > from && d.date <= end)) return null;
     if ((prices[assetId] ?? []).some((q) => q.close > 0 && q.date > from && q.date < end))
       return null;
     for (const line of income)
@@ -133,31 +138,42 @@ export interface OldPrice {
   paidPerUnit: number;
 }
 
+/** What has happened to the holdings, in every account of the taxpayer's, not only those shown. */
+export interface HoldingHistory {
+  activities: TaxActivity[];
+  income: IncomeLine[];
+  /** Ex-dates by payment, where known (paymentExDates). */
+  exDates?: ReadonlyMap<string, IsoDate>;
+}
+
 /**
  * The last price before a date, however old, less the dividends and returns of capital paid on each
- * unit since: they are no longer in the units, and the price is from before they were paid. Null
- * when there is none, or it can't be used: the units were split since, or a payment since then is in
- * another currency.
+ * unit since: they are no longer in the units. A price already falls for a payment on its ex-date, so
+ * only one with a later ex-date is taken off, shared by the units held then; where the ex-date isn't
+ * known, the payment date stands in for it. Null when there is no price, or it can't be used: the
+ * units were split since, or a payment to take off is in another currency.
  */
-export function oldPriceLookup(
-  { activities, income, prices }: UnpricedInput,
-  steps: DatedStep[] = stepsOf(activities),
-): (assetId: string, date: IsoDate) => OldPrice | null {
-  const holdings = byHolding(steps);
+export function oldPriceLookup({
+  activities,
+  income,
+  exDates,
+  prices,
+}: UnpricedInput & HoldingHistory): (assetId: string, date: IsoDate) => OldPrice | null {
+  const holdings = byHolding(stepsOf(activities));
   const foreign = foreignPayments(activities);
   return (assetId, to) => {
     const quote = lastPrice(prices[assetId], to);
     if (!quote) return null;
-    const since = (d: IsoDate) => d > quote.date && d <= to;
+    // Nothing since can change a holding the user says is worthless.
+    if (quote.close === 0) return { price: 0, quote, paidPerUnit: 0 };
     const own = holdings.get(assetId) ?? [];
-    const recent = own.filter((s) => since(s.date));
-    if (recent.some((s) => s.a.type === 'SPLIT') || foreign(assetId).some(since)) return null;
-    // The units held when each day began, which its payments were for.
-    const held = new Map<string, number>();
-    let units = 0;
+    if (own.some((s) => s.a.type === 'SPLIT' && s.date > quote.date && s.date <= to)) return null;
+    const exDate = (p: Payment) => exDates?.get(p.id) ?? p.date;
+    const takenOff = (p: Payment) => p.date > quote.date && p.date <= to && exDate(p) > quote.date;
+    if (foreign(assetId).some(takenOff)) return null;
     const unitsBefore = (day: IsoDate) => {
-      held.clear();
-      units = 0;
+      const held = new Map<string, number>();
+      let units = 0;
       for (const { a, date, paired } of own) {
         if (date >= day) break;
         const before = held.get(a.accountId) ?? 0;
@@ -168,17 +184,17 @@ export function oldPriceLookup(
       return units;
     };
     const payments = [
-      ...recent
+      ...own
         .filter((s) => isReturn(s.a))
-        .map((s) => [s.date, Math.abs(s.a.amount ?? 0)] as const),
+        .map((s) => ({ id: s.a.id, date: s.date, amount: Math.abs(s.a.amount ?? 0) })),
       ...income
-        .filter((l) => l.assetId === assetId && since(l.paymentDate))
-        .map((l) => [l.paymentDate, l.cashAud] as const),
+        .filter((l) => l.assetId === assetId)
+        .map((l) => ({ id: l.activityId, date: l.paymentDate, amount: l.cashAud })),
     ];
     let paidPerUnit = 0;
-    for (const [day, amount] of payments) {
-      const n = unitsBefore(day);
-      if (n > UNIT_EPSILON) paidPerUnit += amount / n;
+    for (const p of payments.filter(takenOff)) {
+      const n = unitsBefore(exDate(p));
+      if (n > UNIT_EPSILON) paidPerUnit += p.amount / n;
     }
     return { price: Math.max(0, quote.close - paidPerUnit), quote, paidPerUnit };
   };

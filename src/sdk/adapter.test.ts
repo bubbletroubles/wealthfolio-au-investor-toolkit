@@ -1,4 +1,4 @@
-// Loading exchange rates from Wealthfolio. Synthetic fixtures only.
+// Loading exchange rates and prices from Wealthfolio. Synthetic fixtures only.
 import type { AddonContext } from '@wealthfolio/addon-sdk';
 import { describe, expect, it } from 'vitest';
 import { DataAdapter } from './adapter';
@@ -118,5 +118,17 @@ describe('exchange rates for foreign currency trades (design spec, "Foreign curr
     const data = await adapter.load();
     expect(data.activities).toHaveLength(1);
     expect(data.fx?.rates).toEqual({});
+  });
+});
+
+describe('price history', () => {
+  it('says which prices the user added, so a $0 of theirs can mean worthless', async () => {
+    const { adapter } = setup([], async () => [], {
+      VAS: [
+        ['2025-09-19T00:00:00Z', 0.5],
+        ['2026-06-01T00:00:00Z', 0, 'MANUAL'],
+      ],
+    });
+    expect((await adapter.quoteHistory('VAS')).map((q) => q.manual)).toEqual([false, true]);
   });
 });

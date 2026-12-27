@@ -28,6 +28,7 @@ import {
 import { reviewLockedSales } from './matching-locks';
 import { reviewSalesAgainstStatements } from './statement-sales';
 import { capitalReturns } from './capital-returns';
+import { paymentExDates } from './ex-dates';
 import { trustCreditClaimFor } from './trust-credits';
 import { buildParcels, type AmitWeighting, type ParcelInput } from './parcels';
 import {
@@ -587,6 +588,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     integrity,
     transition,
     salePools: parcelResult.salePools,
+    exDates: paymentExDates(dividendAnn.values()),
     parcelInput,
     post2027,
   };

@@ -1,7 +1,7 @@
 // Ex-dates for distribution record dates, under ASX T+2 settlement (design spec, "AMIT
 // apportionment across parcels").
 import { addDays, daysBetween, parseIsoDate } from './dates';
-import type { IsoDate } from './types';
+import type { DividendAnnotation, IsoDate } from './types';
 
 /**
  * The ex-date for a record date: one business day before it under ASX T+2 settlement
@@ -88,3 +88,13 @@ function easterSunday(y: number): IsoDate {
  * ex-date, so it can't change who was on the register.
  */
 export const EX_DATE_WINDOW_DAYS = 7;
+
+/** Each payment's ex-date by activity: as saved, or worked out from its saved record date. */
+export function paymentExDates(details: Iterable<DividendAnnotation>): Map<string, IsoDate> {
+  const out = new Map<string, IsoDate>();
+  for (const d of details) {
+    const ex = d.exDate || (d.recordDate && exDateForRecordDate(d.recordDate).date);
+    if (ex) out.set(d.activityId, ex);
+  }
+  return out;
+}

@@ -139,12 +139,14 @@ export class DataAdapter {
    */
   async quoteHistory(
     assetId: string,
-  ): Promise<{ date: string; close: number; currency: string }[]> {
+  ): Promise<{ date: string; close: number; currency: string; manual?: boolean }[]> {
     const quotes = await this.ctx.api.quotes.getHistory(assetId);
     return quotes.flatMap((q) => {
       const close = toNumber(q.close);
       const date = quoteDay(q.timestamp);
-      return close == null || !date ? [] : [{ date, close, currency: q.currency }];
+      return close == null || !date
+        ? []
+        : [{ date, close, currency: q.currency, manual: q.dataSource === 'MANUAL' }];
     });
   }
 

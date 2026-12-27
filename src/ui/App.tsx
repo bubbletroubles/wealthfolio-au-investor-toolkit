@@ -514,6 +514,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     parcels={data.result.parcels.filter((p) => taxpayerAccountIds.has(p.accountId))}
                     activities={taxpayerActivities}
                     statements={data.result.statements}
+                    exDates={data.result.exDates}
                     issues={issues}
                     accounts={data.portfolio.accounts}
                     shown={shown}

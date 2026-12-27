@@ -2,6 +2,7 @@
 // Reports tab screens (design spec, "Portfolio reports"). Synthetic data only.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { activityFingerprint } from '../../engine';
 import { act as activity, divAnn, settings } from '../../engine/test-helpers';
 import { filterPicker, renderWith, select } from '../shared/test-utils';
 
@@ -205,5 +206,41 @@ describe('holdings priced in a foreign currency', () => {
     // Neither the US dollar price nor the value it would give is shown.
     expect(rowOf('2024-01-10').textContent).toContain('$0.00');
     expect(rowOf('2024-01-10').textContent).not.toMatch(/\$12(0)?\.00/);
+  });
+});
+
+describe('a holding with no recent price', () => {
+  it('is valued the same in both reports, less a payment since by its saved record date', async () => {
+    const returned = activity({
+      id: 'roc',
+      type: 'DIVIDEND',
+      subtype: 'RETURN_OF_CAPITAL',
+      date: '2026-02-13',
+      amount: 80,
+    });
+    await renderWith(
+      [
+        activity({ type: 'BUY', date: '2024-01-10', quantity: 1000, unitPrice: 0.6 }),
+        // After the ex-date, so the payment was for all 1,000 units.
+        activity({ type: 'SELL', date: '2026-02-11', quantity: 900, unitPrice: 0.4 }),
+        returned,
+      ],
+      async (store) => {
+        await store.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' });
+        await store.save(
+          divAnn('roc', {
+            recordDate: '2026-02-09',
+            fingerprint: activityFingerprint(returned),
+          }),
+          2026,
+        );
+      },
+      { quoteHistory: async () => [{ date: '2025-09-19', close: 0.5, currency: 'AUD' }] },
+      'reports',
+    );
+    // 100 units at $0.50 less $0.08.
+    expect(await screen.findAllByText('$42.00')).not.toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Unrealised CGT' }));
+    await waitFor(() => expect(rowOf('2024-01-10').textContent).toContain('$42.00'));
   });
 });

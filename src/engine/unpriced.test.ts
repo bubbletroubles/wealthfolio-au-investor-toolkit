@@ -53,6 +53,8 @@ const dividend = act({ id: 'div', type: 'DIVIDEND', date: '2026-02-13', amount: 
 const gone = sell('2026-03-09', 1000, 0);
 const wound = [bought, returned, dividend, gone];
 const delisted = [q('2025-09-19', 0.5)];
+/** Added by the user in Wealthfolio: the holding is worthless. */
+const zero = () => ({ ...q('2026-06-01', 0), manual: true });
 
 describe('a holding since sold, with no price until then', () => {
   it('starts at what it went on to pay, Estimated, so only its tax credit is a return', () => {
@@ -184,8 +186,45 @@ describe('a holding still held', () => {
   });
 
   it('is worth nothing from the day a $0 price is added in Wealthfolio', () => {
-    const row = rowOf([bought], [...delisted, q('2026-06-01', 0)]);
+    const row = rowOf([bought], [...delisted, zero()]);
     expect(row).toMatchObject({ startValue: 500, endValue: 0, status: 'estimated' });
+  });
+
+  it('stays worth nothing after a split, or with no exchange rate for the $0', () => {
+    const split = act({ type: 'SPLIT', date: '2026-08-01', amount: 2 });
+    expect(rowOf([bought, split], [...delisted, zero()]).status).toBe('estimated');
+    const usd = convertPrices({ VAS: [...delisted, { ...zero(), currency: 'USD' }] }, {});
+    expect(rowOf([bought], usd.VAS!)).toMatchObject({ endValue: 0, status: 'estimated' });
+  });
+
+  it('ignores a $0 from a price provider, which only stands for no price', () => {
+    expect(rowOf([bought], [...delisted, q('2026-06-01', 0)]).endValue).toBe(500);
+    expect(rowOf([bought], [q('2025-06-01', 0)]).status).toBe('needs_review');
+  });
+
+  it('takes a payment off per unit held at its ex-date, not when it was paid', () => {
+    const exDates = new Map([[returned.id, '2026-02-05']]);
+    const activities = [bought, sell('2026-02-10', 900, 0.4), returned];
+    const { income } = input(activities, delisted);
+    const history = { activities, income, exDates };
+    expect(rowOf(activities, delisted, { history }).endValue).toBe(42);
+  });
+
+  it('takes nothing off a price that had already fallen for the payment', () => {
+    const exDates = new Map([[returned.id, '2025-09-10']]);
+    const activities = [bought, returned];
+    const history = { activities, income: [], exDates };
+    expect(rowOf(activities, delisted, { history }).endValue).toBe(500);
+  });
+
+  it('reads splits and payments in accounts the report is not showing', () => {
+    const other = (a: TaxActivity) => ({ ...a, accountId: 'acc2' });
+    const split = other(act({ type: 'SPLIT', date: '2026-02-01', amount: 2 }));
+    const history = { activities: [bought, other({ ...bought, id: 'b2' }), split], income: [] };
+    expect(rowOf([bought], delisted, { history }).status).toBe('needs_review');
+    // 80 paid on 2,000 units, half of them in the other account.
+    const activities = [bought, other({ ...bought, id: 'b2' }), other(returned)];
+    expect(rowOf([bought], delisted, { history: { activities, income: [] } }).endValue).toBe(460);
   });
 
   it('uses a price added in Wealthfolio from its day on', () => {

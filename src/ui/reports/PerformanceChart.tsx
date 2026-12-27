@@ -9,6 +9,7 @@ import {
   combine,
   performanceSeries,
   type ChartRange,
+  type HoldingHistory,
   type IncomeLine,
   type PerformancePoint,
   type StatementResult,
@@ -32,6 +33,8 @@ interface Props {
   activities: TaxActivity[];
   income: IncomeLine[];
   statements: StatementResult[];
+  /** The holdings in all the taxpayer's accounts, for one with no recent price. */
+  history: HoldingHistory;
   /** Needs data items, so a row in review links to its own. */
   issues?: Issue[];
   fyStart: string;
@@ -69,6 +72,7 @@ export function PerformanceChart(p: Props) {
               activities: p.activities,
               income: p.income,
               statements: p.statements,
+              history: p.history,
               issues: p.issues,
               prices: prices.data,
               start,
@@ -78,7 +82,17 @@ export function PerformanceChart(p: Props) {
             p.fyStart,
           )
         : null,
-    [prices.data, p.activities, p.income, p.statements, p.issues, start, p.today, p.fyStart],
+    [
+      prices.data,
+      p.activities,
+      p.income,
+      p.statements,
+      p.history,
+      p.issues,
+      start,
+      p.today,
+      p.fyStart,
+    ],
   );
   const points = series?.points;
   // A bar can't be pressed for its reasons, so the note under the chart has every bar's.

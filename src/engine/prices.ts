@@ -15,6 +15,8 @@ export interface PriceQuote {
   date: IsoDate;
   close: number;
   currency: string;
+  /** Added by the user in Wealthfolio, not read from a price provider. */
+  manual?: boolean;
   /** Set when the close was converted to AUD: the currency it was in, and the rate. */
   converted?: { currency: string; rate: number; rateDate: IsoDate };
 }
@@ -85,14 +87,17 @@ export function closeLookup(prices: Record<string, PriceQuote[]>) {
  */
 export function lastPrice(quotes: PriceQuote[] | undefined, date: IsoDate): PriceQuote | null {
   const last = lastAnyCurrency(quotes, date);
-  return last && isAud(last) ? last : null;
+  // $0 is $0 in any currency.
+  return last && (isAud(last) || last.close === 0) ? last : null;
 }
 
 function lastAnyCurrency(quotes: PriceQuote[] | undefined, date: IsoDate): PriceQuote | null {
   let last: PriceQuote | null = null;
   for (const q of quotes ?? []) {
-    // $0 counts here, unlike in quoteOn: it is how a worthless holding is priced in Wealthfolio.
-    if (!(Number.isFinite(q.close) && q.close >= 0) || q.date > date) continue;
+    // $0 counts when the user added it, unlike in quoteOn: the holding is worthless. A provider's $0
+    // only stands for no price.
+    const usable = Number.isFinite(q.close) && (q.close > 0 || (q.close === 0 && q.manual));
+    if (!usable || q.date > date) continue;
     // Of two on one day, the first listed: an AUD close comes before a converted one.
     if (!last || q.date > last.date) last = q;
   }
@@ -126,6 +131,7 @@ export function convertPrices(
       date: q.date,
       close: q.close * perUnit * r.rate,
       currency: 'AUD',
+      ...(q.manual && { manual: true }),
       converted: { currency, rate: r.rate, rateDate: r.date },
     };
   };
@@ -148,7 +154,7 @@ export function missingPriceReason(
   date: IsoDate,
 ): Extract<ReviewReason, { kind: 'no_price' | 'no_rate' }> {
   const last = lastAnyCurrency(quotes, date);
-  if (last && !isAud(last)) {
+  if (last && !isAud(last) && last.close > 0) {
     const { currency } = majorCurrency(last.currency);
     return {
       kind: 'no_rate',

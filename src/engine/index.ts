@@ -9,6 +9,7 @@ export * from './activity-steps';
 export * from './ex-dates';
 export * from './record-dates';
 export * from './capital-returns';
+export * from './unpriced';
 export * from './trust-credits';
 export * from './transfers';
 export * from './matching';

@@ -1,6 +1,7 @@
 // Ex-dates for record dates (ASX T+2 settlement). Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
-import { exDateForRecordDate } from './ex-dates';
+import { exDateForRecordDate, paymentExDates } from './ex-dates';
+import { divAnn } from './test-helpers';
 
 describe('ex-date for a record date: one business day before, under ASX T+2 settlement', () => {
   it('skips weekends', () => {
@@ -16,5 +17,19 @@ describe('ex-date for a record date: one business day before, under ASX T+2 sett
   it('a possible substitute holiday makes it an estimate', () => {
     // Christmas 2022 was a Sunday: 26 Dec (Boxing Day) and 27 Dec (substitute) were closed.
     expect(exDateForRecordDate('2022-12-28')).toEqual({ date: '2022-12-23', certain: false });
+  });
+});
+
+describe("each payment's ex-date", () => {
+  it('is the one saved, else worked out from the record date, else left out', () => {
+    const dates = paymentExDates([
+      divAnn('saved', { exDate: '2026-01-02', recordDate: '2026-01-06' }),
+      divAnn('worked', { recordDate: '2026-01-05' }),
+      divAnn('neither'),
+    ]);
+    expect([...dates]).toEqual([
+      ['saved', '2026-01-02'],
+      ['worked', '2026-01-02'],
+    ]);
   });
 });
