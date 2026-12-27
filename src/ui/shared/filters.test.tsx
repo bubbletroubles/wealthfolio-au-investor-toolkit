@@ -91,7 +91,7 @@ describe('ticking years on Income and Needs data', () => {
     await openTicks();
     await openView('Income');
     const elsewhere = async () => {
-      fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+      await openView('Summary');
       const year = selected('Financial year');
       await openView('Income');
       return year;
@@ -119,7 +119,7 @@ describe('ticking years on Income and Needs data', () => {
     // 2024/25 is alone for a moment.
     await tickYears('FY 2025/26', 'FY 2023/24');
     expect(yearTicks().textContent).toBe('2 years');
-    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+    await openView('Summary');
     expect(selected('Financial year')).toBe('FY 2025/26');
     // Nor one shown by a link, when the menu is only looked at.
     await openView('Income');
@@ -128,7 +128,7 @@ describe('ticking years on Income and Needs data', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Go to Tax statements' }));
     await waitFor(() => expect(years()).toEqual(['FY 2023/24']));
     await tickYears();
-    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+    await openView('Summary');
     expect(selected('Financial year')).toBe('FY 2025/26');
   });
 
@@ -178,7 +178,7 @@ describe('ticking years on Income and Needs data', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Payment details' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Go to Tax statements' }));
     await waitFor(() => expect(years()).toEqual(['FY 2023/24']));
-    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+    await openView('Summary');
     expect(selected('Financial year')).toBe('FY 2025/26');
   });
 
@@ -265,7 +265,7 @@ describe('the Holding filter', () => {
     buy('shares', 'SOLD'),
     buy('shares', 'SOLD', 'SELL'),
   ];
-  const open = () => renderWith(activities, undefined, {}, 'main', { accounts });
+  const open = () => renderWith(activities, undefined, {}, 'summary', { accounts });
 
   it('lists only the holdings the chosen accounts have, sold ones included', async () => {
     await open();
@@ -313,7 +313,7 @@ describe('the Holding filter', () => {
     expect(pickedIn('Holding')).toEqual([]);
   });
 
-  it('can’t show an impossible pair on another tab or AU Reports, whose file names still name the holding', async () => {
+  it('can’t show an impossible pair on another tab or a report, whose file names still name the holding', async () => {
     await open();
     await openView('Parcels');
     await pickFilter('Holding', 'A200');
@@ -326,10 +326,10 @@ describe('the Holding filter', () => {
       activities,
       undefined,
       { quoteHistory: async () => [] },
-      'reports',
+      'performance',
       { accounts },
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Unrealised CGT' }));
     expect([pickedIn('Account'), pickedIn('Holding')]).toEqual([['Gold'], ['XAU']]);
     fireEvent.click(await screen.findByRole('button', { name: 'Save as CSV' }));
     await waitFor(() => expect(saved).toHaveLength(1));
@@ -341,10 +341,10 @@ describe('the Holding filter', () => {
       [...activities, buy('shares', 'IOZ'), buy('shares', 'VAS')],
       undefined,
       { quoteHistory: async () => [] },
-      'reports',
+      'performance',
       { accounts },
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Unrealised CGT' }));
     await pickFilter('Holding', 'A200', 'IOZ', 'SOLD', 'VAS', 'XAU');
     fireEvent.click(await screen.findByRole('button', { name: 'Save as CSV' }));
     await waitFor(() => expect(saved).toHaveLength(1));
@@ -356,7 +356,7 @@ describe('the Holding filter', () => {
     await openView('Parcels');
     await pickFilter('Holding', 'A200');
     cleanup();
-    await renderWith([buy('gold', 'XAU')], undefined, {}, 'main', { accounts });
+    await renderWith([buy('gold', 'XAU')], undefined, {}, 'summary', { accounts });
     await openView('Parcels');
     expect(pickedIn('Holding')).toEqual([]);
     expect(screen.queryByText(/no open parcels/i)).toBeNull();
@@ -373,9 +373,9 @@ describe('the toolbar’s layout', () => {
     expect(within(toolbar).queryByLabelText(/Financial year/)).toBeNull();
   });
 
-  it('puts the filters straight after the report tabs on AU Reports, as on AU Investor', async () => {
-    await renderWith(THREE_YEARS, undefined, {}, 'reports');
-    const picker = (await screen.findByRole('button', { name: 'Performance' })).closest(
+  it('puts the filters straight after a tab’s toggle, on the reports as on the rest', async () => {
+    await renderWith(THREE_YEARS, undefined, {}, 'performance');
+    const picker = (await screen.findByRole('tab', { name: 'Performance' })).closest(
       '[role="toolbar"] > *',
     )!;
     // An auto margin would push what follows to the far edge.

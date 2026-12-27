@@ -116,7 +116,7 @@ test('all of the help icon beside a heading on the right can be pressed', async 
 for (const width of [1440, 900])
   test(`the toolbar's controls share one height (${width} wide)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await open(page, 'Income', 'Payments');
+    await open(page, 'Income', 'Payments', '/?taxpayers');
     const height = async (name: string | RegExp, role: 'combobox' | 'button') =>
       (await page.getByRole(role, { name }).first().boundingBox())!.height;
     const filter = await height('Account', 'button');

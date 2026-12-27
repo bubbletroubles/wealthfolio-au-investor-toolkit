@@ -12,12 +12,12 @@ import { act as activity } from '../../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { App } from '../App';
-import type { AddonPage } from './sections';
+import { SECTION_OF, type View } from './sections';
 import { forgetRecentlyCreated } from './AmitDraftButton';
 import { DISCLAIMER_VERSION } from './bits';
 import { FixProvider, type FixContextValue } from './FixActions';
 import type { Fix } from './fixes';
-import { forgetSelection } from './selection';
+import { forgetSelection, selectView } from './selection';
 
 /** What Diagnostics shows when nothing has been counted. */
 const NO_SHAPES: PortfolioData['shapes'] = {
@@ -103,7 +103,6 @@ afterEach(() => {
   forgetSelection();
 });
 
-/** Render the app with given activities; returns the store and what was saved through the save dialog. */
 /** Save that the owner of each account was confirmed, as the first setup does. */
 export async function finishSetup(store: AnnotationStore, accountIds = ['acc1']) {
   const s = (await store.loadSettings()) ?? defaultSettings(accountIds);
@@ -113,13 +112,19 @@ export async function finishSetup(store: AnnotationStore, accountIds = ['acc1'])
     );
 }
 
+/**
+ * Render the app with given activities; returns the store and what was saved through the save
+ * dialog. It opens on `view`, as if left there earlier in the session, or with null where the test
+ * itself left it: on Performance the first time.
+ */
 export async function renderWith(
   activities: PortfolioData['activities'],
   setup: (store: AnnotationStore) => Promise<void> = async () => undefined,
   extra: Partial<DataAdapter> = {},
-  page: AddonPage = 'main',
+  view: View | null = 'summary',
   portfolioExtra: Partial<PortfolioData> = {},
 ) {
+  if (view) selectView(view, SECTION_OF[view]);
   const store = new AnnotationStore(new MemoryStore());
   await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
   await setup(store);
@@ -154,18 +159,27 @@ export async function renderWith(
   await finishSetup(store);
   render(
     <QueryClientProvider client={client}>
-      <App adapter={adapter} page={page} />
+      <App adapter={adapter} />
     </QueryClientProvider>,
   );
   return { store, saved, portfolio };
 }
 
+/** The main tab of a view reached through a tab's toggle. */
+const TAB_OF = {
+  Parcels: 'Capital gains',
+  'Tax statements': 'Income',
+  Summary: 'Yearly summary',
+  'Tax agent files': 'Yearly summary',
+} as const;
+
 /**
- * Open a screen the way a user reaches it: Parcels and Tax statements through their main
- * tab, then the toggle inside it; Needs data and Settings from the page header.
+ * Open a screen the way a user reaches it: Parcels, say, through its main tab, then the toggle
+ * inside it; Needs data and Settings from the buttons beside the tabs. A main tab opens on the
+ * view last open in it.
  */
 export async function openView(
-  name: 'Income' | 'Capital gains' | 'Parcels' | 'Tax statements' | 'Needs data' | 'Settings',
+  name: 'Reports' | 'Income' | 'Capital gains' | keyof typeof TAB_OF | 'Needs data' | 'Settings',
 ) {
   if (name === 'Needs data' || name === 'Settings') {
     fireEvent.click(
@@ -173,14 +187,8 @@ export async function openView(
     );
     return;
   }
-  // A main tab opens on the view last open in it.
-  if (name === 'Income' || name === 'Capital gains') {
-    fireEvent.click(await screen.findByRole('tab', { name }));
-    return;
-  }
-  fireEvent.click(
-    await screen.findByRole('tab', { name: name === 'Parcels' ? 'Capital gains' : 'Income' }),
-  );
+  if (name in TAB_OF)
+    fireEvent.click(await screen.findByRole('tab', { name: TAB_OF[name as keyof typeof TAB_OF] }));
   fireEvent.click(await screen.findByRole('tab', { name }));
 }
 
@@ -319,16 +327,14 @@ export const PHONE_ACTIVITIES = (() => {
 
 /**
  * Render part of a screen with the fixes the app shell provides (FixProvider), recording each
- * fix it opens. `reporting`: as on AU Reports.
+ * fix it opens.
  */
 export function withFixes(
   ui: ReactNode,
   {
-    reporting = false,
     activities = [],
     statements = [],
   }: {
-    reporting?: boolean;
     activities?: TaxActivity[];
     statements?: FixContextValue['statements'];
   } = {},
@@ -344,7 +350,6 @@ export function withFixes(
     onRefresh: () => undefined,
     open: (fix) => void opened.push(fix),
     deleteAnnotation: () => undefined,
-    reporting,
   };
   render(<FixProvider value={value}>{ui}</FixProvider>);
   return opened;

@@ -1,6 +1,6 @@
 // Stands in for Wealthfolio: starts the packaged add-on with made-up transactions (CLAUDE.md, "Data
-// privacy") and shows one of its pages (`?page=reports` for AU Reports). Anything the add-on asks
-// for that isn't here throws, so a new use of the SDK has to be added.
+// privacy") and shows its page. Anything the add-on asks for that isn't here throws, so a new use of
+// the SDK has to be added.
 import { QueryClient } from '@tanstack/react-query';
 import type { AddonContext } from '@wealthfolio/addon-sdk';
 import enable from 'built-addon';
@@ -9,7 +9,12 @@ import type { ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { initReactI18next } from 'react-i18next';
 import manifest from '../manifest.json';
-import { confirmAccounts, defaultSettings, type DistributionAnnotation } from '../src/engine';
+import {
+  addTaxpayer,
+  confirmAccounts,
+  defaultSettings,
+  type DistributionAnnotation,
+} from '../src/engine';
 import { annotationKey, KEYS } from '../src/store/annotations';
 import './host.css';
 
@@ -115,12 +120,17 @@ if (new URLSearchParams(location.search).has('parcels'))
       }),
     );
 
+// A second taxpayer (`?taxpayers`), so there is one to choose in the toolbar.
+const settings = new URLSearchParams(location.search).has('taxpayers')
+  ? addTaxpayer(defaultSettings(['acc1']), 'Kid').settings
+  : defaultSettings(['acc1']);
+
 /**
  * Settings and holding types, saved already so the add-on opens as it does after its first run and
  * has figures to show. The notice is still to be accepted.
  */
 const saved = new Map<string, string>([
-  ['au:v1:settings', JSON.stringify(confirmAccounts(defaultSettings(['acc1']), ['acc1']))],
+  ['au:v1:settings', JSON.stringify(confirmAccounts(settings, ['acc1']))],
   [
     'au:v1:assetdefaults',
     JSON.stringify({
@@ -208,9 +218,8 @@ void i18next.use(initReactI18next).init({ lng: 'en', resources: {}, initAsync: f
 
 enable(ctx as unknown as AddonContext);
 
-const path = new URLSearchParams(location.search).get('page') ?? 'investor';
-// Found through the manifest, as Wealthfolio does, so an ID that differs there shows nothing.
-const id = manifest.contributes.routes.find((r) => r.path === path)?.id;
-const Page = id == null ? undefined : routes.get(id);
-if (!Page) throw new Error(`The add-on registered no page for "${path}" in manifest.json`);
+// Found through the manifest's sidebar link, as Wealthfolio does, so an ID that differs there shows
+// nothing.
+const Page = routes.get(manifest.contributes.links.sidebar[0]!.route);
+if (!Page) throw new Error('The add-on registered no page for its sidebar link in manifest.json');
 createRoot(document.getElementById('root')!).render(<Page />);

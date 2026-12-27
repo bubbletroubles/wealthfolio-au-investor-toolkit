@@ -1,4 +1,4 @@
-// The reminder on Summary to export a backup (design spec, "Backup reminder").
+// The reminder on Performance and Summary to export a backup (design spec, "Backup reminder").
 import { Alert, AlertDescription, AlertTitle, Button } from '@wealthfolio/ui';
 
 export function BackupReminder({

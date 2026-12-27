@@ -31,21 +31,21 @@ You need Wealthfolio 3.13 or later (desktop app or self-hosted).
    - **Quotes:** to read price history for the reports and for 30 June 2027 values, and exchange rate history
    - **Exchange rates:** to convert purchases, sales and prices in a foreign currency to Australian dollars
    - **Events:** to recalculate when your portfolio changes
-4. **AU Investor** and **AU Reports** appear in the sidebar. Open AU Investor, then read and accept the notice.
+4. **AU Investor** appears in the sidebar, or in its **Add-ons** menu, where you can pin it. Open it, then read and accept the notice.
 
 ## First steps
 
-The add-on first asks whose tax return each of your accounts belongs to. If they are all yours, one click confirms it. An account you add to Wealthfolio later is asked about in **Needs data**. Then, in **AU Investor**:
+The add-on first asks whose tax return each of your accounts belongs to. If they are all yours, one click confirms it. An account you add to Wealthfolio later is asked about in **Needs data**. Then:
 
 1. **Settings → Holdings:** set each holding's type (company share, ETF or AMIT trust, or managed fund). Payments stay Needs review until this is done.
 2. **Settings → Taxpayers** and **Accounts:** if this Wealthfolio profile has more than one person's accounts, add a taxpayer for each person and assign their accounts. You can also leave an account out of every figure.
 3. **Settings → Carried-forward capital losses:** enter any loss carried forward from your last lodged return.
 4. **Income → Tax statements:** enter the annual tax statement for each ETF or managed fund when it arrives, usually in July or August.
 5. **Settings → Locking past sales:** once a return is lodged, check that its sales use the method and parcels you reported (record past methods in **Settings → Matching**, or choose the parcels for a sale), then lock them.
-6. **Needs data**, at the top of the page: work through anything else the add-on needs from you.
+6. **Needs data**, at the top right: work through anything else the add-on needs from you.
 7. **Settings → Backup and restore:** export a backup.
 
-Then open **AU Reports** to see your reports.
+Then open the **Reports** tab. The figures by myTax label and the files for a tax agent are under **Yearly summary**.
 
 ## Your data
 

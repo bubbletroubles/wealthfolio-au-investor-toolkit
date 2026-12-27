@@ -1,78 +1,60 @@
-// How the screens are reached (design spec, "UI and screens"): two sidebar pages, AU Investor
-// with three main tabs and AU Reports (reports only, no data entry), a toggle inside a tab with
-// more than one view, and Needs data and Settings in AU Investor's page header.
+// How the screens are reached (design spec, "Navigation"): one page with four main tabs, a toggle
+// inside a tab with more than one view, and Needs data and Settings beside the main tabs.
 import { Badge, Button, Icons, Tabs, TabsContent, TabsList, TabsTrigger } from '@wealthfolio/ui';
-import { type ReactNode, useState } from 'react';
-import type { Fix } from './fixes';
+import { type ReactNode, useEffect, useRef } from 'react';
+import { useNarrow } from './narrow';
+import { useSelection } from './selection';
 
 /** Every screen. TAB_YEAR_MODE, LIST_TABS and NO_TOOLBAR_TABS are keyed by these. */
 export type View =
-  | 'summary'
+  | 'performance'
+  | 'taxable'
+  | 'sold'
+  | 'unrealised'
   | 'cgt'
   | 'parcels'
   | 'income'
   | 'statements'
-  | 'reports'
+  | 'summary'
+  | 'files'
   | 'inbox'
   | 'settings'
   | 'diagnostics';
 
-type Section = 'summary' | 'cgt' | 'income' | 'reports' | 'inbox' | 'settings';
+export type Section = 'reports' | 'cgt' | 'income' | 'yearly' | 'inbox' | 'settings';
 
-const SECTION_OF: Record<View, Section> = {
-  summary: 'summary',
+export const SECTION_OF: Record<View, Section> = {
+  performance: 'reports',
+  taxable: 'reports',
+  sold: 'reports',
+  unrealised: 'reports',
   cgt: 'cgt',
   parcels: 'cgt',
   income: 'income',
   statements: 'income',
-  reports: 'reports',
+  summary: 'yearly',
+  files: 'yearly',
   inbox: 'inbox',
   settings: 'settings',
   diagnostics: 'settings',
 };
 
-/** Which sidebar entry opened the add-on: AU Investor, or AU Reports. */
-export type AddonPage = 'main' | 'reports';
-
-/**
- * Where AU Investor opens next, when a link on AU Reports asked: a view, and the fix to open
- * there once the data is loaded (design spec, "Why a figure needs review").
- */
-let requested: { view: View; fix?: Fix } | null = null;
-export const openInvestorOn = (target: View | { view: View; fix?: Fix } | null) => {
-  requested = typeof target === 'string' ? { view: target } : target;
-};
-
-/** The fix a link on AU Reports asked AU Investor to open, if any. */
-export const requestedFix = (): Fix | null => requested?.fix ?? null;
-
-/** The view a fix opens on, under its sheet or editor. */
-export const FIX_VIEW: Record<Fix['kind'], View> = {
-  dividend: 'income',
-  opening: 'parcels',
-  return: 'parcels',
-  activity: 'inbox',
-  parcels: 'cgt',
-  statement: 'statements',
-  settings: 'settings',
-  transition: 'parcels',
-  inbox: 'inbox',
-};
-
-/** The view a page opens on. */
-export function firstView(page: AddonPage): View {
-  return page === 'reports' ? 'reports' : (requested?.view ?? 'summary');
-}
-
-/** AU Investor's main tabs, few enough to fit a phone. Reports has its own sidebar entry. */
+/** The main tabs: what is used all year first, then the yearly figures. */
 const MAIN_TABS: { section: Section; label: string }[] = [
-  { section: 'summary', label: 'Summary' },
+  { section: 'reports', label: 'Reports' },
   { section: 'cgt', label: 'Capital gains' },
   { section: 'income', label: 'Income' },
+  { section: 'yearly', label: 'Yearly summary' },
 ];
 
 /** The views inside a section with more than one, the first shown first. */
 export const SUB_VIEWS: Partial<Record<Section, { view: View; label: string }[]>> = {
+  reports: [
+    { view: 'performance', label: 'Performance' },
+    { view: 'taxable', label: 'Taxable income' },
+    { view: 'sold', label: 'Sold securities' },
+    { view: 'unrealised', label: 'Unrealised CGT' },
+  ],
   cgt: [
     { view: 'cgt', label: 'Gains' },
     { view: 'parcels', label: 'Parcels' },
@@ -81,6 +63,10 @@ export const SUB_VIEWS: Partial<Record<Section, { view: View; label: string }[]>
     { view: 'income', label: 'Payments' },
     { view: 'statements', label: 'Tax statements' },
   ],
+  yearly: [
+    { view: 'summary', label: 'Summary' },
+    { view: 'files', label: 'Tax agent files' },
+  ],
   settings: [
     { view: 'settings', label: 'Settings' },
     { view: 'diagnostics', label: 'Diagnostics' },
@@ -88,30 +74,42 @@ export const SUB_VIEWS: Partial<Record<Section, { view: View; label: string }[]>
 };
 
 /**
- * The screen shown, and `go` to show another. Each section remembers the view last
- * shown in it, so going back to Capital gains returns to Parcels if that was open.
+ * The screen shown, and `go` to show another. Each section remembers the view last shown in it, so
+ * going back to Capital gains returns to Parcels if that was open. Kept for the session, as going
+ * to another Wealthfolio page and back mounts the add-on again (selection.ts).
  */
-export function useNavigation(initial: View) {
-  const [section, setSection] = useState<Section>(SECTION_OF[initial]);
-  const [chosen, setChosen] = useState<Partial<Record<Section, View>>>({
-    [SECTION_OF[initial]]: initial,
-  });
-  const viewIn = (s: Section): View => chosen[s] ?? SUB_VIEWS[s]?.[0]?.view ?? (s as View);
-  const go = (view: View) => {
-    setChosen((c) => ({ ...c, [SECTION_OF[view]]: view }));
-    setSection(SECTION_OF[view]);
-  };
-  return { view: viewIn(section), go, viewIn };
+export function useNavigation() {
+  const { view, lastViews, selectView } = useSelection();
+  const viewIn = (s: Section): View => lastViews[s] ?? SUB_VIEWS[s]?.[0]?.view ?? (s as View);
+  const go = (v: View) => selectView(v, SECTION_OF[v]);
+  return { view, go, viewIn };
+}
+
+/**
+ * A row of tabs that scrolls sideways when it doesn't fit, rather than squeezing them, as
+ * Wealthfolio's own taxonomy tabs do. The one selected is scrolled into sight.
+ */
+function TabRow({ selected, children }: { selected: View; children: ReactNode }) {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    row.current
+      ?.querySelector('[aria-selected="true"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [selected]);
+  return (
+    <div ref={row} className="scrollbar-hide max-w-full min-w-0 overflow-x-auto">
+      {children}
+    </div>
+  );
 }
 
 /**
  * The main tabs. Each tab's value is the view last shown in its section, so the tab is
- * selected whichever of its views is open. On a narrow screen the bar scrolls sideways
- * rather than squeezing the tabs, as Wealthfolio's own taxonomy tabs do.
+ * selected whichever of its views is open.
  */
-export function MainTabs({ viewIn }: { viewIn: (s: Section) => View }) {
+export function MainTabs({ view, viewIn }: { view: View; viewIn: (s: Section) => View }) {
   return (
-    <div className="scrollbar-hide overflow-x-auto">
+    <TabRow selected={view}>
       <TabsList className="inline-flex w-max justify-start">
         {MAIN_TABS.map((t) => (
           <TabsTrigger key={t.section} value={viewIn(t.section)} className="shrink-0">
@@ -119,7 +117,7 @@ export function MainTabs({ viewIn }: { viewIn: (s: Section) => View }) {
           </TabsTrigger>
         ))}
       </TabsList>
-    </div>
+    </TabRow>
   );
 }
 
@@ -130,12 +128,8 @@ export function MainTabs({ viewIn }: { viewIn: (s: Section) => View }) {
  */
 const panelId = (view: View) => `au-panel-${view}`;
 
-/**
- * A view with no main tab to name its panel is named here: those opened from the page
- * header, and the reports, which have their own page.
- */
+/** A view with no main tab to name its panel is named here: those opened from beside the tabs. */
 const PANEL_LABEL: Partial<Record<View, string>> = {
-  reports: 'Reports',
   inbox: 'Needs data',
   settings: 'Settings',
   diagnostics: 'Diagnostics',
@@ -165,21 +159,29 @@ export function SubTabs({ view, go }: { view: View; go: (v: View) => void }) {
   const views = SUB_VIEWS[SECTION_OF[view]];
   if (!views) return null;
   return (
-    <Tabs value={view} onValueChange={(v) => go(v as View)}>
-      <TabsList variant="line">
-        {views.map((v) => (
-          <TabsTrigger key={v.view} value={v.view} aria-controls={panelId(v.view)}>
-            {v.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
+    <Tabs value={view} onValueChange={(v) => go(v as View)} className="max-w-full">
+      <TabRow selected={view}>
+        <TabsList variant="line" className="w-max">
+          {views.map((v) => (
+            <TabsTrigger
+              key={v.view}
+              value={v.view}
+              className="shrink-0"
+              aria-controls={panelId(v.view)}
+            >
+              {v.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </TabRow>
     </Tabs>
   );
 }
 
 /**
- * The page header's buttons: Needs data, with its count so a missing figure is never out
- * of sight, and Settings, which reopens on the view last open in it, as the main tabs do.
+ * The buttons beside the main tabs: Needs data, with its count so a missing figure is never out
+ * of sight, and Settings, which reopens on the view last open in it, as the main tabs do. On a
+ * phone Needs data is an icon and its count, to leave the tabs room.
  */
 export function HeaderActions({
   view,
@@ -193,15 +195,17 @@ export function HeaderActions({
   issueCount: number;
 }) {
   const section = SECTION_OF[view];
+  const narrow = useNarrow();
   return (
-    <>
+    <div className="flex shrink-0 items-center gap-2">
       <Button
         variant={section === 'inbox' ? 'secondary' : 'outline'}
         size="sm"
         aria-current={section === 'inbox' ? 'page' : undefined}
         onClick={() => go('inbox')}
       >
-        Needs data
+        {narrow && <Icons.ListChecks className="size-4" aria-hidden />}
+        <span className={narrow ? 'sr-only' : undefined}>Needs data</span>
         {issueCount > 0 && <Badge variant="warning-subtle">{issueCount}</Badge>}
       </Button>
       <Button
@@ -213,6 +217,6 @@ export function HeaderActions({
       >
         <Icons.Settings className="size-5" />
       </Button>
-    </>
+    </div>
   );
 }

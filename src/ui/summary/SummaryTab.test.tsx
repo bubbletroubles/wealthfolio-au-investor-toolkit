@@ -81,7 +81,7 @@ describe('what makes up a label (design spec, "What makes up a label")', () => {
           );
       },
       {},
-      'main',
+      'summary',
       { accounts: [account('acc1', 'Broker'), account('acc2', 'Super')] },
     );
   const account = (id: string, name: string) => ({ id, name }) as PortfolioData['accounts'][number];
@@ -153,7 +153,7 @@ describe('what makes up a label (design spec, "What makes up a label")', () => {
     await pickFilter('Holding', 'OZ');
     await openView('Income');
     await waitFor(() => expect(screen.queryByRole('cell', { name: 'CO' })).toBeNull());
-    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+    await openView('Summary');
     expect((await rowsOf('11S')).at(-1)).toEqual(['Total from OZ', '$4.00']);
     fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
     expect(await rowsOf('11S')).toEqual([['Unfranked amount', '$31.00']]);
@@ -190,7 +190,7 @@ describe('what makes up a label (design spec, "What makes up a label")', () => {
     expect(screen.getByText(/Showing only OZ; .*still the whole return’s/)).toBeTruthy();
     expect(text().some((r) => r.startsWith('CO ·'))).toBe(false);
     await openView('Income');
-    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+    await openView('Summary');
     expect(await screen.findByRole('heading', { name: 'Dividends' })).toBeTruthy();
   });
 });
@@ -207,7 +207,7 @@ describe('two accounts with the same name', () => {
         accountId,
       });
     const errors = vi.spyOn(console, 'error');
-    await renderWith([paid('acc1', 3), paid('acc2', 5)], undefined, {}, 'main', {
+    await renderWith([paid('acc1', 3), paid('acc2', 5)], undefined, {}, 'summary', {
       accounts: ['acc1', 'acc2'].map((id) => ({
         id,
         name: 'Savings',

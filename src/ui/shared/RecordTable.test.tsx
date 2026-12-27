@@ -158,7 +158,7 @@ describe('long tables (design spec, "Long tables")', () => {
       [buy('AAA'), buy('BBB')],
       undefined,
       { quoteHistory: async () => [] },
-      'reports',
+      'performance',
     );
     const save = async (n: number) => {
       fireEvent.click(screen.getByRole('button', { name: 'Save as CSV' }));

@@ -19,7 +19,7 @@ describe('Parcels page explains each parcel (design spec, "Parcel management")',
       fxRate: 1.5,
       id: 'b1',
     });
-    await renderWith([trade], undefined, {}, 'main', {
+    await renderWith([trade], undefined, {}, 'summary', {
       fx: {
         accountCurrency: { acc1: 'AUD' },
         rates: { USD: [{ date: '2024-03-20', rate: 1.51 }] },

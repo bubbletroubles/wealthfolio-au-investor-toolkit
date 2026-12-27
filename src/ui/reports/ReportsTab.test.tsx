@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { activityFingerprint } from '../../engine';
 import { act as activity, divAnn, settings } from '../../engine/test-helpers';
-import { filterPicker, renderWith, select } from '../shared/test-utils';
+import { filterPicker, renderWith, select, openView } from '../shared/test-utils';
 
 // A fixed day before 1 July 2027, so the reports use the current CGT rules whenever the tests
 // run. Only Date is faked, so testing-library's timers keep working.
@@ -40,9 +40,9 @@ async function openReports() {
     ],
     (store) => store.saveAssetDefaults({ assetId: 'VAS', structure: 'etf_amit' }),
     { quoteHistory: async () => [{ date: today, close: 12, currency: 'AUD' }] },
-    'reports',
+    'performance',
   );
-  await screen.findByRole('button', { name: 'Tax agent files' });
+  await screen.findByRole('tab', { name: 'Performance' });
   return result;
 }
 
@@ -53,16 +53,17 @@ describe('Reports tab', () => {
   it('opens on Performance, and switches between reports', async () => {
     await openReports();
     expect(await screen.findByText('Performance - past year')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Tax agent files' }));
+    await openView('Tax agent files');
     expect(await screen.findByRole('button', { name: 'CGT schedule' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
+    await openView('Reports');
+    fireEvent.click(screen.getByRole('tab', { name: 'Sold securities' }));
     expect(await screen.findByText('Sold securities - FY 2025/26')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'CGT schedule' })).toBeNull();
   });
 
   it('shows performance since first purchase with a total row, and a distribution whose statement isn’t issued yet as Estimated', async () => {
     await openReports();
-    fireEvent.click(screen.getByRole('button', { name: 'Performance' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Performance' }));
     // The period is the range buttons above the chart: All is since first purchase.
     fireEvent.click(await screen.findByRole('button', { name: 'All' }));
     expect(await screen.findByText('Performance - since first purchase')).toBeTruthy();
@@ -78,7 +79,7 @@ describe('Reports tab', () => {
 
   it('saves the sold securities report as CSV with the disclaimer footer', async () => {
     const { saved } = await openReports();
-    fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Sold securities' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Save as CSV' }));
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]!.fileName).toBe('au-tax-me-fy2026-sold-securities.csv');
@@ -88,7 +89,7 @@ describe('Reports tab', () => {
 
   it('lists the parcel held now in the unrealised CGT report, with the discount applied', async () => {
     await openReports();
-    fireEvent.click(screen.getByRole('button', { name: 'Unrealised CGT' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Unrealised CGT' }));
     await screen.findByText('Total');
     const row = rowOf('2024-01-10');
     // 6 units: cost base 60, value 72, gain 12, half of it taxable.
@@ -100,7 +101,7 @@ describe('Reports tab', () => {
 
   it('saves the unrealised CGT CSV with a footer saying the 2027 rules are applied, not that they are not', async () => {
     const { saved } = await openReports();
-    fireEvent.click(screen.getByRole('button', { name: 'Unrealised CGT' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Unrealised CGT' }));
     await screen.findByText('Total');
     fireEvent.click(screen.getByRole('button', { name: 'Save as CSV' }));
     await waitFor(() => expect(saved).toHaveLength(1));
@@ -111,15 +112,15 @@ describe('Reports tab', () => {
 
   it('has one period control per report: the range buttons for Performance, the toolbar Year for the others, Held now for Unrealised CGT', async () => {
     await openReports();
-    fireEvent.click(screen.getByRole('button', { name: 'Performance' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Performance' }));
     // No toolbar Year on Performance: the range buttons set the chart and the table.
     expect(screen.queryByRole('combobox', { name: 'Financial year' })).toBeNull();
     expect(await screen.findByText('Performance - past year')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'FY' }));
     expect(await screen.findByText('Performance - financial year to date')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Sold securities' }));
     expect(await select('Financial year')).not.toContain('All years');
-    fireEvent.click(screen.getByRole('button', { name: 'Unrealised CGT' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Unrealised CGT' }));
     // Nothing to choose, so it is plain text rather than a control that can't be used.
     expect(screen.getByText('Held now').tagName).toBe('SPAN');
     expect(screen.queryByRole('combobox', { name: 'Financial year' })).toBeNull();
@@ -135,11 +136,11 @@ describe('Reports tab', () => {
     };
     const reports = [];
     for (const name of ['Performance', 'Taxable income', 'Sold securities', 'Unrealised CGT']) {
-      fireEvent.click(screen.getByRole('button', { name }));
+      fireEvent.click(screen.getByRole('tab', { name }));
       await screen.findByText('Total');
       reports.push(await press('Save as CSV'));
     }
-    fireEvent.click(screen.getByRole('button', { name: 'Tax agent files' }));
+    await openView('Tax agent files');
     const labels = await press('Tax return label summary');
     reports.push(await press('CGT schedule'));
     reports.push(await press('Income schedule'));
@@ -154,11 +155,12 @@ describe('Reports tab', () => {
 
   it('offers no Account or Holding filter on the files for a tax agent, which always cover the whole taxpayer', async () => {
     await openReports();
-    fireEvent.click(screen.getByRole('button', { name: 'Tax agent files' }));
+    await openView('Tax agent files');
     expect(await screen.findByRole('button', { name: 'CGT schedule' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Account' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Holding' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
+    await openView('Reports');
+    fireEvent.click(screen.getByRole('tab', { name: 'Sold securities' }));
     expect(filterPicker('Account')).toBeTruthy();
   });
 });
@@ -181,9 +183,9 @@ describe('the taxable income report over $1,000 of foreign tax (ITAA 1997 s 770-
           );
       },
       {},
-      'reports',
+      'performance',
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Taxable income' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Taxable income' }));
     expect(await screen.findByText('Foreign tax paid')).toBeTruthy();
   };
 
@@ -209,9 +211,9 @@ describe('holdings priced in a foreign currency', () => {
         quoteHistory: async () => [{ date: today, close: 12, currency: 'USD' }],
         audRates: async () => ({ USD: [{ date: today, rate: 1.5 }] }),
       },
-      'reports',
+      'performance',
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Unrealised CGT' }));
     await waitFor(() => expect(rowOf('2024-01-10').textContent).toContain('$180.00'));
     expect(screen.getAllByText(/The USD price of 2026-03-15 is converted at 1.5/)).toHaveLength(1);
   });
@@ -226,9 +228,9 @@ describe('holdings priced in a foreign currency', () => {
           throw new Error('not permitted');
         },
       },
-      'reports',
+      'performance',
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Unrealised CGT' }));
     await waitFor(() => expect(rowOf('2024-01-10').textContent).toContain('Needs review'));
     // Neither the US dollar price nor the value it would give is shown.
     expect(rowOf('2024-01-10').textContent).toContain('$0.00');
@@ -262,11 +264,11 @@ describe('a holding with no recent price', () => {
         );
       },
       { quoteHistory: async () => [{ date: '2026-02-09', close: 0.5, currency: 'AUD' }] },
-      'reports',
+      'performance',
     );
     // Ex-date Friday 6 February, so the price of the 9th had fallen for it: 100 units at $0.50.
     expect(await screen.findAllByText('$50.00')).not.toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Unrealised CGT' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Unrealised CGT' }));
     await waitFor(() => expect(rowOf('2024-01-10').textContent).toContain('$50.00'));
     expect(rowOf('2024-01-10').textContent).not.toContain('Needs review');
   });

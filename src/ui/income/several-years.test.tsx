@@ -92,7 +92,7 @@ it('another taxpayer’s payments aren’t hidden by the Status filter set for t
       );
     },
     {},
-    'main',
+    'summary',
     { accounts },
   );
   await openView('Income');

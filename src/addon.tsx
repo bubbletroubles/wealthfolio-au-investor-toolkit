@@ -15,13 +15,6 @@ const AddonRoute = () => (
   </QueryClientProvider>
 );
 
-// The AU Reports sidebar entry: the same app, opened on the reports.
-const ReportsRoute = () => (
-  <QueryClientProvider client={addonCtx!.api.query.getClient() as QueryClient}>
-    <App adapter={adapter!} page="reports" />
-  </QueryClientProvider>
-);
-
 const enable: AddonEnableFunction = (ctx) => {
   addonCtx = ctx;
   adapter = new DataAdapter(ctx);
@@ -32,12 +25,6 @@ const enable: AddonEnableFunction = (ctx) => {
     path: '/addons/au-investor-toolkit/investor',
     component: AddonRoute,
   });
-  ctx.router.add({
-    id: 'au-investor-reports',
-    path: '/addons/au-investor-toolkit/reports',
-    component: ReportsRoute,
-  });
-
   ctx.onDisable(() => {
     adapter = undefined;
     forgetSelection();

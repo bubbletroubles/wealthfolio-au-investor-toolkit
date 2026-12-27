@@ -63,9 +63,9 @@ async function openPerformance(
       quoteHistory: async (id: string) => (id === 'VAS' ? quotes : []),
       audRates: async () => ({}),
     },
-    'reports',
+    'performance',
   );
-  fireEvent.click(await screen.findByRole('button', { name: 'Performance' }));
+  fireEvent.click(await screen.findByRole('tab', { name: 'Performance' }));
   return waitFor();
 }
 
@@ -346,13 +346,13 @@ describe('the value axis', () => {
 
 describe('the Performance period', () => {
   it('shows no figures for a portfolio with no holdings', async () => {
-    await renderWith([], undefined, { quoteHistory: async () => [] }, 'reports');
-    fireEvent.click(await screen.findByRole('button', { name: 'Performance' }));
+    await renderWith([], undefined, { quoteHistory: async () => [] }, 'performance');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Performance' }));
     expect(await screen.findByText('No holdings in this range.')).toBeTruthy();
     expect(screen.queryByLabelText('Figures for the range')).toBeNull();
   });
 
-  it('is kept while another report or AU Investor is open', async () => {
+  it('is kept while another report or tab is open', async () => {
     await openPerformance();
     fireEvent.click(screen.getByRole('button', { name: 'All' }));
     cleanup();
@@ -360,8 +360,8 @@ describe('the Performance period', () => {
     cleanup();
     await openPerformance();
     expect(await screen.findByText('Performance - since first purchase')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Performance' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Sold securities' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Performance' }));
     expect(await screen.findByText('Performance - since first purchase')).toBeTruthy();
   });
 });

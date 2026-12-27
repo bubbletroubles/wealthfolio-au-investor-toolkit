@@ -4,7 +4,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { defaultSettings } from '../../engine';
+import { addTaxpayer, defaultSettings } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { DISCLAIMER_VERSION } from '../shared/bits';
@@ -70,7 +70,8 @@ describe('adding a taxpayer', () => {
     }
     const store = new FailingStore(new MemoryStore());
     await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
-    await store.saveSettings(defaultSettings(['acc1']));
+    // Two already, so the choice is on screen.
+    await store.saveSettings(addTaxpayer(defaultSettings(['acc1']), 'Kid').settings);
     await finishSetup(store);
     store.fail = true;
     const adapter = {
@@ -97,7 +98,7 @@ describe('adding a taxpayer', () => {
     await openView('Settings');
     fireEvent.click(await screen.findByRole('button', { name: 'Add taxpayer' }));
     expect(await screen.findByText(/Could not save: disk full/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+    await openView('Summary');
     expect(selected('Taxpayer')).toBe('Me');
   });
 });

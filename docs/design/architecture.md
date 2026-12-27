@@ -120,10 +120,9 @@ These are the permissions the code calls today, matching `manifest.json`.
   "sdkVersion": "3.13.1",
   "minWealthfolioVersion": "3.13.0",
   "contributes": {
-    "routes": [{ "id": "au-investor-toolkit", "path": "investor" }, { "id": "au-investor-reports", "path": "reports" }],
+    "routes": [{ "id": "au-investor-toolkit", "path": "investor" }],
     "links": { "sidebar": [
-      { "id": "au-investor-toolkit", "route": "au-investor-toolkit", "label": "AU Investor", "icon": "receipt", "order": 100 },
-      { "id": "au-investor-reports", "route": "au-investor-reports", "label": "AU Reports", "icon": "chart-line-up", "order": 101 }
+      { "id": "au-investor-toolkit", "route": "au-investor-toolkit", "label": "AU Investor", "icon": "receipt", "order": 100 }
     ] }
   },
   "hostDependencies": { "@wealthfolio/addon-sdk": "^3.13.1", "@wealthfolio/ui": "^3.13.1", "lucide-react": "^1.70.0", "...": "..." },
@@ -308,7 +307,7 @@ A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it. 
 - **One copy per key:** saving details writes them to the shard of the activity's current year and removes any copy in another year's shard (the date may have moved in Wealthfolio); delete removes every copy. If a failed write or an older version left copies, the newest `updatedAt` wins, on load and when the year is next saved.
 - **Settings saves** apply each change to the latest saved settings, one save at a time, so two quick changes can't overwrite each other.
 - **Orphaned:** the activity id no longer exists → listed in the inbox to delete or keep.
-- **Backup reminder:** once anything is saved, the Summary shows a reminder when no backup has been exported, or the last export was more than 30 days ago. The export date is kept in `au:v1:lastbackup`, which is not itself in backups.
+- **Backup reminder:** once anything is saved, Performance (where the add-on opens) and the Summary show a reminder when no backup has been exported, or the last export was more than 30 days ago. The export date is kept in `au:v1:lastbackup`, which is not itself in backups.
 - **Migrations:** `schemaVersion` bump runs a migration on load and writes a backup copy first.
 - **Backup:** Settings → Export saves a single JSON (`{ format: "au-investor-toolkit-backup", version: 1, exportedAt, values }`, every `au:v1:*` key) via `files.openSaveDialog`.
   - Restore reads the file with a browser file picker (the SDK has no file-open dialog that returns content), validates it (format, version, only `au:v1:*` keys, every indexed shard present) before writing, writes shards before the index, and deletes keys the backup lacks.

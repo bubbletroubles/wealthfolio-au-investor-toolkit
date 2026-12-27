@@ -28,9 +28,9 @@ async function open(page: Page, path = '/') {
 test('AU Investor starts, and every tab and view opens', async ({ page }) => {
   await open(page);
   for (const [tab, views] of [
-    ['Summary', []],
     ['Capital gains', ['Gains', 'Parcels']],
     ['Income', ['Payments', 'Tax statements']],
+    ['Yearly summary', ['Summary']],
   ] as const) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
     await expect(page.getByRole('tabpanel', { name: tab })).toBeVisible();
@@ -38,7 +38,7 @@ test('AU Investor starts, and every tab and view opens', async ({ page }) => {
       const toggle = page.getByRole('tab', { name: view, exact: true });
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-selected', 'true');
-      await expect(page.getByRole('tabpanel', { name: tab })).toContainText(/CO|ETF/);
+      await expect(page.getByRole('tabpanel', { name: tab })).toContainText(/CO|ETF|18H/);
     }
   }
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -137,20 +137,22 @@ test('a date is typed, corrected and picked in Wealthfolio’s date field', asyn
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('AU Reports starts, and every report opens', async ({ page }) => {
-  await open(page, '/?page=reports');
+test('it opens on the reports, and every report and the tax agent files open', async ({ page }) => {
+  await open(page);
   // Each report's card, by how its title starts (Tax agent files has one per taxpayer).
-  for (const [report, title] of [
-    ['Performance', 'Performance - '],
-    ['Taxable income', 'Taxable income - '],
-    ['Sold securities', 'Sold securities - '],
-    ['Unrealised CGT', 'Unrealised CGT'],
-    ['Tax agent files', 'Me · '],
+  for (const [tab, view, title] of [
+    ['Reports', 'Performance', 'Performance - '],
+    ['Reports', 'Taxable income', 'Taxable income - '],
+    ['Reports', 'Sold securities', 'Sold securities - '],
+    ['Reports', 'Unrealised CGT', 'Unrealised CGT'],
+    ['Yearly summary', 'Tax agent files', 'Me · '],
   ] as const) {
-    await page.getByLabel('Report', { exact: true }).getByText(report).click();
+    // Performance is open already.
+    if (view === 'Tax agent files') await page.getByRole('tab', { name: tab }).click();
+    if (view !== 'Performance') await page.getByRole('tab', { name: view }).click();
     await expect(
       page
-        .getByRole('tabpanel', { name: 'Reports' })
+        .getByRole('tabpanel', { name: tab })
         .locator('[data-slot=card-title]', { hasText: title })
         .first(),
     ).toBeVisible();

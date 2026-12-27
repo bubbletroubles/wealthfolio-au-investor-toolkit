@@ -40,7 +40,7 @@ const render = async (excluded: string[], activities = ACTIVITIES) => {
         await s.saveAssetDefaults({ assetId, structure: 'ordinary_share', registry: 'automic' });
     },
     {},
-    'main',
+    'summary',
     { accounts: ACCOUNTS },
   );
   await openView('Settings');

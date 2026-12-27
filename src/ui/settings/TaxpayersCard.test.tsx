@@ -33,7 +33,7 @@ const open = async (
   acts = activities,
   extra: Partial<DataAdapter> = {},
 ) => {
-  const r = await renderWith(acts, (s) => s.saveSettings(settings), extra, 'main', { accounts });
+  const r = await renderWith(acts, (s) => s.saveSettings(settings), extra, 'summary', { accounts });
   await openView('Settings');
   await screen.findByLabelText('Taxpayer for Broker');
   const stored = async () => (await r.store.loadSettings())!;

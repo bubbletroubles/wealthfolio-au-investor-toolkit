@@ -43,6 +43,7 @@ for (const [width, height] of [
   test(`the Summary in a wide font (${width} wide)`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await open(page, '/?many');
+    await page.getByRole('tab', { name: 'Yearly summary' }).click();
     await page.addStyleTag({ content: 'body { letter-spacing: 0.12em; }' });
     await page.getByRole('button', { name: '18H: what makes it up' }).click();
     expect(await sideways(page)).toBeLessThanOrEqual(0);
@@ -54,6 +55,7 @@ for (const [width, height] of [
   test(`the Summary by label, with labels open (${width} wide)`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await open(page, '/?many');
+    await page.getByRole('tab', { name: 'Yearly summary' }).click();
     for (const code of ['11S', '18H', '18A'])
       await page.getByRole('button', { name: `${code}: what makes it up` }).click();
     expect(await scrolledToEnd(page)).toEqual({ scrolled: true, headings: true });
@@ -63,6 +65,7 @@ for (const [width, height] of [
   test(`the Summary by holding (${width} wide)`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await open(page, '/?many');
+    await page.getByRole('tab', { name: 'Yearly summary' }).click();
     await page.getByRole('button', { name: 'By holding' }).click();
     await expect(page.getByRole('heading', { name: 'Dividends', exact: true })).toBeVisible();
     expect(await scrolledToEnd(page)).toEqual({ scrolled: true, headings: true });
@@ -106,9 +109,9 @@ for (const [width, height] of [
 
 test('the reports', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 700 });
-  await open(page, '/?page=reports&many');
+  await open(page, '/?many');
   for (const name of ['Performance', 'Taxable income', 'Sold securities', 'Unrealised CGT']) {
-    await page.getByRole('button', { name, exact: true }).click();
+    await page.getByRole('tab', { name, exact: true }).click();
     await expect(page.getByRole('cell', { name: /^(Total|H01)/ }).first()).toBeVisible();
     expect((await scrolledToEnd(page)).headings, name).toBe(true);
   }

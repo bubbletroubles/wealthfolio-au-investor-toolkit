@@ -6,7 +6,7 @@ Part of the [design spec](../design-spec.md).
 
 Every report covers one financial year per taxpayer and exports through `files.openSaveDialog` as CSV, with the disclaimer footer, the rules applied and the count of unconfirmed items.
 
-**As built (AU Reports):** five CSV files per taxpayer and year:
+**As built (Yearly summary → Tax agent files):** five CSV files per taxpayer and year:
 
 - **Files:** label summary (with the s 102-5 method statement lines), tax return by holding (what myTax asks for, record by record: see [By holding](screens.md#by-holding)), CGT schedule, income schedule (with the credit allowed after the holding period rule, the 45-day result, and TFN, foreign and non-resident withholding in their own columns) and cost base register (parcels held now).
 - **Header:** the first row names the report, taxpayer and year.
@@ -51,7 +51,7 @@ The label summary has one row per label: `label`, `description`, `amount_aud`, `
 
 ### Portfolio reports
 
-**As built (AU Reports, alongside "Tax agent files"):**
+**As built (the Reports tab):**
 
 - four reports for following the portfolio and checking its figures.
 - Each shows on screen as a table with a total row and saves as CSV with the disclaimer footer.

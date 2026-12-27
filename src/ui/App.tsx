@@ -5,11 +5,10 @@ import {
   Button,
   Page,
   PageContent,
-  PageHeader,
   Skeleton,
   Tabs,
 } from '@wealthfolio/ui';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { fyOf, includedActivities, type DividendAnnotation } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { DISCLAIMER_VERSION, DisclaimerBanner, Empty } from './shared/bits';
@@ -22,11 +21,10 @@ import {
   possibleFilter,
   ScopeBar,
   type RegisterFilter,
-  type YearMode,
 } from './shared/filters';
-import { FIRST_REPORT, ReportPicker, type ReportId, ReportsNotice } from './reports/ReportsBar';
 import { ReportsTab } from './reports/ReportsTab';
-import { LIST_TABS, NO_TOOLBAR_TABS, REPORT_YEAR_MODE, TAB_YEAR_MODE } from './shared/tab-scope';
+import { TaxAgentFiles } from './reports/TaxAgentFiles';
+import { LIST_TABS, NO_TOOLBAR_TABS, TAB_YEAR_MODE } from './shared/tab-scope';
 import { sheetShown, Sheets, useSheets } from './Sheets';
 import { nameList } from './shared/names';
 import { useNarrow } from './shared/narrow';
@@ -36,9 +34,6 @@ import { useYearTicks } from './shared/useYearTicks';
 import {
   HeaderActions,
   MainTabs,
-  type AddonPage,
-  firstView,
-  openInvestorOn,
   SubTabs,
   useNavigation,
   type View,
@@ -58,28 +53,26 @@ import { Inbox } from './inbox/InboxTab';
 import { itemsShown, yearsWithItems } from './inbox/items';
 import { FixProvider } from './shared/FixActions';
 import { useFixOpener } from './shared/useFixOpener';
-import type { Fix } from './shared/fixes';
 import { Income } from './income/IncomeTab';
 import { openingSets, Parcels } from './parcels/ParcelsTab';
 import { BackupReminder } from './summary/BackupReminder';
 import { Summary } from './summary/SummaryTab';
 
-/** The add-on's page; `page` says which sidebar entry opened it (AU Investor or AU Reports). */
-export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: AddonPage }) {
+const REPORTS = ['performance', 'taxable', 'sold', 'unrealised'] as const;
+
+/** The add-on's page, opened from AU Investor in the sidebar. */
+export function App({ adapter }: { adapter: DataAdapter }) {
   const { data, error, isLoading, isFetching, dataUpdatedAt, refetch } = useTaxData(adapter);
   const refresh = useRefresh();
   const narrow = useNarrow();
-  // A link on AU Reports opens AU Investor on a view once; after that it opens as usual.
-  useEffect(() => openInvestorOn(null), []);
-  const { view: tab, go: setTab, viewIn } = useNavigation(firstView(page));
+  const { view: tab, go: setTab, viewIn } = useNavigation();
   const sheets = useSheets();
   const { setEditing, setOpeningFor, setReturnFor, openPicker, setViewingParcel } = sheets;
   const [statementTarget, setStatementTarget] = useState<StatementTarget | null>(null);
 
-  // Shared by both sidebar entries: taxpayer, year, filters and the Performance period.
+  // Kept for the session: taxpayer, year, filters and the Performance period.
   const selection = useSelection();
   const { taxpayerId: selectedTaxpayer, fy: selectedFy } = selection;
-  const [report, setReport] = useState<ReportId>(FIRST_REPORT);
 
   // One tax return per taxpayer (design spec, "Taxpayers and filters").
   const taxpayers = data?.settings.taxpayers ?? [];
@@ -189,10 +182,8 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     [data, taxpayerId, byActivity, taxpayerAccountIds],
   );
   // The toolbar above the tabs: what each tab offers (design spec, "Taxpayers and filters").
-  const yearMode: YearMode =
-    (tab === 'reports' ? REPORT_YEAR_MODE[report] : TAB_YEAR_MODE[tab]) ?? 'none';
-  // The tax agent files always cover the whole taxpayer, so they offer no list filters.
-  const showListFilters = LIST_TABS.has(tab) && !(tab === 'reports' && report === 'files');
+  const yearMode = TAB_YEAR_MODE[tab];
+  const showListFilters = LIST_TABS.has(tab);
   const inboxYears = yearsWithItems(years, issues, byActivity, fyStart);
   const yearTicks = useYearTicks({
     loaded: data != null,
@@ -247,28 +238,21 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
     today: localToday(data.portfolio.timeZone),
     onSaved: refresh,
   };
-  const reporting = page === 'reports';
-  // Whether this page is still open, for a step that waits: it must not pull the user back.
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const openInvestorAt = (view: View, fix?: Fix) => {
-    openInvestorOn({ view, fix });
-    return adapter.openInvestor();
-  };
+  // The tabs, unless something else has their place: loading, an error, the first run or the
+  // statement editor. Needs data and Settings go with them, as they could not show anything.
+  const showTabs = data && !error && !needsAck && !needsSetup && !statementTarget;
+  // On Performance, where the add-on opens, and on the yearly Summary.
+  const backupReminder = data &&
+    backupReminderDue(data.lastBackupAt, data.annotations.length > 0 || data.hasSettings) && (
+      <BackupReminder lastBackupAt={data.lastBackupAt} onOpenSettings={() => setTab('settings')} />
+    );
   const { fixes, inbox, setInbox } = useFixOpener({
     adapter,
     data: data && !error && !needsAck && !needsSetup ? data : null,
-    page,
     tab,
     setTab,
     refresh,
     resetFilters,
-    openInvestorAt,
     sheets,
     setStatementTarget,
   });
@@ -276,36 +260,14 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
   return (
     <FixProvider value={fixes}>
       <Page>
-        {/* AU Reports starts with its reports and filters, as Wealthfolio's own pages do. */}
-        {reporting ? (
-          // The space a phone keeps for its status bar, which PageHeader adds on other pages.
-          <div className={narrow ? 'pt-safe' : undefined}>
-            <h1 className="sr-only">AU Reports</h1>
-          </div>
-        ) : (
-          <PageHeader
-            heading="AU Investor"
-            // Left out on a phone, where it would be cut off (design spec, "Narrow screens").
-            text={
-              narrow
-                ? undefined
-                : 'A toolkit for Australian investors, built on your Wealthfolio transactions'
-            }
-            actions={
-              // Hidden while the statement editor or a load error replaces the tabs, where they could not show anything.
-              data &&
-              !error &&
-              !needsAck &&
-              !needsSetup &&
-              !statementTarget && (
-                <HeaderActions view={tab} go={setTab} viewIn={viewIn} issueCount={issues.length} />
-              )
-            }
-          />
-        )}
+        {/* No title, as Wealthfolio's own pages have none: the tabs come first. The padding is the
+            space a phone keeps for its status bar, which a page header would add. */}
+        <div className={narrow ? 'pt-safe' : undefined}>
+          <h1 className="sr-only">AU Investor</h1>
+        </div>
         <PageContent>
           <div className="space-y-4">
-            {(!reporting || !data || error || needsAck) && <DisclaimerBanner ack={data?.ack} />}
+            {!showTabs && <DisclaimerBanner ack={data?.ack} />}
             {error ? (
               <Alert variant="destructive">
                 <AlertTitle>Could not load your transactions</AlertTitle>
@@ -322,15 +284,9 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
               <FirstRunDialog
                 adapter={adapter}
                 onAccepted={() => {
-                  // First run continues in Settings (design spec, "Flows" 1), which AU Reports
-                  // doesn't have: it goes on to AU Investor, once the acceptance is loaded, so the
-                  // notice isn't shown again there.
-                  if (!data.hasSettings && !reporting) setTab('settings');
-                  const loaded = refresh();
-                  if (!data.hasSettings && reporting)
-                    void loaded.then(() => {
-                      if (mounted.current) void openInvestorAt('settings');
-                    });
+                  // First run continues in Settings (design spec, "Flows" 1).
+                  if (!data.hasSettings) setTab('settings');
+                  void refresh();
                 }}
               />
             ) : needsSetup && settingsProps ? (
@@ -369,13 +325,21 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
               />
             ) : (
               <Tabs value={tab} onValueChange={(v) => setTab(v as View)}>
-                {!reporting && <MainTabs viewIn={viewIn} />}
+                <div className="flex items-center justify-between gap-2">
+                  <MainTabs view={tab} viewIn={viewIn} />
+                  <HeaderActions
+                    view={tab}
+                    go={setTab}
+                    viewIn={viewIn}
+                    issueCount={issues.length}
+                  />
+                </div>
                 {NO_TOOLBAR_TABS.has(tab) ? (
                   <div className="pt-2">
                     <SubTabs view={tab} go={setTab} />
                   </div>
                 ) : (
-                  <div className={reporting ? undefined : 'pt-3 pb-1'}>
+                  <div className="pt-3">
                     <ScopeBar
                       taxpayers={taxpayers}
                       taxpayerId={taxpayerId}
@@ -396,34 +360,16 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                       canReset={canReset}
                       onReset={resetFilters}
                       compact={narrow}
-                      dense={reporting}
-                      leading={
-                        reporting ? (
-                          <ReportPicker report={report} onReport={setReport} compact={narrow} />
-                        ) : (
-                          <SubTabs view={tab} go={setTab} />
-                        )
-                      }
+                      leading={<SubTabs view={tab} go={setTab} />}
                     />
-                    {reporting && (
-                      <ReportsNotice
-                        ack={data.ack}
-                        issues={issues}
-                        onNeedsData={() => void openInvestorAt('inbox')}
-                      />
-                    )}
                   </div>
                 )}
+                {/* Under the filters on every screen (CLAUDE.md, "Not tax advice"). */}
+                <div className="py-2">
+                  <DisclaimerBanner ack={data.ack} plain />
+                </div>
                 <ViewPanel view="summary" className="space-y-3">
-                  {backupReminderDue(
-                    data.lastBackupAt,
-                    data.annotations.length > 0 || data.hasSettings,
-                  ) && (
-                    <BackupReminder
-                      lastBackupAt={data.lastBackupAt}
-                      onOpenSettings={() => setTab('settings')}
-                    />
-                  )}
+                  {backupReminder}
                   {yearResults.length === 0 ? (
                     <Empty />
                   ) : (
@@ -530,27 +476,41 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     onRefresh={() => void refresh()}
                   />
                 </ViewPanel>
-                <ViewPanel view="reports" className="space-y-3">
-                  <ReportsTab
+                {REPORTS.map((report) => (
+                  <ViewPanel key={report} view={report} className="space-y-3">
+                    {report === 'performance' && backupReminder}
+                    <ReportsTab
+                      adapter={adapter}
+                      years={yearResults}
+                      allYears={taxpayerYears}
+                      parcels={data.result.parcels.filter((p) =>
+                        taxpayerAccountIds.has(p.accountId),
+                      )}
+                      activities={taxpayerActivities}
+                      statements={data.result.statements}
+                      exDates={data.result.exDates}
+                      issues={issues}
+                      ownersOf={data.result.ownersOf}
+                      accounts={data.portfolio.accounts}
+                      shown={shown}
+                      fy={fy}
+                      fyStart={fyStart}
+                      taxpayer={taxpayers.find((t) => t.id === taxpayerId)}
+                      transition={data.result.transition}
+                      filter={reportFilter}
+                      report={report}
+                      range={selection.range}
+                      onRange={selection.selectRange}
+                      today={localToday(data.portfolio.timeZone)}
+                    />
+                  </ViewPanel>
+                ))}
+                <ViewPanel view="files" className="space-y-3">
+                  <TaxAgentFiles
                     adapter={adapter}
                     years={yearResults}
-                    allYears={taxpayerYears}
                     parcels={data.result.parcels.filter((p) => taxpayerAccountIds.has(p.accountId))}
-                    activities={taxpayerActivities}
-                    statements={data.result.statements}
-                    exDates={data.result.exDates}
-                    issues={issues}
-                    ownersOf={data.result.ownersOf}
                     accounts={data.portfolio.accounts}
-                    shown={shown}
-                    fy={fy}
-                    fyStart={fyStart}
-                    taxpayer={taxpayers.find((t) => t.id === taxpayerId)}
-                    transition={data.result.transition}
-                    filter={reportFilter}
-                    report={report}
-                    range={selection.range}
-                    onRange={selection.selectRange}
                     today={localToday(data.portfolio.timeZone)}
                   />
                 </ViewPanel>

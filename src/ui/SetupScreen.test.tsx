@@ -35,7 +35,7 @@ const open = async (o: {
   if (o.accepted !== false)
     await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
   if (o.settings) await store.saveSettings(o.settings);
-  await renderWith(o.activities ?? [], undefined, { store, ...o.extra }, 'main', {
+  await renderWith(o.activities ?? [], undefined, { store, ...o.extra }, 'summary', {
     accounts: o.accounts as PortfolioData['accounts'],
   });
   const saved = () => store.loadSettings();

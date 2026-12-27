@@ -1,5 +1,5 @@
-// Reports (design spec, "Reports and exports"): the files for a tax agent, and the
-// portfolio reports (performance, taxable income, sold securities, unrealised CGT).
+// The reports on the portfolio (design spec, "Portfolio reports"): performance, taxable income, sold
+// securities and unrealised CGT. The files for a tax agent are under Yearly summary.
 import { useMemo } from 'react';
 import type {
   ChartRange,
@@ -14,14 +14,15 @@ import type {
 } from '../../engine';
 import type { UnknownOwners } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
+import type { View } from '../shared/sections';
 import { PerformanceReport } from './PerformanceReport';
-import type { ReportId } from './ReportsBar';
 import { SoldSecuritiesReport } from './SoldSecuritiesReport';
 import { TaxableIncomeReport } from './TaxableIncomeReport';
-import { TaxAgentFiles } from './TaxAgentFiles';
 import { UnrealisedReport } from './UnrealisedReport';
 
 export { EXPORT_FOOTER } from './ReportFrame';
+
+export type ReportId = Extract<View, 'performance' | 'taxable' | 'sold' | 'unrealised'>;
 
 type Shown = (accountId: string, assetId: string | null | undefined) => boolean;
 
@@ -43,7 +44,7 @@ interface Props {
   /** New accounts a holding's figures wait on. */
   ownersOf?: UnknownOwners;
   accounts: { id: string; name: string }[];
-  /** The Account and Holding filters. Tax agent files always cover the whole taxpayer. */
+  /** The Account and Holding filters. */
   shown: Shown;
   fy: number | null;
   fyStart: string;
@@ -55,7 +56,7 @@ interface Props {
   filter: string | null;
   /** Today in the portfolio's time zone. */
   today: string;
-  /** The report shown, chosen in the toolbar (ReportsBar), whose Year slot follows it. */
+  /** The report shown. */
   report: ReportId;
   /** The Performance report's period, kept while other screens are open. */
   range: ChartRange;
@@ -126,15 +127,6 @@ export function ReportsTab(p: Props) {
 
   return (
     <div className="space-y-3">
-      {report === 'files' && (
-        <TaxAgentFiles
-          adapter={p.adapter}
-          years={p.years}
-          parcels={p.parcels}
-          accounts={p.accounts}
-          today={today}
-        />
-      )}
       {report === 'performance' && (
         <PerformanceReport
           adapter={p.adapter}
