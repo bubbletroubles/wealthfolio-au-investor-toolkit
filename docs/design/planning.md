@@ -26,6 +26,12 @@ Part of the [design spec](../design-spec.md).
    - Before FY 2027/28 returns are due: check 18H and 18A against the published return and raise `FIRST_UNPUBLISHED_RETURN_FY`, and read the trust statements' gain categories.
 4. **Phase 3:** foreign income in AUD (purchases, sales and prices are built: see "Foreign currency"), demergers, SMSF and company rates, joint ownership, tax-loss planning view, annualised returns in the performance report. (Unrealised gains and returns including franking credits are built: see "Portfolio reports".)
 
+### Out of scope
+
+- **Foreign tax residents** (decided 27 Dec 2026): every taxpayer is treated as an Australian tax resident for the whole time they held their investments. The README says so.
+  - Their rules differ throughout: gains and losses on assets that aren't taxable Australian property, which most listed shares and ETFs aren't, are disregarded (ITAA 1997 s 855-10, s 855-15, s 855-40); the CGT discount is cut for days as a foreign or temporary resident after 8 May 2012 (s 115-105, s 115-115); and becoming or ceasing to be a resident resets cost bases or is itself a CGT event (s 855-45, s 104-160).
+  - Supporting only part of this, such as removing the discount, would give figures that look right and aren't.
+
 ### Backlog
 
 Each item is its own future pull request.

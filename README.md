@@ -63,6 +63,7 @@ Download the zip from the [latest release](https://github.com/bubbletroubles/wea
 
 Also not covered:
 
+- foreign and temporary tax residents, and anyone who became or stopped being an Australian tax resident while holding the investments: different capital gains rules apply, so don't rely on the figures
 - returns for SMSFs, companies, trusts and super funds (only individuals are calculated)
 - splitting joint accounts between their owners
 - the special tax rates for children under 18
