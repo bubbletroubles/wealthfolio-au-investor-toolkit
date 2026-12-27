@@ -93,7 +93,7 @@ export function useFixOpener(p: {
         p.setStatementTarget(fix.target);
         break;
       case 'settings':
-        p.showTaxpayer(fix.taxpayerIds ?? []);
+        if (fix.taxpayerId) p.showTaxpayer([fix.taxpayerId]);
         p.setTab('settings');
         break;
       case 'transition': {

@@ -65,12 +65,12 @@ export function useConfirmedChange(
     return saved;
   };
   const [asked, setPending] = useState<{ change: Change; scope: string } | null>(null);
-  // The last change made, until the screen shows it saved, or it is cancelled or refused.
-  const [chosen, setChosen] = useState<Change | null>(null);
+  // Changes being saved, oldest first, each until the screen shows it saved or it fails: another
+  // row can be changed meanwhile.
+  const [made, setMade] = useState<Change[]>([]);
   // Dropped when another taxpayer is chosen, not kept for coming back to.
   useEffect(() => {
     setPending(null);
-    setChosen(null);
     clearError();
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- only when the scope changes
   }, [scope]);
@@ -83,19 +83,18 @@ export function useConfirmedChange(
   latest.current = data;
   // Until a change is saved and the screen shows it.
   const [changing, setChanging] = useState(0);
-  const asking = useRef(pending);
-  asking.current = pending;
-  const unchoose = (made: Change) => setChosen((c) => (c === made ? null : c));
   // Saved: the row shows it from the settings once they arrive, not before, or it would flick back.
-  const settled = useRef<Change | null>(null);
+  const settled = useRef(new Set<Change>());
   useEffect(() => {
-    if (settled.current) unchoose(settled.current);
-    settled.current = null;
+    const shown = settled.current;
+    settled.current = new Set();
+    if (shown.size > 0) setMade((all) => all.filter((c) => !shown.has(c)));
   }, [settings]);
   /** Save it, applied to the settings as stored now, if the sales it affects are those shown. */
   const saveIf = async (next: Change, shown: string | null) => {
     let differs = false;
     setChanging((n) => n + 1);
+    setMade((all) => [...all, next]);
     const saved = await save((s) => {
       const now = reach(s, next, latest.current);
       differs = now != null && now !== (shown ?? '');
@@ -105,15 +104,14 @@ export function useConfirmedChange(
     }, next.at);
     // Another change may have been asked about meanwhile: it keeps its question.
     if (saved) {
-      settled.current = next;
+      settled.current.add(next);
       setPending((p) => (p?.change === next ? null : p));
-    } else if (differs) {
+    } else setMade((all) => all.filter((c) => c !== next));
+    if (differs) {
       // Ask about the sales it affects now: reload the settings this screen is behind on.
       setPending((p) => (p && p.change !== next ? p : { change: next, scope }));
       reload.current = onSaved();
     }
-    // Refused with nothing to answer: back to what is saved.
-    else if (asking.current !== next) unchoose(next);
     await Promise.resolve(reload.current).catch(() => undefined);
     setChanging((n) => n - 1);
   };
@@ -121,7 +119,6 @@ export function useConfirmedChange(
     // Not while a save runs: this is then a change back from what it is saving.
     if (next.value != null && next.value === next.saved && changing === 0) return cancel();
     clearError();
-    setChosen(next);
     const shown = reach(settings, next, data);
     if (shown) return setPending({ change: next, scope });
     setPending(null);
@@ -130,7 +127,6 @@ export function useConfirmedChange(
   };
   const cancel = () => {
     setPending(null);
-    setChosen(null);
     if (errorAt === (pending?.at ?? '')) clearError();
   };
   const confirm = () => pending && void saveIf(pending, sales);
@@ -178,9 +174,9 @@ export function useConfirmedChange(
     /** Any other: made with the card's button, or in a row that has gone since. */
     noticeElsewhere: (rows: string[]) => show((x) => !rows.includes(x)),
     /** What a row's box shows: the change being asked about or saved, or else what is saved. */
-    valueAt: <T extends string>(at: string, current: T): T =>
-      chosen?.at === at && chosen.value != null && !(pending === chosen && sales == null)
-        ? (chosen.value as T)
-        : current,
+    valueAt: <T extends string>(at: string, current: T): T => {
+      const asking = pending?.at === at && sales != null ? pending.value : undefined;
+      return (asking ?? made.filter((c) => c.at === at).at(-1)?.value ?? current) as T;
+    },
   };
 }

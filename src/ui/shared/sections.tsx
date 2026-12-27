@@ -82,7 +82,16 @@ export const SUB_VIEWS: Partial<Record<Section, { view: View; label: string }[]>
 export function useNavigation() {
   const { view, lastViews, selectView } = useSelection();
   const viewIn = (s: Section): View => lastViews[s] ?? SUB_VIEWS[s]?.[0]?.view ?? (s as View);
-  const go = (v: View) => selectView(v, SECTION_OF[v]);
+  // The view outlives this page, so one that has been left (its save finishing late, say) must not
+  // move the page opened since.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => void (open.current = false);
+  }, []);
+  const go = (v: View) => {
+    if (open.current) selectView(v, SECTION_OF[v]);
+  };
   return { view, go, viewIn };
 }
 

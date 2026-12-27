@@ -200,8 +200,8 @@ export type Fix =
   | { kind: 'activity'; activityId: string }
   | { kind: 'parcels'; saleId: string }
   | { kind: 'statement'; target: StatementTarget }
-  /** On this taxpayer's cards, unless one of them is chosen already. */
-  | { kind: 'settings'; taxpayerIds?: string[] }
+  /** On this taxpayer's cards. */
+  | { kind: 'settings'; taxpayerId?: string }
   /** The holding whose 30 June 2027 value is needed. */
   | { kind: 'transition'; assetId?: string | null }
   | { kind: 'inbox'; key?: string };
@@ -288,6 +288,9 @@ export function fixesFor(i: Issue, a: TaxActivity | undefined): FixButton[] {
   // Recorded on the Parcels page, in its 30 June 2027 card.
   if (code === 'transition_value_missing')
     buttons.push({ label: 'Open Parcels', fix: { kind: 'transition', assetId: i.assetId } });
+  // On each item, not the group: a lock is one taxpayer's, and the list has everyone's.
+  if (code === 'locked_sales_changed')
+    buttons.push({ label: 'Open Settings', fix: { kind: 'settings', taxpayerId: i.taxpayerId } });
   if (i.activityId && WEALTHFOLIO_CODES.has(code))
     buttons.push({
       label: 'Open in Wealthfolio',
@@ -305,16 +308,11 @@ export const canDelete = (i: Issue, a: TaxActivity | undefined): boolean =>
   (i.code === 'annotation_orphaned' ||
     (i.code === 'annotation_stale' && fixesFor(i, a).length === 0));
 
-/** The button these items of one kind share in Needs data, beside its title. */
-export function groupFix(code: IssueCode, items: Issue[] = []): FixButton | undefined {
+/** The button a whole group of items shares in Needs data, beside its title. */
+export function groupFix(code: IssueCode): FixButton | undefined {
   return code === 'asset_structure_unknown' || code === 'cost_adjustment_by_units'
     ? { label: 'Set holding types in Settings', fix: { kind: 'settings' } }
-    : code === 'locked_sales_changed'
-      ? {
-          label: 'Open Settings',
-          fix: { kind: 'settings', taxpayerIds: items.flatMap((i) => i.taxpayerId ?? []) },
-        }
-      : ISSUE_KINDS[code].category === 'accounts'
-        ? { label: 'Choose in Settings', fix: { kind: 'settings' } }
-        : undefined;
+    : ISSUE_KINDS[code].category === 'accounts'
+      ? { label: 'Choose in Settings', fix: { kind: 'settings' } }
+      : undefined;
 }

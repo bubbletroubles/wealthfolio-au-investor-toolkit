@@ -39,7 +39,7 @@ Decided 24 Dec 2026, from Wealthfolio's own editors, so fields line up in every 
 Decided 27 Dec 2026: a card used to show its question or error once, at its end. In a long list that was off the screen, so a change looked as if it did nothing.
 
 - **Where the change was made:** the question ("This moves Broker ... Past sales affected"), "Could not save" and a refusal by a lock open directly under the row they are about, as wide as what is seen of the table. For something added with a button, they open under the button. If the row has gone meanwhile, they show there too, so a question can always be answered.
-- **The row's box shows the new choice** while the question waits and until the save is on screen. It goes back when cancelled or refused. Choosing the saved one again is the same as Cancel.
+- **The row's box shows the new choice** while the question waits and until the save is on screen, even if another row is changed meanwhile. It goes back when cancelled or refused. Choosing the saved one again is the same as Cancel.
 - **One question at a time in a card:** changing another row asks there instead.
 - **Always in sight:** the page scrolls just enough to show it, clear of Wealthfolio's bar on a phone. The questions about unlocking and restoring a backup do the same. Never with `scrollIntoView`, which also shifts Wealthfolio's own hidden-overflow boxes and leaves a blank screen: `src/ui/shared/scroll.ts` scrolls the page and nothing outside it.
 - Code: `src/ui/shared/RowNotice.tsx` and `src/ui/settings/confirmed-change.tsx`. `e2e/questions.spec.ts` checks it in a browser.
@@ -166,7 +166,7 @@ Built in 1.2.0 (planned 19 Dec 2026). Add-ons can't add checks to Wealthfolio's 
 
 - **Everyone's items** (decided 27 Dec 2026): the count beside the tabs and the list cover every account in someone's tax return, whichever taxpayer the other tabs are on. With several taxpayers each item names whose it is, and there is no taxpayer to choose.
   - **Its own filters:** years, Account (everyone's) and Holding, kept apart from the other tabs' (`src/ui/inbox/useNeedsData.ts`), so one chosen there can't hide an item here.
-  - **A fix that opens another tab** (Parcels, a lock in Settings, Tax statements from a payment) puts it on the item's taxpayer, and clears a filter there that would hide it.
+  - **A fix that opens another tab** (Parcels, a lock in Settings, Tax statements from a payment) puts it on the item's taxpayer, so each changed lock has its own button, and clears a filter there that would hide it.
 - **Rows:** one per kind of item, warnings first: a severity dot, the title and count, one line, and a category badge (hidden on a phone). The line is the items' own message when they all say the same, else the holdings they are about, since one item's words would be wrong for the others.
 - **Severity:** Warning for an item that can make a figure Needs review; Info for one that leaves it Estimated, or that no figure uses (saved details for a deleted activity). Chips above the list narrow it to one severity, and count kinds of item, as Data Health's do.
 - **Categories:** Holdings, Dividends and distributions, Annual tax statements, Parcels and sales, Prices and exchange rates, Saved details, Year questions.

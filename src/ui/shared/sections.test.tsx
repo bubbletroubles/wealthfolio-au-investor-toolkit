@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // How the screens are reached (design spec, "UI and screens"). Synthetic data only.
 import manifest from '../../../manifest.json';
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, renderHook, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { act as activity } from '../../engine/test-helpers';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
@@ -27,6 +27,8 @@ const etf = [
 
 const selected = (name: string) =>
   screen.getByRole('tab', { name }).getAttribute('aria-selected') === 'true';
+
+import { useNavigation } from './sections';
 
 describe('navigation (design spec, "UI and screens")', () => {
   it('has four main tabs, what is used all year first, with Needs data and Settings beside them', async () => {
@@ -182,6 +184,16 @@ describe('where the add-on opens (design spec, "Navigation")', () => {
       expect(await screen.findByRole('tabpanel', { name })).toBeTruthy();
       cleanup();
     }
+  });
+
+  it('is not moved by a page left before its first-run notice finished saving', () => {
+    const left = renderHook(() => useNavigation());
+    const { go } = left.result.current;
+    left.unmount();
+    const now = renderHook(() => useNavigation());
+    act(() => now.result.current.go('income'));
+    act(() => go('settings'));
+    expect(now.result.current.view).toBe('income');
   });
 
   it('starts on Performance again once the session is over', async () => {

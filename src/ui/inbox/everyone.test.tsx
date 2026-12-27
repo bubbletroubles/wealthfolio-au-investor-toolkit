@@ -139,22 +139,36 @@ describe('a fix for another taxpayer than the one chosen', () => {
     );
   });
 
-  it('opens the lock card on theirs', async () => {
-    const old = [
-      buy('2020-01-10', 100, 4, { id: 'b1', accountId: 'acc2' }),
-      sell('2024-03-01', 10, 10, { id: 's1', accountId: 'acc2' }),
+  it('opens each person’s own lock card, with a changed lock for both', async () => {
+    const trades = (accountId: string, assetId: string) => [
+      buy('2020-01-10', 100, 4, { id: `b-${accountId}`, accountId, assetId, symbol: assetId }),
+      sell('2024-03-01', 10, 10, { id: `s-${accountId}`, accountId, assetId, symbol: assetId }),
     ];
-    const locked = lockMatching(two, added.id, '2024-06-30', '2026-12-01T00:00:00Z', old);
-    await open(
-      [...old, sell('2024-04-01', 10, 10, { id: 's2', accountId: 'acc2' })],
-      'performance',
-      locked,
+    const old = [...trades('acc1', 'CO'), ...trades('acc2', 'KID')];
+    const at = '2026-12-01T00:00:00Z';
+    const locked = lockMatching(
+      lockMatching(two, 'default', '2024-05-31', at, old),
+      added.id,
+      '2024-06-30',
+      at,
+      old,
     );
-    await select('Taxpayer', 'Me');
-    await openView('Needs data');
-    const sheet = await openItems('Locked sales whose transactions changed');
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Open Settings' }));
-    expect(await screen.findByText(/^Locked up to 2024-06-30/)).toBeTruthy();
+    const later = (accountId: string, assetId: string) =>
+      sell('2024-04-01', 10, 10, { id: `n-${accountId}`, accountId, assetId, symbol: assetId });
+    await open([...old, later('acc1', 'CO'), later('acc2', 'KID')], 'performance', locked);
+    for (const [symbol, through] of [
+      ['KID', '2024-06-30'],
+      ['CO', '2024-05-31'],
+      ['KID', '2024-06-30'],
+    ] as const) {
+      await openView('Needs data');
+      const sheet = await openItems('Locked sales whose transactions changed');
+      const item = within(sheet)
+        .getAllByRole('listitem')
+        .find((li) => li.textContent!.startsWith(symbol))!;
+      fireEvent.click(within(item).getByRole('button', { name: 'Open Settings' }));
+      expect(await screen.findByText(new RegExp(`^Locked up to ${through}`))).toBeTruthy();
+    }
   });
 
   it('opens Parcels on theirs for a 30 June 2027 value (s 112-155)', async () => {

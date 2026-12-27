@@ -43,7 +43,7 @@ export function InboxSheet({
   const narrow = useNarrow();
   const severity = SEVERITY[severityOf(code)];
   const kind = ISSUE_KINDS[code];
-  const group = groupFix(code, issues);
+  const group = groupFix(code);
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
       <SheetContent

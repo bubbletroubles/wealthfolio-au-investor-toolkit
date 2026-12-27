@@ -243,6 +243,8 @@ describe('changing who an account belongs to', () => {
     await waitFor(() => expect(save).toHaveBeenCalled());
     await select('Taxpayer for New broker', 'Sam');
     await screen.findByText(/^This moves New broker/);
+    // Still being saved, so its box keeps the new choice.
+    expect(selected('Taxpayer for Broker')).toBe('Sam');
     finish();
     await waitFor(() => expect(selected('Taxpayer for Broker')).toBe('Sam'));
     expect(screen.getByText(/^This moves New broker/)).toBeTruthy();
