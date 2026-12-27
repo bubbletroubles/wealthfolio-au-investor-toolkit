@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { DividendAnnotation } from '../../engine';
 import { activityFingerprint } from '../../engine';
 import { act as activity, divAnn } from '../../engine/test-helpers';
-import { renderWith } from '../shared/test-utils';
+import { noRelatedPayments, renderWith } from '../shared/test-utils';
 
 const paid = activity({ id: 'div', type: 'DIVIDEND', date: '2025-09-26', amount: 65.34 });
 const saved = (extra: Partial<DividendAnnotation>) =>
@@ -16,8 +16,10 @@ const saved = (extra: Partial<DividendAnnotation>) =>
     ...extra,
   });
 
+// The year's related payments question is answered, so only the amounts decide the status.
 const open = async (ann?: DividendAnnotation) => {
   const { store } = await renderWith([paid], async (s) => {
+    await noRelatedPayments(s);
     await s.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' });
     if (ann) await s.save(ann, 2026);
   });
@@ -134,9 +136,10 @@ describe('what a screen reader says on a marked box', () => {
 
 describe('a credit typed with the amounts left to the holding’s usual franking %', () => {
   it('is checked against that', async () => {
-    await renderWith([paid], (s) =>
-      s.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share', frankingPct: 1 }),
-    );
+    await renderWith([paid], async (s) => {
+      await noRelatedPayments(s);
+      await s.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share', frankingPct: 1 });
+    });
     fireEvent.click(await screen.findByRole('tab', { name: 'Income' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     await screen.findByLabelText('Franking credit');

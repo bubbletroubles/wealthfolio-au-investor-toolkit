@@ -9,10 +9,13 @@ const BESIDE_BOXES = new Set<IssueCode>(['dividend_amounts_mismatch', 'franking_
 export function PaymentSummary({
   preview,
   trust,
+  creditNote,
   chip,
 }: {
   preview: IncomeItem;
   trust: boolean;
+  /** Why the franking credit is Estimated. Needs review opens its own reasons. */
+  creditNote?: string | null | undefined;
   /** The payment's status, with its reasons. */
   chip: ReactNode;
 }) {
@@ -31,6 +34,7 @@ export function PaymentSummary({
           before the 45-day rule.
         </p>
       )}
+      {creditNote && <p className="text-muted-foreground text-xs">{creditNote}</p>}
       {preview.fyNote && <p className="text-muted-foreground text-xs">{preview.fyNote}</p>}
       {preview.issues
         .filter((i) => !BESIDE_BOXES.has(i.code))

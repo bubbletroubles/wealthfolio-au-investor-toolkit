@@ -9,6 +9,8 @@ interface Props {
   taxpayerId: string;
   fy: number;
   onSaved: () => void;
+  /** Asked inside a payment's editor, whose Save and Cancel don't cover it. */
+  apart?: boolean | undefined;
 }
 
 /**
@@ -17,7 +19,16 @@ interface Props {
  * in Needs data and on the Summary. A dividend's own answer, in the dividend editor,
  * overrides it.
  */
-export function RelatedPaymentsQuestion({ adapter, settings, taxpayerId, fy, onSaved }: Props) {
+export function RelatedPaymentsQuestion({
+  adapter,
+  settings,
+  taxpayerId,
+  fy,
+  onSaved,
+  apart,
+}: Props) {
+  const { taxpayers } = settings;
+  const whose = taxpayers.length > 1 && taxpayers.find((t) => t.id === taxpayerId)?.name;
   const { save, error } = useSaveSettings(adapter, settings, onSaved);
   const declared =
     settings.relatedPaymentsDeclaration?.some(
@@ -34,13 +45,22 @@ export function RelatedPaymentsQuestion({ adapter, settings, taxpayerId, fy, onS
             save((s) => setRelatedPayments(s, taxpayerId, fy, v === true ? true : null))
           }
         />
-        <Label htmlFor={id}>No related payments were made in {fyLabel(fy)}</Label>
+        <Label htmlFor={id}>
+          No related payments were made in {fyLabel(fy)}
+          {apart && whose && ` (${whose})`}
+        </Label>
       </div>
       <p className="text-muted-foreground text-xs">
         A related payment passes a dividend’s benefit to someone else, for example under a
         derivative or an arrangement to pay it on. Most people make none. If you made one for a
         particular dividend, say so on that payment in Income.
       </p>
+      {apart && (
+        <p className="text-muted-foreground text-xs">
+          Saved as soon as you tick it, for {whose ? `${whose}’s` : 'your'} whole year. Cancelling
+          this payment doesn’t undo it.
+        </p>
+      )}
       {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
     </div>
   );

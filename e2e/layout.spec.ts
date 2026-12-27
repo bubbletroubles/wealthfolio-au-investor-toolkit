@@ -100,7 +100,8 @@ for (const [what, path, height, franked] of [
     const sheet = await openPayment(page, { path });
     await usualTheme(page);
     await sheet.getByLabel('Franked amount', { exact: true }).fill(franked);
-    await expect(sheet.getByText('Confirmed')).toBeVisible();
+    // As its row in the list says: the year's related payments question has no answer here.
+    await expect(sheet.getByText('Needs review')).toBeVisible();
     const over = await sheet
       .locator('[data-slot=sheet-body]')
       .evaluate((el) => el.scrollHeight - el.clientHeight);

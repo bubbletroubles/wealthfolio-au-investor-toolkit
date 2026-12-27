@@ -279,7 +279,7 @@ How discounted gains are shown is not asked: a gross-up amount means they are pr
   - With payments ticked and no net cash entered, the statement is Needs review (`statement_net_cash_missing`).
   - The editor says how far the ticked payments are from the net cash, and that one may be unticked, not in Wealthfolio yet, or another year's. It never picks the payments that would add up: with one missing, that would be a guess.
 - Total foreign income = 20E + 19K (+ 20F when printed apart from 20E).
-  - iShares and Betashares print this total, so with an amount at 19K, 20E, 20M, 20O or 20F and the total blank, the statement is Needs review (`statement_foreign_total_missing`; decided 27 Dec 2026). The form says to enter it, and its box is amber.
+  - iShares and Betashares print this total, so with an amount at 19K, 20E, 20M, 20O or 20F and the total blank, the statement is Needs review (`statement_foreign_total_missing`; decided 27 Dec 2026). The form says to enter it, and its box is red from then on, as for a figure that fails a check.
   - This follows their latest statements. On an older one with no total line, the total is its Part B foreign income lines added up, as the box's help says. Not Part A's 20E and 20F, where 20E can already include the credit.
   - 19K, 20M or 20O alone counts too, since 20E may be what was missed: the total then doesn't match it. Where there is no foreign income (20O can be foreign tax on a capital gain), the total is 0.
   - Other funds aren't asked: Vanguard's form has no such box, and the rest may not print it. The fund is the one saved with the holding, so choosing it later asks then, for every year's statement.
@@ -314,7 +314,7 @@ When a check fails, the figures it uses that no passing check confirms are marke
 
 - A blank field that a skipped check needs is outlined amber (label too) once the user has moved past it, meaning a field further down the form has a value; fields not reached yet stay plain, so nothing nags while a statement is being typed in. Reopening a saved statement shows them straight away.
 - The excess and shortfall are one pair: a value in either, 0 included, satisfies both.
-- Amber marks a figure that may be missing, red one that doesn't add up; red wins, and amber never blocks Save.
+- Amber marks a figure that may be missing, red one that doesn't add up or that the statement can't be without (the total foreign income, above); red wins, and amber never blocks Save.
 
 In the year's results:
 
@@ -342,6 +342,9 @@ In the year's results:
 - For each dividend, check that the units were held at risk for at least 45 days in the window from the day after purchase to 45 days after the ex-dividend date. For preference shares the requirement is 90 days and the window ends 90 days after the ex-dividend date. The purchase and sale days are excluded in both cases.
 - Shares sold are matched last-in, first-out for this test, across all the taxpayer's substantially identical shares (not just the account the sale came from), as the ATO requires.
 - If the taxpayer is an individual and their total franking credits for the year are $5,000 or less, the small shareholder exemption applies and failures are only shown as information (former ITAA 1936 s 160APHT(1): the taxpayer "is an individual" and the total "does not exceed $5000"). Super funds, companies and trusts don't get it.
+  - A credit relying on the exemption is only as sure as the year's total: Estimated while a statement or dividend with a credit isn't Confirmed, or a fund has no statement. Its note says which it is, naming the holdings that need checking.
+  - A statement in review only for its total foreign income doesn't count as unsure (decided 28 Dec 2026): that total is no part of 13Q. With a 20F it does count, as the total can be what shows where that credit is, and so does a total too high by what a 20F left out could explain (`statementCreditsStatus`).
+  - The payment editor shows the status the payment's row will have, worked out by the same calculation from what is typed (`previewPayment`), with a line saying why when the credit is Estimated (Needs review opens its own reasons). The year's related payments question can be answered from there: it says whose it is and that it is saved at once, as Cancel doesn't undo it.
 - Needs the ex-dividend date; if Wealthfolio does not hold it, it is a field on the dividend annotation.
 - **Related payments rule.** The small shareholder exemption waives only the holding period test, not the related payments rule (former ITAA 1936 Part IIIAA Div 1A, applied by ITAA 1997 s 207-145).
   - **The rule:** a taxpayer who makes, or is under an obligation to make, a related payment for a dividend (for example passing on its value under a derivative or securities lending arrangement) must pass the holding period test over the secondary qualification period (45 days either side of the ex-dividend date, 90 for preference shares) whatever their total credits.

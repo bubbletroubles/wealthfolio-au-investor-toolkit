@@ -71,7 +71,10 @@ describe('a holding since sold, with no price until then', () => {
       status: 'estimated',
     });
     expect(row.reasons).toBeUndefined();
-    expect(row.notes.join(' ')).toContain('what it went on to pay: $101.00');
+    // Why a price is needed at all, and that what stands in for it is an estimate.
+    expect(row.notes.join(' ')).toMatch(
+      /It was held when this period starts, so it needs a value on (\S+)\. It had no market price on or within 7 days before \1, so its value then is an estimate: the \$101\.00 it went on to pay until it was sold\./,
+    );
   });
 
   it('is drawn on the chart, with no false gain or loss on any date', () => {

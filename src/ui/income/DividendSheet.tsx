@@ -7,7 +7,7 @@ import {
   SheetTitle,
   Textarea,
 } from '@wealthfolio/ui';
-import { useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import {
   activityFingerprint,
   fingerprintMatches,
@@ -16,12 +16,15 @@ import {
   inferTaxField,
   distributionDatesProblem,
   noFix,
+  combine,
   paymentReview,
+  previewPayment,
   recordDateReview,
   unitsChangedNear,
   type Annotation,
   type AssetDefaults,
   type AssetStructure,
+  type ComputeInput,
   type DividendAnnotation,
   type SourceDoc,
   type StatementResult,
@@ -72,6 +75,8 @@ interface Props {
   statement: StatementResult | undefined;
   /** Whether a year's AMIT cost base change needs the record dates (record-dates.ts). */
   datesNeededIn: (fy: number) => boolean;
+  /** What the lists are worked out from, for the status they will show. */
+  input: ComputeInput;
   /** Every activity the calculations use, to see when units changed. */
   activities: TaxActivity[];
   today: string;
@@ -94,6 +99,7 @@ export function DividendSheet(props: Props) {
     defaults,
     statement,
     datesNeededIn,
+    input,
     activities,
     today,
     fyStart,
@@ -264,13 +270,34 @@ export function DividendSheet(props: Props) {
   const fixes = useOptionalFixes();
   const previewFixes = fixes && {
     ...fixes,
+    inPayment: true,
     ...(current !== opened.current && {
       unsaved: 'Save the payment first: going to the fix would close it without your changes.',
     }),
   };
 
+  // A company's franking credit is only as sure as the year's rules make it. A moment behind the
+  // boxes, as it works out everything again.
+  const later = useDeferredValue(draft);
+  const replaces = together.replaces?.key;
+  const line = useMemo(
+    () =>
+      !trust && structure && activity.assetId && !conflict
+        ? previewPayment(input, later, {
+            defaults: { ...defaults, assetId: activity.assetId, structure },
+            replaces,
+          })
+        : undefined,
+    [input, later, trust, structure, activity.assetId, conflict, defaults, replaces],
+  );
+  const creditLine = preview.frankingCreditAud > 0 ? line : undefined;
   const previewChip = (
-    <StatusChip {...paymentReview({ ...preview, ...(recordDates && { recordDates }) })} />
+    <StatusChip
+      {...combine([
+        paymentReview({ ...preview, ...(recordDates && { recordDates }) }),
+        creditLine && { status: creditLine.creditStatus, reasons: creditLine.creditReasons },
+      ])}
+    />
   );
 
   // Only the dates on screen: one left unfinished in a box since hidden isn't saved, and couldn't be
@@ -492,6 +519,7 @@ export function DividendSheet(props: Props) {
             <PaymentSummary
               preview={preview}
               trust={trust}
+              creditNote={creditLine?.creditStatus === 'estimated' ? creditLine?.creditNote : null}
               chip={
                 previewFixes ? (
                   <FixProvider value={previewFixes}>{previewChip}</FixProvider>

@@ -350,6 +350,28 @@ export function statementStatus(
   return s.status;
 }
 
+/**
+ * How sure a statement's franking credits (13Q, 20F) are, for the year's total of them. The total
+ * foreign income is no part of 13Q, so missing or wrong it leaves them as they are. With a 20F it
+ * can be what shows where that credit is, and when too high by what a 20F left out could explain, a
+ * credit may be missing.
+ */
+export function statementCreditsStatus(
+  st: Pick<StatementResult, 'statement' | 'checks' | 'paymentsChanged' | 'status' | 'reasons'>,
+): Status {
+  if (st.status !== 'needs_review' || v(st.statement.labels['20F']) !== 0) return st.status;
+  // In review for something found after its own checks (another statement's payment, say).
+  const other = (st.reasons ?? []).some(
+    (r) =>
+      r.kind !== 'issue' ||
+      (r.issue.code !== 'statement_foreign_total_missing' &&
+        r.issue.code !== 'statement_does_not_add_up'),
+  );
+  if (other) return st.status;
+  const checks = st.checks.filter((c) => c.id !== 'foreign_total' || c.fields.includes('20F'));
+  return statementStatus(st.statement, checks, st.paymentsChanged);
+}
+
 /** Trust gains for the s 102-5 method statement: discounted gains enter grossed up. */
 export function trustGainItems(
   s: DistributionAnnotation,

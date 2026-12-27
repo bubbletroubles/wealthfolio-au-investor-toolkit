@@ -229,6 +229,7 @@ export function Sheets(p: {
               fy,
             )
           }
+          input={data.input}
           activities={data.result.parcelInput.activities}
           today={localToday(data.portfolio.timeZone)}
           fyStart={fyStart}
