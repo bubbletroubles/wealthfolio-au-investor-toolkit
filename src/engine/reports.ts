@@ -72,18 +72,20 @@ const MISSING_TEXT: Record<NonNullable<ReturnEntry['missing']>, string> = {
 
 /**
  * What the screen says beside the capital gains, for whoever has only the file: the whole return's
- * totals already have every holding's gains in them, the funds' included (ITAA 1997 s 102-5(1),
- * s 115-215(3)), so adding a fund's to them would count it twice.
+ * totals have the holdings' gains in them, the funds' included (ITAA 1997 s 102-5(1), s 115-215(3)),
+ * so adding a fund's to them would count it twice. The rows for checking are exactly what is
+ * counted, so the notes point there: a printed 18H whose gains weren't entered has no such row.
  */
 function capitalGainsNote(e: ReturnEntry, label: string): string {
+  const total = label === '18H' || label === '18A';
   if (e.section === 'capital_gains') {
     if (e.accountId != null)
       return 'For checking only: already counted in the whole return figures';
-    return label === '18H' || label === '18A' ? "The whole return's total, funds included" : '';
+    return total ? 'Counts only the gains listed for checking in this section' : '';
   }
-  if (e.section !== 'funds' || (label !== '18H' && label !== '18A')) return '';
+  if (e.section !== 'funds' || !total) return '';
   const own = label === '18A' ? "The fund's own, before the taxpayer's losses" : "The fund's own";
-  return `${own}. Already counted in the whole return's ${label}: do not add it`;
+  return `${own}. Do not add it to the whole return's ${label}: the gains counted there are listed for checking under Capital gains or losses`;
 }
 
 /** What myTax asks for, holding by holding (design spec, "By holding"). */

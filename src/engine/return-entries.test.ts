@@ -434,21 +434,32 @@ describe('the return by holding as a file', () => {
   it('says which gains are already in the whole return’s totals (s 102-5(1), s 115-215(3))', () => {
     const { rows } = tableOf(returnByHoldingReport(yearOf(mixed()), ctx), 'section');
     const notes = rows.filter((r) => r[7] !== '').map((r) => [r[1], r[3] || r[4], r[7]]);
+    const listed = 'the gains counted there are listed for checking under Capital gains or losses';
     const checking = 'For checking only: already counted in the whole return figures';
-    const total = "The whole return's total, funds included";
+    const total = 'Counts only the gains listed for checking in this section';
     expect(notes).toEqual([
       [
         'VAS',
         '18A',
-        "The fund's own, before the taxpayer's losses. Already counted in the whole return's 18A: do not add it",
+        `The fund's own, before the taxpayer's losses. Do not add it to the whole return's 18A: ${listed}`,
       ],
-      ['VAS', '18H', "The fund's own. Already counted in the whole return's 18H: do not add it"],
+      ['VAS', '18H', `The fund's own. Do not add it to the whole return's 18H: ${listed}`],
       ['CO', 'Gains on units sold', checking],
       ['CO', 'Losses on units sold', checking],
       ['VAS', 'Gains distributed by the fund (its 18H)', checking],
       ['Whole return', '18H', total],
       ['Whole return', '18A', total],
     ]);
+  });
+
+  it('never says a printed 18H is counted when the gains behind it were not entered', () => {
+    const y = yearOf(mixed({ capitalGains: { discountedShownAs: 'post_discount' } }));
+    const { rows } = tableOf(returnByHoldingReport(y, ctx), 'section');
+    const vas = rows.filter((r) => r[1] === 'VAS');
+    expect(vas.find((r) => r[3] === '18H')![5]).toBe('70');
+    // Nothing of the fund's is counted, so nothing is listed, and no note says otherwise.
+    expect(vas.some((r) => r[0] === 'Capital gains or losses')).toBe(false);
+    expect(vas.map((r) => r[7]).join(' ')).not.toMatch(/already counted/i);
   });
 
   it('has a row for a fund with no statement, and is marked DRAFT', () => {
@@ -473,6 +484,16 @@ describe('the return by holding as a file', () => {
       '',
       'Needs review',
       '',
+    ]);
+    // Its gains aren't in the totals yet, and the file doesn't say they are.
+    expect(
+      tableOf(file, 'section')
+        .rows.filter((r) => r[1] === 'Whole return')
+        .map((r) => [r[3], r[7]]),
+    ).toEqual([
+      ['18H', 'Counts only the gains listed for checking in this section'],
+      ['18A', 'Counts only the gains listed for checking in this section'],
+      ['18V', ''],
     ]);
     expect(parse(file.csv).flat().join(' ')).toContain('DRAFT');
   });
