@@ -1,7 +1,6 @@
 // Ex-dates for distribution record dates, under ASX T+2 settlement (design spec, "AMIT
 // apportionment across parcels").
 import { addDays, daysBetween, parseIsoDate } from './dates';
-import { combine, type Reviewed } from './review';
 import type { DividendAnnotation, IsoDate } from './types';
 
 /**
@@ -90,19 +89,16 @@ function easterSunday(y: number): IsoDate {
  */
 export const EX_DATE_WINDOW_DAYS = 7;
 
-/** A payment's ex-date, Needs review while the details it was saved in are. */
-export type PaymentExDate = Reviewed & { date: IsoDate };
-
-/** Each payment's ex-date by activity: as saved, or worked out from its saved record date. */
-export function paymentExDates(details: Iterable<DividendAnnotation>): Map<string, PaymentExDate> {
-  const out = new Map<string, PaymentExDate>();
+/**
+ * Each payment's ex-date by activity: as saved, or worked out from its saved record date. Left out
+ * while its details need review, as when they no longer match their activity.
+ */
+export function paymentExDates(details: Iterable<DividendAnnotation>): Map<string, IsoDate> {
+  const out = new Map<string, IsoDate>();
   for (const d of details) {
+    if (d.status === 'needs_review') continue;
     const date = d.exDate || (d.recordDate && exDateForRecordDate(d.recordDate).date);
-    if (date)
-      out.set(d.activityId, {
-        date,
-        ...(d.status === 'needs_review' ? combine([d]) : { status: 'confirmed' as const }),
-      });
+    if (date) out.set(d.activityId, date);
   }
   return out;
 }

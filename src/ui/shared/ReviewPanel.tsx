@@ -219,7 +219,7 @@ function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => v
     case 'no_price':
       return (
         <>
-          <p className="font-medium">No price in Wealthfolio</p>
+          <p className="font-medium">Needs a price in Wealthfolio</p>
           <p className="text-muted-foreground text-xs">{r.message}</p>
           {f.unsaved ? (
             <Unsaved note={f.unsaved} />
@@ -228,9 +228,9 @@ function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => v
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => leave(() => f.adapter.openHolding(r.assetId))}
+                onClick={() => leave(() => f.adapter.openPriceHistory(r.assetId))}
               >
-                Open the holding in Wealthfolio
+                Add a price in Wealthfolio
               </Button>
               {dataHealth}
             </div>

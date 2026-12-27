@@ -15,8 +15,6 @@ import { isZeroUnits, UNIT_EPSILON } from './money';
 import { lastPrice, PRICE_MAX_AGE_DAYS, type PriceQuote } from './prices';
 import { pairTransfers } from './transfers';
 import type { IsoDate, TaxActivity } from './types';
-import type { PaymentExDate } from './ex-dates';
-import { combine, type Reviewed } from './review';
 
 /** An activity in the parcels' order, on the day it takes effect. */
 export interface DatedStep {
@@ -134,13 +132,10 @@ export function payoutLookup(
   };
 }
 
-export interface OldPrice {
-  /** The last close, less what each unit was paid since. */
-  price: number;
-  quote: PriceQuote;
-  paidPerUnit: number;
-  /** Needs review while the details giving a payment's ex-date are. */
-  review: Reviewed;
+/** Why a holding's last price can't be used, and the first day a newer one can be from. */
+export interface OutdatedPrice {
+  since: 'split' | 'paid';
+  from: IsoDate;
 }
 
 /** What has happened to the holdings, in every account of the taxpayer's, not only those shown. */
@@ -148,105 +143,55 @@ export interface HoldingHistory {
   activities: TaxActivity[];
   income: IncomeLine[];
   /** Ex-dates by payment, where known (paymentExDates). */
-  exDates?: ReadonlyMap<string, PaymentExDate>;
+  exDates?: ReadonlyMap<string, IsoDate>;
 }
 
 /**
- * The units in an account a payment was for: those held before its ex-date, and any moved in after it
- * from another account or entered as a transfer in, which came with the payment. When there were
- * none, the units held when it was paid.
- */
-function unitsPaidFor(
-  steps: DatedStep[],
-  accountId: string,
-  exDate: IsoDate,
-  paid: IsoDate,
-): number {
-  let held = 0;
-  let entitled = 0;
-  for (const { a, date, paired } of steps) {
-    if (date >= paid) break;
-    if (a.accountId !== accountId) continue;
-    const delta = unitDelta(a, held) ?? 0;
-    held += delta;
-    const moved = a.type === 'TRANSFER_IN' || (paired && a.type === 'TRANSFER_OUT');
-    if (date < exDate || moved) entitled += delta;
-  }
-  return entitled > UNIT_EPSILON ? entitled : held;
-}
-
-/**
- * The last price before a date, however old, less the dividends and returns of capital paid on each
- * unit since: they are no longer in the units. A price already falls for a payment on its ex-date, so
- * only one with a later ex-date is taken off, shared by the units held then; where the ex-date isn't
- * known, the payment date stands in for it. Null when there is no price, or it can't be used: the
- * units were split since, or a payment to take off is in another currency.
+ * The last price before a date, however old. Null when there is none, and why not when it can't be
+ * used: the units were split since, or have paid something that was still in the price. How much of
+ * a payment to take off can't be told from Wealthfolio, which doesn't say which units it was for, so
+ * a newer price is asked for instead. A price falls for a payment on its ex-date, so one that went
+ * ex by the day of the price doesn't count.
  */
 export function oldPriceLookup({
   activities,
   income,
   exDates,
   prices,
-}: UnpricedInput & HoldingHistory): (assetId: string, date: IsoDate) => OldPrice | null {
+}: UnpricedInput & HoldingHistory): (
+  assetId: string,
+  date: IsoDate,
+) => PriceQuote | OutdatedPrice | null {
   const holdings = byHolding(stepsOf(activities));
   const foreign = foreignPayments(activities);
   return (assetId, to) => {
     const quote = lastPrice(prices[assetId], to);
-    if (!quote) return null;
     // Nothing since can change a holding the user says is worthless.
-    if (quote.close === 0)
-      return { price: 0, quote, paidPerUnit: 0, review: { status: 'confirmed' } };
+    if (!quote || quote.close === 0) return quote ?? null;
+    const latest = (dates: IsoDate[]) =>
+      dates
+        .filter((d) => d > quote.date && d <= to)
+        .sort()
+        .at(-1);
     const own = holdings.get(assetId) ?? [];
-    if (own.some((s) => s.a.type === 'SPLIT' && s.date > quote.date && s.date <= to)) return null;
-    const paid = [
-      ...own
-        .filter((s) => isReturn(s.a))
-        .map(({ a, date }) => ({ ...a, date, kind: 'return', cash: Math.abs(a.amount ?? 0) })),
-      ...income
-        .filter((l) => l.assetId === assetId)
-        .map((l) => ({ ...l, id: l.activityId, date: l.paymentDate, kind: '', cash: l.cashAud })),
-      ...foreign(assetId).map((f) => ({ ...f, kind: isReturn(f) ? 'return' : '', cash: null })),
-    ].filter((p) => p.date > quote.date && p.date <= to);
-    const reviews: Reviewed[] = [];
-    // By day and kind, what the company paid: an activity in each account that held it.
-    const groups = new Map<string, Map<string, { cash: number; perUnit: number }>>();
-    for (const p of paid) {
-      // Its own ex-date, else the one saved for the same payment in another account.
-      const same = paid.filter(
-        (x) => x.date === p.date && x.kind === p.kind && x.accountId !== p.accountId,
-      );
-      const others = same.flatMap((x) => exDates?.get(x.id) ?? []);
-      const ex = exDates?.get(p.id) ?? others.find((e) => e.status !== 'needs_review') ?? others[0];
-      if (ex) reviews.push(ex);
-      if (ex && ex.date <= quote.date) continue;
-      if (p.cash == null) return null;
-      const units = unitsPaidFor(own, p.accountId, ex?.date ?? p.date, p.date);
-      if (!(units > UNIT_EPSILON)) continue;
-      const key = `${p.date}|${p.kind}`;
-      const accounts = groups.get(key) ?? new Map<string, { cash: number; perUnit: number }>();
-      const was = accounts.get(p.accountId) ?? { cash: 0, perUnit: 0 };
-      accounts.set(p.accountId, {
-        cash: was.cash + p.cash,
-        perUnit: was.perUnit + p.cash / units,
-      });
-      groups.set(key, accounts);
-    }
-    // The accounts agree on the amount a unit, to rounding: averaged by the cash each was paid.
-    let paidPerUnit = 0;
-    for (const accounts of groups.values()) {
-      const list = [...accounts.values()];
-      const cash = list.reduce((t, x) => t + x.cash, 0);
-      if (cash > 0) paidPerUnit += list.reduce((t, x) => t + x.perUnit * x.cash, 0) / cash;
-    }
-    return {
-      price: Math.max(0, quote.close - paidPerUnit),
-      quote,
-      paidPerUnit,
-      review: combine(reviews),
-    };
+    const split = latest(own.filter((s) => s.a.type === 'SPLIT').map((s) => s.date));
+    const paid = latest(
+      [
+        ...own.filter((s) => isReturn(s.a)).map((s) => ({ id: s.a.id, date: s.date })),
+        ...income
+          .filter((l) => l.assetId === assetId)
+          .map((l) => ({ id: l.activityId, date: l.paymentDate })),
+        ...foreign(assetId),
+      ]
+        .filter((p) => !((exDates?.get(p.id) ?? p.date) <= quote.date))
+        .map((p) => p.date),
+    );
+    // The later of the two: a price from that day on is after both.
+    if (split && !(paid && paid > split)) return { since: 'split', from: split };
+    return paid ? { since: 'paid', from: paid } : quote;
   };
 }
 
 /** What a report says of a holding valued at an old price. */
-export const oldPriceText = ({ quote, paidPerUnit, review }: OldPrice, date: IsoDate): string =>
-  `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${date}, so it is valued at the last price, from ${quote.date}${paidPerUnit > 0 ? `, less $${paidPerUnit.toFixed(4)} a unit paid since` : ''}. If that is wrong, add a price in Wealthfolio ($0 if it is now worthless).${review.status === 'needs_review' ? ' It depends on a payment whose saved dates need checking.' : ''}`;
+export const oldPriceText = (quote: PriceQuote, date: IsoDate): string =>
+  `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${date}, so it is valued at the last price, from ${quote.date}. If that is wrong, add a price in Wealthfolio ($0 if it is now worthless).`;

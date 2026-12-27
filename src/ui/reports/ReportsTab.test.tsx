@@ -210,7 +210,7 @@ describe('holdings priced in a foreign currency', () => {
 });
 
 describe('a holding with no recent price', () => {
-  it('is valued the same in both reports, less a payment since by its saved record date', async () => {
+  it('is valued at it in both reports, when a payment since had left the price by its record date', async () => {
     const returned = activity({
       id: 'roc',
       type: 'DIVIDEND',
@@ -221,7 +221,6 @@ describe('a holding with no recent price', () => {
     await renderWith(
       [
         activity({ type: 'BUY', date: '2024-01-10', quantity: 1000, unitPrice: 0.6 }),
-        // After the ex-date, so the payment was for all 1,000 units.
         activity({ type: 'SELL', date: '2026-02-11', quantity: 900, unitPrice: 0.4 }),
         returned,
       ],
@@ -235,12 +234,13 @@ describe('a holding with no recent price', () => {
           2026,
         );
       },
-      { quoteHistory: async () => [{ date: '2025-09-19', close: 0.5, currency: 'AUD' }] },
+      { quoteHistory: async () => [{ date: '2026-02-09', close: 0.5, currency: 'AUD' }] },
       'reports',
     );
-    // 100 units at $0.50 less $0.08.
-    expect(await screen.findAllByText('$42.00')).not.toHaveLength(0);
+    // Ex-date Friday 6 February, so the price of the 9th had fallen for it: 100 units at $0.50.
+    expect(await screen.findAllByText('$50.00')).not.toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Unrealised CGT' }));
-    await waitFor(() => expect(rowOf('2024-01-10').textContent).toContain('$42.00'));
+    await waitFor(() => expect(rowOf('2024-01-10').textContent).toContain('$50.00'));
+    expect(rowOf('2024-01-10').textContent).not.toContain('Needs review');
   });
 });

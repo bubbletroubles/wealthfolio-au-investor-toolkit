@@ -10,6 +10,7 @@ import {
   type AudRate,
 } from './foreign-currency';
 import type { IsoDate, ReviewReason } from './types';
+import type { OutdatedPrice } from './unpriced';
 
 export interface PriceQuote {
   date: IsoDate;
@@ -152,6 +153,8 @@ export function missingPriceReason(
   quotes: PriceQuote[] | undefined,
   assetId: string,
   date: IsoDate,
+  /** Why the last price can't be used, when there is one (oldPriceLookup). */
+  outdated?: OutdatedPrice | null,
 ): Extract<ReviewReason, { kind: 'no_price' | 'no_rate' }> {
   const last = lastAnyCurrency(quotes, date);
   if (last && !isAud(last) && last.close > 0) {
@@ -168,9 +171,10 @@ export function missingPriceReason(
     kind: 'no_price',
     assetId,
     date,
-    message: last
-      ? `No price in Wealthfolio on or within ${PRICE_MAX_AGE_DAYS} days before ${date}. The last one, from ${last.date}, can't be used: since then the units were split, or a payment came in another currency. Add a newer price there.`
-      : `No price in Wealthfolio on or before ${date}. Add one there, with Add Quote in the holding's Price History.`,
+    message:
+      last && outdated
+        ? `${outdated.since === 'paid' ? 'This has paid you' : 'The units were split'} since the last price in Wealthfolio, from ${last.date}. Add a newer price there, dated from ${outdated.from} to ${date}, with Add Quote in the holding's Price History.`
+        : `No price in Wealthfolio on or before ${date}. Add one there, with Add Quote in the holding's Price History.`,
   };
 }
 

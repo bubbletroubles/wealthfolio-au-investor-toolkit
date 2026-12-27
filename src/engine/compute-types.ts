@@ -1,5 +1,4 @@
 // What computeTax takes and returns (moved out of compute.ts to keep it under 600 lines).
-import type { PaymentExDate } from './ex-dates';
 import type { NetCapitalGainResult } from './cgt';
 import type { Post2027Context } from './cgt-2027-sales';
 import type { IncomeLine } from './franking';
@@ -85,7 +84,7 @@ export interface ComputeResult {
   /** Each sale's parcels to choose from (design spec, "Parcel management"). */
   salePools: Record<string, SalePool>;
   /** The ex-date of each payment whose details give it, or its record date (paymentExDates). */
-  exDates: Map<string, PaymentExDate>;
+  exDates: Map<string, IsoDate>;
   /** What the parcels were built from, so a parcel choice can be previewed (previewSale). */
   parcelInput: ParcelInput;
   /** The rules for CGT events from 1 July 2027 as applied, for a preview to apply them too. */

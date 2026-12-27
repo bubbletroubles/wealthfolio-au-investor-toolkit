@@ -33,7 +33,7 @@ import type {
   Status,
   Taxpayer,
 } from './types';
-import { type HoldingHistory, type OldPrice, oldPriceLookup, oldPriceText } from './unpriced';
+import { type HoldingHistory, oldPriceLookup, oldPriceText } from './unpriced';
 
 /** Which CGT rules decide a parcel's estimated taxable gain. */
 export type UnrealisedRule =
@@ -206,13 +206,15 @@ function row(
   asOf: IsoDate,
   rules: CgtRules,
   options: UnrealisedOptions,
-  oldPrice: (assetId: string, date: IsoDate) => OldPrice | null,
+  oldPrice: ReturnType<typeof oldPriceLookup>,
 ): Omit<UnrealisedRow, 'discount'> {
   // With no recent price, the last one (design spec, "Holdings with no recent price").
   const recent = quoteOn(prices[p.assetId], asOf);
-  const old = recent ? null : oldPrice(p.assetId, asOf);
-  const quote = recent ?? old?.quote ?? null;
-  const price = recent?.close ?? old?.price ?? null;
+  const last = recent ? null : oldPrice(p.assetId, asOf);
+  const old = last && 'close' in last ? last : null;
+  const outdated = last && 'since' in last ? last : null;
+  const quote = recent ?? old;
+  const price = quote?.close ?? null;
   const marketValue = price == null ? 0 : p.units * price;
   const gain = marketValue - p.costBase;
   const from = discountEligibleFrom(p.acquired);
@@ -243,14 +245,10 @@ function row(
       );
   };
   if (price == null) {
-    const missing = missingPriceReason(prices[p.assetId], p.assetId, asOf);
+    const missing = missingPriceReason(prices[p.assetId], p.assetId, asOf, outdated);
     flag(missing.message, [missing]);
   }
-  if (old) {
-    notes.push(oldPriceText(old, asOf));
-    status = worstStatus(status, old.review.status);
-    reasons = uniqueReasons(reasons, old.review.reasons ?? []);
-  }
+  if (old) notes.push(oldPriceText(old, asOf));
   if (quote?.converted) notes.push(priceText(quote));
   if (
     isForeignResidentIndividual(options.taxpayer) &&

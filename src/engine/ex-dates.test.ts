@@ -27,15 +27,14 @@ describe("each payment's ex-date", () => {
       divAnn('worked', { recordDate: '2026-01-05' }),
       divAnn('neither'),
     ]);
-    const at = { date: '2026-01-02', status: 'confirmed' };
-    expect([...dates]).toMatchObject([
-      ['saved', at],
-      ['worked', at],
+    expect([...dates]).toEqual([
+      ['saved', '2026-01-02'],
+      ['worked', '2026-01-02'],
     ]);
   });
 
-  it('needs review while its details do', () => {
-    const dates = paymentExDates([divAnn('a', { exDate: '2026-01-02', status: 'needs_review' })]);
-    expect(dates.get('a')).toMatchObject({ date: '2026-01-02', status: 'needs_review' });
+  it('is left out while its details need review', () => {
+    const stale = divAnn('a', { exDate: '2026-01-02', status: 'needs_review' });
+    expect(paymentExDates([stale]).size).toBe(0);
   });
 });

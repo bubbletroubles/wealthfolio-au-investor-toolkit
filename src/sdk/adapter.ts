@@ -171,9 +171,9 @@ export class DataAdapter {
     );
   }
 
-  /** Open a holding's page in Wealthfolio, where its prices are (`/holdings/:assetId`). */
-  async openHolding(assetId: string): Promise<void> {
-    await this.ctx.api.navigation.navigate(`/holdings/${encodeURIComponent(assetId)}`);
+  /** Open a holding's Price History in Wealthfolio, where a price is added (Add Quote). */
+  async openPriceHistory(assetId: string): Promise<void> {
+    await this.ctx.api.navigation.navigate(`/holdings/${encodeURIComponent(assetId)}?tab=quotes`);
   }
 
   /** Open Wealthfolio's general settings, where its exchange rates are entered. */

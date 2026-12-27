@@ -1,7 +1,7 @@
 // Holdings with no recent price (design spec, "Holdings with no recent price"). Synthetic only.
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
-import type { PaymentExDate } from './ex-dates';
+import { activityFingerprint } from './fingerprint';
 import { performanceReport, type PerformanceInput } from './performance';
 import { performanceSeries } from './performance-series';
 import { convertPrices, type PriceQuote } from './prices';
@@ -54,8 +54,6 @@ const dividend = act({ id: 'div', type: 'DIVIDEND', date: '2026-02-13', amount: 
 const gone = sell('2026-03-09', 1000, 0);
 const wound = [bought, returned, dividend, gone];
 const delisted = [q('2025-09-19', 0.5)];
-/** A payment's saved ex-date. */
-const on = (date: string) => ({ date, status: 'confirmed' as const });
 /** Added by the user in Wealthfolio: the holding is worthless. */
 const zero = () => ({ ...q('2026-06-01', 0), manual: true });
 
@@ -184,25 +182,24 @@ describe('a holding still held', () => {
     expect(row.notes.join(' ')).toContain('valued at the last price, from 2025-09-19');
   });
 
-  it('takes off what each unit was paid since the last price, so it is not counted twice', () => {
-    const row = rowOf([bought, { ...returned, amount: 450 }, dividend], delisted);
-    expect(row).toMatchObject({ startValue: 500, endValue: 29, capitalGain: -21, totalReturn: 9 });
-    expect(row.notes.join(' ')).toContain('less $0.4710 a unit paid since');
+  it('that has paid since its last price is Needs review, asking for a price from then', () => {
+    for (const paid of [returned, dividend, { ...dividend, currency: 'USD' }]) {
+      const row = rowOf([bought, paid], delisted);
+      expect([row.startValue, row.endValue, row.status]).toEqual([500, 0, 'needs_review']);
+      expect(row.reasons).toContainEqual(
+        expect.objectContaining({ kind: 'no_price', assetId: 'VAS' }),
+      );
+      expect(row.notes.join(' ')).toContain('This has paid you since the last price');
+      expect(row.notes.join(' ')).toContain(`dated from 2026-02-13 to ${END}`);
+    }
   });
 
-  it('takes a payment off per unit held then, not per unit held now', () => {
-    const half = sell('2026-03-09', 500, 0.42);
-    expect(rowOf([bought, returned, half], delisted).endValue).toBe(500 * 0.42);
-  });
-
-  it('is never worth less than $0', () => {
-    expect(rowOf([bought, { ...returned, amount: 900 }], delisted).endValue).toBe(0);
-  });
-
-  it('is Needs review once paid in another currency since the last price', () => {
-    const row = rowOf([bought, { ...dividend, currency: 'USD' }], delisted);
-    expect([row.endValue, row.status]).toEqual([0, 'needs_review']);
-    expect(row.notes.join(' ')).toContain('payment came in another currency');
+  it('is settled by a price from the day of the latest payment, not an earlier one', () => {
+    const later = { ...returned, id: 'later', date: '2026-04-01' };
+    const activities = [bought, returned, later];
+    const priced = (date: string) => rowOf(activities, [...delisted, q(date, 0.3)]);
+    expect(priced('2026-03-31').notes.join(' ')).toContain('dated from 2026-04-01');
+    expect(priced('2026-04-01')).toMatchObject({ endValue: 300, status: 'estimated' });
   });
 
   it('is worth nothing from the day a $0 price is added in Wealthfolio', () => {
@@ -222,139 +219,29 @@ describe('a holding still held', () => {
     expect(rowOf([bought], [q('2025-06-01', 0)]).status).toBe('needs_review');
   });
 
-  it('takes a payment off per unit held at its ex-date, not when it was paid', () => {
-    const exDates = new Map([[returned.id, on('2026-02-05')]]);
-    const activities = [bought, sell('2026-02-10', 900, 0.4), returned];
-    const { income } = input(activities, delisted);
-    const history = { activities, income, exDates };
-    expect(rowOf(activities, delisted, { history }).endValue).toBe(42);
-  });
-
-  it('takes nothing off a price that had already fallen for the payment', () => {
-    const exDates = new Map([[returned.id, on('2025-09-10')]]);
+  it('ignores a payment whose saved ex-date is by the day of the price, which had fallen for it', () => {
     const activities = [bought, returned];
-    const history = { activities, income: [], exDates };
-    expect(rowOf(activities, delisted, { history }).endValue).toBe(500);
+    const at = (exDate?: string) =>
+      rowOf(activities, delisted, {
+        history: {
+          activities,
+          income: [],
+          exDates: new Map(exDate ? [[returned.id, exDate]] : []),
+        },
+      });
+    expect(at('2025-09-19')).toMatchObject({ endValue: 500, status: 'estimated' });
+    expect(at('2025-09-22').status).toBe('needs_review');
+    expect(at().status).toBe('needs_review');
   });
 
-  it('takes a payment off units entered in Wealthfolio only after its ex-date', () => {
-    const moved = act({ type: 'TRANSFER_IN', date: '2026-02-10', quantity: 1000, unitPrice: 0.6 });
-    const history = {
-      activities: [moved, returned],
-      income: [],
-      exDates: new Map([[returned.id, on('2026-02-05')]]),
-    };
-    expect(rowOf([moved, returned], delisted, { history }).endValue).toBe(420);
-  });
-
-  it('uses one ex-date for a payment made to two accounts, whichever has it saved', () => {
-    const other = (a: TaxActivity) => ({ ...a, id: `${a.id}-2`, accountId: 'acc2' });
-    const early = sell('2026-02-10', 900, 0.4);
-    const history = {
-      activities: [bought, other(bought), early, returned, other(returned)],
-      income: [],
-      exDates: new Map([[returned.id, on('2026-02-05')]]),
-    };
-    // $160 on 2,000 units.
-    const row = rowOf([other(bought), other(returned)], delisted, { history });
-    expect(row.endValue).toBe(420);
-  });
-
-  it('uses each payment’s own ex-date when a dividend and a return of capital share a day', () => {
-    const activities = [bought, returned, dividend];
-    const history = {
-      ...input(activities, delisted),
-      exDates: new Map([
-        ['div', on('2025-09-10')],
-        [returned.id, on('2026-02-05')],
-      ]),
-    };
-    // Only the return of capital is taken off, whichever is listed first.
-    expect(rowOf(activities, delisted, { history }).endValue).toBe(420);
-  });
-
-  it('adds up two dividends paid to an account on one day', () => {
-    const special = { ...dividend, id: 'special', amount: 30 };
-    const activities = [bought, dividend, special];
-    expect(rowOf(activities, delisted).endValue).toBe(500 - 21 - 30);
-  });
-
-  it('works out each account by its own units when one was entered after the ex-date', () => {
-    const small = buy('2023-09-05', 100, 0.6);
-    const ten = { ...returned, amount: 10 };
-    const moved = act({
-      type: 'TRANSFER_IN',
-      date: '2026-02-10',
-      accountId: 'acc2',
-      quantity: 1000,
-      unitPrice: 0.6,
+  it('does not trust an ex-date from saved details that no longer match their payment', () => {
+    const r = computeTax({
+      activities: [bought, returned],
+      annotations: [divAnn(returned.id, { exDate: '2025-09-10', fingerprint: 'changed' })],
+      fingerprint: activityFingerprint,
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
     });
-    const hundred = { ...returned, id: 'roc-2', accountId: 'acc2', amount: 100 };
-    const history = {
-      activities: [small, ten, moved, hundred],
-      income: [],
-      exDates: new Map([[returned.id, on('2026-02-05')]]),
-    };
-    // 10 cents a unit in both.
-    expect(rowOf([small, ten], delisted, { history }).endValue).toBeCloseTo(40);
-  });
-
-  it('counts units moved between accounts after the ex-date with the account paid for them', () => {
-    const move = { sourceGroupId: 'g', quantity: 900, unitPrice: 0.6 };
-    const activities = [
-      buy('2023-09-05', 900, 0.6),
-      buy('2023-09-05', 100, 0.6, { accountId: 'acc2' }),
-      act({ type: 'TRANSFER_OUT', date: '2026-02-10', ...move }),
-      act({ type: 'TRANSFER_IN', date: '2026-02-10', accountId: 'acc2', ...move }),
-      { ...returned, accountId: 'acc2' },
-    ];
-    const history = {
-      activities,
-      income: [],
-      exDates: new Map([[returned.id, on('2026-02-05')]]),
-    };
-    expect(rowOf(activities, delisted, { history }).endValue).toBeCloseTo(420);
-  });
-
-  it('is Needs review when one account’s saved date is stale, though another’s is not', () => {
-    const second = { ...returned, id: 'roc-2', accountId: 'acc2' };
-    const issue = { code: 'annotation_stale' as const, activityId: 'roc-2', message: 'Changed' };
-    const stale = { kind: 'issue' as const, issue };
-    const activities = [bought, { ...bought, id: 'b2', accountId: 'acc2' }, returned, second];
-    const history = {
-      activities,
-      income: [],
-      exDates: new Map<string, PaymentExDate>([
-        [returned.id, on('2025-09-10')],
-        ['roc-2', { date: '2026-02-05', status: 'needs_review', reasons: [stale] }],
-      ]),
-    };
-    expect(rowOf(activities, delisted, { history }).status).toBe('needs_review');
-  });
-
-  it('is Needs review in both reports when the ex-date is from details that no longer match', () => {
-    const issue = {
-      code: 'annotation_stale' as const,
-      activityId: returned.id,
-      message: 'Changed',
-    };
-    const stale = {
-      date: '2025-09-10',
-      status: 'needs_review' as const,
-      reasons: [{ kind: 'issue' as const, issue }],
-    };
-    const activities = [bought, returned];
-    const history = { activities, income: [], exDates: new Map([[returned.id, stale]]) };
-    const row = rowOf(activities, delisted, { history });
-    expect(row.status).toBe('needs_review');
-    expect(row.reasons).toEqual([{ kind: 'issue', issue }]);
-    const { parcels } = computeTax({ activities, annotations: [], assetDefaults: [] });
-    const parcel = unrealisedReport(parcels, { VAS: delisted }, END, {
-      taxpayer: { entity: 'individual' },
-      history,
-    }).rows[0]!;
-    expect(parcel.status).toBe('needs_review');
-    expect(parcel.reasons).toContainEqual({ kind: 'issue', issue });
+    expect(r.exDates.size).toBe(0);
   });
 
   it('reads splits and payments in accounts the report is not showing', () => {
@@ -362,9 +249,9 @@ describe('a holding still held', () => {
     const split = other(act({ type: 'SPLIT', date: '2026-02-01', amount: 2 }));
     const history = { activities: [bought, other({ ...bought, id: 'b2' }), split], income: [] };
     expect(rowOf([bought], delisted, { history }).status).toBe('needs_review');
-    // 80 paid on the other account's 1,000 units: 8 cents on every unit.
     const activities = [bought, other({ ...bought, id: 'b2' }), other(returned)];
-    expect(rowOf([bought], delisted, { history: { activities, income: [] } }).endValue).toBe(420);
+    const paid = rowOf([bought], delisted, { history: { activities, income: [] } });
+    expect(paid.status).toBe('needs_review');
   });
 
   it('uses a price added in Wealthfolio from its day on', () => {
@@ -383,7 +270,7 @@ describe('a holding still held', () => {
     const split = act({ type: 'SPLIT', date: '2026-02-01', amount: 2 });
     const row = rowOf([bought, split], delisted);
     expect([row.startValue, row.endValue, row.status]).toEqual([500, 0, 'needs_review']);
-    expect(row.notes.join(' ')).toContain('the units were split');
+    expect(row.notes.join(' ')).toContain('The units were split since');
   });
 
   it('is Needs review for a rate, not at an older price, when the last price has none', () => {
@@ -436,9 +323,15 @@ describe('Unrealised CGT with no recent price', () => {
     });
   });
 
-  it('takes off what each unit was paid since the last price', () => {
-    const row = report([bought, { ...returned, amount: 450 }], delisted);
-    expect(row).toMatchObject({ marketValue: 50, costBase: 150, gain: -100 });
+  it('is Needs review once paid since the last price, asking for a newer one', () => {
+    const row = report([bought, returned], delisted);
+    expect(row).toMatchObject({ marketValue: 0, status: 'needs_review' });
+    expect(row.reasons).toEqual([expect.objectContaining({ kind: 'no_price', assetId: 'VAS' })]);
+    expect(row.notes.join(' ')).toContain('dated from 2026-02-13');
+    expect(report([bought, returned], [...delisted, q('2026-02-13', 0.4)])).toMatchObject({
+      marketValue: 400,
+      status: 'estimated',
+    });
   });
 
   it('never uses an old price for the 30 June 2027 value (s 112-155)', () => {

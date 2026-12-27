@@ -408,7 +408,9 @@ function reportTo(
    * went on to pay if since sold, else the last price. Null when neither is known.
    */
   const valueWithoutPrice = (h: Acc, units: number, date: IsoDate): number | null => {
-    const reason = missingPriceReason(input.prices[h.assetId], h.assetId, date);
+    const last = unpriced.oldPrice(h.assetId, date);
+    const outdated = last && 'since' in last ? last : null;
+    const reason = missingPriceReason(input.prices[h.assetId], h.assetId, date, outdated);
     const paid = reason.kind === 'no_rate' ? null : unpriced.payout(h.assetId, date);
     if (paid != null) {
       h.notes.add(
@@ -422,13 +424,10 @@ function reportTo(
         );
       return paid.amount;
     }
-    const last = unpriced.oldPrice(h.assetId, date);
-    if (last) {
+    if (last && 'close' in last) {
       h.notes.add(oldPriceText(last, date));
-      h.status = worstStatus(h.status, last.review.status);
-      h.reasons = uniqueReasons(h.reasons, last.review.reasons ?? []);
-      if (last.quote.converted) h.notes.add(priceText(last.quote));
-      return units * last.price;
+      if (last.converted) h.notes.add(priceText(last));
+      return units * last.close;
     }
     review(h, `${reason.message} The holding is valued at $0.`, reason);
     return null;
