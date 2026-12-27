@@ -107,6 +107,7 @@ export function StatementEditor(props: Props) {
   const key = statementKey(accountId, assetId, fy);
 
   const [issuer, setIssuer] = useState(defaults?.issuer ?? '');
+  const [issuerChosen, setIssuerChosen] = useState(false);
   const [statementDate, setStatementDate] = useState(s?.statementDate ?? '');
   const [notes, setNotes] = useState(s?.notes ?? '');
   const [amounts, setAmounts] = useState<Amounts>(() => ({
@@ -137,6 +138,7 @@ export function StatementEditor(props: Props) {
   const [others, setOthers] = useState<FieldLine[]>(() => othersFor(issuer));
   const chooseIssuer = (id: string) => {
     setIssuer(id);
+    setIssuerChosen(true);
     setOthers(othersFor(id));
   };
   const order = useMemo(
@@ -326,8 +328,8 @@ export function StatementEditor(props: Props) {
     try {
       await adapter.store.updateAssetDefaults(assetId, {
         structure: defaults?.structure ?? 'etf_amit',
-        // Cleared too: what the statement needs depends on whose it is.
-        issuer: issuer || undefined,
+        // Only a choice made here, clearing it included: it may have changed elsewhere since.
+        ...(issuerChosen && { issuer: issuer || undefined }),
       });
       // Dates first: if a write fails, the form stays open and Save tries again.
       for (const a of datesNeeded ? editedPayments : []) {

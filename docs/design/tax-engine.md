@@ -251,7 +251,7 @@ Entered on the **Tax statements** tab: one card per trust holding per account, o
   - Betashares' capital gains come from its item 18 table under Part A, which has the totals (discounted gains grossed up), not the 12 lines in Part B.
   - Lines that look as if they belong but have no box get a "Not needed" note, such as "Other non-attributable amounts" and "Return of capital": they are cash that isn't income, which the AMIT cost base net amount is worked out from already.
   - **Changing the fund never loses or hides a figure:** one the new layout has no box for stays under "Other figures entered", and still counts.
-  - The fund is saved with the holding, not the statement, and changes no saved figure.
+  - The fund is saved with the holding, not the statement, and changes no saved figure. Saving a statement writes it only if it was chosen or cleared on that form, so one chosen elsewhere meanwhile is kept.
 - **Adding up:** a box takes amounts joined with + ("1.50 + 2.25"), shows the total and saves only that.
 - The figures, whatever the layout:
   - Part A's labels, with 20F (Australian franking credits from a New Zealand franking company, from any issuer) and 19K (CFC income) left blank when the statement has no such line

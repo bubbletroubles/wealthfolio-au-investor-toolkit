@@ -208,6 +208,24 @@ describe('choosing who issued the statement', () => {
     });
   });
 
+  it('a fund chosen elsewhere while the form is open is kept, unless one is chosen on the form', async () => {
+    const store = await renderApp();
+    const saved = async () =>
+      (await store.loadAssetDefaults()).find((d) => d.assetId === 'ETF')?.issuer;
+    type(/^13U/, '12');
+    await store.updateAssetDefaults('ETF', { issuer: 'ishares' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    await screen.findByText(/annual tax statement · year ended 30 June 2026/);
+    expect(await saved()).toBe('ishares');
+
+    await store.updateAssetDefaults('ETF', { issuer: 'vanguard' });
+    await issuedBy('betashares');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('button', { name: 'Open' });
+    expect(await saved()).toBe('betashares');
+  });
+
   it('never loses or hides a figure the new layout has no box for', async () => {
     await renderApp();
     await issuedBy('betashares');
