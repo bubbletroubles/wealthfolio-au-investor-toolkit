@@ -38,7 +38,13 @@ export function useConfirmedChange(
   scope = '',
 ) {
   const { adapter, settings, onSaved } = data;
-  const { save, error } = useSaveSettings(adapter, settings, onSaved);
+  const { save: saveNow, error } = useSaveSettings(adapter, settings, onSaved);
+  // Saves not finished yet: one could still fail, and what it changes isn't on screen.
+  const [saving, setSaving] = useState(0);
+  const save: typeof saveNow = (update) => {
+    setSaving((n) => n + 1);
+    return saveNow(update).finally(() => setSaving((n) => n - 1));
+  };
   const [asked, setPending] = useState<{ change: Change; scope: string } | null>(null);
   // Dropped when another taxpayer is chosen, not kept for coming back to.
   useEffect(() => setPending(null), [scope]);
@@ -98,5 +104,5 @@ export function useConfirmedChange(
       {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
     </>
   );
-  return { change, notice, save, waiting: pending != null };
+  return { change, notice, save, waiting: pending != null || saving > 0 };
 }

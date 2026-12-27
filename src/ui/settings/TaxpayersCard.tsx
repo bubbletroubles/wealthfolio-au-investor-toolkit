@@ -47,7 +47,7 @@ const LODGED =
 const reassigned: Change['affects'] = (before, after, { activities }) =>
   salesReassigned(before, after, activities, (d) => fyOf(d));
 
-/** `onWaiting`: told whether a change waits to be confirmed (the setup screen). */
+/** `onWaiting`: told whether a change waits to be confirmed or saved (the setup screen). */
 type CardProps = Props & { onWaiting?: (waiting: boolean) => void };
 
 /** Taxpayers: one tax return each (design spec, "Taxpayers and filters"). */
@@ -243,6 +243,7 @@ export function AccountsCard({ onWaiting, ...props }: CardProps) {
                         size="sm"
                         variant="outline"
                         aria-label={`Confirm ${a.name}`}
+                        disabled={waiting}
                         onClick={() => save((s) => confirmAccounts(s, [a.id]))}
                       >
                         Confirm

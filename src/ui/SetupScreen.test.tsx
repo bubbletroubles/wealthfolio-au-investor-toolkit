@@ -2,7 +2,7 @@
 // Whose accounts are these: each situation in the design spec's "Order of use" matrix. Synthetic
 // fixtures only (CLAUDE.md, "Data privacy").
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { addTaxpayer, assignAccount, confirmAccounts, defaultSettings } from '../engine';
 import type { Settings } from '../engine';
 import { buy, sell } from '../engine/test-helpers';
@@ -102,6 +102,24 @@ describe('a new add-on', () => {
     press('Remove taxpayer');
     await waitFor(async () => expect((await saved())?.taxpayers).toHaveLength(1));
     await waitFor(() => expect(confirm().disabled).toBe(false));
+  });
+
+  it('can’t be confirmed until a move is saved, and one that fails stays on screen', async () => {
+    const { store, saved, owner } = await open({ accounts: [BROKER], settings: withSam });
+    await asks();
+    let fail = () => {};
+    const held = new Promise<void>((_, reject) => (fail = () => reject(new Error('disk full'))));
+    const write = vi.spyOn(store, 'saveSettings').mockImplementationOnce(() => held);
+    await select('Taxpayer for Broker', 'Sam');
+    const confirm = () =>
+      screen.getByRole('button', { name: 'Confirm accounts' }) as HTMLButtonElement;
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    expect(confirm().disabled).toBe(true);
+    fail();
+    expect(await screen.findByText(/disk full/)).toBeTruthy();
+    expect(confirm().disabled).toBe(false);
+    expect(await owner('acc1')).toBe('default');
+    expect((await saved())?.confirmedAccounts).toBeUndefined();
   });
 });
 

@@ -1,11 +1,16 @@
 // Accounts added since the first setup, whose owner the user hasn't said yet (design spec,
 // "Taxpayers and filters").
 import { isNewAccount } from './accounts';
-import type { IncomeLine } from './franking';
+import {
+  type IncomeLine,
+  SMALL_SHAREHOLDER_THRESHOLD_AUD,
+  smallShareholderTotal,
+} from './franking';
 import type { IncomeItem } from './income';
 import { salesReached } from './matching-locks';
 import { becauseOf, combine, type Reviewed, uniqueReasons } from './review';
-import type { Disposal, IsoDate, Issue, Parcel, Settings, TaxActivity } from './types';
+import type { StatementResult } from './statements';
+import type { Disposal, IsoDate, Issue, Parcel, Settings, TaxActivity, Taxpayer } from './types';
 
 /**
  * New accounts with transactions. They count under the first taxpayer until the user says whose
@@ -67,11 +72,60 @@ export function newAccounts(settings: Settings | undefined, activities: TaxActiv
       };
     },
     /**
+     * The new accounts whose franking credits decide whether a taxpayer's year is within the
+     * $5,000 small shareholder exemption (former ITAA 1936 s 160APHT(1)(b)): the total is over it
+     * with them and not without, whoever they belong to. `income` and `statements` are everyone's.
+     */
+    exemptionDoubt: (
+      taxpayer: Taxpayer,
+      year: { income: IncomeItem[]; statements: StatementResult[] },
+      fy: number,
+      income: IncomeItem[],
+      statements: StatementResult[],
+    ): Issue[] => {
+      if (!marking.length || taxpayer.entity !== 'individual') return [];
+      const isNew = (id: string) => marking.some((i) => i.accountId === id);
+      const total = (xs: IncomeItem[], sts: StatementResult[]) =>
+        smallShareholderTotal(xs, sts).totalCredits;
+      const known = total(
+        year.income.filter((i) => !isNew(i.accountId)),
+        year.statements.filter((st) => !isNew(st.statement.accountId)),
+      );
+      const theirs = marking.map((issue) => ({
+        issue,
+        credits: total(
+          income.filter((i) => i.fy === fy && i.accountId === issue.accountId),
+          statements.filter(
+            (st) => st.statement.fy === fy && st.statement.accountId === issue.accountId,
+          ),
+        ),
+      }));
+      const most = theirs.reduce((t, x) => t + x.credits, known);
+      return known <= SMALL_SHAREHOLDER_THRESHOLD_AUD && most > SMALL_SHAREHOLDER_THRESHOLD_AUD
+        ? theirs.filter((x) => x.credits > 0).map((x) => x.issue)
+        : [];
+    },
+    /** The year's trust franking credits (13Q, 20F), when the exemption is in doubt. */
+    reviewedTrust: (
+      credit: Reviewed | undefined,
+      doubt: Issue[],
+      statements: StatementResult[],
+    ): Reviewed | undefined =>
+      doubt.length && smallShareholderTotal([], statements).totalCredits > 0
+        ? combine([credit], becauseOf(...doubt))
+        : credit,
+    /**
      * A franking credit the 45-day test decided (former ITAA 1936 s 160APHO): the test counts
      * the holding's units in all of the taxpayer's accounts, and the new one may be theirs or not.
+     * Or any credit, when whether the test applies at all is in doubt (`exemptionDoubt`).
      */
-    reviewedCredit: (l: IncomeLine): IncomeLine => {
-      const found = l.holdingPeriod ? traded(l.assetId) : [];
+    reviewedCredit: (l: IncomeLine, doubt: Issue[]): IncomeLine => {
+      const found = [
+        ...new Set([
+          ...(l.holdingPeriod ? traded(l.assetId) : []),
+          ...(l.frankingCreditAud > 0 ? doubt : []),
+        ]),
+      ];
       if (!found.length) return l;
       const credit = l.creditStatus === 'needs_review' ? (l.creditReasons ?? l.reasons) : [];
       return {

@@ -3,7 +3,7 @@ import { confirmAccounts, EXCLUDED_TAXPAYER_ID } from './accounts';
 import { computeTax } from './compute';
 import { lockMatching } from './matching-locks';
 import { addTaxpayer, assignAccount, defaultSettings, withAccounts } from './settings';
-import { act, buy, divAnn, sell } from './test-helpers';
+import { act, amma, buy, divAnn, sell } from './test-helpers';
 import type { ReviewReason, Settings } from './types';
 
 // acc1 was there at setup; acc2 came later.
@@ -158,5 +158,95 @@ describe('figures in other accounts that depend on a new account, with several t
     // Its cash amounts don't depend on the test, and the new account never held CBA.
     expect(line('VAS').amountsStatus).toBe('confirmed');
     expect(line('CBA').creditStatus).toBe('confirmed');
+  });
+
+  describe('the $5,000 small shareholder exemption (former s 160APHT(1)(b))', () => {
+    // CBA in acc1, held too briefly to pass the 45-day test; VAS in the new account.
+    const creditsOf = (known: number, added: number, settings = two) => {
+      const paid = (id: string, credit: number, accountId: string) => ({
+        activity: act({
+          id,
+          type: 'DIVIDEND',
+          date: '2025-10-15',
+          amount: (credit * 7) / 3,
+          assetId: id,
+          accountId,
+        }),
+        details: divAnn(id, {
+          frankedAud: (credit * 7) / 3,
+          unfrankedAud: 0,
+          frankingCreditAud: credit,
+          exDate: '2025-10-01',
+          relatedPayment: 'none',
+        }),
+      });
+      const both = [paid('CBA', known, 'acc1'), paid('VAS', added, 'acc2')];
+      const r = computeTax({
+        activities: [
+          buy('2025-09-20', 100, 10, { assetId: 'CBA' }),
+          sell('2025-10-05', 100, 10, { assetId: 'CBA' }),
+          buy('2024-01-10', 100, 10, inAcc2),
+          ...both.map((x) => x.activity),
+        ],
+        annotations: both.map((x) => x.details),
+        assetDefaults: ['VAS', 'CBA'].map((assetId) => ({ assetId, structure: 'ordinary_share' })),
+        settings,
+      });
+      const cba = r.years.flatMap((y) => y.income).find((i) => i.activityId === 'CBA')!;
+      return [cba.creditStatus === 'needs_review', unknown({ reasons: cba.creditReasons })];
+    };
+
+    it('a credit is Needs review when the new account’s credits take the year over it', () => {
+      expect(creditsOf(3000, 3000)).toEqual([true, true]);
+    });
+
+    it('but not when the total is within it, exactly at it, or over it, either way', () => {
+      expect(creditsOf(3000, 1500)).toEqual([false, false]);
+      expect(creditsOf(3000, 2000)).toEqual([false, false]);
+      expect(creditsOf(6000, 3000)).toEqual([false, false]);
+    });
+
+    it('also for the other taxpayer, whose year goes over it if the account is theirs', () => {
+      const cbaIsSams = assignAccount(two, 'acc1', sam);
+      expect(creditsOf(3000, 3000, cbaIsSams)).toEqual([true, true]);
+      expect(creditsOf(3000, 1500, cbaIsSams)).toEqual([false, false]);
+    });
+
+    it('and for a trust’s credits, which count towards it (13Q)', () => {
+      const pay = act({
+        id: 'etf',
+        type: 'DIVIDEND',
+        date: '2025-10-15',
+        amount: 100,
+        assetId: 'ETF',
+      });
+      const theirs = act({
+        id: 'd',
+        type: 'DIVIDEND',
+        date: '2025-10-15',
+        amount: 7000,
+        ...inAcc2,
+      });
+      const r = computeTax({
+        activities: [
+          buy('2024-01-10', 100, 10, { assetId: 'ETF' }),
+          buy('2024-01-10', 100, 10, inAcc2),
+          pay,
+          theirs,
+        ],
+        annotations: [
+          amma([pay], { assetId: 'ETF', labels: { '13U': 100, '13Q': 3000 } }),
+          divAnn('d', { frankedAud: 7000, unfrankedAud: 0, frankingCreditAud: 3000 }),
+        ],
+        assetDefaults: [
+          { assetId: 'ETF', structure: 'etf_amit' },
+          { assetId: 'VAS', structure: 'ordinary_share' },
+        ],
+        settings: two,
+      });
+      const y = r.years.find((x) => x.fy === 2026)!;
+      expect(y.trustCreditStatus).toBe('needs_review');
+      expect(unknown({ reasons: y.trustCreditReasons })).toBe(true);
+    });
   });
 });

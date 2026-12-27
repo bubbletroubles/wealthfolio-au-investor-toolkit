@@ -18,7 +18,6 @@ import {
   type IncomeOptions,
   notDueReview,
 } from './income';
-import { roundCents } from './money';
 import { transitionHoldings, transitionIssues } from './transition';
 import {
   holdingKey,
@@ -26,6 +25,7 @@ import {
   SUBTYPE_RETURN_OF_CAPITAL,
 } from './activity-steps';
 import { excludedAccounts, includedActivities } from './accounts';
+import { interestOf } from './interest';
 import { newAccounts } from './new-accounts';
 import { reviewLockedSales } from './matching-locks';
 import { reviewSalesAgainstStatements } from './statement-sales';
@@ -481,18 +481,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
         entity: taxpayer.entity,
       });
       const incomeLines = franking.lines;
-      const interestLines = b.interest.map((i) => ({
-        activityId: i.id,
-        accountId: i.accountId,
-        date: i.date,
-        amountAud: roundCents(Math.abs(i.amount ?? 0)),
-        tfnWithheldAud: roundCents(Math.abs(i.tax ?? 0)),
-        // Amounts are used as entered; foreign currency conversion is not supported yet.
-        ...owners.reviewed(
-          i.accountId,
-          combine([], !isAudCode(i.currency) && becauseOf(interestIssue(i, fy))),
-        ),
-      }));
+      const interestLines = interestOf(b.interest, fy, owners.reviewed);
       const interestIssues: Issue[] = b.interest
         .filter((i) => !isAudCode(i.currency))
         .map((i) => interestIssue(i, fy));
@@ -518,8 +507,15 @@ export function computeTax(input: ComputeInput): ComputeResult {
         taxpayer.entity,
       );
       const yearItems = [...franking.issues, ...yearIssues];
-      const lines = explainCredits(incomeLines, yearItems).map(owners.reviewedCredit);
-      const trustCredit = trustCreditReasons(trustCreditStatus, yearItems);
+      const doubt = owners.exemptionDoubt(taxpayer, b, fy, income, statements);
+      const lines = explainCredits(incomeLines, yearItems).map((l) =>
+        owners.reviewedCredit(l, doubt),
+      );
+      const trustCredit = owners.reviewedTrust(
+        trustCreditReasons(trustCreditStatus, yearItems),
+        doubt,
+        b.statements,
+      );
       const labels = estimateUnpublishedLabels(
         buildLabels(
           cgt,
@@ -553,7 +549,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
         interest: interestLines,
         labels,
         statements: b.statements,
-        trustCreditStatus,
+        trustCreditStatus: trustCredit?.status,
         ...(trustClaim && { trustCreditClaim: trustClaim }),
         ...(trustCredit?.reasons && { trustCreditReasons: trustCredit.reasons }),
         issues,

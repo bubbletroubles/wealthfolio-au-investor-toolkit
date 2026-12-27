@@ -341,6 +341,16 @@ describe('a holding’s methods when who an account belongs to is corrected', ()
     expect(assignAccount(moved, 'acc1', 'default')).toEqual(s);
   });
 
+  it('one for that account can’t be set or removed for the taxpayer it left; one for all can', () => {
+    const { s, sam } = setUp();
+    const moved = assignAccount(s, 'acc1', sam);
+    const old = entry({ accountId: 'acc1', assetId: 'CBA', method: 'fifo' });
+    expect(() => setHoldingMethod(moved, old)).toThrow(/belongs to another taxpayer/);
+    expect(() => removeHoldingMethod(moved, old)).toThrow(/belongs to another taxpayer/);
+    expect(() => setHoldingMethod(moved, { ...old, taxpayerId: sam })).not.toThrow();
+    expect(() => removeHoldingMethod(moved, entry())).not.toThrow();
+  });
+
   it('one for an account comes back with it after the account was left out', () => {
     const { s, sam } = setUp();
     const out = assignAccount(s, 'acc1', EXCLUDED_TAXPAYER_ID);
