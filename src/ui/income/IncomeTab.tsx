@@ -204,6 +204,7 @@ export function Income({
             {
               id: 'periodEnd',
               label: 'Period end',
+              fold: 'first',
               nowrap: true,
               sort: (i) => i.periodEnd,
               cell: (i) => i.periodEnd ?? '-',
@@ -211,6 +212,7 @@ export function Income({
             {
               id: 'cash',
               label: 'Cash',
+              fold: 'never',
               right: true,
               sort: (i) => i.cashAud,
               cell: (i) => (

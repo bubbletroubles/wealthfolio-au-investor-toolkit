@@ -14,7 +14,11 @@ interface Selection {
   filterTaxpayerId: string | null;
   /** The Performance report's period. */
   range: ChartRange;
+  /** Whether the Summary is laid out by label or by holding. */
+  summaryBy: SummaryBy;
 }
+
+export type SummaryBy = 'label' | 'holding';
 
 const INITIAL: Selection = {
   taxpayerId: null,
@@ -22,6 +26,7 @@ const INITIAL: Selection = {
   filter: NO_FILTER,
   filterTaxpayerId: null,
   range: '1Y',
+  summaryBy: 'label',
 };
 
 let current = INITIAL;
@@ -41,6 +46,7 @@ const subscribe = (listener: () => void) => {
 export const forgetSelection = () => update(INITIAL);
 
 const selectFy = (fy: number) => update({ fy });
+const selectSummaryBy = (summaryBy: SummaryBy) => update({ summaryBy });
 const selectRange = (range: ChartRange) => update({ range });
 /** Another taxpayer has other accounts, so the filters are cleared. */
 const selectTaxpayer = (taxpayerId: string) =>
@@ -62,6 +68,7 @@ export function useSelection() {
       selection.filterTaxpayerId === taxpayerId ? selection.filter : NO_FILTER,
     selectFy,
     selectRange,
+    selectSummaryBy,
     selectTaxpayer,
     selectFilter,
   };

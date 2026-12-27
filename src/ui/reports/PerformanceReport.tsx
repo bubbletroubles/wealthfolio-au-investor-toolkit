@@ -147,6 +147,7 @@ export function PerformanceReport(p: Props) {
                 {
                   id: 'units',
                   label: 'Units',
+                  fold: 'first',
                   right: true,
                   sort: (r) => r.endUnits,
                   cell: (r) => formatUnits(r.endUnits),
@@ -156,6 +157,7 @@ export function PerformanceReport(p: Props) {
                       {
                         id: 'startValue',
                         label: 'Start value',
+                        fold: 'first' as const,
                         right: true,
                         sort: (r: PerformanceRow) => r.startValue,
                         cell: (r: PerformanceRow) => <Figure value={r.startValue} />,
@@ -166,6 +168,8 @@ export function PerformanceReport(p: Props) {
                 {
                   id: 'purchases',
                   label: 'Purchases',
+                  hidden: none('purchases'),
+                  fold: 'first',
                   right: true,
                   sort: (r) => r.purchases,
                   cell: (r) => <Figure value={r.purchases} />,
@@ -174,6 +178,8 @@ export function PerformanceReport(p: Props) {
                 {
                   id: 'sales',
                   label: 'Sales',
+                  hidden: none('proceeds'),
+                  fold: 'first',
                   right: true,
                   sort: (r) => r.proceeds,
                   cell: (r) => <Figure value={r.proceeds} />,
@@ -182,6 +188,7 @@ export function PerformanceReport(p: Props) {
                 {
                   id: 'capitalReturns',
                   label: 'Capital returns',
+                  fold: 'first',
                   right: true,
                   sort: (r) => r.capitalReturns,
                   cell: (r) => <Figure value={r.capitalReturns} />,
@@ -207,6 +214,7 @@ export function PerformanceReport(p: Props) {
                 {
                   id: 'dividends',
                   label: 'Dividends',
+                  hidden: none('dividends'),
                   right: true,
                   sort: (r) => r.dividends,
                   cell: (r) => <Figure value={r.dividends} pct={r.percent?.dividends} />,
@@ -215,6 +223,7 @@ export function PerformanceReport(p: Props) {
                 {
                   id: 'frankingCredits',
                   label: 'Franking credits',
+                  hidden: none('frankingCredits'),
                   right: true,
                   sort: (r) => r.frankingCredits,
                   cell: (r) => (
@@ -240,6 +249,7 @@ export function PerformanceReport(p: Props) {
                 {
                   id: 'totalReturn',
                   label: 'Total return',
+                  fold: 'never',
                   right: true,
                   sort: (r) => r.totalReturn,
                   cell: (r) => <Figure value={r.totalReturn} pct={r.percent?.totalReturn} />,

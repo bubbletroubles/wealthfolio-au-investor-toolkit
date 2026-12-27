@@ -491,6 +491,10 @@ export function evaluateStatements(
       return {
         key,
         statement: s,
+        symbol:
+          payments[0]?.symbol ??
+          activities.find((a) => a.assetId === s.assetId && a.symbol)?.symbol ??
+          null,
         payments,
         checks,
         paymentsChanged,
@@ -510,6 +514,8 @@ export function evaluateStatements(
 export interface StatementResult {
   key: string;
   statement: DistributionAnnotation;
+  /** The holding's name, from any of its activities: a statement can have no payment ticked. */
+  symbol: string | null;
   /** Linked payments that still exist in Wealthfolio. */
   payments: TaxActivity[];
   checks: StatementCheck[];

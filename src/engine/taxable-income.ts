@@ -139,7 +139,7 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
 
   for (const st of year.statements) {
     const s = st.statement;
-    const r = row(s.assetId, st.payments[0]?.symbol ?? null, 'trust');
+    const r = row(s.assetId, st.symbol, 'trust');
     r.trustIncome += s.labels['13U'] ?? 0;
     r.trustFranked += s.labels['13C'] ?? 0;
     // 20F, the NZ franking credit, is left out of 20E above but is still a credit.

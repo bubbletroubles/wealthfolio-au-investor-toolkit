@@ -315,9 +315,9 @@ describe('toolbar: taxpayer, year, account, holding', () => {
     // Reset filters goes back to the tab's default (the chosen year).
     fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
     expect(await screen.findAllByRole('button', { name: 'Enter statement' })).toHaveLength(1);
-    // Summary has no list filters and no All years.
+    // Summary has the filters, for what its labels list, and no All years.
     fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
-    expect(screen.queryByRole('button', { name: 'Account' })).toBeNull();
+    for (const name of ['Account', 'Holding']) expect(filterPicker(name)).toBeTruthy();
     expect(await select('Financial year')).not.toContain('All years');
     // Parcels: what is held now.
     await openView('Parcels');

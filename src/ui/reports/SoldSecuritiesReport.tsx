@@ -26,6 +26,9 @@ export function SoldSecuritiesReport({ adapter, year, accounts, filter }: Props)
   if (!year) return <Empty />;
   const report = soldSecuritiesReport(year);
   const ctx = reportContext(accounts);
+  // Columns that are all $0 start hidden, so the rest have more room.
+  const none = (key: 'discountableGain' | 'otherGain' | 'loss') =>
+    report.rows.every((r) => r[key] === 0);
   return (
     <ReportCard
       title={`Sold securities - ${fyLabel(year.fy)}`}
@@ -57,12 +60,14 @@ export function SoldSecuritiesReport({ adapter, year, accounts, filter }: Props)
             {
               id: 'account',
               label: 'Account',
+              fold: 'first',
               sort: (r) => ctx.accountName(r.accountId),
               cell: (r) => ctx.accountName(r.accountId),
             },
             {
               id: 'units',
               label: 'Units',
+              fold: 'first',
               right: true,
               sort: (r) => r.units,
               cell: (r) => formatUnits(r.units),
@@ -70,6 +75,7 @@ export function SoldSecuritiesReport({ adapter, year, accounts, filter }: Props)
             {
               id: 'proceeds',
               label: 'Proceeds',
+              fold: 'never',
               right: true,
               sort: (r) => r.proceeds,
               cell: (r) => <Figure value={r.proceeds} />,
@@ -86,6 +92,7 @@ export function SoldSecuritiesReport({ adapter, year, accounts, filter }: Props)
             {
               id: 'discountableGain',
               label: 'Gain, discount applies',
+              hidden: none('discountableGain'),
               right: true,
               sort: (r) => r.discountableGain,
               cell: (r) => <Figure value={r.discountableGain} />,
@@ -94,6 +101,7 @@ export function SoldSecuritiesReport({ adapter, year, accounts, filter }: Props)
             {
               id: 'otherGain',
               label: 'Gain, no discount',
+              hidden: none('otherGain'),
               right: true,
               sort: (r) => r.otherGain,
               cell: (r) => <Figure value={r.otherGain} />,
@@ -102,6 +110,7 @@ export function SoldSecuritiesReport({ adapter, year, accounts, filter }: Props)
             {
               id: 'loss',
               label: 'Loss',
+              hidden: none('loss'),
               right: true,
               sort: (r) => r.loss,
               cell: (r) => <Figure value={r.loss} />,

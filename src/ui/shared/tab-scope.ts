@@ -18,8 +18,16 @@ export const TAB_YEAR_MODE: Record<string, YearMode> = {
 /** Tabs with no toolbar: Settings covers the whole profile, Diagnostics the raw data. */
 export const NO_TOOLBAR_TABS = new Set(['settings', 'diagnostics']);
 
-/** Tabs with lists, which get the Account and Holding filters. */
-export const LIST_TABS = new Set(['cgt', 'income', 'statements', 'parcels', 'inbox', 'reports']);
+/** Tabs with lists, which get the Account and Holding filters; Summary's are under its labels. */
+export const LIST_TABS = new Set([
+  'summary',
+  'cgt',
+  'income',
+  'statements',
+  'parcels',
+  'inbox',
+  'reports',
+]);
 
 /**
  * The Year slot on the reports follows the report: hidden on Performance, whose range buttons

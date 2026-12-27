@@ -34,10 +34,18 @@ export function SideSheetHeader({ children }: { children: ReactNode }) {
  * keyboard open) the whole sheet scrolls too, so every field and Save can be reached. The margin
  * and padding cancel out: they leave room for a field's focus outline.
  */
-export function SideSheetBody({ children }: { children: ReactNode }) {
+export function SideSheetBody({
+  measured = false,
+  children,
+}: {
+  /** Lets a table in it (StickyTable's `inSheet`) be no taller than what can be seen. */
+  measured?: boolean;
+  children: ReactNode;
+}) {
   return (
     <div
       data-slot="sheet-body"
+      style={measured ? { containerType: 'size' } : undefined}
       className="-mx-1 min-h-48 flex-1 space-y-4 overflow-y-auto px-1 py-4"
     >
       {children}

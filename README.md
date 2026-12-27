@@ -14,7 +14,7 @@ A [Wealthfolio](https://wealthfolio.app) add-on for Australian investors in shar
 - **ETF and managed fund annual tax statements (AMMA):** forms that follow the iShares, Betashares and Vanguard statements, and a general form for other funds. Your entries are checked against the payments you received, and the add-on can apply the statement's AMIT cost base change to your parcels
 - **Foreign currency purchases and sales:** converted to Australian dollars, with the exchange rate and where it came from shown
 - **More reports:** taxable income, sold securities and unrealised CGT, on screen or as CSV files
-- **Tax return figures:** a summary by myTax label for each person and year, and CSV files for your tax agent
+- **Tax return figures:** a summary by myTax label, or by holding as myTax asks for it, for each person and year, and CSV files for your tax agent
 - **Figures you can check:** select Needs review on any figure to see why, and fix it from there where you can
 
 ## Install

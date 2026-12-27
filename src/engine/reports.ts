@@ -10,6 +10,7 @@ import type { TaxYearResult } from './compute';
 import { conversionText } from './foreign-currency';
 import { FIRST_UNPUBLISHED_RETURN_FY, NOTE_RETURN_NOT_PUBLISHED } from './labels';
 import { methodOriginText } from './matching';
+import { returnEntries, type ReturnEntry, type ReturnSection } from './return-entries';
 import type { Disposal, IsoDate, Parcel, Status } from './types';
 import {
   csv,
@@ -52,6 +53,79 @@ export function labelSummaryReport(year: TaxYearResult, ctx: ReportContext): Csv
     ...footer(ctx, year),
   ];
   return { fileName: fileName(year, 'label-summary'), csv: csv(rows) };
+}
+
+const SECTION_TEXT: Record<ReturnSection, string> = {
+  interest: 'Interest',
+  dividends: 'Dividends',
+  funds: 'Managed fund distributions',
+  foreign: 'Other foreign income',
+  foreign_tax_offset: 'Foreign income tax offset',
+  capital_gains: 'Capital gains or losses',
+};
+
+const MISSING_TEXT: Record<NonNullable<ReturnEntry['missing']>, string> = {
+  statement: 'No annual tax statement entered',
+  statement_not_due: 'Annual tax statement not issued yet',
+  foreign_tax_claim: 'Foreign income tax offset (20O): how much to claim is not answered yet',
+};
+
+/**
+ * What the screen says beside the capital gains, for whoever has only the file: the whole return's
+ * totals have the holdings' gains in them, the funds' included (ITAA 1997 s 102-5(1), s 115-215(3)),
+ * so adding a fund's to them would count it twice. The rows for checking are exactly what is
+ * counted, so the notes point there: a printed 18H whose gains weren't entered has no such row.
+ */
+function capitalGainsNote(e: ReturnEntry, label: string): string {
+  const total = label === '18H' || label === '18A';
+  if (e.section === 'capital_gains') {
+    if (e.accountId != null)
+      return 'For checking only: already counted in the whole return figures';
+    if (label === '18H') return 'Counts only the gains listed for checking in this section';
+    // Steps 1 to 4 of the method statement (s 102-5(1)): the file has no row for these.
+    return label === '18A'
+      ? "Those gains after this year's and earlier years' losses, and any CGT discount"
+      : '';
+  }
+  if (e.section !== 'funds' || !total) return '';
+  const own = label === '18A' ? "The fund's own, before the taxpayer's losses" : "The fund's own";
+  return `${own}. Do not add it to the whole return's ${label}: the gains counted there are listed for checking under Capital gains or losses`;
+}
+
+/** What myTax asks for, holding by holding (design spec, "By holding"). */
+export function returnByHoldingReport(year: TaxYearResult, ctx: ReportContext): CsvReport {
+  const entries = returnEntries(year);
+  // A fund with no statement still has a row, or it would look as if there were nothing to enter.
+  const rows = entries.flatMap((e): Cell[][] => {
+    const who = [
+      SECTION_TEXT[e.section],
+      e.accountId == null ? 'Whole return' : (e.symbol ?? e.assetId ?? ''),
+      e.accountId == null ? '' : ctx.accountName(e.accountId),
+    ];
+    return e.lines.length === 0
+      ? [[...who, '', MISSING_TEXT[e.missing!], '', STATUS_TEXT[e.status], '']]
+      : e.lines.map((l) => [
+          ...who,
+          l.label,
+          l.description,
+          money(l.amountAud),
+          STATUS_TEXT[l.status],
+          capitalGainsNote(e, l.label),
+        ]);
+  });
+  const unconfirmed = entries
+    .flatMap((e) => (e.lines.length === 0 ? [e.status] : e.lines.map((l) => l.status)))
+    .filter((status) => status !== 'confirmed').length;
+  return {
+    fileName: fileName(year, 'return-by-holding'),
+    csv: csv([
+      ...header('Tax return by holding', year, unconfirmed),
+      ['section', 'holding', 'account', 'label', 'description', 'amount_aud', 'status', 'note'],
+      ...rows,
+      ...(year.fy >= FIRST_UNPUBLISHED_RETURN_FY ? [[], [NOTE_RETURN_NOT_PUBLISHED]] : []),
+      ...footer(ctx, year),
+    ]),
+  };
 }
 
 /** CGT schedule: one row per parcel consumed (design spec, "CGT schedule CSV columns"). */

@@ -149,7 +149,7 @@ export function StatementsTab({
   for (const st of result.statements) {
     const s = st.statement;
     if (!include(s.accountId, s.assetId)) continue;
-    const symbol = st.payments[0]?.symbol ?? s.assetId;
+    const symbol = st.symbol ?? s.assetId;
     row(group(s.accountId, s.assetId, symbol), s.fy).statement = st;
   }
 

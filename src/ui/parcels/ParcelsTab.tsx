@@ -5,11 +5,8 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  Table,
-  TableBody,
   TableCell,
   TableHead,
-  TableHeader,
   TableRow,
 } from '@wealthfolio/ui';
 import {
@@ -29,6 +26,7 @@ import { ListRow, ListRows } from '../shared/ListRows';
 import { nameList } from '../shared/names';
 import { useNarrow } from '../shared/narrow';
 import { RecordTable } from '../shared/RecordTable';
+import { StickyTable } from '../shared/StickyTable';
 import { COST_BASE_CHANGES_HELP, parcelReview } from './ParcelDetailSheet';
 
 /** A transfer in's saved opening parcels. */
@@ -133,9 +131,9 @@ export function Parcels({
                 ))}
               </ListRows>
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
+              <StickyTable
+                head={
+                  <>
                     <TableHead>Asset</TableHead>
                     <TableHead>Account</TableHead>
                     <TableHead>Transferred in</TableHead>
@@ -143,36 +141,35 @@ export function Parcels({
                     <TableHead className="text-end">Units</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead />
+                  </>
+                }
+              >
+                {openingSets.map((o) => (
+                  <TableRow key={o.activity.id}>
+                    <TableCell>{o.activity.symbol ?? o.activity.assetId}</TableCell>
+                    <TableCell>
+                      {accounts.find((x) => x.id === o.activity.accountId)?.name ?? 'Account'}
+                    </TableCell>
+                    <TableCell>{o.activity.date}</TableCell>
+                    <TableCell className="text-end">{o.parcels.length}</TableCell>
+                    <TableCell className="text-end">
+                      {formatUnits(o.parcels.reduce((t, p) => t + p.units, 0))}
+                    </TableCell>
+                    <TableCell>
+                      <StatusChip status={o.status} reasons={o.reasons} />
+                    </TableCell>
+                    <TableCell className="text-end">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onEditOpening(o.activity.id)}
+                      >
+                        Edit
+                      </Button>
+                    </TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {openingSets.map((o) => (
-                    <TableRow key={o.activity.id}>
-                      <TableCell>{o.activity.symbol ?? o.activity.assetId}</TableCell>
-                      <TableCell>
-                        {accounts.find((x) => x.id === o.activity.accountId)?.name ?? 'Account'}
-                      </TableCell>
-                      <TableCell>{o.activity.date}</TableCell>
-                      <TableCell className="text-end">{o.parcels.length}</TableCell>
-                      <TableCell className="text-end">
-                        {formatUnits(o.parcels.reduce((t, p) => t + p.units, 0))}
-                      </TableCell>
-                      <TableCell>
-                        <StatusChip status={o.status} reasons={o.reasons} />
-                      </TableCell>
-                      <TableCell className="text-end">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => onEditOpening(o.activity.id)}
-                        >
-                          Edit
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                ))}
+              </StickyTable>
             )}
           </CardContent>
         </Card>
@@ -286,6 +283,7 @@ export function OpenParcels({
             {
               id: 'costBase',
               label: 'Cost base',
+              fold: 'never',
               right: true,
               sort: (p) => p.costBase,
               cell: (p) => <Money value={p.costBase} />,
@@ -293,6 +291,7 @@ export function OpenParcels({
             {
               id: 'perUnit',
               label: 'Per unit',
+              fold: 'first',
               right: true,
               sort: perUnit,
               cell: (p) => <Money value={perUnit(p)} />,

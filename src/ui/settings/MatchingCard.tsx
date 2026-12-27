@@ -6,11 +6,8 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  Table,
-  TableBody,
   TableCell,
   TableHead,
-  TableHeader,
   TableRow,
 } from '@wealthfolio/ui';
 import { useState } from 'react';
@@ -24,6 +21,7 @@ import {
 } from '../../engine';
 import { DateField, isDate } from '../shared/DateField';
 import { Field, OptionSelect } from '../shared/forms';
+import { StickyTable } from '../shared/StickyTable';
 import { METHOD_OPTIONS, useMatchingChange } from './matching-change';
 import { type Props, useCardTaxpayer } from './shared';
 
@@ -61,52 +59,51 @@ export function MatchingCard(props: Props) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        <Table>
-          <TableHeader>
-            <TableRow>
+        <StickyTable
+          head={
+            <>
               <TableHead>From</TableHead>
               <TableHead>Method</TableHead>
               <TableHead />
+            </>
+          }
+        >
+          <TableRow>
+            <TableCell>{history.length ? `Before ${history[0]!.from}` : 'All sales'}</TableCell>
+            <TableCell>{METHOD_TEXT.FIFO}</TableCell>
+            <TableCell />
+          </TableRow>
+          {history.map((m) => (
+            <TableRow key={m.from}>
+              <TableCell>{m.from}</TableCell>
+              <TableCell className="min-w-48">
+                <OptionSelect
+                  aria-label={`Method from ${m.from}`}
+                  value={m.method}
+                  onChange={(v) =>
+                    v &&
+                    change((s) => setMatchingDefault(s, taxpayerId, v as MatchingMethod, m.from))
+                  }
+                  options={METHOD_OPTIONS}
+                  disabled={locked(m.from)}
+                />
+              </TableCell>
+              <TableCell className="w-24 text-end">
+                {locked(m.from) ? (
+                  <span className="text-muted-foreground text-xs">Locked</span>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => change((s) => removeMatchingDefault(s, taxpayerId, m.from))}
+                  >
+                    Remove
+                  </Button>
+                )}
+              </TableCell>
             </TableRow>
-          </TableHeader>
-          <TableBody>
-            <TableRow>
-              <TableCell>{history.length ? `Before ${history[0]!.from}` : 'All sales'}</TableCell>
-              <TableCell>{METHOD_TEXT.FIFO}</TableCell>
-              <TableCell />
-            </TableRow>
-            {history.map((m) => (
-              <TableRow key={m.from}>
-                <TableCell>{m.from}</TableCell>
-                <TableCell className="min-w-48">
-                  <OptionSelect
-                    aria-label={`Method from ${m.from}`}
-                    value={m.method}
-                    onChange={(v) =>
-                      v &&
-                      change((s) => setMatchingDefault(s, taxpayerId, v as MatchingMethod, m.from))
-                    }
-                    options={METHOD_OPTIONS}
-                    disabled={locked(m.from)}
-                  />
-                </TableCell>
-                <TableCell className="w-24 text-end">
-                  {locked(m.from) ? (
-                    <span className="text-muted-foreground text-xs">Locked</span>
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => change((s) => removeMatchingDefault(s, taxpayerId, m.from))}
-                    >
-                      Remove
-                    </Button>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+          ))}
+        </StickyTable>
         <div className="flex flex-wrap items-end gap-2">
           <div className="w-44">
             <DateField label="From" value={from} onChange={setFrom} />

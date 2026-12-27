@@ -5,6 +5,7 @@ import {
   taxableIncomeCsv,
   taxableIncomeReport,
   taxableIncomeTotals,
+  type TaxableIncomeFigures,
   type TaxYearResult,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
@@ -24,6 +25,8 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
   const { save, message } = useSaveCsv(adapter);
   if (!year) return <Empty />;
   const report = taxableIncomeReport(year);
+  // Columns that are all $0 start hidden, so the rest have more room.
+  const none = (key: keyof TaxableIncomeFigures) => report.rows.every((r) => r[key] === 0);
   // Over $1,000 of foreign tax, 20O is the amount claimed, not the tax paid (s 770-75(2)).
   // The year's claim item is there only while there is no current answer.
   const unanswered = year.issues.some((i) => i.code === 'foreign_tax_over_limit');
@@ -72,6 +75,7 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
               {
                 id: 'cash',
                 label: 'Cash',
+                fold: 'never',
                 right: true,
                 sort: (r) => r.cash,
                 cell: (r) => <Figure value={r.cash} />,
@@ -80,6 +84,7 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
               {
                 id: 'franked',
                 label: 'Franked',
+                hidden: none('franked'),
                 right: true,
                 sort: (r) => r.franked,
                 cell: (r) => <Figure value={r.franked} />,
@@ -88,6 +93,7 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
               {
                 id: 'unfranked',
                 label: 'Unfranked',
+                hidden: none('unfranked'),
                 right: true,
                 sort: (r) => r.unfranked,
                 cell: (r) => <Figure value={r.unfranked} />,
@@ -96,6 +102,7 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
               {
                 id: 'frankingCredits',
                 label: 'Franking credits',
+                hidden: none('frankingCredits'),
                 right: true,
                 sort: (r) => r.frankingCredits,
                 cell: (r) => <Figure value={r.frankingCredits} />,
@@ -104,6 +111,7 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
               {
                 id: 'trustIncome',
                 label: 'Trust income (13U)',
+                hidden: none('trustIncome'),
                 right: true,
                 sort: (r) => r.trustIncome,
                 cell: (r) => <Figure value={r.trustIncome} />,
@@ -112,6 +120,7 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
               {
                 id: 'capitalGains',
                 label: 'Capital gains (18H)',
+                hidden: none('capitalGains'),
                 right: true,
                 sort: (r) => r.capitalGains,
                 cell: (r) => <Figure value={r.capitalGains} />,
@@ -120,6 +129,7 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
               {
                 id: 'foreignIncome',
                 label: 'Foreign income (20E)',
+                hidden: none('foreignIncome'),
                 right: true,
                 sort: (r) => r.foreignIncome,
                 cell: (r) => <Figure value={r.foreignIncome} />,
@@ -128,8 +138,8 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
               {
                 id: 'cfcIncome',
                 label: 'CFC income (19K)',
+                hidden: none('cfcIncome'),
                 right: true,
-                hidden: report.totals.cfcIncome === 0,
                 sort: (r) => r.cfcIncome,
                 cell: (r) => <Figure value={r.cfcIncome} />,
                 total: (t) => <Figure value={t.cfcIncome} />,
@@ -137,6 +147,7 @@ export function TaxableIncomeReport({ adapter, year, accounts, filter }: Props) 
               {
                 id: 'foreignTaxOffset',
                 label: 'Foreign tax paid',
+                hidden: none('foreignTaxOffset'),
                 right: true,
                 sort: (r) => r.foreignTaxOffset,
                 cell: (r) => <Figure value={r.foreignTaxOffset} />,

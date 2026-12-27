@@ -109,7 +109,7 @@ export function TrustCreditsQuestion({
           {credits.map((c) => {
             const id = `au-trust-credit-${c.id}`;
             const { accountId, assetId } = c.statement.statement;
-            const symbol = c.statement.payments[0]?.symbol ?? assetId;
+            const symbol = c.statement.symbol ?? assetId;
             const account = accounts.find((a) => a.id === accountId)?.name ?? 'Account';
             return (
               <Field

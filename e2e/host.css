@@ -1,8 +1,9 @@
 /* Enough of Wealthfolio's styles to lay the screens out, without its colours. */
-@import 'tailwindcss';
+@import 'tailwindcss' source(none);
 /* Wealthfolio's default font, for a test that measures what fits (`usualTheme` in layout.spec.ts). */
 @import '@fontsource-variable/inter';
-@source '../src';
+/* Only the add-on's classes Wealthfolio really has (scripts/host-classes.mjs): it ships no CSS. */
+@source './host-classes.txt';
 @source '../node_modules/@wealthfolio/ui/dist/index.js';
 
 /* The field height Wealthfolio's themes set, here unlike any of Tailwind's own, so a box with a
