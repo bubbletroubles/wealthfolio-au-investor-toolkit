@@ -297,7 +297,7 @@ export function ParcelPickerSheet({
           </SheetDescription>
         </SideSheetHeader>
 
-        <SideSheetBody>
+        <SideSheetBody measured>
           {locked && (
             <Alert variant="warning">
               <AlertDescription>
@@ -359,6 +359,7 @@ export function ParcelPickerSheet({
             </p>
           )}
           <StickyTable
+            inSheet
             head={
               <>
                 <TableHead>Bought</TableHead>

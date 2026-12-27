@@ -9,7 +9,7 @@ import {
   type LabelPart,
   roundCents,
 } from '../../engine';
-import { FigureCells, useColumnCount } from './figures';
+import { FigureCells, NameCells, useColumnCount } from './figures';
 
 interface Props {
   line: LabelLine;
@@ -33,25 +33,26 @@ export function LabelRows({ line, breakdown, filter, accountName }: Props) {
   return (
     <>
       <TableRow>
-        <TableCell className="cursor-pointer font-medium" onClick={toggle}>
-          <button
-            type="button"
-            className="flex items-center gap-1"
-            aria-expanded={open}
-            aria-label={`${line.label}: what makes it up`}
-            onClick={(e) => {
-              // Once, not again for the cell around it.
-              e.stopPropagation();
-              toggle();
-            }}
-          >
-            <Icons.ChevronRight className={`h-4 w-4 shrink-0 ${open ? 'rotate-90' : ''}`} />
-            {line.label}
-          </button>
-        </TableCell>
-        <TableCell className="cursor-pointer whitespace-normal" onClick={toggle}>
-          {line.description}
-        </TableCell>
+        <NameCells
+          onClick={toggle}
+          text={line.description}
+          label={
+            <button
+              type="button"
+              className="flex items-center gap-1"
+              aria-expanded={open}
+              aria-label={`${line.label}: what makes it up`}
+              onClick={(e) => {
+                // Once, not again for the cell around it.
+                e.stopPropagation();
+                toggle();
+              }}
+            >
+              <Icons.ChevronRight className={`h-4 w-4 shrink-0 ${open ? 'rotate-90' : ''}`} />
+              {line.label}
+            </button>
+          }
+        />
         <FigureCells amount={line.amountAud} review={line} />
       </TableRow>
       {open && (
@@ -78,8 +79,11 @@ export function LabelRows({ line, breakdown, filter, accountName }: Props) {
           ))}
           {parts.length === 0 && working.length === 0 && (
             <TableRow>
-              <TableCell />
-              <TableCell colSpan={columns - 1} className="text-muted-foreground whitespace-normal">
+              {columns > 2 && <TableCell />}
+              <TableCell
+                colSpan={columns > 2 ? columns - 1 : columns}
+                className="text-muted-foreground whitespace-normal"
+              >
                 {filter == null ? 'Nothing for this label.' : `Nothing from ${filter}.`}
               </TableCell>
             </TableRow>
@@ -103,12 +107,7 @@ function Inner({
 }) {
   return (
     <TableRow className="bg-muted/30">
-      <TableCell />
-      <TableCell
-        className={`whitespace-normal ${strong ? 'font-medium' : 'text-muted-foreground'}`}
-      >
-        {text}
-      </TableCell>
+      <NameCells text={text} className={strong ? 'font-medium' : 'text-muted-foreground'} />
       <FigureCells amount={amount} review={review} strong={strong} />
     </TableRow>
   );

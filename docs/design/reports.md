@@ -39,7 +39,7 @@ Label codes change from year to year; the mapping is a versioned table in the ad
 | 19K | CFC income | AMMA 19K, shown when not $0 |
 | 20F | Australian franking credits from a NZ company | AMMA foreign.l20F |
 
-The summary shows one column per holding plus a total. ETF distributions are entered on myTax's **managed fund distributions** screen, not trust distributions; the report labels each holding with the screen it belongs on.
+The label summary has one row per label: `label`, `description`, `amount_aud`, `status`. What each holding adds is in a file of its own, one row per line (tax return by holding). ETF distributions are entered on myTax's **managed fund distributions** screen, not trust distributions; that file's `section` says which screen each record belongs on.
 
 ### Other reports
 

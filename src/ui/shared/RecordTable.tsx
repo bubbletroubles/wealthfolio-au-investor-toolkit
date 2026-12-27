@@ -139,8 +139,8 @@ export function RecordTable<R, T extends Reviewed = never>({
   const shape = JSON.stringify(
     columns.map((c) => [c.id, c.label, c.right, c.help, c.nowrap, c.actions, c.sort != null]),
   );
-  // What the Columns menu shows and hides, which leaves more or less room.
-  const [visibility, setVisibility] = useState('');
+  // What the Columns menu and the Status filter leave in the table, which takes more or less room.
+  const [inTable, setInTable] = useState('');
   const canFold = columns.filter((c, i) => i > 0 && !c.actions && c.fold !== 'never').reverse();
   const {
     ref: box,
@@ -152,7 +152,7 @@ export function RecordTable<R, T extends Reviewed = never>({
     ),
     rows,
     shape,
-    visibility,
+    inTable,
   );
   const data = useMemo<Entry<R>[]>(
     () =>
@@ -202,8 +202,11 @@ export function RecordTable<R, T extends Reviewed = never>({
         const help = c.help && <HeadingHelp label={c.label} help={c.help} />;
         const watch = i === 0 && (
           <Watch
-            value={JSON.stringify(table.getState().columnVisibility)}
-            onChange={setVisibility}
+            value={JSON.stringify([
+              table.getState().columnVisibility,
+              table.getState().columnFilters,
+            ])}
+            onChange={setInTable}
           />
         );
         return c.actions ? (

@@ -60,6 +60,7 @@ const SECTION_TEXT: Record<ReturnSection, string> = {
   dividends: 'Dividends',
   funds: 'Managed fund distributions',
   foreign: 'Other foreign income',
+  foreign_tax_offset: 'Foreign income tax offset',
   capital_gains: 'Capital gains or losses',
 };
 

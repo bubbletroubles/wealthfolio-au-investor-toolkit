@@ -39,6 +39,18 @@ for (const [width, height] of [
   [1280, 700],
   [390, 700],
 ] as const) {
+  // A theme can have a wide font, and so can the computer the tests run on.
+  test(`the Summary in a wide font (${width} wide)`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, '/?many');
+    await page.addStyleTag({ content: 'body { letter-spacing: 0.12em; }' });
+    await page.getByRole('button', { name: '18H: what makes it up' }).click();
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await page.getByRole('button', { name: 'By holding' }).click();
+    await expect(page.getByRole('heading', { name: 'Dividends', exact: true })).toBeVisible();
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  });
+
   test(`the Summary by label, with labels open (${width} wide)`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await open(page, '/?many');
@@ -69,6 +81,28 @@ test('the holdings list in Settings', async ({ page }) => {
     .evaluate((row) => row.scrollIntoView({ block: 'end' }));
   await expect(table.getByText('Usual franking %')).toBeInViewport();
 });
+
+for (const [width, height] of [
+  [390, 844],
+  [1280, 500],
+] as const)
+  test(`a sale with many parcels (${width} x ${height})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, '/?parcels');
+    await page.getByRole('tab', { name: 'Capital gains', exact: true }).click();
+    if (width < 768) await page.getByRole('button', { name: /^CO/ }).first().click();
+    await page.getByRole('button', { name: 'Parcels sold', exact: true }).click();
+    const table = page.getByRole('dialog').locator('table');
+    const last = table.locator('tbody tr').last();
+    await last.evaluate((row) => row.scrollIntoView({ block: 'end' }));
+    await expect(last).toBeInViewport();
+    const seen = await table.evaluate((t) => {
+      const cell = t.querySelector('thead th')!.getBoundingClientRect();
+      const at = document.elementFromPoint(cell.left + 12, cell.top + cell.height / 2);
+      return at?.closest('thead') != null;
+    });
+    expect(seen).toBe(true);
+  });
 
 test('the reports', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 700 });

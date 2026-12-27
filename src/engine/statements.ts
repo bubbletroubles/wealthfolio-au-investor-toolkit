@@ -492,7 +492,8 @@ export function evaluateStatements(
         key,
         statement: s,
         symbol:
-          (payments[0] ?? activities.find((a) => a.assetId === s.assetId && a.symbol))?.symbol ??
+          payments[0]?.symbol ??
+          activities.find((a) => a.assetId === s.assetId && a.symbol)?.symbol ??
           null,
         payments,
         checks,

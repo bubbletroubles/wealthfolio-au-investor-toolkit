@@ -4,7 +4,7 @@ import { TableCell, TableRow } from '@wealthfolio/ui';
 import { Fragment } from 'react';
 import type { ReturnEntry, ReturnLine, ReturnSection } from '../../engine';
 import { StickyTable } from '../shared/StickyTable';
-import { FigureCells, SummaryHead, useColumnCount } from './figures';
+import { FigureCells, NameCells, SummaryHead, useColumnCount } from './figures';
 
 const SECTION: Record<ReturnSection, { title: string; note: string }> = {
   interest: { title: 'Interest', note: 'One record for each account.' },
@@ -19,6 +19,10 @@ const SECTION: Record<ReturnSection, { title: string; note: string }> = {
   foreign: {
     title: 'Other foreign income',
     note: 'Dividends from foreign companies, New Zealand’s included.',
+  },
+  foreign_tax_offset: {
+    title: 'Foreign income tax offset',
+    note: 'Over $1,000, what you can claim is worked out for the whole return, so it is not simply the foreign tax paid listed above.',
   },
   capital_gains: {
     title: 'Capital gains or losses',
@@ -37,7 +41,7 @@ export function ByHolding({
   // The account is only worth saying when there is more than one.
   const several = new Set(entries.flatMap((e) => e.accountId ?? [])).size > 1;
   const nameOf = (e: ReturnEntry) => {
-    if (e.accountId == null) return 'Whole return: enter these';
+    if (e.accountId == null) return 'Whole return: enter this';
     if (e.section === 'interest') return accountName(e.accountId);
     const holding = e.symbol ?? e.assetId ?? 'Dividend with no holding';
     return several ? `${holding} · ${accountName(e.accountId)}` : holding;
@@ -56,7 +60,7 @@ export function ByHolding({
           )}
           <TableRow className="bg-muted/30">
             <TableCell
-              colSpan={e.lines.length === 0 ? 2 : columns}
+              colSpan={e.lines.length === 0 ? columns / 2 : columns}
               className="font-medium whitespace-normal"
             >
               {nameOf(e)}
@@ -81,8 +85,7 @@ export function ByHolding({
 
 const Line = ({ line: l }: { line: ReturnLine }) => (
   <TableRow>
-    <TableCell className="font-medium">{l.label}</TableCell>
-    <TableCell className="whitespace-normal">{l.description}</TableCell>
+    <NameCells label={l.label} text={l.description} />
     <FigureCells amount={l.amountAud} review={l} />
   </TableRow>
 );

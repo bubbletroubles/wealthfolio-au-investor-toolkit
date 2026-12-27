@@ -178,7 +178,7 @@ describe('what makes up a label (design spec, "What makes up a label")', () => {
     const at = rows.findIndex((r) => r.startsWith('CO · Broker'));
     expect(rows[at + 1]).toMatch(/^11SUnfranked amount\$20\.00/);
     expect(rows.some((r) => r.startsWith('CO · Super'))).toBe(true);
-    expect(rows.some((r) => r.startsWith('Whole return: enter these'))).toBe(true);
+    expect(rows.some((r) => r.startsWith('Whole return: enter this'))).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'By label' }));
     expect(await label('11S')).toBeTruthy();
   });
@@ -239,5 +239,7 @@ describe('by holding, a fund with no annual tax statement', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'By holding' }));
     const row = (await screen.findByText(/No annual tax statement entered/)).closest('tr')!;
     expect(within(row).getByRole('button', { name: /Needs review/ })).toBeTruthy();
+    // No amount to copy, not even $0.
+    expect(row.textContent).not.toContain('$');
   });
 });

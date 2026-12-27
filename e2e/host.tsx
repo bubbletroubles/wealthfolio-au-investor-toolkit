@@ -104,6 +104,17 @@ if (many)
     );
   });
 
+// A sale with many parcels to choose from (`?parcels`).
+if (new URLSearchParams(location.search).has('parcels'))
+  for (let i = 1; i <= 30; i++)
+    activities.push(
+      activity(`lot${i}`, 'BUY', 'CO', `2024-09-${String(i).padStart(2, '0')}`, {
+        quantity: '10',
+        unitPrice: '10',
+        amount: '100',
+      }),
+    );
+
 /**
  * Settings and holding types, saved already so the add-on opens as it does after its first run and
  * has figures to show. The notice is still to be accepted.

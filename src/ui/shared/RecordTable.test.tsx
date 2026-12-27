@@ -307,6 +307,16 @@ describe('columns that don’t fit (design spec, "Long tables")', () => {
     }
   });
 
+  it('are fitted again when the Status filter leaves other rows', async () => {
+    box = 300;
+    render(table(withForeign));
+    expect(heads()).not.toContain('Foreign');
+    // Narrower with only the Confirmed rows in it.
+    box = 400;
+    await pickFilter('Status', 'Confirmed');
+    await waitFor(() => expect(heads()).toContain('Foreign'));
+  });
+
   it('come back when another is unticked in the Columns menu', async () => {
     box = 300;
     render(table(withForeign));

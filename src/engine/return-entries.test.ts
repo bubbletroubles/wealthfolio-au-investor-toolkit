@@ -260,6 +260,42 @@ describe('where a record’s figures come from', () => {
     ).toEqual(['VAS']);
   });
 
+  it('names it even when the payment ticked has no ticker', () => {
+    const paid = act({ ...statementPaymentA, symbol: null });
+    const y = yearOf(
+      computeTax({
+        activities: [buy('2024-01-10', 100, 10), paid],
+        annotations: [ammaStatement({}, [paid])],
+        assetDefaults: [etf],
+        settings: settings(),
+      }),
+    );
+    expect(y.statements[0]!.symbol).toBe('VAS');
+  });
+
+  it('has the claim apart from the foreign tax each record paid, over $1,000 (s 770-75(2))', () => {
+    const over = (claim?: number) => {
+      const labels = { ...ammaStatement().labels, '20O': 1500 };
+      const y = yearOf(mixed({ labels }));
+      const claimed = y.labels.map((l) => (l.label === '20O' ? { ...l, amountAud: claim! } : l));
+      return claim == null ? y : { ...y, labels: claimed };
+    };
+    const y = over(1000);
+    const es = returnEntries(y);
+    const paid = find(es, 'funds', 'VAS')!.lines.find((l) => l.label === '20O')!;
+    expect(paid).toMatchObject({ amountAud: 1500 });
+    expect(paid.description).toMatch(/not the amount to claim/);
+    const claim = es.filter((e) => e.section === 'foreign_tax_offset');
+    expect(claim.map((e) => [e.accountId, amounts(e)])).toEqual([[null, { '20O': 1000 }]]);
+    expect(es.map((e) => e.section).lastIndexOf('foreign')).toBeLessThan(es.indexOf(claim[0]!));
+    expect(tableOf(returnByHoldingReport(y, ctx), 'section').rows).toContainEqual(
+      expect.arrayContaining(['Foreign income tax offset', 'Whole return', '20O', '1000']),
+    );
+    expect(returnEntries(yearOf(mixed())).some((e) => e.section === 'foreign_tax_offset')).toBe(
+      false,
+    );
+  });
+
   it('takes no 50% discount off a fund’s own 18A from FY 2027/28 (s 115-100(aa))', () => {
     const { '18A': _a, '18H': _h, ...labels } = ammaStatement().labels;
     const y = computeTax({
@@ -278,6 +314,10 @@ describe('where a record’s figures come from', () => {
       settings: settings(),
       asOf: '2028-12-01',
     }).years.find((x) => x.fy === 2028)!;
+    // Its categories aren't read yet, so its part of the capital gains needs review too.
+    expect(find(returnEntries(y), 'capital_gains', 'VAS')!.lines).toMatchObject([
+      { amountAud: 70, status: 'needs_review' },
+    ]);
     expect(amounts(find(returnEntries(y), 'funds', 'VAS'))).toMatchObject({ '18A': 70, '18H': 70 });
   });
 

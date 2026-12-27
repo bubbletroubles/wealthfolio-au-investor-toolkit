@@ -3,9 +3,21 @@
 import { Table, TableBody, TableHeader, TableRow } from '@wealthfolio/ui';
 import type { ReactNode } from 'react';
 
-export function StickyTable({ head, children }: { head: ReactNode; children: ReactNode }) {
+export function StickyTable({
+  head,
+  inSheet = false,
+  children,
+}: {
+  head: ReactNode;
+  /** In a side sheet, no taller than the part that scrolls (SideSheetBody's `measured`). */
+  inSheet?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div className="isolate max-h-[calc(100dvh-9rem)] scroll-pt-13 overflow-auto rounded-md border">
+    <div
+      style={inSheet ? { maxHeight: '100cqh' } : undefined}
+      className="isolate max-h-[calc(100dvh-9rem)] scroll-pt-13 overflow-auto rounded-md border"
+    >
       <Table containerClassName="overflow-visible">
         <TableHeader className="sticky top-0 z-10 bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))] [&_th]:shadow-[inset_0_-1px_0_var(--border)] [&_tr]:border-b-0">
           <TableRow>{head}</TableRow>
