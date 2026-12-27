@@ -57,7 +57,12 @@ export function LabelRows({ line, breakdown, filter, accountName }: Props) {
       {open && (
         <>
           {parts.map((p) => (
-            <Inner key={nameOf(p)} text={nameOf(p)} amount={p.amountAud} review={p} />
+            <Inner
+              key={p.accountId ?? p.assetId ?? 'none'}
+              text={nameOf(p)}
+              amount={p.amountAud}
+              review={p}
+            />
           ))}
           {filter != null && parts.length > 0 && (
             <Inner

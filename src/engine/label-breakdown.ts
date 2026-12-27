@@ -90,8 +90,7 @@ export function labelsAlone(year: TaxYearResult) {
   };
   for (const i of year.income) add(i.accountId, i.assetId ?? null, i.symbol);
   for (const d of year.disposals) add(d.accountId, d.assetId, d.symbol);
-  for (const s of year.statements)
-    add(s.statement.accountId, s.statement.assetId, s.payments[0]?.symbol);
+  for (const s of year.statements) add(s.statement.accountId, s.statement.assetId, s.symbol);
   for (const i of year.interest) add(i.accountId, null);
 
   return {
@@ -108,7 +107,7 @@ interface AlonePart {
 }
 
 /** The year's labels, for one holding in one account and nothing else. */
-function labelsOf(
+export function labelsOf(
   year: TaxYearResult,
   g: { accountId: string; assetId: string | null },
 ): Map<string, LabelLine> {

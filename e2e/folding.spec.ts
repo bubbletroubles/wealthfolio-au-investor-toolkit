@@ -70,7 +70,7 @@ test('a folded column is a click away, and comes back in a wider window', async 
   const acquired = page.getByRole('columnheader', { name: 'Acquired' });
   await expect(acquired).toHaveCount(0);
   await page.getByRole('button', { name: 'More figures for H01' }).click();
-  await expect(page.getByText('2023-08-01')).toBeVisible();
+  await expect(page.locator('dl').getByText('2023-08-01')).toBeVisible();
   await page.setViewportSize({ width: 1536, height: 800 });
   await expect(acquired).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -91,3 +91,45 @@ for (const [tab, view] of [
     await expect(page.getByRole('cell', { name: /H01/ }).first()).toBeVisible();
     await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
   });
+
+test('a folded column stays in the Columns menu, and the table stays sorted by it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1536, height: 800 });
+  await openReport(page, 'Unrealised CGT');
+  const first = () => page.locator('tbody tr').nth(1).locator('td').first().innerText();
+  const heading = page.getByRole('columnheader', { name: 'Est. taxable gain' });
+  const before = await first();
+  await heading.getByRole('button').first().click();
+  await page.getByRole('menuitem', { name: 'Desc' }).click();
+  await expect.poll(first).not.toBe(before);
+  const sorted = await first();
+  await page.setViewportSize({ width: 800, height: 800 });
+  await expect(heading).toHaveCount(0);
+  expect(await first()).toBe(sorted);
+  const more = page.getByRole('button', { name: `More figures for ${sorted.trim()}` });
+  await more.click();
+  await expect(page.locator('dl').getByText('Est. taxable gain')).toBeVisible();
+  await page.getByRole('button', { name: 'Columns' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Est. taxable gain' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dl').getByText('Est. taxable gain')).toHaveCount(0);
+});
+
+test('a row button keeps the focus when its sheet closes, with columns folded', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-21T01:00:00Z'));
+  await page.setViewportSize({ width: 800, height: 800 });
+  await page.goto('/?many');
+  await page.getByRole('button', { name: 'I agree' }).click();
+  await page.getByRole('tab', { name: 'Capital gains', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^More figures for/ }).first()).toBeVisible();
+  const button = page.getByRole('button', { name: /Parcels sold/ }).nth(2);
+  await button.evaluate((el) => el.setAttribute('data-same', ''));
+  await button.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('[data-same]')).toBeFocused();
+});

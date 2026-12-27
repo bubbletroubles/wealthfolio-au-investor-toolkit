@@ -5,11 +5,11 @@
 import { gainParts } from './cgt-2027-sales';
 import type { TaxYearResult } from './compute-types';
 import { isTrustStructure } from './franking';
-import { labelsAlone } from './label-breakdown';
+import { labelsAlone, labelsOf } from './label-breakdown';
 import type { LabelLine } from './labels';
 import { roundCents } from './money';
 import { combine, type Reviewed, withReasons } from './review';
-import { grossedUpDiscounted, trustGainItems } from './statements';
+import { FIRST_POST_2027_FY, grossedUpDiscounted, trustGainItems } from './statements';
 import type { DistributionAnnotation, ReviewReason, Status } from './types';
 
 export type ReturnSection = 'interest' | 'dividends' | 'funds' | 'foreign' | 'capital_gains';
@@ -46,11 +46,11 @@ type Shown = (accountId: string, assetId: string | null | undefined) => boolean;
 export function returnEntries(year: TaxYearResult, shown: Shown = () => true): ReturnEntry[] {
   const { groups, symbols } = labelsAlone(year);
   const entries: ReturnEntry[] = [];
-  for (const { accountId, assetId, labels } of groups) {
+  for (const { accountId, assetId, labels: all } of groups) {
     if (!shown(accountId, assetId)) continue;
     const own = (x: { accountId: string; assetId?: string | null }) =>
       x.accountId === accountId && (x.assetId ?? null) === assetId;
-    const pick = (codes: string[], extra: LabelLine[] = []) =>
+    const pick = (codes: string[], labels: Map<string, LabelLine>, extra: LabelLine[] = []) =>
       codes.flatMap((code) => {
         const line = extra.find((l) => l.label === code) ?? labels.get(code);
         return line && !(ONLY_WITH_AMOUNT.has(code) && line.amountAud === 0) ? [line] : [];
@@ -67,36 +67,33 @@ export function returnEntries(year: TaxYearResult, shown: Shown = () => true): R
       });
 
     if (assetId == null && year.interest.some((i) => i.accountId === accountId))
-      add('interest', pick(INTEREST));
+      add('interest', pick(INTEREST, all));
 
     const income = year.income.filter(own);
     const company = income.filter((i) => !isTrustStructure(i.structure));
+    const trust = income.filter((i) => isTrustStructure(i.structure));
+    // Each record from its own source only: a holding can have both dividends and a statement,
+    // if its type was changed, and selling units doesn't make a statement less sure.
+    const only = (part: Partial<TaxYearResult>) =>
+      labelsOf({ ...year, disposals: [], ...part }, { accountId, assetId });
+    const dividends = only({ income: company, statements: [] });
+    const fund = only({ income: trust });
     const foreign = company.some((i) => i.taxFieldMeans === 'foreign');
     // TFN withheld goes at 11V wherever the dividend goes (buildLabels).
     if (
       company.some((i) => i.taxFieldMeans !== 'foreign') ||
-      (foreign && (labels.get('11V')?.amountAud ?? 0) !== 0)
+      (foreign && (dividends.get('11V')?.amountAud ?? 0) !== 0)
     )
-      add('dividends', pick(DIVIDEND));
-    if (foreign) add('foreign', pick(FOREIGN));
+      add('dividends', pick(DIVIDEND, dividends));
+    if (foreign) add('foreign', pick(FOREIGN, dividends));
 
     const statements = year.statements.filter((s) => own(s.statement));
-    if (statements.length > 0)
-      add(
-        'funds',
-        pick(
-          FUND,
-          fundGains(
-            statements.map((s) => s.statement),
-            combine([labels.get('18H')!]),
-          ),
-        ),
-      );
-    const waiting = income.filter((i) => isTrustStructure(i.structure));
-    if (waiting.length > 0 && statements.length === 0)
+    for (const { statement } of statements)
+      add('funds', pick(FUND, fund, fundGains(statement, fund.get('18H')!)));
+    if (trust.length > 0 && statements.length === 0)
       add('funds', [], {
-        statement: waiting.every((i) => i.statementNotDue) ? 'not_due' : 'missing',
-        ...withReasons(combine([labels.get('13U')!])),
+        statement: trust.every((i) => i.statementNotDue) ? 'not_due' : 'missing',
+        ...withReasons(fund.get('13U')!),
       });
 
     const gains = ownGains(year, own);
@@ -106,7 +103,11 @@ export function returnEntries(year: TaxYearResult, shown: Shown = () => true): R
   const name = (e: ReturnEntry) => e.symbol ?? e.assetId ?? '';
   entries.sort((a, b) => at(a) - at(b) || name(a).localeCompare(name(b)));
   const totals = year.labels.filter((l) => ['18H', '18A', '18V'].includes(l.label));
-  if (year.disposals.length + year.statements.length > 0 || totals.some((l) => l.amountAud !== 0))
+  // A fund with no statement leaves them at $0 and unsure: there is still something to enter.
+  if (
+    year.disposals.length + year.statements.length > 0 ||
+    totals.some((l) => l.amountAud !== 0 || l.status !== 'confirmed')
+  )
     entries.push({
       section: 'capital_gains',
       assetId: null,
@@ -131,13 +132,16 @@ const SECTION_ORDER: ReturnSection[] = [
  * after the fund's discount but before any loss of the taxpayer's, so the funds' 18A don't add up
  * to the return's (ITAA 1997 s 115-215(3), s 102-5(1)).
  */
-function fundGains(statements: DistributionAnnotation[], review: Reviewed): LabelLine[] {
-  const sum = (of: (s: DistributionAnnotation) => number) =>
-    statements.reduce((t, s) => t + of(s), 0);
-  const net = (s: DistributionAnnotation) => {
-    const { discounted = 0, discountedShownAs, otherMethod = 0 } = s.capitalGains;
-    return (discountedShownAs === 'grossed_up' ? discounted / 2 : discounted) + otherMethod;
-  };
+function fundGains(s: DistributionAnnotation, review: Reviewed): LabelLine[] {
+  const { discounted = 0, discountedShownAs, otherMethod = 0 } = s.capitalGains;
+  const grossedUp = grossedUpDiscounted(s);
+  // No discount in income years from 1 July 2027, as in the return's own (trustGainItems).
+  const net =
+    s.fy >= FIRST_POST_2027_FY
+      ? grossedUp
+      : discountedShownAs === 'grossed_up'
+        ? discounted / 2
+        : discounted;
   const line = (label: string, description: string, amount: number): LabelLine => ({
     label,
     description,
@@ -145,16 +149,8 @@ function fundGains(statements: DistributionAnnotation[], review: Reviewed): Labe
     ...withReasons(review),
   });
   return [
-    line(
-      '18A',
-      'Net capital gain',
-      sum((s) => s.labels['18A'] ?? net(s)),
-    ),
-    line(
-      '18H',
-      'Total current year capital gains',
-      sum((s) => s.labels['18H'] ?? grossedUpDiscounted(s) + (s.capitalGains.otherMethod ?? 0)),
-    ),
+    line('18A', 'Net capital gain', s.labels['18A'] ?? net + otherMethod),
+    line('18H', 'Total current year capital gains', s.labels['18H'] ?? grossedUp + otherMethod),
   ];
 }
 
@@ -164,7 +160,10 @@ function ownGains(
   own: (x: { accountId: string; assetId: string }) => boolean,
 ): ReturnLine[] {
   const disposals = year.disposals.filter(own);
-  const parts = disposals.flatMap(gainParts).map((p) => p.amount);
+  const sales = disposals.filter((d) => d.kind === 'sale');
+  const parts = sales.flatMap(gainParts).map((p) => p.amount);
+  // CGT events G1, E4 and E10: a gain with nothing sold (s 104-135, s 104-70, s 104-107A).
+  const returns = disposals.filter((d) => d.kind === 'capital_return_excess');
   const fund = year.statements
     .filter((s) => own(s.statement))
     .map((s) => ({ s, gains: trustGainItems(s.statement, s).reduce((t, g) => t + g.amount, 0) }));
@@ -181,8 +180,9 @@ function ownGains(
         ];
   const sum = (xs: number[]) => xs.reduce((t, x) => t + x, 0);
   return [
-    ...line('Gains on units sold', sum(parts.filter((p) => p > 0)), disposals),
-    ...line('Losses on units sold', sum(parts.filter((p) => p < 0)), disposals),
+    ...line('Gains on units sold', sum(parts.filter((p) => p > 0)), sales),
+    ...line('Losses on units sold', sum(parts.filter((p) => p < 0)), sales),
+    ...line('Return of capital over cost base', sum(returns.map((d) => d.gainOrLoss)), returns),
     ...fund.flatMap(({ s, gains }) => line('Gains distributed by the fund (its 18H)', gains, [s])),
   ];
 }

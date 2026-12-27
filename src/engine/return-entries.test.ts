@@ -2,6 +2,7 @@
 // Synthetic fixtures only.
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
+import { labelBreakdown } from './label-breakdown';
 import { returnByHoldingReport } from './reports';
 import { ctx, parse, STATUS, tableOf } from './reports-test-helpers';
 import { returnEntries, type ReturnEntry } from './return-entries';
@@ -17,7 +18,7 @@ import {
   statementPaymentB,
   unexplainedReviews,
 } from './test-helpers';
-import type { DistributionAnnotation, TaxActivity } from './types';
+import type { Disposal, DistributionAnnotation, TaxActivity } from './types';
 
 const of = (symbol: string, accountId = 'acc1') => ({ assetId: symbol, symbol, accountId });
 const dividend = (symbol: string, amount: number, accountId = 'acc1', tax = 0) =>
@@ -196,8 +197,110 @@ describe('the return by holding', () => {
   });
 });
 
+describe('where a record’s figures come from', () => {
+  const review = (y: ReturnType<typeof yearOf>, section: string, label: string) =>
+    find(returnEntries(y), section, 'VAS')!.lines.find((l) => l.label === label)!.status;
+
+  it('keeps a confirmed statement’s 18A and 18H Confirmed when a sale of its units needs review', () => {
+    const y = yearOf(mixed());
+    const unsure: Disposal = {
+      ...y.disposals[0]!,
+      ...of('VAS'),
+      status: 'needs_review',
+      reasons: [{ kind: 'no_fix', message: 'No price.' }],
+    };
+    const sold = { ...y, disposals: [...y.disposals, unsure] };
+    for (const label of ['18A', '18H'])
+      expect(review(sold, 'funds', label)).toBe(review(y, 'funds', label));
+    expect(
+      returnEntries(sold).find((e) => e.section === 'capital_gains' && e.symbol === 'VAS'),
+    ).toMatchObject({
+      status: 'needs_review',
+    });
+  });
+
+  it('never counts a foreign dividend and a statement for one holding in both records', () => {
+    const paid = dividend('VAS', 100);
+    const y = yearOf(
+      computeTax({
+        activities: [
+          buy('2024-01-10', 100, 10, of('VAS')),
+          paid,
+          statementPaymentA,
+          statementPaymentB,
+        ],
+        annotations: [
+          ammaStatement(),
+          divAnn(paid.id, { taxFieldMeans: 'foreign', frankedAud: 0, unfrankedAud: 100 }),
+        ],
+        assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+        settings: settings(),
+      }),
+    );
+    const es = returnEntries(y);
+    expect(amounts(find(es, 'funds', 'VAS'))['20E']).toBe(40);
+    const total = y.labels.find((l) => l.label === '20E')!.amountAud;
+    expect(amounts(find(es, 'foreign', 'VAS'))['20E']).toBe(total - 40);
+  });
+
+  it('names a fund whose statement has no payment ticked', () => {
+    const y = yearOf(
+      computeTax({
+        activities: [buy('2024-01-10', 100, 10, { assetId: 'id-1', symbol: 'VAS' })],
+        annotations: [ammaStatement({ assetId: 'id-1' }, [])],
+        assetDefaults: [{ assetId: 'id-1', structure: 'etf_amit' }],
+        settings: settings(),
+      }),
+    );
+    expect(find(returnEntries(y), 'funds', 'VAS')).toBeTruthy();
+    expect(
+      labelBreakdown(y)
+        .get('13U')!
+        .parts.map((p) => p.symbol),
+    ).toEqual(['VAS']);
+  });
+
+  it('takes no 50% discount off a fund’s own 18A from FY 2027/28 (s 115-100(aa))', () => {
+    const { '18A': _a, '18H': _h, ...labels } = ammaStatement().labels;
+    const y = computeTax({
+      activities: [buy('2024-01-10', 100, 10)],
+      annotations: [
+        ammaStatement(
+          {
+            fy: 2028,
+            labels,
+            capitalGains: { discounted: 60, discountedShownAs: 'grossed_up', otherMethod: 10 },
+          },
+          [],
+        ),
+      ],
+      assetDefaults: [etf],
+      settings: settings(),
+      asOf: '2028-12-01',
+    }).years.find((x) => x.fy === 2028)!;
+    expect(amounts(find(returnEntries(y), 'funds', 'VAS'))).toMatchObject({ '18A': 70, '18H': 70 });
+  });
+
+  it('lists a return of capital over the cost base apart from units sold (CGT event G1, s 104-135)', () => {
+    const y = yearOf(mixed());
+    const excess: Disposal = {
+      ...y.disposals[0]!,
+      ...of('NZ'),
+      kind: 'capital_return_excess',
+      units: 0,
+      gainOrLoss: 200,
+      post2027: undefined,
+    };
+    expect(
+      amounts(
+        find(returnEntries({ ...y, disposals: [...y.disposals, excess] }), 'capital_gains', 'NZ'),
+      ),
+    ).toEqual({ 'Return of capital over cost base': 200 });
+  });
+});
+
 describe('a fund with no annual tax statement', () => {
-  const waiting = (asOf: string) =>
+  const waiting = (asOf: string, section = 'funds') =>
     returnEntries(
       yearOf(
         computeTax({
@@ -211,7 +314,7 @@ describe('a fund with no annual tax statement', () => {
           asOf,
         }),
       ),
-    ).find((e) => e.section === 'funds')!;
+    ).find((e) => e.section === section)!;
 
   it('is listed with no amounts to enter, saying why it needs review', () => {
     const e = waiting('2026-12-01');
@@ -222,6 +325,12 @@ describe('a fund with no annual tax statement', () => {
       status: 'needs_review',
     });
     expect(unexplainedReviews([e])).toEqual([]);
+  });
+
+  it('still lists the return’s capital gains, which need review without it', () => {
+    const totals = waiting('2026-12-01', 'capital_gains');
+    expect(totals).toMatchObject({ accountId: null, status: 'needs_review' });
+    expect(totals.lines.map((l) => l.label)).toEqual(['18H', '18A', '18V']);
   });
 
   it('is only waiting while the year’s statements are not out', () => {

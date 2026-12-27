@@ -181,7 +181,9 @@ describe('columns that don’t fit (design spec, "Long tables")', () => {
   let box = 0;
   const widths = {
     offsetWidth(this: HTMLElement) {
-      const heads = this.querySelectorAll('th').length * 100;
+      // A folded column's cells are there but hidden, and take no room.
+      const shown = [...this.querySelectorAll('th')].filter((h) => h.style.display !== 'none');
+      const heads = shown.length * 100;
       return this.tagName === 'TABLE' ? Math.max(heads, box) : this.tagName === 'TH' ? 100 : box;
     },
     clientWidth: () => box,
@@ -245,6 +247,36 @@ describe('columns that don’t fit (design spec, "Long tables")', () => {
       expect.arrayContaining(['Total of 2 shown', 'Foreign$4.00', 'BBB', 'Foreign$1.00', 'CCC']),
     );
     expect(cells()).toHaveLength(5);
+  });
+
+  it('fold by hiding their cells, so nothing open or focused is replaced as a screen is drawn again', () => {
+    box = 300;
+    const { rerender } = render(table(withForeign));
+    const before = screen.getAllByRole('row').map((r) => r.firstElementChild!.firstElementChild);
+    more('AAA').focus();
+    rerender(table([...withForeign]));
+    expect(document.activeElement).toBe(more('AAA'));
+    box = 400;
+    rerender(table([...withForeign]));
+    expect(heads()).toContain('Foreign');
+    const after = screen.getAllByRole('row').map((r) => r.firstElementChild!.firstElementChild);
+    expect(after.every((el, i) => el === before[i])).toBe(true);
+  });
+
+  it('stay in the Columns menu, where they can be unticked, and keep the table sorted', async () => {
+    box = 400;
+    const { rerender } = render(table(withForeign));
+    await sortBy('Foreign', 'Desc');
+    const order = cells().map((r) => r[0]);
+    box = 300;
+    rerender(table([...withForeign]));
+    expect(heads()).not.toContain('Foreign');
+    expect(cells().map((r) => r[0])).toEqual(order);
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }));
+    fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Foreign' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /^More figures/, hidden: true })).toBeNull(),
+    );
   });
 
   it('come back when another is unticked in the Columns menu', async () => {

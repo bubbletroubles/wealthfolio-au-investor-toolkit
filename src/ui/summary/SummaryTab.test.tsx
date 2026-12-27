@@ -2,7 +2,7 @@
 // Synthetic fixtures only (CLAUDE.md, "Data privacy").
 // The Summary: myTax labels for a year (design spec, "Tax return label summary (individual)").
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { activityFingerprint } from '../../engine';
 import { act as activity, divAnn } from '../../engine/test-helpers';
 import type { PortfolioData } from '../../sdk/adapter';
@@ -192,6 +192,31 @@ describe('what makes up a label (design spec, "What makes up a label")', () => {
     await openView('Income');
     fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
     expect(await screen.findByRole('heading', { name: 'Dividends' })).toBeTruthy();
+  });
+});
+
+describe('two accounts with the same name', () => {
+  it('each keep their own line under a label, whichever is filtered', async () => {
+    const paid = (accountId: string, amount: number) =>
+      activity({
+        type: 'INTEREST',
+        date: '2025-12-31',
+        amount,
+        assetId: null,
+        symbol: null,
+        accountId,
+      });
+    const errors = vi.spyOn(console, 'error');
+    await renderWith([paid('acc1', 3), paid('acc2', 5)], undefined, {}, 'main', {
+      accounts: ['acc1', 'acc2'].map((id) => ({
+        id,
+        name: 'Savings',
+      })) as PortfolioData['accounts'],
+    });
+    fireEvent.click(await screen.findByRole('button', { name: '10L: what makes it up' }));
+    expect(screen.getAllByRole('cell', { name: 'Savings' })).toHaveLength(2);
+    expect(errors.mock.calls.filter(([m]) => String(m).includes('same key'))).toEqual([]);
+    errors.mockRestore();
   });
 });
 

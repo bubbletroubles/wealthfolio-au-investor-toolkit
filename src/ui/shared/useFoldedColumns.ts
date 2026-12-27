@@ -1,7 +1,7 @@
 // Which of a long table's columns don't fit its width, to fold into the row instead of scrolling
 // sideways (design spec, "Long tables"). Worked out from the widths the browser gives the
 // columns, before they are drawn, so it holds for any font, amount or window.
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 /** Marks a heading with its column, so its width can be read. */
 export const COLUMN_ATTR = 'data-column';
@@ -16,25 +16,35 @@ export function useFoldedColumns(
   const ref = useCallback((el: HTMLElement | null) => setRoot(el), []);
   const [width, setWidth] = useState(0);
   const [, measureAgain] = useState(0);
-  // A new object whenever something changed, so columns folded for the old widths come back.
+  // A new object whenever something changed, so columns folded for the old widths can come back.
   const basis = useMemo(() => ({}), [width, ...basisOf]);
-  const [fold, setFold] = useState<{ basis: object; ids: string[] }>();
-  const folded = fold?.basis === basis ? fold.ids : NONE;
+  const fitted = useRef<object>(undefined);
+  const [folded, setFolded] = useState(NONE);
 
+  // Fitted on the page itself, before it is drawn, and React told only of the outcome: what is
+  // open or focused in the table stays so while its columns are measured again.
   useLayoutEffect(() => {
     const table = root?.querySelector('table');
     if (!table) return;
-    let over = tooWide(table);
-    const more: string[] = [];
+    const afresh = fitted.current !== basis;
+    if (!afresh && tooWide(table) <= 0) return;
+    fitted.current = basis;
+    const column = (id: string) =>
+      table.querySelector(`[${COLUMN_ATTR}="${id}"]`)?.closest('th')?.cellIndex;
+    const show = (id: string, shown: boolean) => {
+      const at = column(id);
+      if (at != null) for (const row of table.rows) showCell(row.cells[at], shown);
+    };
+    if (afresh) for (const id of order) show(id, true);
+    const now = afresh ? [] : [...folded];
     for (const id of order) {
-      if (over <= 0) break;
-      const heading = table.querySelector(`[${COLUMN_ATTR}="${id}"]`)?.closest('th');
-      // Not in the table: folded already, or unticked in the Columns menu.
-      if (!heading) continue;
-      more.push(id);
-      over -= heading.offsetWidth;
+      if (tooWide(table) <= 0) break;
+      // Unticked in the Columns menu, or folded already.
+      if (column(id) == null || now.includes(id)) continue;
+      show(id, false);
+      now.push(id);
     }
-    if (more.length > 0) setFold({ basis, ids: [...folded, ...more] });
+    if (now.join() !== folded.join()) setFolded(now);
   });
 
   useLayoutEffect(() => {
@@ -55,5 +65,9 @@ export function useFoldedColumns(
 }
 
 const NONE: string[] = [];
+/** The host draws the cells, so a folded column's are hidden by their style. */
+export const showCell = (cell: HTMLElement | null | undefined, shown: boolean) => {
+  if (cell) cell.style.display = shown ? '' : 'none';
+};
 const tooWide = (table: HTMLElement) =>
   table.offsetWidth - (table.parentElement?.clientWidth ?? table.offsetWidth);

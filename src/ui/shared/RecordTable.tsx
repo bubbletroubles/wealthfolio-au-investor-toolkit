@@ -12,7 +12,9 @@ import {
 } from '@wealthfolio/ui';
 import {
   type ComponentProps,
+  createContext,
   type ReactNode,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -23,7 +25,7 @@ import type { ReviewReason, Status } from '../../engine';
 import { Money, STATUS_LABEL, StatusChip } from './bits';
 import { Details, ListRow, ListRows } from './ListRows';
 import { useNarrow } from './narrow';
-import { COLUMN_ATTR, useFoldedColumns } from './useFoldedColumns';
+import { COLUMN_ATTR, showCell, useFoldedColumns } from './useFoldedColumns';
 
 interface Reviewed {
   status: Status;
@@ -62,6 +64,14 @@ type Entry<R> = { row: R | null; details?: true };
 const TOTAL = ' total';
 /** Each side of a table cell (p-4). */
 const CELL_PADDING = 16;
+
+/** How the rows are laid out. Cells read it from here, so a change never replaces the cells. */
+const Layout = createContext<{
+  folded: string[];
+  opened: ReadonlySet<string>;
+  toggle: (key: string) => void;
+  width: number;
+}>({ folded: [], opened: new Set(), toggle: () => {}, width: 0 });
 
 type TableProps<R> = ComponentProps<typeof DataTable<Entry<R>, unknown>>;
 
@@ -144,18 +154,14 @@ export function RecordTable<R, T extends Reviewed = never>({
     shape,
     visibility,
   );
-  const foldedIds = folded.join();
   const data = useMemo<Entry<R>[]>(
     () =>
       [...(totals ? [null] : []), ...rows].flatMap((row) =>
         folded.length > 0 && opened.has(keyOf(row)) ? [{ row }, { row, details: true }] : [{ row }],
       ),
     // Only whether there is a total row matters here; its figures are worked out as it is drawn.
-    [rows, totals != null, opened, foldedIds],
+    [rows, totals != null, opened, folded.length > 0],
   );
-  // Read as cells are drawn, so opening a row or a wider window doesn't start the table again.
-  const layout = useRef({ opened, toggle, width });
-  layout.current = { opened, toggle, width };
   const statusOf = (e: Entry<R>) =>
     e.row == null ? undefined : latest.current.review(e.row).status;
   const defs = useMemo<TableProps<R>['columns']>(() => {
@@ -169,9 +175,7 @@ export function RecordTable<R, T extends Reviewed = never>({
     const at = columns.findIndex((c) => c.actions);
     const all =
       at < 0 ? [...columns, status] : [...columns.slice(0, at), status, ...columns.slice(at)];
-    const inTable = all.filter((c) => !folded.includes(c.id));
-    const inRow = all.filter((c) => folded.includes(c.id));
-    return inTable.map((c, i) => ({
+    return all.map((c, i) => ({
       id: c.id,
       meta: { label: c.label },
       accessorFn: (e: Entry<R>) =>
@@ -205,10 +209,7 @@ export function RecordTable<R, T extends Reviewed = never>({
         return c.actions ? (
           <div {...{ [COLUMN_ATTR]: c.id }} />
         ) : (
-          <div
-            {...{ [COLUMN_ATTR]: c.id }}
-            className={`-mx-2 flex items-center gap-1 [&_button]:h-auto [&_button]:shrink ${c.right ? 'justify-end' : ''}`}
-          >
+          <Heading id={c.id} right={c.right}>
             {watch}
             {/* Before a heading on the right, which has to end where its figures do. Clear of the
                 heading's button, which reaches back over what is before it. */}
@@ -229,7 +230,7 @@ export function RecordTable<R, T extends Reviewed = never>({
               }
             />
             {!c.right && help}
-          </div>
+          </Heading>
         );
       },
       cell: ({ row, table }) => {
@@ -242,18 +243,14 @@ export function RecordTable<R, T extends Reviewed = never>({
               x.original.row == null || x.original.details ? [] : [x.original.row],
             );
         if (details)
-          return i > 0 ? null : (
-            // As wide as the table, without making its first column any wider.
-            <div key={`${keyOf(r)}:details`} style={{ width: 0 }}>
-              <div style={{ width: Math.max(0, layout.current.width - 2 * CELL_PADDING) }}>
-                <FoldedFigures
-                  items={inRow.map((f) => [
-                    f.label,
-                    r == null ? spec(f.id)?.total?.(now.totals!(shownRows())) : spec(f.id)?.cell(r),
-                  ])}
-                />
-              </div>
-            </div>
+          return i > 0 ? (
+            <Cell id={c.id} />
+          ) : (
+            <FoldedFigures
+              key={`${keyOf(r)}:details`}
+              columns={now.columns}
+              figure={(f) => (r == null ? f.total?.(now.totals!(shownRows())) : f.cell(r))}
+            />
           );
         let content: ReactNode;
         if (r != null) {
@@ -275,24 +272,16 @@ export function RecordTable<R, T extends Reviewed = never>({
               spec(c.id)?.total?.(t)
             );
         }
-        if (i === 0 && inRow.length > 0) {
-          const key = keyOf(r);
-          const open = layout.current.opened.has(key);
+        if (i === 0)
           content = (
             <div className="flex items-center gap-1">
               <div>{content}</div>
-              <button
-                type="button"
-                className="text-muted-foreground hover:text-foreground p-1"
-                aria-expanded={open}
-                aria-label={`More figures for ${r == null ? 'the total' : (c.sort?.(r) ?? key)}`}
-                onClick={() => layout.current.toggle(key)}
-              >
-                <Icons.ChevronDown className={`h-4 w-4 ${open ? 'rotate-180' : ''}`} />
-              </button>
+              <MoreButton
+                row={keyOf(r)}
+                name={r == null ? 'the total' : String(spec(c.id)?.sort?.(r) ?? keyOf(r))}
+              />
             </div>
           );
-        }
         const total = r == null ? 'font-medium' : '';
         // Under its heading's text, which the button of a heading that sorts insets.
         const sorts = c.id === 'status' || c.sort != null;
@@ -300,16 +289,19 @@ export function RecordTable<R, T extends Reviewed = never>({
         return (
           // Keyed by record: the table keys rows by position, so an open Needs review panel would
           // otherwise move to whichever row takes that place.
-          <div
+          <Cell
             key={keyOf(r)}
+            id={c.id}
             className={`-mx-2 ${inset} ${c.right ? 'text-end' : ''} ${c.right || c.nowrap ? 'whitespace-nowrap' : ''} ${total}`}
           >
             {content}
-          </div>
+          </Cell>
         );
       },
     }));
-  }, [shape, statusHelp, foldedIds]);
+  }, [shape, statusHelp]);
+
+  const layout = useMemo(() => ({ folded, opened, toggle, width }), [folded, opened, width]);
 
   if (narrow && phone) {
     const [first, ...others] = columns;
@@ -346,33 +338,109 @@ export function RecordTable<R, T extends Reviewed = never>({
   return (
     // Rows as tall as Holdings' own.
     <div ref={box} className="[&_td]:py-2.5">
-      <DataTable
-        data={data}
-        columns={defs}
-        filters={[STATUS_FILTER]}
-        defaultColumnVisibility={Object.fromEntries(hidden.map((id) => [id, false]))}
-        pinRowsToTop={(e) => e.row == null}
-        showColumnToggle
-        scrollable
-        // Already inside a card. No storageKey: it saves to browser storage, which Wealthfolio
-        // blocks in add-ons.
-        card={false}
-      />
+      <Layout.Provider value={layout}>
+        <DataTable
+          data={data}
+          columns={defs}
+          filters={[STATUS_FILTER]}
+          defaultColumnVisibility={Object.fromEntries(hidden.map((id) => [id, false]))}
+          pinRowsToTop={(e) => e.row == null}
+          showColumnToggle
+          scrollable
+          // Already inside a card. No storageKey: it saves to browser storage, which Wealthfolio
+          // blocks in add-ons.
+          card={false}
+        />
+      </Layout.Provider>
     </div>
   );
 }
 
-/** The columns that didn't fit, under their row: side by side, as there is width for several. */
-function FoldedFigures({ items }: { items: [string, ReactNode][] }) {
+/** A cell's contents, which hide the cell itself while its column is folded. */
+function Cell({
+  id,
+  className,
+  children,
+}: {
+  id: string;
+  className?: string;
+  children?: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const folded = useContext(Layout).folded.includes(id);
+  useLayoutEffect(() => showCell(ref.current?.closest('td'), !folded), [folded]);
   return (
-    <dl className="flex flex-wrap gap-x-8 gap-y-3">
-      {items.map(([label, value]) => (
-        <div key={label}>
-          <dt className="text-muted-foreground text-xs">{label}</dt>
-          <dd>{value ?? '-'}</dd>
-        </div>
-      ))}
-    </dl>
+    <div ref={ref} className={className}>
+      {children}
+    </div>
+  );
+}
+
+/** A heading, on as many lines as it needs. Its button is the host's, one line high and never
+ * narrower: styled here, as Wealthfolio has no classes that change it from outside. */
+function Heading({ id, right, children }: { id: string; right?: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    for (const button of ref.current?.querySelectorAll('button') ?? []) {
+      button.style.height = 'auto';
+      button.style.flexShrink = '1';
+    }
+  });
+  return (
+    <div
+      ref={ref}
+      {...{ [COLUMN_ATTR]: id }}
+      className={`-mx-2 flex items-center gap-1 ${right ? 'justify-end' : ''}`}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** Opens a row to its folded columns, while there are some. */
+function MoreButton({ row, name }: { row: string; name: string }) {
+  const { folded, opened, toggle } = useContext(Layout);
+  if (folded.length === 0) return null;
+  const open = opened.has(row);
+  return (
+    <button
+      type="button"
+      className="text-muted-foreground hover:text-foreground p-1"
+      aria-expanded={open}
+      aria-label={`More figures for ${name}`}
+      onClick={() => toggle(row)}
+    >
+      <Icons.ChevronDown className={`h-4 w-4 ${open ? 'rotate-180' : ''}`} />
+    </button>
+  );
+}
+
+/** The columns that didn't fit, under their row: side by side, as there is width for several. */
+function FoldedFigures<R, T>({
+  columns,
+  figure,
+}: {
+  columns: RecordColumn<R, T>[];
+  figure: (c: RecordColumn<R, T>) => ReactNode;
+}) {
+  const { folded, width } = useContext(Layout);
+  return (
+    // As wide as the table, without making its first column any wider.
+    <div style={{ width: 0 }}>
+      <dl
+        className="flex flex-wrap gap-x-8 gap-y-3"
+        style={{ width: Math.max(0, width - 2 * CELL_PADDING) }}
+      >
+        {columns
+          .filter((c) => folded.includes(c.id))
+          .map((c) => (
+            <div key={c.id}>
+              <dt className="text-muted-foreground text-xs">{c.label}</dt>
+              <dd>{figure(c) ?? '-'}</dd>
+            </div>
+          ))}
+      </dl>
+    </div>
   );
 }
 

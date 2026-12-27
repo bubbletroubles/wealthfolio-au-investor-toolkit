@@ -128,7 +128,7 @@ export function IssueActions({ issue: i, activity: a }: { issue: Issue; activity
           adapter={f.adapter}
           statement={st}
           accountName={f.accounts.find((x) => x.id === st.statement.accountId)?.name ?? 'Account'}
-          symbol={st.payments[0]?.symbol ?? st.statement.assetId}
+          symbol={st.symbol ?? st.statement.assetId}
           onDone={f.onRefresh}
           posted={f.postDirectly}
         />
