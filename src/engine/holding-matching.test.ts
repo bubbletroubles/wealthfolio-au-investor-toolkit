@@ -301,6 +301,25 @@ describe('past sales counted across a transfer (the parcels move with it)', () =
         ]);
     }
   });
+  it('counts the sending account’s when leaving out or including the receiving one moves the day units left', () => {
+    // The arrival is recorded first, so paired they leave on 30 June, else on 2 July.
+    const leg = { ...move, sourceGroupId: 'g' };
+    const activities = [
+      ...bought,
+      act({ type: 'TRANSFER_OUT', date: '2025-07-02', id: 'o', ...leg }),
+      act({ type: 'TRANSFER_IN', date: '2025-06-30', id: 'i', ...leg, accountId: 'acc2' }),
+      sell('2025-07-01', 1, 12, { id: 'between' }),
+    ];
+    const out = assignAccount(base(), 'acc2', EXCLUDED_TAXPAYER_ID);
+    const both = [
+      [base(), out],
+      [out, base()],
+    ] as const;
+    for (const [from, after] of both)
+      expect(salesReassigned(from, after, activities, (d) => fyOf(d))).toEqual([
+        { fy: 2026, sales: 1 },
+      ]);
+  });
 });
 
 describe('a holding’s method and locked sales (design spec, "Locking past sales")', () => {

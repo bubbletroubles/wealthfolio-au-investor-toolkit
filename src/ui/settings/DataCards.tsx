@@ -51,7 +51,14 @@ export function CoreWritesCard({ adapter, settings, onSaved }: Props) {
 }
 
 /** Settings → Export / Import (design spec, "Integrity"): storage does not survive an uninstall. */
-export function BackupCard({ adapter, onSaved }: Props) {
+export function BackupCard({
+  adapter,
+  onSaved,
+  onRestoring,
+}: Props & {
+  /** A restore is replacing the settings the other cards are drawn with. */
+  onRestoring?: () => void;
+}) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<{ name: string; text: string } | null>(null);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -77,6 +84,7 @@ export function BackupCard({ adapter, onSaved }: Props) {
 
   const restore = async () => {
     if (!pending) return;
+    onRestoring?.();
     try {
       // In the settings queue, so a settings save can't interleave with the restore and undo it.
       const { keys } = await inSettingsQueue(() => adapter.store.importBackup(pending.text));

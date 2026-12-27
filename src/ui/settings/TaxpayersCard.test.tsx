@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 // Settings → Taxpayers and Accounts: changing who an account belongs to, or a taxpayer's type,
 // corrects the whole history (design spec, "Taxpayers and filters"). Synthetic fixtures only.
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { addTaxpayer, assignAccount, defaultSettings, lockMatching } from '../../engine';
+import {
+  addTaxpayer,
+  assignAccount,
+  confirmAccounts,
+  defaultSettings,
+  lockMatching,
+} from '../../engine';
 import type { Settings } from '../../engine';
 import { buy, sell } from '../../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
@@ -184,6 +190,44 @@ describe('changing who an account belongs to', () => {
     expect(screen.getByText(/^This moves New broker/)).toBeTruthy();
     press('Move account');
     await waitFor(async () => expect(await owner('acc2')).toBe(sam));
+  });
+});
+
+describe('a restore while Accounts is open', () => {
+  it('drops a move that waits, whose taxpayer’s id can be someone else’s in the backup', async () => {
+    const { store, owner } = await open();
+    const other = {
+      ...two,
+      taxpayers: two.taxpayers.map((t) => (t.id === sam ? { ...t, name: 'Kim' } : t)),
+    };
+    await store.saveSettings(other);
+    const backup = JSON.stringify(await store.exportBackup());
+    await store.saveSettings(two);
+    await select('Taxpayer for Broker', 'Sam');
+    await screen.findByText(/^This moves Broker/);
+    const file = new File([backup], 'backup.json', { type: 'application/json' });
+    fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [file] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace with backup' }));
+    await screen.findByText(/Restored \d+ saved items/);
+    expect(screen.queryByText(/^This moves Broker/)).toBeNull();
+    expect(await owner('acc1')).toBe('default');
+  });
+
+  it('refuses to confirm one account if setup is no longer done, or its owner isn’t the one shown', async () => {
+    const asked = confirmAccounts(two, ['acc1']);
+    for (const stored of [two, assignAccount(asked, 'acc2', sam)]) {
+      const { store } = await open(asked);
+      // Settings replaced without the screen knowing yet.
+      const load = vi.spyOn(store, 'loadSettings').mockResolvedValueOnce({
+        ...stored,
+        ...(stored !== two && { confirmedAccounts: ['acc1'] }),
+      });
+      press('Confirm New broker');
+      expect(await screen.findByText(/accounts changed meanwhile/)).toBeTruthy();
+      load.mockRestore();
+      expect((await store.loadSettings())?.confirmedAccounts).toEqual(['acc1']);
+      cleanup();
+    }
   });
 });
 

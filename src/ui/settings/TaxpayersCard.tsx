@@ -216,6 +216,17 @@ export function AccountsCard({ onWaiting, onSaving, ...props }: CardProps) {
       confirm: 'Move account',
     });
   };
+  const ownerOf = (s: typeof settings, id: string) =>
+    s.accounts.find((x) => x.accountId === id)?.taxpayerId ?? s.taxpayers[0]?.id;
+  /** Only as shown: a restore or another device can have replaced the settings meanwhile. */
+  const confirm = (id: string) =>
+    save((s) => {
+      if (s.confirmedAccounts == null || ownerOf(s, id) !== ownerOf(settings, id))
+        throw new Error('The accounts changed meanwhile. Check the list, then confirm again.');
+      return confirmAccounts(s, [id]);
+    }).then((saved) => {
+      if (!saved) props.onSaved();
+    });
   if (accounts.length === 0) return null;
   const options = [
     ...settings.taxpayers.map((t) => ({ value: t.id, label: t.name })),
@@ -247,7 +258,7 @@ export function AccountsCard({ onWaiting, onSaving, ...props }: CardProps) {
                         variant="outline"
                         aria-label={`Confirm ${a.name}`}
                         disabled={waiting || saving}
-                        onClick={() => save((s) => confirmAccounts(s, [a.id]))}
+                        onClick={() => confirm(a.id)}
                       >
                         Confirm
                       </Button>
@@ -257,11 +268,7 @@ export function AccountsCard({ onWaiting, onSaving, ...props }: CardProps) {
                 <TableCell className="w-72">
                   <OptionSelect
                     aria-label={`Taxpayer for ${a.name}`}
-                    value={
-                      settings.accounts.find((x) => x.accountId === a.id)?.taxpayerId ??
-                      settings.taxpayers[0]?.id ??
-                      ''
-                    }
+                    value={ownerOf(settings, a.id) ?? ''}
                     onChange={(v) => v && move(a, v)}
                     options={options}
                   />

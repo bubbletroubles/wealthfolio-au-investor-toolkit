@@ -100,6 +100,15 @@ describe('an account added after the first setup (design spec, "Taxpayers and fi
     ];
     expect(() => lock(one, { through: '2025-06-30', acts: moved })).toThrow(/new account/);
     expect(() => lock(one, { through: '2025-06-29', acts: moved })).not.toThrow();
+    // Paired without accounts left out, as the calculation pairs them.
+    const unlinked = { ...move, sourceGroupId: null };
+    const acts = [
+      act({ type: 'TRANSFER_IN', date: '2025-07-02', ...unlinked, accountId: 'acc3' }),
+      act({ type: 'TRANSFER_IN', date: '2025-06-30', ...unlinked }),
+      act({ type: 'TRANSFER_OUT', date: '2025-07-02', ...unlinked, ...inAcc2 }),
+    ];
+    const without = assignAccount(one, 'acc3', EXCLUDED_TAXPAYER_ID);
+    expect(() => lock(without, { through: '2025-06-30', acts })).toThrow(/new account/);
   });
 
   it('is settled by choosing its owner, confirming the one shown, or leaving it out', () => {

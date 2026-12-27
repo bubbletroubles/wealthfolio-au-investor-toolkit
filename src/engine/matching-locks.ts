@@ -207,8 +207,13 @@ export function lockMatching(
   if (!isCalendarDate(through)) throw new Error('Enter the date to lock sales up to.');
   // It isn't held by a lock until the user says whose it is (assignAccount), and could be anyone's:
   // a lock taken before then could lose or gain its sales without being unlocked.
-  const { takesEffect } = inPeriod(activities, through);
-  if (activities.some((a) => isNewAccount(settings, a.accountId) && takesEffect(a)))
+  // With transfers paired as the lock's fingerprints pair them, and as the calculation does.
+  const included = includedActivities(activities, settings);
+  const waits = (list: TaxActivity[]) => {
+    const { takesEffect } = inPeriod(list, through);
+    return list.some((a) => isNewAccount(settings, a.accountId) && takesEffect(a));
+  };
+  if (waits(activities) || waits(included))
     throw new Error(
       'A new account has transactions in this period. Say whose tax return it belongs to under Accounts, then lock.',
     );
@@ -307,7 +312,9 @@ export function salesReached(
 /**
  * Sales affected when an account's taxpayer, or that taxpayer's entity, changes: those in the
  * account, which move to another return or change discount (s 115-100), and those of units it
- * transferred to another account, whose parcels came from it.
+ * transferred to another account, whose parcels came from it. Leaving an account out, or including
+ * it, can also pair a transfer differently, which moves the day units leave the other account or
+ * changes where they came from: the sales after that count too.
  */
 export function salesReassigned(
   before: Settings,
@@ -319,7 +326,13 @@ export function salesReassigned(
     const id = taxpayerOfAccount(s, accountId);
     return `${id}|${s.taxpayers.find((t) => t.id === id)?.entity ?? ''}`;
   };
-  const starts = (a: TaxActivity) => owner(before, a.accountId) !== owner(after, a.accountId);
+  const pairsBefore = pairTransfers(includedActivities(activities, before));
+  const pairsAfter = pairTransfers(includedActivities(activities, after));
+  const transfer = (a: TaxActivity, pairs: typeof pairsBefore) =>
+    `${effectiveDate(a, pairs)}|${a.type === 'TRANSFER_IN' ? pairs.get(a.id)?.outId : ''}`;
+  const starts = (a: TaxActivity) =>
+    owner(before, a.accountId) !== owner(after, a.accountId) ||
+    transfer(a, pairsBefore) !== transfer(a, pairsAfter);
   // An account can be left out before or after, so its sales and transfers count in one only.
   const sales = [before, after].flatMap(
     (s) => salesReached(includedActivities(activities, s), starts).sales,
