@@ -2,6 +2,7 @@
 // statements"). Synthetic only.
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
+import { nzCreditInE } from './nz-credit';
 import { act, amma, buy, etf } from './test-helpers';
 import type { AssetDefaults, DistributionAnnotation } from './types';
 
@@ -33,13 +34,21 @@ describe('the total foreign income (ATO question 20)', () => {
   );
 
   it.each(
-    (['20E', '20M', '20O', '20F'] as const).flatMap((label) =>
+    (['19K', '20E', '20M', '20O', '20F'] as const).flatMap((label) =>
       ['ishares', 'betashares'].map((issuer) => [label, issuer] as const),
     ),
   )('is missing with an amount at %s alone (%s), and not once entered', (label, issuer) => {
     const labels = { [label]: 2 };
     expect(run({ labels }, { issuer })).toMatchObject({ status: 'needs_review', missing: true });
     expect(run({ labels, foreignTotal: 2 }, { issuer }).missing).toBe(false);
+  });
+
+  it('is Part B’s lines added up where 20E in Part A already includes the NZ credit', () => {
+    // Part B: 90 of foreign income and a credit of 10, which Part A prints as 20E 100 and 20F 10.
+    const labels = { '20E': 100, '20M': 100, '20F': 10 };
+    const s = { labels, foreignTotal: 90 + 10 };
+    expect(nzCreditInE(amma([paid], s))).toBe('included');
+    expect(run(s, { issuer: 'ishares' }).status).toBe('confirmed');
   });
 
   it('is the foreign income lines added up on a statement with no total line', () => {

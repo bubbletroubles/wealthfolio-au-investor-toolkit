@@ -83,8 +83,8 @@ export function StatementChecks({
             className="block text-start text-xs text-amber-700 hover:underline dark:text-amber-400"
             onClick={() => showField('au-st-foreignTotal')}
           >
-            ✗ Enter the Total foreign income (0 if none): there is an amount at 20E, 20M, 20O or
-            20F.
+            ✗ Enter the Total foreign income (0 if none): there is an amount at 19K, 20E, 20M, 20O
+            or 20F.
           </button>
         )}
         {hasFigures && unchecked.length > 0 && (

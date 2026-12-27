@@ -131,13 +131,13 @@ describe('choosing who issued the statement', () => {
   });
 
   it.each(['ishares', 'betashares'])(
-    'an amount at any of 20E, 20M, 20O and 20F asks for the total foreign income (%s)',
+    'an amount at any of 19K, 20E, 20M, 20O and 20F asks for the total foreign income (%s)',
     async (issuer) => {
       await renderApp();
       await issuedBy(issuer);
       const asked = () =>
         screen.queryByRole('button', { name: /^✗ Enter the Total foreign income/ });
-      for (const label of [/^20E/, /^20M/, /^20O/, /^20F/]) {
+      for (const label of [/^19K/, /^20E/, /^20M/, /^20O/, /^20F/]) {
         expect(asked()).toBeNull();
         type(label, '2');
         expect(asked()).toBeTruthy();
@@ -155,7 +155,9 @@ describe('choosing who issued the statement', () => {
       await renderApp();
       await issuedBy(issuer);
       expect(
-        screen.getByText(/If there is no total line, add up the foreign income lines\.$/),
+        screen.getByText(
+          /If there is no total line, add up the lines under “Foreign income” in Part B\.$/,
+        ),
       ).toBeTruthy();
     },
   );
