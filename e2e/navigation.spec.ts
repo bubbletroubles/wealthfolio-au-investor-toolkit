@@ -23,7 +23,7 @@ for (const width of [1280, 800, 390, 320])
     await page.setViewportSize({ width, height: 800 });
     await open(page);
     // A theme can have a wide font, and so can the computer the tests run on.
-    await page.addStyleTag({ content: 'body { letter-spacing: 0.08em; }' });
+    await page.addStyleTag({ content: 'body { letter-spacing: 0.2em; }' });
     for (const [tab, views] of VIEWS) {
       const main = page.getByRole('tab', { name: tab, exact: true });
       await main.click();

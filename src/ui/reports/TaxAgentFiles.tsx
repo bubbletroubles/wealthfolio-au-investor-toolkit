@@ -13,6 +13,7 @@ import {
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { StatusChip } from '../shared/bits';
+import { useNarrow } from '../shared/narrow';
 import { reportContext, useSaveCsv } from './ReportFrame';
 
 interface Props {
@@ -52,6 +53,7 @@ const EXPORTS: {
 /** Year exports for the accountant (design spec, "Reports and exports"). */
 export function TaxAgentFiles({ adapter, years, parcels, accounts, today }: Props) {
   const { save, message } = useSaveCsv(adapter);
+  const narrow = useNarrow();
   if (years.length === 0)
     return (
       <p className="text-muted-foreground p-6 text-sm">No tax events in this financial year.</p>
@@ -80,6 +82,8 @@ export function TaxAgentFiles({ adapter, years, parcels, accounts, today }: Prop
                   key={e.id}
                   variant="outline"
                   size="sm"
+                  // A long name wraps rather than running off a phone.
+                  className={narrow ? 'h-auto max-w-full whitespace-normal' : undefined}
                   onClick={() => save(e.build(y, parcels, reportContext(accounts), today))}
                 >
                   {e.label}
