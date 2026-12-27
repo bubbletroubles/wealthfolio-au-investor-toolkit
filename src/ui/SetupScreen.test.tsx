@@ -381,11 +381,11 @@ describe('a sale of an account added later, with several taxpayers', () => {
       buy('2024-01-10', 100, 10, { id: 'n1', ...inNew }),
       sell('2025-08-01', 10, 15, { id: 'n2', ...inNew }),
     ];
-    const preview = async (confirmed: string[]) => {
+    const preview = async (confirmed: string[], base = withSam) => {
       await open({
         accounts: [BROKER, NEW],
         activities: trades,
-        settings: confirmAccounts(withSam, confirmed),
+        settings: confirmAccounts(base, confirmed),
       });
       fireEvent.click(await screen.findByRole('tab', { name: 'Capital gains' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Parcels sold' }));
@@ -401,6 +401,13 @@ describe('a sale of an account added later, with several taxpayers', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getAllByText('Needs review')[0]!);
     expect(await screen.findByText(/Save the parcels first/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Choose in Settings' })).toBeNull();
+    cleanup();
+    // A locked sale can't be saved, so trying another method there loses nothing.
+    const at = '2026-12-01T00:00:00Z';
+    await preview(['acc1'], lockMatching(withSam, 'default', '2026-06-30', at, trades));
+    await select('Parcels for this sale', 'Last in, first out');
+    fireEvent.click(within(screen.getByRole('dialog')).getAllByText('Needs review')[0]!);
+    expect(await screen.findByRole('button', { name: 'Choose in Settings' })).toBeTruthy();
     cleanup();
     expect(await preview(['acc1', 'acc2'])).toHaveLength(0);
   });

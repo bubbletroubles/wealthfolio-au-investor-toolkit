@@ -147,12 +147,15 @@ export function ParcelPickerSheet({
         : suggestPicks(existing?.method ?? pool.defaultMethod, pool.parcels, pool.units, context),
     ),
   );
+  // A locked sale keeps the parcels it has (design spec, "Locking past sales").
+  const locked = isSaleLocked(parcelInput.settings, sale.accountId, sale.date);
   // As opened: going to a fix closes the sheet, and would lose what has changed since.
   const [opened] = useState({ choice, units });
   const fixes = useOptionalFixes();
   const unsaved =
-    choice !== opened.choice ||
-    (choice === 'specific' && JSON.stringify(units) !== JSON.stringify(opened.units));
+    !locked &&
+    (choice !== opened.choice ||
+      (choice === 'specific' && JSON.stringify(units) !== JSON.stringify(opened.units)));
   const previewFixes = fixes && {
     ...fixes,
     ...(unsaved && {
@@ -269,8 +272,6 @@ export function ParcelPickerSheet({
   };
 
   const held = pool.parcels.reduce((t, p) => t + p.units, 0);
-  // A locked sale keeps the parcels it has (design spec, "Locking past sales").
-  const locked = isSaleLocked(parcelInput.settings, sale.accountId, sale.date);
   const lockedThroughDate = locked
     ? lockedThrough(parcelInput.settings, taxpayerOfAccount(parcelInput.settings, sale.accountId))
     : null;
