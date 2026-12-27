@@ -219,6 +219,10 @@ describe('a restore while Accounts is open', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('Taxpayer for Broker').matches(':disabled')).toBe(true),
     );
+    // The restore can't be asked for twice.
+    expect(screen.queryByRole('button', { name: 'Replace with backup' })).toBeNull();
+    const again = screen.getByRole('button', { name: /^Restore from file/ });
+    expect(again.matches(':disabled')).toBe(true);
     finish();
     await screen.findByText(/Restored \d+ saved items/);
     expect(screen.queryByText(/^This moves Broker/)).toBeNull();
@@ -229,14 +233,19 @@ describe('a restore while Accounts is open', () => {
     expect((screen.getAllByLabelText('Taxpayer name')[1] as HTMLInputElement).value).toBe('Kim');
   });
 
+  it('confirms a new account straight after its taxpayer is renamed', async () => {
+    const { stored } = await open(confirmAccounts(two, ['acc1']));
+    const name = screen.getAllByLabelText('Taxpayer name')[0]!;
+    fireEvent.change(name, { target: { value: 'Alex' } });
+    fireEvent.blur(name);
+    press('Confirm New broker');
+    await waitFor(async () => expect((await stored()).confirmedAccounts).toEqual(['acc1', 'acc2']));
+    expect((await stored()).taxpayers[0]!.name).toBe('Alex');
+  });
+
   it('refuses to confirm one account if setup is no longer done, or its owner isn’t the one shown', async () => {
     const asked = confirmAccounts(two, ['acc1']);
-    // The first taxpayer's id is the same in every backup.
-    const kim = {
-      ...asked,
-      taxpayers: asked.taxpayers.map((t, i) => (i ? t : { ...t, name: 'Kim' })),
-    };
-    for (const stored of [two, assignAccount(asked, 'acc2', sam), kim]) {
+    for (const stored of [two, assignAccount(asked, 'acc2', sam)]) {
       const { store } = await open(asked);
       // Settings replaced without the screen knowing yet.
       const load = vi.spyOn(store, 'loadSettings').mockResolvedValueOnce({

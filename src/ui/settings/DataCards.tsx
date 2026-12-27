@@ -61,6 +61,7 @@ export function BackupCard({
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<{ name: string; text: string } | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const exportBackup = async () => {
@@ -84,7 +85,13 @@ export function BackupCard({
 
   const restore = async () => {
     if (!pending) return;
-    onRestoring?.(true);
+    const running = (on: boolean) => {
+      setRestoring(on);
+      onRestoring?.(on);
+    };
+    running(true);
+    setMessage(null);
+    setPending(null);
     try {
       // In the settings queue, so a settings save can't interleave with the restore and undo it.
       const { keys } = await inSettingsQueue(() => adapter.store.importBackup(pending.text));
@@ -93,8 +100,7 @@ export function BackupCard({
     } catch (e) {
       setMessage({ kind: 'error', text: e instanceof Error ? e.message : String(e) });
     }
-    setPending(null);
-    onRestoring?.(false);
+    running(false);
   };
 
   return (
@@ -109,10 +115,10 @@ export function BackupCard({
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={exportBackup}>
+          <Button variant="outline" disabled={restoring} onClick={exportBackup}>
             Export backup
           </Button>
-          <Button variant="outline" onClick={() => fileInput.current?.click()}>
+          <Button variant="outline" disabled={restoring} onClick={() => fileInput.current?.click()}>
             Restore from file…
           </Button>
           <input

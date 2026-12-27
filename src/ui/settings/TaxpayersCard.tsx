@@ -218,15 +218,10 @@ export function AccountsCard({ onWaiting, onSaving, ...props }: CardProps) {
   };
   const ownerOf = (s: typeof settings, id: string) =>
     s.accounts.find((x) => x.accountId === id)?.taxpayerId ?? s.taxpayers[0]?.id;
-  /** Who the screen says it is, not the id alone: it can be someone else's in a backup. */
-  const shownOwner = (s: typeof settings, id: string) => {
-    const owner = s.taxpayers.find((t) => t.id === ownerOf(s, id));
-    return JSON.stringify([ownerOf(s, id), owner?.name, owner?.entity]);
-  };
-  /** Only as shown: a restore or another device can have replaced the settings meanwhile. */
+  /** Only as shown: another device can have replaced the settings (a restore holds this card). */
   const confirm = (id: string) =>
     save((s) => {
-      if (s.confirmedAccounts == null || shownOwner(s, id) !== shownOwner(settings, id))
+      if (s.confirmedAccounts == null || ownerOf(s, id) !== ownerOf(settings, id))
         throw new Error('The accounts changed meanwhile. Check the list, then confirm again.');
       return confirmAccounts(s, [id]);
     }).then((saved) => {
