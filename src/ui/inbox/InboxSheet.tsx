@@ -62,7 +62,11 @@ export function InboxSheet({
           <SheetTitle className="text-xl leading-tight">{INBOX_TITLES[code]}</SheetTitle>
           <p className="text-muted-foreground text-sm leading-relaxed">
             {kind.leaves === 'none' ? (
-              'No figure uses these.'
+              kind.category === 'accounts' ? (
+                'No figure is marked for these.'
+              ) : (
+                'No figure uses these.'
+              )
             ) : (
               <>
                 Until these are fixed, figures that depend on them can be{' '}
@@ -118,6 +122,7 @@ function Item({
   settings: Settings;
   focused: boolean;
 }) {
+  const { accounts } = useFixes();
   const ref = useRef<HTMLLIElement>(null);
   // Scrolled to when it is opened or marked, not on every redraw, so the list doesn't jump back
   // to it while other items are fixed.
@@ -129,6 +134,10 @@ function Item({
     !a && i.taxpayerId && settings.taxpayers.length > 1
       ? settings.taxpayers.find((t) => t.id === i.taxpayerId)?.name
       : undefined;
+  const account =
+    ISSUE_KINDS[i.code].category === 'accounts'
+      ? accounts.find((x) => x.id === i.accountId)?.name
+      : undefined;
   const when = a?.date ?? (i.fy != null ? fyLabel(i.fy) : undefined);
   return (
     <li
@@ -138,6 +147,7 @@ function Item({
     >
       <div className="min-w-0 flex-1 text-sm">
         <div className="flex flex-wrap items-center gap-2">
+          {account && <span className="font-medium">{account}</span>}
           {a?.symbol && <span className="font-medium">{a.symbol}</span>}
           {when && <span>{when}</span>}
           {taxpayer && <span className="text-muted-foreground">{taxpayer}</span>}

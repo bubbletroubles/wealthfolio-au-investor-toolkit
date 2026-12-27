@@ -139,7 +139,6 @@ describe('one row per CGT event (design spec, "Parcel management")', () => {
         ]}
         filtered={false}
         choosable={new Set()}
-        chosenForSale={new Set()}
         onChooseParcels={() => undefined}
       />,
     );
@@ -170,7 +169,6 @@ describe('one row per CGT event (design spec, "Parcel management")', () => {
         ]}
         filtered={false}
         choosable={new Set(['sale1', 'sale2'])}
-        chosenForSale={new Set()}
         onChooseParcels={(id) => opened.push(id)}
       />,
     );
@@ -209,7 +207,6 @@ describe('one row per CGT event (design spec, "Parcel management")', () => {
         ]}
         filtered={false}
         choosable={new Set(['sale1'])}
-        chosenForSale={new Set()}
         onChooseParcels={() => undefined}
       />,
     );
@@ -254,7 +251,6 @@ describe('one row per CGT event (design spec, "Parcel management")', () => {
         disposals={[sale]}
         filtered={false}
         choosable={new Set()}
-        chosenForSale={new Set()}
         onChooseParcels={() => undefined}
       />,
     );
@@ -291,7 +287,6 @@ describe('one row per CGT event (design spec, "Parcel management")', () => {
         disposals={[line('p1', 1000), line('p2', 2500), line('p3', 400)]}
         filtered={false}
         choosable={new Set()}
-        chosenForSale={new Set()}
         onChooseParcels={() => undefined}
       />,
     );

@@ -23,6 +23,7 @@ import {
 } from './prices';
 import { becauseOf, combine, noFix, uniqueReasons, withReasons } from './review';
 import type { StatementResult } from './statements';
+import type { UnknownOwners } from './new-accounts';
 import { worstStatus } from './status';
 import { pairTransfers } from './transfers';
 import type { IsoDate, Issue, ReviewReason, Status, TaxActivity } from './types';
@@ -52,6 +53,8 @@ export interface PerformanceInput {
   history?: HoldingHistory;
   /** Needs data items, so a row in review links to the ones for its activities. */
   issues?: Issue[];
+  /** New accounts a holding's figures wait on: the units may have come from another taxpayer's. */
+  ownersOf?: UnknownOwners;
 }
 
 export interface PerformanceFigures {
@@ -232,7 +235,10 @@ export function preparePerformance(input: Omit<PerformanceInput, 'end'>): {
   let first = steps[0]?.date;
   for (const line of input.income)
     if (line.assetId && (first == null || line.paymentDate < first)) first = line.paymentDate;
-  return { first, reportTo: (end) => reportTo(input, end, steps, credit, close, unpriced) };
+  return {
+    first,
+    reportTo: (end) => reportTo(input, end, steps, credit, close, unpriced),
+  };
 }
 
 function reportTo(
@@ -297,6 +303,14 @@ function reportTo(
     );
   };
   const about = (codes: Issue['code'][], a: TaxActivity) => ({ codes, activityId: a.id });
+  /** Units or trades of an account that may be someone else's (new-accounts.ts). */
+  const reviewOwner = (h: Acc, accountId: string, on: IsoDate) => {
+    for (const issue of input.ownersOf?.(accountId, h.assetId, on) ?? [])
+      review(h, 'Includes a new account: say whose tax return it belongs to.', {
+        kind: 'issue',
+        issue,
+      });
+  };
   const inPeriod = (d: IsoDate) => d <= end && (start == null || d >= start);
 
   // Units are counted per account and holding, since a SPLIT applies to the units in its
@@ -327,6 +341,7 @@ function reportTo(
       continue;
     }
     if (!inPeriod(date)) continue;
+    reviewOwner(h, a.accountId, date);
     if (isUnconverted(a, paired))
       review(
         h,
@@ -383,6 +398,11 @@ function reportTo(
       default:
         break;
     }
+  }
+  // Held all through the period, with no trade in it.
+  for (const [key, units] of held) {
+    const [accountId, assetId] = key.split('|') as [string, string];
+    if (Math.abs(units) > UNIT_EPSILON) reviewOwner(accs.get(assetId)!, accountId, end);
   }
   if (start == null) for (const h of accs.values()) h.startUnits = 0;
 

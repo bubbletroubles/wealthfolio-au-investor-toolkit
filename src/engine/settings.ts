@@ -1,30 +1,9 @@
 // Default settings and small helpers for editing them (design spec, "Types").
-import { discountPercentage } from './cgt';
-import { defaultMethodFor, keptDiscountRate } from './matching';
+import { confirmAccounts, EXCLUDED_TAXPAYER_ID, isNewAccount } from './accounts';
 import { assertNotLocked, lockedThrough } from './matching-locks';
 import type { ForeignTaxClaim, IsoDate, MatchingMethod, Settings, Taxpayer } from './types';
 
 export const DEFAULT_TAXPAYER_ID = 'default';
-
-/**
- * Account assignment meaning "not part of any tax return" (e.g. a test or
- * someone else's account in the same Wealthfolio profile). Its activities are
- * left out of every calculation.
- */
-export const EXCLUDED_TAXPAYER_ID = 'excluded';
-
-/** The activities the return uses: those of accounts not excluded (Settings → Accounts). */
-export function includedActivities<T extends { accountId: string }>(
-  activities: T[],
-  settings: { accounts?: { accountId: string; taxpayerId: string }[] } | undefined,
-): T[] {
-  const excluded = new Set(
-    (settings?.accounts ?? [])
-      .filter((a) => a.taxpayerId === EXCLUDED_TAXPAYER_ID)
-      .map((a) => a.accountId),
-  );
-  return excluded.size ? activities.filter((a) => !excluded.has(a.accountId)) : activities;
-}
 
 export function defaultSettings(accountIds: string[]): Settings {
   const taxpayer: Taxpayer = { id: DEFAULT_TAXPAYER_ID, name: 'Me', entity: 'individual' };
@@ -64,12 +43,16 @@ export function withAccounts(settings: Settings, accountIds: string[]): Settings
   };
 }
 
+/**
+ * An id no other taxpayer has had: not one removed (a question waiting for an answer may still
+ * name them), nor one added on another device or missing from a restored backup.
+ */
+const newTaxpayerId = () =>
+  `tp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
 /** Add an individual taxpayer; returns the new settings and the new taxpayer's id. */
 export function addTaxpayer(settings: Settings, name: string): { settings: Settings; id: string } {
-  const used = new Set(settings.taxpayers.map((t) => t.id));
-  let n = settings.taxpayers.length + 1;
-  while (used.has(`tp${n}`)) n += 1;
-  const id = `tp${n}`;
+  const id = newTaxpayerId();
   return {
     settings: {
       ...settings,
@@ -80,26 +63,18 @@ export function addTaxpayer(settings: Settings, name: string): { settings: Setti
 }
 
 /**
- * Change a taxpayer's details. A new entity with a different CGT discount (s 115-100) keeps,
- * for sales before `today`, the methods and discount their parcels were ranked with
- * (keepAccountMatching), so Minimise CGT doesn't re-match sales already reported.
+ * Change a taxpayer's details, for every year: a new entity corrects what was entered. Refused
+ * while they have sales locked, since the entity decides the CGT discount (s 115-100) and so what
+ * the locked returns say.
  */
 export function updateTaxpayer(
   settings: Settings,
   id: string,
   patch: Partial<Omit<Taxpayer, 'id'>>,
-  today: IsoDate,
 ): Settings {
   const before = settings.taxpayers.find((t) => t.id === id);
-  if (
-    before &&
-    patch.entity &&
-    discountPercentage(patch.entity) !== discountPercentage(before.entity)
-  ) {
-    // An account not listed in Settings belongs to the first taxpayer; only listed ones can be kept.
-    for (const a of settings.accounts)
-      if (a.taxpayerId === id) settings = keepAccountMatching(settings, a.accountId, today);
-  }
+  if (before && patch.entity && patch.entity !== before.entity)
+    assertNoLock(settings, id, 'changing their entity type');
   return {
     ...settings,
     taxpayers: settings.taxpayers.map((t) => (t.id === id ? { ...t, ...patch } : t)),
@@ -107,18 +82,15 @@ export function updateTaxpayer(
 }
 
 /**
- * Remove a taxpayer (never the last one). Their accounts move to the first
- * remaining taxpayer, keeping for sales before `today` the matching methods they had
- * (keepAccountMatching); their carried losses, declarations and matching defaults are dropped.
- * Refused while their sales are locked.
+ * Remove a taxpayer (never the last one). Their accounts move to the first remaining taxpayer,
+ * whose methods then apply (assignAccount); their carried losses, declarations and matching
+ * defaults are dropped. Refused while their sales are locked.
  */
-export function removeTaxpayer(settings: Settings, id: string, today: IsoDate): Settings {
+export function removeTaxpayer(settings: Settings, id: string): Settings {
   assertNoLock(settings, id, 'removing them');
   const remaining = settings.taxpayers.filter((t) => t.id !== id);
   if (remaining.length === 0 || remaining.length === settings.taxpayers.length) return settings;
   const to = remaining[0]!.id;
-  const moving = settings.accounts.filter((a) => a.taxpayerId === id).map((a) => a.accountId);
-  for (const accountId of moving) settings = keepAccountMatching(settings, accountId, today);
   return {
     ...settings,
     taxpayers: remaining,
@@ -141,6 +113,12 @@ export function removeTaxpayer(settings: Settings, id: string, today: IsoDate): 
     ...(settings.matchingDefaults && {
       matchingDefaults: settings.matchingDefaults.filter((m) => m.taxpayerId !== id),
     }),
+    ...(settings.holdingMatching && {
+      // A method for one account goes with the account; the rest were the taxpayer's.
+      holdingMatching: settings.holdingMatching
+        .filter((m) => m.taxpayerId !== id || m.accountId != null)
+        .map((m) => (m.taxpayerId === id ? { ...m, taxpayerId: to } : m)),
+    }),
     ...(settings.matchingLocks && {
       matchingLocks: settings.matchingLocks.filter((l) => l.taxpayerId !== id),
     }),
@@ -161,24 +139,35 @@ function assertNoLock(settings: Settings, taxpayerId: string, doing: string): vo
 }
 
 /**
- * Assign an account to a taxpayer, or to EXCLUDED_TAXPAYER_ID. Sales before `today` keep the
- * matching methods they had (keepAccountMatching).
+ * Assign an account to a taxpayer, or to EXCLUDED_TAXPAYER_ID. This corrects who owns it, for its
+ * whole history: every sale and payment moves to the new taxpayer's returns, and their matching
+ * methods apply. A real change of ownership is a CGT event (s 104-10), recorded in Wealthfolio as
+ * a sale and a purchase, not here.
  */
-export function assignAccount(
-  settings: Settings,
-  accountId: string,
-  taxpayerId: string,
-  today: IsoDate,
-): Settings {
+export function assignAccount(settings: Settings, accountId: string, taxpayerId: string): Settings {
+  // Removed while the move waited to be confirmed.
+  if (taxpayerId !== EXCLUDED_TAXPAYER_ID && !settings.taxpayers.some((t) => t.id === taxpayerId))
+    throw new Error('That taxpayer no longer exists. Choose another and try again.');
   const exists = settings.accounts.some((a) => a.accountId === accountId);
   const current =
     settings.accounts.find((a) => a.accountId === accountId)?.taxpayerId ??
     settings.taxpayers[0]?.id;
-  if (current !== taxpayerId && current != null)
+  // A new account counts under the first taxpayer only until the user says whose it is: it was
+  // never theirs, so their lock doesn't hold it.
+  if (current !== taxpayerId && current != null && !isNewAccount(settings, accountId))
     assertNoLock(settings, current, 'moving their account');
-  if (current !== taxpayerId) settings = keepAccountMatching(settings, accountId, today);
   return {
     ...settings,
+    // A method for a holding in this account alone goes with the account.
+    ...(settings.holdingMatching && {
+      holdingMatching: settings.holdingMatching.map((m) =>
+        m.accountId === accountId ? { ...m, taxpayerId } : m,
+      ),
+    }),
+    // Before the first setup is finished, nothing is confirmed yet (confirmAccounts).
+    ...(settings.confirmedAccounts && {
+      confirmedAccounts: confirmAccounts(settings, [accountId]).confirmedAccounts,
+    }),
     accounts: exists
       ? settings.accounts.map((a) => (a.accountId === accountId ? { ...a, taxpayerId } : a))
       : [...settings.accounts, { accountId, taxpayerId, ownershipPct: 100 }],
@@ -226,50 +215,6 @@ export function removeMatchingDefault(
     ),
   };
 }
-
-/**
- * Before an account changes taxpayer: record, for every day before `today`, the matching
- * method its sales use now (design spec, "Parcel management"), so the new taxpayer's
- * defaults apply only from `today` and sales already reported keep their parcels.
- */
-export function keepAccountMatching(
-  settings: Settings,
-  accountId: string,
-  today: IsoDate,
-): Settings {
-  const taxpayerId =
-    settings.accounts.find((a) => a.accountId === accountId)?.taxpayerId ??
-    settings.taxpayers[0]?.id;
-  const entity = settings.taxpayers.find((t) => t.id === taxpayerId)?.entity ?? 'individual';
-  // Every day the method can change on: the old taxpayer's changes, and earlier kept ranges.
-  const points = new Set<IsoDate>([FIRST_DAY]);
-  for (const m of settings.matchingDefaults ?? [])
-    if (m.taxpayerId === taxpayerId) points.add(m.from);
-  for (const k of settings.accountMatching ?? [])
-    if (k.accountId === accountId) points.add(k.from).add(k.until);
-  const days = [...points].filter((d) => d < today).sort();
-  const kept: NonNullable<Settings['accountMatching']> = [];
-  days.forEach((from, i) => {
-    const until = days[i + 1] ?? today;
-    const method = defaultMethodFor(settings, accountId, from);
-    // The discount Minimise CGT ranked with: kept from an earlier move, else the taxpayer's now.
-    const discountRate = keptDiscountRate(settings, accountId, from) ?? discountPercentage(entity);
-    const last = kept[kept.length - 1];
-    if (last && last.method === method && last.discountRate === discountRate && last.until === from)
-      last.until = until;
-    else kept.push({ accountId, method, from, until, discountRate });
-  });
-  return {
-    ...settings,
-    accountMatching: [
-      ...(settings.accountMatching ?? []).filter((k) => k.accountId !== accountId),
-      ...kept,
-    ],
-  };
-}
-
-/** Before any sale: the start of every kept range. */
-const FIRST_DAY = '0001-01-01';
 
 /** Replace or remove (amount null) the carried-forward loss for a taxpayer and year. */
 export function setCarriedLoss(

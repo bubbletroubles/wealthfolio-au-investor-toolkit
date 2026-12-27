@@ -33,7 +33,8 @@ export interface Props {
   fyStart: string;
   /** Today in the profile's time zone: the date a change of default matching method starts on, until changed. */
   today: string;
-  onSaved: () => void;
+  /** Reload the stored data; a promise that settles when the reload is done. */
+  onSaved: () => void | Promise<unknown>;
 }
 
 /**

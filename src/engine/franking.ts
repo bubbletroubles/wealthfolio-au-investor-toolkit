@@ -175,7 +175,7 @@ export function applyFrankingRules(
  * Trust franking credits count too: 13Q, and 20F, since Part 3-6 applies to an NZ
  * franking company as if it were Australian (ITAA 1997 s 220-25).
  */
-function smallShareholderTotal(
+export function smallShareholderTotal(
   items: IncomeItem[],
   statements: StatementResult[],
 ): { totalCredits: number; exemptionStatus: Status | undefined } {

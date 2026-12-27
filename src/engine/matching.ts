@@ -7,7 +7,15 @@
 import { isPreCgt } from './cgt-1985';
 import { discountTest, requiresPost2027Rules } from './discount';
 import { isZeroUnits } from './money';
-import type { IsoDate, MatchingLabel, MatchingMethod, Parcel, Settings } from './types';
+import type {
+  IsoDate,
+  MatchingLabel,
+  MatchingMethod,
+  MethodOrigin,
+  MethodSource,
+  Parcel,
+  Settings,
+} from './types';
 
 /** Every method, in the order the UI lists them. */
 export const MATCHING_METHODS = [
@@ -184,6 +192,29 @@ export function effectiveMethod(
   return sale.proceedsPerUnit == null && GAIN_METHODS.has(method) ? 'fifo' : method;
 }
 
+/** Where a method was set, noting the method it stands in for (effectiveMethod). */
+export const methodOrigin = (
+  source: MethodSource,
+  set: MatchingMethod,
+  used: MatchingMethod,
+): MethodOrigin => ({ source, ...(used !== set && { insteadOf: set }) });
+
+const SOURCE_TEXT: Record<MethodSource, string> = {
+  sale: 'This sale',
+  holding_account: 'This holding, this account',
+  holding: 'This holding, all accounts',
+  portfolio: 'Portfolio default',
+  none: 'No default set',
+};
+
+/** Where a sale's method was set, in words: Capital gains, its sheet and the CSV files share it. */
+export function methodOriginText(origin: MethodOrigin): string {
+  const instead = origin.insteadOf && METHOD_TEXT[METHOD_LABEL[origin.insteadOf]].toLowerCase();
+  return (
+    SOURCE_TEXT[origin.source] + (instead ? ` (${instead} once the proceeds are entered)` : '')
+  );
+}
+
 /** Whether two sets of picks take the same units from the same parcels. */
 export function samePicks(
   a: { parcelId: string; units: number }[],
@@ -220,51 +251,62 @@ export function suggestPicks(
   return picks;
 }
 
-/**
- * The method for a sale with no parcel selection: the taxpayer's default in force on the
- * sale date (the latest one chosen from that date or earlier), else FIFO. Each change of
- * default applies from the day it was made, so sales already reported keep the method they
- * were matched with. An account not assigned in Settings belongs to the first taxpayer. An
- * account moved from another taxpayer keeps, for sales before the move, the methods it had
- * then (`accountMatching`).
- */
-export function defaultMethodFor(
-  settings:
-    | Partial<Pick<Settings, 'accounts' | 'taxpayers' | 'matchingDefaults' | 'accountMatching'>>
-    | undefined,
-  accountId: string,
-  saleDate: IsoDate,
-): MatchingMethod {
-  // Kept from before the account moved to this taxpayer.
-  const kept = settings?.accountMatching?.find(
-    (m) => m.accountId === accountId && m.from <= saleDate && saleDate < m.until,
-  );
-  if (kept) return kept.method;
-  const taxpayerId =
-    settings?.accounts?.find((a) => a.accountId === accountId)?.taxpayerId ??
-    settings?.taxpayers?.[0]?.id;
-  let best: { method: MatchingMethod; from: IsoDate } | undefined;
-  for (const m of settings?.matchingDefaults ?? []) {
-    if (m.taxpayerId !== taxpayerId || m.from > saleDate) continue;
-    if (!best || m.from >= best.from) best = m;
-  }
-  return best?.method ?? 'fifo';
+type MethodSettings = Partial<
+  Pick<Settings, 'accounts' | 'taxpayers' | 'matchingDefaults' | 'holdingMatching'>
+>;
+
+/** The entry in force on a day: the latest from that day or earlier. */
+function inForce<T extends { from: IsoDate }>(entries: T[], date: IsoDate): T | undefined {
+  let best: T | undefined;
+  for (const m of entries) if (m.from <= date && (!best || m.from >= best.from)) best = m;
+  return best;
 }
 
 /**
- * The CGT discount a sale was ranked with when its account's methods were kept on a move or
- * an entity change (`accountMatching`), so Minimise CGT picks the same parcels as before.
- * Undefined: the taxpayer's own rate now.
+ * The method for a sale with no parcel selection, and where it was set. In order:
+ * the holding's method in the sale's account, the holding's in every account, the taxpayer's
+ * portfolio default, else FIFO, each being the latest chosen from the sale date or earlier. So a
+ * change applies from its own day, and sales already reported keep the method they were matched
+ * with. An account not assigned in Settings belongs to the first taxpayer. Changing
+ * who an account belongs to corrects its whole history, so the new taxpayer's methods apply to
+ * all of it.
  */
-export function keptDiscountRate(
-  settings: Partial<Pick<Settings, 'accountMatching'>> | undefined,
+export function defaultFor(
+  settings: MethodSettings | undefined,
   accountId: string,
   saleDate: IsoDate,
-): number | undefined {
-  return settings?.accountMatching?.find(
-    (m) => m.accountId === accountId && m.from <= saleDate && saleDate < m.until,
-  )?.discountRate;
+  assetId?: string,
+): { method: MatchingMethod; from: MethodSource } {
+  const taxpayerId =
+    settings?.accounts?.find((a) => a.accountId === accountId)?.taxpayerId ??
+    settings?.taxpayers?.[0]?.id;
+  const holding = (settings?.holdingMatching ?? []).filter(
+    (m) => m.taxpayerId === taxpayerId && m.assetId === assetId,
+  );
+  for (const scope of [accountId, undefined]) {
+    const own = inForce(
+      holding.filter((m) => m.accountId === scope),
+      saleDate,
+    );
+    if (own && own.method !== 'default')
+      return { method: own.method, from: scope == null ? 'holding' : 'holding_account' };
+  }
+  const portfolio = inForce(
+    (settings?.matchingDefaults ?? []).filter((m) => m.taxpayerId === taxpayerId),
+    saleDate,
+  );
+  return portfolio
+    ? { method: portfolio.method, from: 'portfolio' }
+    : { method: 'fifo', from: 'none' };
 }
+
+/** The method alone (defaultFor). */
+export const defaultMethodFor = (
+  settings: MethodSettings | undefined,
+  accountId: string,
+  saleDate: IsoDate,
+  assetId?: string,
+): MatchingMethod => defaultFor(settings, accountId, saleDate, assetId).method;
 
 /** The taxpayer's default today, and from when (null: FIFO, never changed). */
 export function currentMatchingDefault(

@@ -33,6 +33,7 @@ export const CATEGORY: Record<
   IssueCategory,
   { label: string; icon: ComponentType<{ className?: string }> }
 > = {
+  accounts: { label: 'Accounts', icon: Icons.Wallet },
   holdings: { label: 'Holdings', icon: Icons.Tag },
   payments: { label: 'Dividends and distributions', icon: Icons.Coins },
   statements: { label: 'Annual tax statements', icon: Icons.FileText },

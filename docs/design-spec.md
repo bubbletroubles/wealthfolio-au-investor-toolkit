@@ -12,4 +12,4 @@ The design is split by area. Code comments cite a section by its title, such as 
 | [CGT changes from 1 July 2027](design/cgt-2027.md) | CGT changes from 1 July 2027 |
 | [UI and screens](design/screens.md) | UI and screens, Looks and works like Wealthfolio, Navigation, Taxpayers and filters, Dates, Why a figure needs review, Needs data, Narrow screens |
 | [Reports and exports](design/reports.md) | Reports and exports, Tax return label summary (individual), Other reports, Portfolio reports, AMMA cash reconciliation, CGT schedule CSV columns |
-| [Testing, phasing and planning](design/planning.md) | Testing, phasing and risks, Testing, Phasing, Backlog, Onboarding existing holdings, Risks, Decisions, Open questions |
+| [Testing, phasing and planning](design/planning.md) | Testing, phasing and risks, Testing, Order of use, Phasing, Backlog, Onboarding existing holdings, Risks, Decisions, Open questions |

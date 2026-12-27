@@ -2,6 +2,7 @@
 // taxable income and sold securities, as CSV. Performance and unrealised are estimates for
 // comparison and planning, not tax-return figures, so their header says so.
 import type { TaxYearResult } from './compute';
+import { methodOriginText } from './matching';
 import type { PerformanceReport } from './performance';
 import {
   csv,
@@ -22,7 +23,6 @@ import type { UnrealisedReport, UnrealisedRule } from './unrealised';
 export const RULE_TEXT: Record<UnrealisedRule, string> = {
   current: 'Current rules',
   deemed_sale: 'Deemed sale at 30 June 2027',
-  foreign_resident: 'Foreign resident: no deemed sale',
   post_2027_purchase: 'Bought from 1 July 2027',
   pre_cgt: 'Pre-CGT (bought before 20 September 1985)',
 };
@@ -178,7 +178,7 @@ export function unrealisedCsv(
     ],
     [],
     [
-      'Estimated taxable gain is for each parcel sold on this date, before capital losses from other parcels. From 1 July 2027 an individual or trust that is not a foreign resident gets the deemed sale at 30 June 2027 (Subdiv 112-E): the deferred gain keeps the discount if the parcel was held 12 months, and the gain after it gets none but is indexed by the CPI once held 12 months, where the CPI quarters are published. A foreign resident has no deemed sale and gets no discount on a CGT event from then (s 112-155(1)(d), s 115-100). A super fund keeps its discount. A parcel bought before 20 September 1985 (pre-CGT) has its gain to 30 June 2027 disregarded (s 104-10(5), s 112-175).',
+      'Estimated taxable gain is for each parcel sold on this date, before capital losses from other parcels. From 1 July 2027 an individual or trust gets the deemed sale at 30 June 2027 (Subdiv 112-E): the deferred gain keeps the discount if the parcel was held 12 months, and the gain after it gets none but is indexed by the CPI once held 12 months, where the CPI quarters are published. A super fund keeps its discount. A parcel bought before 20 September 1985 (pre-CGT) has its gain to 30 June 2027 disregarded (s 104-10(5), s 112-175).',
     ],
     ...portfolioFooter(ctx),
   ];
@@ -270,6 +270,7 @@ export function soldSecuritiesCsv(
       'loss',
       ...(deferred ? ['deferred_gain'] : []),
       'matching',
+      'matching_from',
       'status',
     ],
     ...report.rows.map((r) => [
@@ -286,6 +287,7 @@ export function soldSecuritiesCsv(
       money(r.loss),
       ...ofWhich(r),
       r.matching,
+      r.matchingFrom ? methodOriginText(r.matchingFrom) : '',
       STATUS_TEXT[r.status],
     ]),
     [
@@ -301,6 +303,7 @@ export function soldSecuritiesCsv(
       money(t.otherGain),
       money(t.loss),
       ...ofWhich(t),
+      null,
       null,
       STATUS_TEXT[t.status],
     ],

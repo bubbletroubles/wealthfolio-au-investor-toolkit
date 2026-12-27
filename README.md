@@ -8,8 +8,8 @@ A [Wealthfolio](https://wealthfolio.app) add-on for Australian investors in shar
 
 - **Performance:** capital gain, dividends and franking credits for each holding, with charts of your return or portfolio value over time
 - **Parcels and cost bases:** built from your transactions, including splits, dividend reinvestment and transfers between accounts. You can add opening parcels for holdings transferred in without a purchase history
-- **Capital gains:** sales matched first in, first out, or by the method you choose (last in, first out, maximise gain, minimise gain or minimise CGT), or pick the exact parcels for a sale. You can record the method used in past years, and lock the years you've lodged so their methods and parcel choices can't change. If transactions in a locked year change later, such as purchases you add, the sales they affect are marked Needs review for you to check. Covers the 50% discount and carried-forward losses
-- **The CGT rules from 1 July 2027:** each holding's 30 June 2027 value, and for each sale from then of a parcel held on 30 June 2027, the gain to that day and the gain after it. For a parcel held 12 months, the first keeps the discount and the second is indexed to inflation (CPI); a parcel bought later is indexed once held 12 months. Foreign residents get neither, and super funds keep their discount
+- **Capital gains:** sales matched first in, first out, or by the method you choose (last in, first out, maximise gain, minimise gain or minimise CGT), or pick the exact parcels for a sale. A holding can have its own method, in all your accounts or in one. You can record the method used in past years, and lock the years you've lodged so their methods and parcel choices can't change. If transactions in a locked year change later, such as purchases you add, the sales they affect are marked Needs review for you to check. Covers the 50% discount and carried-forward losses
+- **The CGT rules from 1 July 2027:** each holding's 30 June 2027 value, and for each sale from then of a parcel held on 30 June 2027, the gain to that day and the gain after it. For a parcel held 12 months, the first keeps the discount and the second is indexed to inflation (CPI); a parcel bought later is indexed once held 12 months. Super funds keep their discount
 - **Dividends and franking credits:** with the 45-day holding period rule and the small shareholder exemption
 - **ETF and managed fund annual tax statements (AMMA):** forms that follow the iShares, Betashares and Vanguard statements, and a general form for other funds. Your entries are checked against the payments you received, and the add-on can apply the statement's AMIT cost base change to your parcels
 - **Foreign currency purchases and sales:** converted to Australian dollars, with the exchange rate and where it came from shown
@@ -35,7 +35,7 @@ You need Wealthfolio 3.13 or later (desktop app or self-hosted).
 
 ## First steps
 
-The add-on starts with every account included, under one taxpayer. In **AU Investor**:
+The add-on first asks whose tax return each of your accounts belongs to. If they are all yours, one click confirms it. An account you add to Wealthfolio later is asked about in **Needs data**. Then, in **AU Investor**:
 
 1. **Settings → Holdings:** set each holding's type (company share, ETF or AMIT trust, or managed fund). Payments stay Needs review until this is done.
 2. **Settings → Taxpayers** and **Accounts:** if this Wealthfolio profile has more than one person's accounts, add a taxpayer for each person and assign their accounts. You can also leave an account out of every figure.
@@ -63,6 +63,7 @@ Download the zip from the [latest release](https://github.com/bubbletroubles/wea
 
 Also not covered:
 
+- foreign and temporary tax residents, and anyone who became or stopped being an Australian tax resident while holding the investments: different capital gains rules apply, so don't rely on the figures
 - returns for SMSFs, companies, trusts and super funds (only individuals are calculated)
 - splitting joint accounts between their owners
 - the special tax rates for children under 18

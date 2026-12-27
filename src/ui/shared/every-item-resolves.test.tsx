@@ -71,6 +71,8 @@ const EXAMPLES: Record<IssueCode, [TaxActivity | null, Partial<Issue>?]> = {
   parcel_choice_changed: [sold],
   amit_record_dates_missing: [sold, statement],
   locked_sales_changed: [null],
+  account_new: [null, { accountId: 'acc1' }],
+  account_owner_unknown: [null, { accountId: 'acc1' }],
 };
 
 describe('every kind of Needs data item can be resolved', () => {

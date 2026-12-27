@@ -15,6 +15,7 @@ import {
   type StatementResult,
   type TaxActivity,
   type Issue,
+  type UnknownOwners,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { formatUnits, Money, StatusChip } from '../shared/bits';
@@ -34,6 +35,8 @@ interface Props {
   history: HoldingHistory;
   /** Needs data items, so a row in review links to its own. */
   issues?: Issue[];
+  /** New accounts a holding's figures wait on. */
+  ownersOf?: UnknownOwners;
   fyStart: string;
   today: string;
   scope: string;
@@ -64,12 +67,23 @@ export function PerformanceReport(p: Props) {
             statements: p.statements,
             history: p.history,
             issues: p.issues,
+            ownersOf: p.ownersOf,
             prices: prices.data,
             start,
             end,
           })
         : null,
-    [prices.data, p.activities, p.income, p.statements, p.history, p.issues, start, end],
+    [
+      prices.data,
+      p.activities,
+      p.income,
+      p.statements,
+      p.history,
+      p.issues,
+      p.ownersOf,
+      start,
+      end,
+    ],
   );
 
   // Columns that are often all $0 start hidden, so the rest have more room; never one with an
@@ -86,6 +100,7 @@ export function PerformanceReport(p: Props) {
         statements={p.statements}
         history={p.history}
         issues={p.issues}
+        ownersOf={p.ownersOf}
         fyStart={p.fyStart}
         today={p.today}
         range={range}

@@ -7,7 +7,7 @@ import { holdingRuleCoversTrusts, isTrustStructure } from './franking';
 import { FITO_DE_MINIMIS_AUD, foreignTaxPaid } from './labels';
 import { claimForForeignTax } from './settings';
 import { trustCreditClaimFor } from './trust-credits';
-import { becauseOf, linkIssues, noFix, uniqueReasons } from './review';
+import { becauseOf, linkIssues, noFix, uniqueReasons, issueKey } from './review';
 import type { DividendAnnotation, EntityType, Issue, Settings, Status } from './types';
 
 /** Year issues computed per taxpayer and year, collected into the overall list too. */
@@ -150,7 +150,8 @@ export function trustCreditReasons(status: Status | undefined, issues: Issue[]) 
 export function dedupeIssues(issues: Issue[]): Issue[] {
   const seen = new Set<string>();
   return issues.filter((i) => {
-    const key = `${i.code}|${i.activityId ?? ''}|${i.assetId ?? ''}|${i.annotationKey ?? ''}|${i.fy ?? ''}|${i.taxpayerId ?? ''}`;
+    // The key the screens list items by, so what is one item there is one here.
+    const key = issueKey(i);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

@@ -51,9 +51,17 @@ export function CoreWritesCard({ adapter, settings, onSaved }: Props) {
 }
 
 /** Settings → Export / Import (design spec, "Integrity"): storage does not survive an uninstall. */
-export function BackupCard({ adapter, onSaved }: Props) {
+export function BackupCard({
+  adapter,
+  onSaved,
+  onRestoring,
+}: Props & {
+  /** Whether a restore is replacing the settings the other cards are drawn with. */
+  onRestoring?: (running: boolean) => void;
+}) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<{ name: string; text: string } | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const exportBackup = async () => {
@@ -77,15 +85,22 @@ export function BackupCard({ adapter, onSaved }: Props) {
 
   const restore = async () => {
     if (!pending) return;
+    const running = (on: boolean) => {
+      setRestoring(on);
+      onRestoring?.(on);
+    };
+    running(true);
+    setMessage(null);
+    setPending(null);
     try {
       // In the settings queue, so a settings save can't interleave with the restore and undo it.
       const { keys } = await inSettingsQueue(() => adapter.store.importBackup(pending.text));
       setMessage({ kind: 'ok', text: `Restored ${keys} saved items from ${pending.name}.` });
-      onSaved();
+      await Promise.resolve(onSaved()).catch(() => undefined);
     } catch (e) {
       setMessage({ kind: 'error', text: e instanceof Error ? e.message : String(e) });
     }
-    setPending(null);
+    running(false);
   };
 
   return (
@@ -100,10 +115,10 @@ export function BackupCard({ adapter, onSaved }: Props) {
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={exportBackup}>
+          <Button variant="outline" disabled={restoring} onClick={exportBackup}>
             Export backup
           </Button>
-          <Button variant="outline" onClick={() => fileInput.current?.click()}>
+          <Button variant="outline" disabled={restoring} onClick={() => fileInput.current?.click()}>
             Restore from file…
           </Button>
           <input

@@ -7,7 +7,7 @@ import i18next from 'i18next';
 import type { ReactNode } from 'react';
 import { initReactI18next } from 'react-i18next';
 import { afterEach, beforeEach } from 'vitest';
-import { defaultSettings, type TaxActivity } from '../../engine';
+import { confirmAccounts, defaultSettings, type TaxActivity } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
@@ -63,6 +63,7 @@ export async function renderApp() {
     log: () => undefined,
   } as unknown as DataAdapter;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await finishSetup(store);
   render(
     <QueryClientProvider client={client}>
       <App adapter={adapter} />
@@ -103,6 +104,15 @@ afterEach(() => {
 });
 
 /** Render the app with given activities; returns the store and what was saved through the save dialog. */
+/** Save that the owner of each account was confirmed, as the first setup does. */
+export async function finishSetup(store: AnnotationStore, accountIds = ['acc1']) {
+  const s = (await store.loadSettings()) ?? defaultSettings(accountIds);
+  if (!s.confirmedAccounts)
+    await store.saveSettings(
+      confirmAccounts(s, [...accountIds, ...s.accounts.map((a) => a.accountId)]),
+    );
+}
+
 export async function renderWith(
   activities: PortfolioData['activities'],
   setup: (store: AnnotationStore) => Promise<void> = async () => undefined,
@@ -113,6 +123,11 @@ export async function renderWith(
   const store = new AnnotationStore(new MemoryStore());
   await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
   await setup(store);
+  // Set up already, as after a first run, unless `confirmedAccounts` says which accounts were.
+  await finishSetup(
+    store,
+    (portfolioExtra.accounts ?? [{ id: 'acc1' }]).map((a) => a.id),
+  );
   const saved: { content: string; fileName: string }[] = [];
   const portfolio: PortfolioData = {
     accounts: [{ id: 'acc1', name: 'Broker' } as PortfolioData['accounts'][number]],
@@ -125,7 +140,8 @@ export async function renderWith(
   };
   const adapter = {
     store,
-    load: async () => portfolio,
+    // A copy, so a test can change `portfolio` and have it reloaded.
+    load: async () => ({ ...portfolio }),
     onPortfolioUpdated: async () => () => undefined,
     saveFile: async (content: string, fileName: string) => {
       saved.push({ content, fileName });
@@ -135,12 +151,13 @@ export async function renderWith(
     ...extra,
   } as unknown as DataAdapter;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await finishSetup(store);
   render(
     <QueryClientProvider client={client}>
       <App adapter={adapter} page={page} />
     </QueryClientProvider>,
   );
-  return { store, saved };
+  return { store, saved, portfolio };
 }
 
 /**

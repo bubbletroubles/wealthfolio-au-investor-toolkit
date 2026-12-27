@@ -9,6 +9,7 @@ import { discountToday } from './discount-wording';
 import type { TaxYearResult } from './compute';
 import { conversionText } from './foreign-currency';
 import { FIRST_UNPUBLISHED_RETURN_FY, NOTE_RETURN_NOT_PUBLISHED } from './labels';
+import { methodOriginText } from './matching';
 import type { Disposal, IsoDate, Parcel, Status } from './types';
 import {
   csv,
@@ -98,6 +99,7 @@ export function cgtScheduleReport(year: TaxYearResult, ctx: ReportContext): CsvR
       'held_days',
       'discount_eligible',
       'matching',
+      'matching_from',
       'event',
       'status',
       'notes',
@@ -118,6 +120,7 @@ export function cgtScheduleReport(year: TaxYearResult, ctx: ReportContext): CsvR
       d.heldDays,
       d.discountEligible,
       d.matching ?? '',
+      d.matchingFrom ? methodOriginText(d.matchingFrom) : '',
       d.kind === 'sale' ? 'A1 sale' : 'Return of capital over cost base',
       STATUS_TEXT[d.status],
       d.notes.join('; '),

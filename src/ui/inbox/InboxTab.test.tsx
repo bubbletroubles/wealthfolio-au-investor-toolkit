@@ -9,7 +9,14 @@ import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { DISCLAIMER_VERSION } from '../shared/bits';
 import { App } from '../App';
-import { renderApp, renderWith, openItems, openView, setDate } from '../shared/test-utils';
+import {
+  finishSetup,
+  renderApp,
+  renderWith,
+  openItems,
+  openView,
+  setDate,
+} from '../shared/test-utils';
 
 describe('input checks and saved details', () => {
   async function mountWith(
@@ -33,6 +40,7 @@ describe('input checks and saved details', () => {
       saveFile: async () => true,
       log: () => undefined,
     } as unknown as DataAdapter;
+    await finishSetup(store);
     render(
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}

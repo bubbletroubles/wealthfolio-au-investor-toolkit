@@ -259,8 +259,6 @@ export interface Taxpayer {
   id: string;
   name: string;
   entity: EntityType;
-  /** Australian resident for tax purposes. Missing = resident. */
-  residency?: 'resident' | 'foreign_resident';
 }
 
 /**
@@ -299,10 +297,37 @@ export interface MatchingLock {
   sales?: { assetId: string; hash: string; fys: number[] }[];
 }
 
+/**
+ * Where the method a sale used was set: the sale itself, its holding (in the sale's account or in
+ * all), the portfolio default, or nowhere (FIFO).
+ */
+export type MethodSource = 'sale' | 'holding_account' | 'holding' | 'portfolio' | 'none';
+
+/** Where a sale's method came from; `insteadOf`: the method set, when it couldn't be used. */
+export interface MethodOrigin {
+  source: MethodSource;
+  /** A gain-based method, while the sale's proceeds are unknown: FIFO was used (effectiveMethod). */
+  insteadOf?: MatchingMethod;
+}
+
+/** A holding's own default method (design spec, "Matching sales to parcels"). */
+export interface HoldingMethod {
+  taxpayerId: string;
+  assetId: string;
+  /** Only sales in this account; missing: every account of the taxpayer's. */
+  accountId?: string;
+  /** 'default': back to what applies without it. */
+  method: MatchingMethod | 'default';
+  /** In force from this day until the next entry for the same holding and account. */
+  from: IsoDate;
+}
+
 export interface Settings {
   schemaVersion: 1;
   taxpayers: Taxpayer[];
   accounts: { accountId: string; taxpayerId: string; ownershipPct: number }[];
+  /** Accounts the user has said the owner of; missing until the first setup (accounts.ts). */
+  confirmedAccounts?: string[];
   matching: 'fifo_account';
   /**
    * Changes to a taxpayer's default matching method, each in force from `from` (the day it
@@ -310,19 +335,8 @@ export interface Settings {
    * first, and when missing: FIFO.
    */
   matchingDefaults?: { taxpayerId: string; method: MatchingMethod; from: IsoDate }[];
-  /**
-   * Methods kept for an account's past sales when it moved to another taxpayer: sales in
-   * [from, until) use `method`, whatever the new taxpayer's defaults say. Covers every day
-   * before the move, so the move never re-matches sales already reported.
-   */
-  accountMatching?: {
-    accountId: string;
-    method: MatchingMethod;
-    from: IsoDate;
-    until: IsoDate;
-    /** The CGT discount those sales were ranked with (Minimise CGT), from the taxpayer then (s 115-100). */
-    discountRate?: number;
-  }[];
+  /** Methods for single holdings, ahead of `matchingDefaults`. */
+  holdingMatching?: HoldingMethod[];
   /**
    * Locks on matching, newest last: sales on or before `through` keep the methods and parcels
    * they have, for a year already lodged (design spec, "Locking past sales"). The latest entry
@@ -498,6 +512,8 @@ export interface Disposal {
   discountEligible: boolean;
   /** How the sale's parcels were chosen; null for an E10 line not made at a sale (no parcels were matched). */
   matching: MatchingLabel | null;
+  /** Where that method was set; missing when `matching` is null. */
+  matchingFrom?: MethodOrigin;
   /** An E10 line made just before a sale (its activityId is the adjustment's): that sale's activity. */
   atSale?: string;
   /**
@@ -554,6 +570,8 @@ export interface SalePool {
   chosenForSale: boolean;
   /** Whether the sale uses the parcels saved for it (they still fit); false when it has none. */
   savedPicksFit?: boolean;
-  /** Used when the sale has no selection (the taxpayer's default from its date, else FIFO). */
+  /** Used when the sale has no selection (defaultFor: the holding's, the portfolio's, else FIFO). */
   defaultMethod: MatchingMethod;
+  /** Where that default was set. */
+  defaultFrom: MethodOrigin;
 }

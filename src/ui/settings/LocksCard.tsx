@@ -27,7 +27,7 @@ import { useSaveSettings } from '../shared/useSaveSettings';
 
 /** The settings that decide which parcels a sale uses (Settings → matching and taxpayers). */
 const matchingInputs = (s: Settings) =>
-  JSON.stringify([s.matchingDefaults ?? [], s.accountMatching ?? [], s.taxpayers, s.accounts]);
+  JSON.stringify([s.matchingDefaults ?? [], s.holdingMatching ?? [], s.taxpayers, s.accounts]);
 
 /** "21 Dec 2026", in the user's local time. */
 const day = (iso: string) =>
@@ -48,8 +48,17 @@ export function LocksCard({
   fyStart,
   today,
   onSaved,
-}: Props) {
-  const { save, error } = useSaveSettings(adapter, settings, onSaved);
+  onSaving,
+}: Props & {
+  /** Given each save as it starts, which resolves to whether it worked (the setup screen). */
+  onSaving?: (saved: Promise<boolean>) => void;
+}) {
+  const { save: saveNow, error } = useSaveSettings(adapter, settings, onSaved);
+  const save: typeof saveNow = (update) => {
+    const saved = saveNow(update);
+    onSaving?.(saved);
+    return saved;
+  };
   const { taxpayerId, picker } = useCardTaxpayer(settings, initialTaxpayer);
   const lock = matchingLockFor(settings, taxpayerId);
   // The end of the last financial year that has ended: the usual point to lock up to.
@@ -122,10 +131,10 @@ export function LocksCard({
         </div>
         <CardDescription>
           Once you’ve lodged a tax return, lock its sales so the parcels they used can’t change:
-          changes to the portfolio default and parcel choices for single sales up to the lock are
-          refused. If transactions in the locked period change later, for example when you add past
-          ones, or the parcels a locked sale uses change for any other reason, those sales are
-          marked Needs review until you check them and lock again.
+          changes to default methods and parcel choices for single sales up to the lock are refused.
+          If transactions in the locked period change later, for example when you add past ones, or
+          the parcels a locked sale uses change for any other reason, those sales are marked Needs
+          review until you check them and lock again.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

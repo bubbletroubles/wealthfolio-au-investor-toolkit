@@ -9,8 +9,7 @@ import type { IsoDate, Parcel, Taxpayer } from './types';
 export interface CgtRules {
   /**
    * s 115-100: 50% individuals and trusts (before 1 July 2027), 33 1/3% super funds, none for
-   * companies. A foreign-resident individual gets none for gains after 8 May 2012 (s 115-105,
-   * s 115-115); an earlier gain's share is left to the caller to flag.
+   * companies.
    */
   discountRate: number;
   /**
@@ -19,28 +18,15 @@ export interface CgtRules {
    * (s 115-100(b)); companies are unchanged (Bills Digest No. 67, 2025-26).
    */
   post2027Regime: boolean;
-  /** Indexation (s 110-36(1A)); foreign and temporary residents get none. */
-  indexation: boolean;
 }
 
-export function cgtRulesFor(taxpayer: Pick<Taxpayer, 'entity' | 'residency'>): CgtRules {
-  const post2027Regime = taxpayer.entity === 'individual' || taxpayer.entity === 'trust';
+/** The rules for an Australian tax resident: others are out of scope (design spec, "Out of scope"). */
+export function cgtRulesFor(taxpayer: Pick<Taxpayer, 'entity'>): CgtRules {
   return {
-    discountRate: isForeignResidentIndividual(taxpayer) ? 0 : discountPercentage(taxpayer.entity),
-    post2027Regime,
-    indexation: post2027Regime && taxpayer.residency !== 'foreign_resident',
+    discountRate: discountPercentage(taxpayer.entity),
+    post2027Regime: taxpayer.entity === 'individual' || taxpayer.entity === 'trust',
   };
 }
-
-/** s 115-105: the discount is reduced for an individual who was a foreign resident after 8 May 2012. */
-export function isForeignResidentIndividual(
-  taxpayer: Pick<Taxpayer, 'entity' | 'residency'>,
-): boolean {
-  return taxpayer.entity === 'individual' && taxpayer.residency === 'foreign_resident';
-}
-
-/** Last day a foreign resident's gain could still get the discount (s 115-115, item 1: 8 May 2012). */
-export const FOREIGN_RESIDENT_DISCOUNT_END = '2012-05-08';
 
 export interface Post2027Split {
   /** 30 June 2027 value less the cost base at that date (s 112-160); not indexed. */

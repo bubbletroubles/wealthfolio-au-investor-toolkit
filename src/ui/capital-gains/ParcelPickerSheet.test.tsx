@@ -53,10 +53,45 @@ const selections = async (store: AnnotationStore) =>
   (await store.loadAll()).filter((a): a is ParcelSelection => a.kind === 'parcel_selection');
 
 describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
+  it('says what a sale with its own choice would use without it, and where that was set', async () => {
+    setup();
+    expect(screen.queryByText(/Without its own choice/)).toBeNull();
+    await choose('Last in, first out');
+    expect(screen.getByText(/Without its own choice/).textContent).toBe(
+      'Without its own choice, this sale would use first in, first out (no default set).',
+    );
+  });
+
+  it('says a default that needs the proceeds isn’t used until they are entered', () => {
+    const matchingDefaults = [
+      { taxpayerId: 'me', method: 'minimise_gain' as const, from: '2020-01-01' },
+    ];
+    const unpriced = { ...sale, unitPrice: null, amount: null };
+    setup(undefined, {
+      activities: [old, recent, unpriced],
+      settings: settings({ matchingDefaults }),
+    });
+    expect(selected(METHOD)).toBe('Portfolio default: First in, first out');
+    expect(screen.getByText(/^The default is/).textContent).toBe(
+      'The default is minimise gain, which needs the proceeds. Until they are entered, the oldest parcels are used.',
+    );
+  });
+
+  it('names the holding’s own method as the default, and starts from it', () => {
+    const holdingMatching = [
+      { taxpayerId: 'me', assetId: 'VAS', method: 'lifo' as const, from: '2026-01-01' },
+    ];
+    setup(undefined, { ...input, settings: settings({ holdingMatching }) });
+    expect(selected(METHOD)).toBe('This holding, all accounts: Last in, first out');
+    const row = screen.getByText('2026-01-10').closest('tr')!;
+    expect(row.textContent).toContain('100');
+    expect(screen.getByText('2020-01-10').closest('tr')!.textContent).not.toMatch(/100$/);
+  });
+
   it('offers the portfolio default, the five methods and choosing parcels by hand', async () => {
     setup();
     expect(await select(METHOD)).toEqual([
-      'Portfolio default: First in, first out',
+      'No default set: First in, first out',
       'First in, first out',
       'Last in, first out',
       'Maximise gain',
@@ -68,7 +103,7 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
 
   it('starts on the portfolio default, showing the parcels it takes', () => {
     setup();
-    expect(selected(METHOD)).toBe('Portfolio default: First in, first out');
+    expect(selected(METHOD)).toBe('No default set: First in, first out');
     expect(unitsBox('2020-01-10').textContent).toBe('100');
     expect(unitsBox('2026-01-10').textContent).toBe('-');
   });
@@ -143,7 +178,7 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     await store.save(existing, 2026);
     expect(selected(METHOD)).toBe('Last in, first out');
     expect(screen.getByText(/saved 2026-06-01/)).toBeTruthy();
-    await choose('Portfolio default: First in, first out');
+    await choose('No default set: First in, first out');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(async () => expect(await selections(store)).toEqual([]));
   });
@@ -268,7 +303,7 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
     // The portfolio default saves nothing, so it stays available.
-    await choose('Portfolio default: First in, first out');
+    await choose('No default set: First in, first out');
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false);
   });
 
@@ -432,12 +467,11 @@ describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
   const renderFor = (
     entity: 'smsf' | 'individual' | 'company' | 'trust',
     activities = fundActivities,
-    residency?: 'foreign_resident',
     more: Partial<Settings> = {},
   ) => {
     const parcelInput: ParcelInput = {
       activities,
-      settings: settings({ taxpayers: [{ id: 'me', name: 'Me', entity, residency }], ...more }),
+      settings: settings({ taxpayers: [{ id: 'me', name: 'Me', entity }], ...more }),
     };
     const pool = buildParcels(parcelInput).salePools['s3']!;
     render(
@@ -499,34 +533,6 @@ describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
     cleanup();
     renderFor('company', beforeChange);
     expect(screen.getAllByText('No')).toHaveLength(5);
-  });
-
-  it.each([
-    ['a super fund', 'smsf', undefined],
-    ['a foreign-resident individual', 'individual', 'foreign_resident'],
-  ] as const)(
-    "a sale made before the account became %s's keeps an individual's wording, as it keeps the 50%% discount (s 115-100)",
-    (_who, entity, residency) => {
-      renderFor(entity, beforeChange, residency, {
-        accountMatching: [
-          {
-            accountId: beforeChange[0]!.accountId,
-            method: 'fifo',
-            from: '1900-01-01',
-            until: '2027-01-01',
-            discountRate: 0.5,
-          },
-        ],
-      });
-      expect(screen.getByText('From 2027-06-30')).toBeTruthy();
-      expect(screen.getByText('Gain to 30 June 2027, from 2027-07-02')).toBeTruthy();
-    },
-  );
-
-  it('a foreign-resident trust has no discount to come from 1 July 2027 (s 115-100(ab))', () => {
-    renderFor('trust', beforeChange, 'foreign_resident');
-    expect(screen.getByText('From 2027-06-30')).toBeTruthy();
-    expect(screen.getAllByText('None from 1 July 2027')).toHaveLength(3);
   });
 
   it('a super fund on Minimise CGT ranks with its discount, as the saved sale does', async () => {

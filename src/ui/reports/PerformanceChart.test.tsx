@@ -3,9 +3,17 @@
 // Synthetic data only.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { PerformanceChange, PerformancePoint } from '../../engine';
+import {
+  addTaxpayer,
+  assignAccount,
+  confirmAccounts,
+  defaultSettings,
+  type PerformanceChange,
+  type PerformancePoint,
+  type Settings,
+} from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
-import { renderWith } from '../shared/test-utils';
+import { renderWith, select } from '../shared/test-utils';
 import { axisLabel, barsDomain } from './PerformanceBars';
 import { drawnDomain, LineLabel, withGap } from './PerformancePlot';
 
@@ -33,6 +41,7 @@ async function openPerformance(
   quotes = closes(),
   others: ReturnType<typeof activity>[] = [],
   waitFor = () => screen.findByLabelText('Figures for the range'),
+  settings?: Settings,
 ) {
   await renderWith(
     [
@@ -46,7 +55,10 @@ async function openPerformance(
         fee: 0,
       }),
     ],
-    (store) => store.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' }),
+    async (store) => {
+      await store.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' });
+      if (settings) await store.saveSettings(settings);
+    },
     {
       quoteHistory: async (id: string) => (id === 'VAS' ? quotes : []),
       audRates: async () => ({}),
@@ -351,5 +363,35 @@ describe('the Performance period', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sold securities' }));
     fireEvent.click(screen.getByRole('button', { name: 'Performance' }));
     expect(await screen.findByText('Performance - since first purchase')).toBeTruthy();
+  });
+});
+
+describe('units from a new account whose owner isn’t said yet (design spec, "Taxpayers and filters")', () => {
+  it('make the row Needs review in the report of the taxpayer they were transferred to', async () => {
+    const { settings, id: sam } = addTaxpayer(defaultSettings(['acc1']), 'Sam');
+    const move = { date: '2025-09-01', quantity: 5, unitPrice: 10, sourceGroupId: 'g' };
+    const from = { accountId: 'new' };
+    // The new account counts under Me, so it is not among Sam's own transactions.
+    const others = [
+      activity({ type: 'BUY', date: '2024-01-10', quantity: 5, unitPrice: 10, fee: 0, ...from }),
+      activity({ type: 'TRANSFER_OUT', ...move, ...from }),
+      activity({ type: 'TRANSFER_IN', ...move }),
+    ];
+    const open = async (transfers: typeof others) => {
+      await openPerformance(
+        closes(),
+        transfers,
+        async () => {
+          await select('Taxpayer', 'Sam');
+          return screen.findByLabelText('Figures for the range');
+        },
+        confirmAccounts(assignAccount(settings, 'acc1', sam), ['acc1']),
+      );
+      const row = (await screen.findAllByRole('row')).find((r) => /VAS/.test(r.textContent ?? ''))!;
+      return within(row).queryAllByText('Needs review').length > 0;
+    };
+    expect(await open(others)).toBe(true);
+    cleanup();
+    expect(await open([])).toBe(false);
   });
 });

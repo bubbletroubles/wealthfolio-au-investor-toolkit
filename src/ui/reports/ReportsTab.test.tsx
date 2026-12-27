@@ -125,6 +125,33 @@ describe('Reports tab', () => {
     expect(screen.queryByRole('combobox', { name: 'Financial year' })).toBeNull();
   });
 
+  it('saves every report and every file for a tax agent, with the holding, the figures and the disclaimer in each', async () => {
+    const { saved } = await openReports();
+    const press = async (name: string) => {
+      const before = saved.length;
+      fireEvent.click(await screen.findByRole('button', { name }));
+      await waitFor(() => expect(saved).toHaveLength(before + 1));
+      return saved[before]!;
+    };
+    const reports = [];
+    for (const name of ['Performance', 'Taxable income', 'Sold securities', 'Unrealised CGT']) {
+      fireEvent.click(screen.getByRole('button', { name }));
+      await screen.findByText('Total');
+      reports.push(await press('Save as CSV'));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Tax agent files' }));
+    const labels = await press('Tax return label summary');
+    reports.push(await press('CGT schedule'));
+    reports.push(await press('Income schedule'));
+    reports.push(await press('Cost base register (held now)'));
+    for (const r of reports) expect(r.content, r.fileName).toMatch(/\bVAS,/);
+    for (const r of [...reports, labels])
+      expect(r.content, r.fileName).toContain('Not tax or financial advice.');
+    // Sold 4 for $60 that cost $40, held over 12 months: $20, or $10 after the discount.
+    expect(labels.content).toContain('net_capital_gain,10');
+    expect(new Set(saved.map((r) => r.fileName)).size).toBe(8);
+  });
+
   it('offers no Account or Holding filter on the files for a tax agent, which always cover the whole taxpayer', async () => {
     await openReports();
     fireEvent.click(screen.getByRole('button', { name: 'Tax agent files' }));

@@ -7,8 +7,6 @@
 import {
   cgtRulesFor,
   type CgtRules,
-  FOREIGN_RESIDENT_DISCOUNT_END,
-  isForeignResidentIndividual,
   resetCostBase,
   laterAdjustments,
   splitPost2027Gain,
@@ -44,8 +42,6 @@ export type UnrealisedRule =
    * deferred gain discounted if held 12 months to the sale.
    */
   | 'deemed_sale'
-  /** From 1 July 2027, a foreign-resident individual: no deemed sale (s 112-155(1)(d)), no discount, no indexation. */
-  | 'foreign_resident'
   /** Bought on or after 1 July 2027: no discount; indexed after 12 months (s 110-36(1A)). */
   | 'post_2027_purchase'
   /**
@@ -102,8 +98,8 @@ export interface UnrealisedReport {
 }
 
 export interface UnrealisedOptions {
-  /** The taxpayer's entity and residency decide the discount and the 2027 rules. */
-  taxpayer: Pick<Taxpayer, 'entity' | 'residency'>;
+  /** The taxpayer's entity decides the discount and the 2027 rules. */
+  taxpayer: Pick<Taxpayer, 'entity'>;
   /** Needs data items, so a row in review links to the one asking for its 30 June 2027 value. */
   issues?: Issue[];
   /** 30 June 2027 values per unit saved in the Parcels tab, by asset id (Subdiv 112-E). */
@@ -121,8 +117,6 @@ const NOTE_NO_TRANSITION =
   'No 30 June 2027 value, so the deemed sale (Subdiv 112-E) cannot be worked out; no discount is applied.';
 const NOTE_NO_TRANSITION_PRE_CGT =
   'No 30 June 2027 value, so the reset cost base (s 112-175) cannot be worked out; the gain shown is from the purchase cost.';
-const NOTE_FOREIGN_RESIDENT =
-  'Bought by 8 May 2012: a foreign resident keeps part of the discount for the gain up to then (s 115-115), which needs the 8 May 2012 value; no discount is applied here.';
 const NOTE_INDEXATION =
   'The CPI for this quarter is not in the add-on yet, so the gain after 1 July 2027 is not indexed (s 110-36(1A)) and may be too high.';
 
@@ -250,14 +244,6 @@ function row(
   }
   if (old) notes.push(oldPriceText(old, asOf));
   if (quote?.converted) notes.push(priceText(quote));
-  if (
-    isForeignResidentIndividual(options.taxpayer) &&
-    !isPreCgt(p.acquired) &&
-    p.acquired <= FOREIGN_RESIDENT_DISCOUNT_END &&
-    heldTwelveMonths &&
-    gain > 0
-  )
-    flag(NOTE_FOREIGN_RESIDENT, noFix(NOTE_FOREIGN_RESIDENT, p.assetId));
   const base = {
     parcelId: p.id,
     accountId: p.accountId,
@@ -323,7 +309,7 @@ function row(
     // 1985, so 12 months' ownership is met (s 114-10(9)). Super funds keep the discount
     // (s 115-100(b)); companies get neither.
     const discountNow = !rules.post2027Regime && rules.discountRate > 0 && twelveMonths;
-    const ix = rules.indexation
+    const ix = rules.post2027Regime
       ? indexedGain(
           marketValue,
           resetBase,
@@ -352,15 +338,12 @@ function row(
   }
 
   // Before 1 July 2027, and always for super funds and companies: s 115-100 as it stands.
-  // A foreign resident has no deemed sale (s 112-155(1)(d)).
-  const foreign = requiresPost2027Rules(asOf) && rules.post2027Regime && !rules.indexation;
-  if (!requiresPost2027Rules(asOf) || !rules.post2027Regime || foreign) {
-    // A foreign resident, individual or trust, gets no discount from 1 July 2027 (s 115-100(aa), (ab)).
-    const discountNow = !foreign && heldTwelveMonths && rules.discountRate > 0;
+  if (!requiresPost2027Rules(asOf) || !rules.post2027Regime) {
+    const discountNow = heldTwelveMonths && rules.discountRate > 0;
     return {
       ...base,
       discountEligibleNow: discountNow,
-      rule: foreign ? 'foreign_resident' : 'current',
+      rule: 'current',
       deferredGain: null,
       post2027Gain: null,
       estimatedTaxableGain: roundCents(discountNow ? discounted(gain) : gain),
@@ -373,7 +356,7 @@ function row(
   // months from the quarter of purchase (s 110-36(1A), s 114-10).
   if (requiresPost2027Rules(p.acquired)) {
     const ix =
-      rules.indexation && heldTwelveMonths
+      rules.post2027Regime && heldTwelveMonths
         ? indexedGain(
             marketValue,
             p.costBase,
@@ -419,7 +402,7 @@ function row(
   }
   if (saved) savedReview(saved);
   const ix =
-    rules.indexation && heldTwelveMonths
+    rules.post2027Regime && heldTwelveMonths
       ? indexedCostBase(
           unitsAtTransition(p) * valuePerUnit,
           POST_2027_START,

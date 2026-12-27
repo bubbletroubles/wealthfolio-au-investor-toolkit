@@ -88,6 +88,8 @@ function validSettings(v: Record<string, unknown>): boolean {
     (optional && x === undefined) || (Array.isArray(x) && x.every((o) => isObj(o) && ok(o)));
   return (
     list(v.taxpayers, (t) => isStr(t.id) && typeof t.name === 'string' && isStr(t.entity)) &&
+    (v.confirmedAccounts === undefined ||
+      (Array.isArray(v.confirmedAccounts) && v.confirmedAccounts.every(isStr))) &&
     list(v.accounts, (a) => isStr(a.accountId) && isStr(a.taxpayerId) && isNum(a.ownershipPct)) &&
     list(v.carriedLosses, (c) => isStr(c.taxpayerId) && isNum(c.fy) && isNum(c.amountAud)) &&
     list(
@@ -100,6 +102,16 @@ function validSettings(v: Record<string, unknown>): boolean {
     list(
       v.matchingDefaults,
       (m) => isStr(m.taxpayerId) && MATCHING_METHODS.includes(m.method as never) && isDate(m.from),
+      true,
+    ) &&
+    list(
+      v.holdingMatching,
+      (m) =>
+        isStr(m.taxpayerId) &&
+        isStr(m.assetId) &&
+        (m.accountId === undefined || isStr(m.accountId)) &&
+        (m.method === 'default' || MATCHING_METHODS.includes(m.method as never)) &&
+        isDate(m.from),
       true,
     ) &&
     list(
@@ -120,16 +132,6 @@ function validSettings(v: Record<string, unknown>): boolean {
                 Array.isArray(x.fys) &&
                 x.fys.every(isNum),
             ))),
-      true,
-    ) &&
-    list(
-      v.accountMatching,
-      (m) =>
-        isStr(m.accountId) &&
-        MATCHING_METHODS.includes(m.method as never) &&
-        isDate(m.from) &&
-        isDate(m.until) &&
-        (m.discountRate === undefined || isNum(m.discountRate)),
       true,
     )
   );

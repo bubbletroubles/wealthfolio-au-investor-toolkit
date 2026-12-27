@@ -9,7 +9,7 @@ import type { ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { initReactI18next } from 'react-i18next';
 import manifest from '../manifest.json';
-import { defaultSettings, type DistributionAnnotation } from '../src/engine';
+import { confirmAccounts, defaultSettings, type DistributionAnnotation } from '../src/engine';
 import { annotationKey, KEYS } from '../src/store/annotations';
 import './host.css';
 
@@ -84,7 +84,7 @@ if (trusts === 2)
  * has figures to show. The notice is still to be accepted.
  */
 const saved = new Map<string, string>([
-  ['au:v1:settings', JSON.stringify(defaultSettings(['acc1']))],
+  ['au:v1:settings', JSON.stringify(confirmAccounts(defaultSettings(['acc1']), ['acc1']))],
   [
     'au:v1:assetdefaults',
     JSON.stringify({

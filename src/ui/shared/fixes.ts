@@ -63,10 +63,13 @@ export const INBOX_TITLES: Record<IssueCode, string> = {
   parcel_choice_changed: 'Sales whose method would now pick other parcels: check and save again',
   amit_record_dates_missing: 'Sales waiting on record dates for that year’s AMIT cost base change',
   locked_sales_changed: 'Locked sales whose transactions changed: check them, then lock again',
+  account_new: 'New accounts: say whose tax return they belong to',
+  account_owner_unknown: 'Accounts that may be in the wrong person’s tax return',
 };
 
 /** What an item is about, shown on its row in Needs data. */
 export type IssueCategory =
+  | 'accounts'
   | 'holdings'
   | 'payments'
   | 'statements'
@@ -83,6 +86,8 @@ export const ISSUE_KINDS: Record<
   IssueCode,
   { category: IssueCategory; leaves: Exclude<Status, 'confirmed'> | 'none' }
 > = {
+  account_new: { category: 'accounts', leaves: 'none' },
+  account_owner_unknown: { category: 'accounts', leaves: 'needs_review' },
   asset_structure_unknown: { category: 'holdings', leaves: 'needs_review' },
   dividend_without_franking: { category: 'payments', leaves: 'needs_review' },
   dividend_amounts_mismatch: { category: 'payments', leaves: 'needs_review' },
@@ -304,5 +309,7 @@ export function groupFix(code: IssueCode): FixButton | undefined {
     ? { label: 'Set holding types in Settings', fix: { kind: 'settings' } }
     : code === 'locked_sales_changed'
       ? { label: 'Open Settings', fix: { kind: 'settings' } }
-      : undefined;
+      : ISSUE_KINDS[code].category === 'accounts'
+        ? { label: 'Choose in Settings', fix: { kind: 'settings' } }
+        : undefined;
 }

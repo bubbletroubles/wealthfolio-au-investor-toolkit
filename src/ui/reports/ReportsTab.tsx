@@ -12,6 +12,7 @@ import type {
   TransitionHolding,
   Issue,
 } from '../../engine';
+import type { UnknownOwners } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { PerformanceReport } from './PerformanceReport';
 import type { ReportId } from './ReportsBar';
@@ -39,6 +40,8 @@ interface Props {
   exDates: ReadonlyMap<string, string>;
   /** Needs data items, so a report row in review links to its own. */
   issues: Issue[];
+  /** New accounts a holding's figures wait on. */
+  ownersOf?: UnknownOwners;
   accounts: { id: string; name: string }[];
   /** The Account and Holding filters. Tax agent files always cover the whole taxpayer. */
   shown: Shown;
@@ -140,6 +143,7 @@ export function ReportsTab(p: Props) {
           statements={statements}
           history={history}
           issues={p.issues}
+          ownersOf={p.ownersOf}
           fyStart={p.fyStart}
           today={today}
           scope={scope}

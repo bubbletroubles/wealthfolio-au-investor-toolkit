@@ -24,16 +24,18 @@ import {
   fingerprintMatches,
   fyOf,
   isZeroUnits,
-  keptDiscountRate,
   MATCHING_METHODS,
   METHOD_HELP,
   METHOD_LABEL,
   METHOD_TEXT,
+  methodOriginText,
   parcelOutcome,
   previewSale,
   applyPost2027Rules,
   gainParts,
+  ownerReviewed,
   type Post2027Context,
+  type UnknownOwners,
   requiresPost2027Rules,
   isPreCgt,
   POST_2027_START,
@@ -50,6 +52,7 @@ import {
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { formatUnits, Money, StatusChip } from '../shared/bits';
+import { FixProvider, useOptionalFixes } from '../shared/FixActions';
 import { Field, OptionSelect, parseAmount } from '../shared/forms';
 import { inSettingsQueue } from '../shared/useSaveSettings';
 import {
@@ -68,6 +71,8 @@ interface Props {
   parcelInput: ParcelInput;
   /** The rules for sales from 1 July 2027, so the preview splits the gain as the saved sale will. */
   post2027?: Post2027Context;
+  /** New accounts the sale waits on, so the preview has the status the saved sale will. */
+  ownersOf?: UnknownOwners;
   accountName: string;
   fyStart: string;
   onClose: () => void;
@@ -75,7 +80,7 @@ interface Props {
   onSaved: () => void | Promise<unknown>;
 }
 
-/** The choice for one sale: the portfolio default, a method, or the parcels themselves. */
+/** The choice for one sale: the default (the holding's or the portfolio's), a method, or the parcels themselves. */
 type Choice = 'default' | MatchingMethod | 'specific';
 
 /**
@@ -93,6 +98,7 @@ export function ParcelPickerSheet({
   existing,
   parcelInput,
   post2027,
+  ownersOf,
   accountName,
   fyStart,
   onClose,
@@ -107,17 +113,10 @@ export function ParcelPickerSheet({
     keepsDiscount: pool.keepsDiscount,
     excess: pool.excess,
   };
-  // The rules for what a discount still to come covers. A sale made before the account moved, or
-  // the entity changed, keeps its own discount, whoever has the account now: 50% is only ever an
-  // individual's or trust's (s 115-100). Otherwise the taxpayer's own rules.
-  const kept = keptDiscountRate(parcelInput.settings, sale.accountId, pool.date);
+  // The rules for what a discount still to come covers: the account's taxpayer's.
   const taxpayerId = taxpayerOfAccount(parcelInput.settings, sale.accountId);
   const taxpayer = parcelInput.settings?.taxpayers?.find((t) => t.id === taxpayerId);
-  const rules = cgtRulesFor(
-    kept != null
-      ? { entity: kept === 0.5 ? 'individual' : 'smsf' }
-      : (taxpayer ?? { entity: 'individual' }),
-  );
+  const rules = cgtRulesFor(taxpayer ?? { entity: 'individual' });
   // Units as text: six decimal places unless that would change the value, so a prefilled
   // whole parcel never reads as more than it holds.
   const unitText = (u: number) => {
@@ -148,6 +147,21 @@ export function ParcelPickerSheet({
         : suggestPicks(existing?.method ?? pool.defaultMethod, pool.parcels, pool.units, context),
     ),
   );
+  // A locked sale keeps the parcels it has (design spec, "Locking past sales").
+  const locked = isSaleLocked(parcelInput.settings, sale.accountId, sale.date);
+  // As opened: going to a fix closes the sheet, and would lose what has changed since.
+  const [opened] = useState({ choice, units });
+  const fixes = useOptionalFixes();
+  const unsaved =
+    !locked &&
+    (choice !== opened.choice ||
+      (choice === 'specific' && JSON.stringify(units) !== JSON.stringify(opened.units)));
+  const previewFixes = fixes && {
+    ...fixes,
+    ...(unsaved && {
+      unsaved: 'Save the parcels first: going to the fix would close this without your changes.',
+    }),
+  };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -182,11 +196,12 @@ export function ParcelPickerSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [choice, JSON.stringify(picks), allRowsOk, adds, parcelInput, sale.id],
   );
-  const lines = preview?.applied
+  const split = preview?.applied
     ? post2027
       ? applyPost2027Rules(preview.disposals, post2027)
       : preview.disposals
     : [];
+  const lines = ownersOf ? split.map((d) => ownerReviewed(d, ownersOf)) : split;
   const total = lines.reduce((t, d) => t + d.gainOrLoss, 0);
   // From 1 July 2027 the deferred gain and the gain after it count apart (s 112-160).
   const parts = lines.flatMap(gainParts);
@@ -203,7 +218,7 @@ export function ParcelPickerSheet({
   const options = [
     {
       value: 'default' as const,
-      label: `Portfolio default: ${METHOD_TEXT[METHOD_LABEL[pool.defaultMethod]]}`,
+      label: `${methodOriginText({ source: pool.defaultFrom.source })}: ${METHOD_TEXT[METHOD_LABEL[pool.defaultMethod]]}`,
     },
     ...MATCHING_METHODS.map((m) => ({ value: m, label: METHOD_TEXT[METHOD_LABEL[m]] })),
     { value: 'specific' as const, label: 'Choose parcels myself' },
@@ -239,7 +254,7 @@ export function ParcelPickerSheet({
       }),
     );
   const writeChoice = async () => {
-    // The portfolio default is no saved choice at all.
+    // The default is no saved choice at all.
     if (choice === 'default') {
       if (existing) await adapter.store.remove(annotationKeyOf(existing));
       return;
@@ -257,8 +272,6 @@ export function ParcelPickerSheet({
   };
 
   const held = pool.parcels.reduce((t, p) => t + p.units, 0);
-  // A locked sale keeps the parcels it has (design spec, "Locking past sales").
-  const locked = isSaleLocked(parcelInput.settings, sale.accountId, sale.date);
   const lockedThroughDate = locked
     ? lockedThrough(parcelInput.settings, taxpayerOfAccount(parcelInput.settings, sale.accountId))
     : null;
@@ -325,6 +338,19 @@ export function ParcelPickerSheet({
                 options={options}
               />
             </Field>
+            {choice === 'default' && pool.defaultFrom.insteadOf && (
+              <p className="text-muted-foreground mt-2 text-xs">
+                The default is {METHOD_TEXT[METHOD_LABEL[pool.defaultFrom.insteadOf]].toLowerCase()}
+                , which needs the proceeds. Until they are entered, the oldest parcels are used.
+              </p>
+            )}
+            {choice !== 'default' && (
+              <p className="text-muted-foreground mt-2 text-xs">
+                Without its own choice, this sale would use{' '}
+                {METHOD_TEXT[METHOD_LABEL[pool.defaultMethod]].toLowerCase()} (
+                {methodOriginText(pool.defaultFrom).toLowerCase()}).
+              </p>
+            )}
           </div>
 
           {requiresPost2027Rules(pool.date) && (
@@ -434,7 +460,9 @@ export function ParcelPickerSheet({
               <>
                 <p className="font-medium">
                   Gain or loss on this sale: <Money value={total} />{' '}
-                  <StatusChip {...combine(lines)} />
+                  <FixProvider value={previewFixes}>
+                    <StatusChip {...combine(lines)} />
+                  </FixProvider>
                 </p>
                 <p className="text-muted-foreground">
                   Discount-eligible gains <Money value={discountGains} /> · other gains{' '}

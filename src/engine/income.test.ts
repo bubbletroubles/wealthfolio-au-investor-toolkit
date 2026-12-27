@@ -249,7 +249,7 @@ describe('activity tax field (design spec, "Franking credits and dividends": an 
     });
     expect(r).toMatchObject({ tfnWithheldAud: 0, nonResidentWithheldAud: 47 });
   });
-  it('unstated, AUD, resident: inferred as TFN withholding (TAA 1953 Sch 1 s 12-140), Estimated', () => {
+  it('unstated, AUD: inferred as TFN withholding (TAA 1953 Sch 1 s 12-140), Estimated', () => {
     const r = incomeItem(taxed('t4'), undefined, { ...share, frankingPct: 0 });
     expect(r).toMatchObject({
       taxWithheldAud: 47,
@@ -273,10 +273,6 @@ describe('activity tax field (design spec, "Franking credits and dividends": an 
       frankingPct: 0,
     });
     expect(r).toMatchObject({ foreignTaxAud: 47, tfnWithheldAud: 0 });
-  });
-  it('unstated, foreign resident: inferred as non-resident withholding (ITAA 1936 s 128B)', () => {
-    const r = incomeItem(taxed('t8'), undefined, { ...share, frankingPct: 0 }, { resident: false });
-    expect(r).toMatchObject({ nonResidentWithheldAud: 47, tfnWithheldAud: 0 });
   });
   it('trust payments ask nothing about the tax field: the AMMA has 13R', () => {
     const r = incomeItem(taxed('t9'), undefined, etf);

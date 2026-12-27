@@ -59,30 +59,6 @@ describe('unrealisedReport: before 1 July 2027 (s 115-25, s 115-100)', () => {
     expect(r.totals.status).toBe('needs_review');
   });
 
-  it('gives a foreign-resident individual no discount (s 115-105, s 115-115)', () => {
-    const r = unrealisedReport(
-      parcels,
-      { VAS: [q('2026-12-01', 13)] },
-      '2026-12-01',
-      as('individual', { residency: 'foreign_resident' }),
-    );
-    expect(r.rows[0]!.estimatedTaxableGain).toBe(290);
-    expect(r.rows[0]!.status).toBe('estimated');
-  });
-
-  it('marks a parcel a foreign resident bought by 8 May 2012 Needs review, since part of its discount survives (s 115-115)', () => {
-    const r = unrealisedReport(
-      parcelsOf([buy('2010-01-10', 100, 10)]),
-      { VAS: [q('2026-12-01', 13)] },
-      '2026-12-01',
-      as('individual', { residency: 'foreign_resident' }),
-    );
-    expect(r.rows[0]!.status).toBe('needs_review');
-    expect(r.rows[0]!.notes.join(' ')).toMatch(/8 May 2012/);
-    // The Discount column agrees with the note.
-    expect(r.rows[0]!.discount).toBe('May be partial (bought by 8 May 2012)');
-  });
-
   it('leaves out a parcel sold down to a floating-point remainder', () => {
     const [p] = parcels;
     const r = unrealisedReport(
@@ -137,28 +113,6 @@ describe('unrealisedReport: from 1 July 2027 (Treasury Laws Amendment (Tax Refor
     expect(row.estimatedTaxableGain).toBe(345);
     expect(row.status).toBe('estimated');
     expect(row.notes.join(' ')).toMatch(/not indexed/);
-  });
-
-  it('gives a foreign resident no indexation, so nothing is missing (Bills Digest No. 67, 2025-26)', () => {
-    const opts = as('individual', { residency: 'foreign_resident' });
-    const row = unrealisedReport(held, prices(16, '2028-03-01'), '2028-03-01', opts).rows[0]!;
-    expect(row.status).toBe('estimated');
-  });
-
-  it('gives a foreign-resident individual no deemed sale and no discount (s 112-155(1)(d), s 115-105)', () => {
-    const opts = as('individual', { residency: 'foreign_resident' });
-    const row = unrealisedReport(held, prices(16, '2027-08-15'), '2027-08-15', opts).rows[0]!;
-    expect(row.deferredGain).toBeNull();
-    expect(row.estimatedTaxableGain).toBe(590);
-    expect(row.discountEligibleNow).toBe(false);
-  });
-
-  it('gives a foreign-resident trust no discount from 1 July 2027 either (s 115-100(ab))', () => {
-    const opts = as('trust', { residency: 'foreign_resident' });
-    const row = unrealisedReport(held, prices(16, '2027-08-15'), '2027-08-15', opts).rows[0]!;
-    expect(row.rule).toBe('foreign_resident');
-    expect(row.estimatedTaxableGain).toBe(590);
-    expect(row.discountEligibleNow).toBe(false);
   });
 
   it('uses the 30 June 2027 value saved in the Parcels tab before the price history (s 112-155)', () => {
@@ -317,13 +271,6 @@ describe('unrealisedReport: pre-CGT parcels, bought before 20 September 1985 (s 
     ).rows[0]!;
     expect(row.post2027Gain).toBe(300); // 1100 - (1000 - 200)
     expect(row.estimatedTaxableGain).toBe(300);
-  });
-
-  it('adds no foreign resident note about 8 May 2012, since the gain to 30 June 2027 is disregarded anyway', () => {
-    const opts = as('individual', { residency: 'foreign_resident' });
-    const row = unrealisedReport(old, { VAS: [q('2026-12-01', 16)] }, '2026-12-01', opts).rows[0]!;
-    expect(row.status).toBe('estimated');
-    expect(row.notes.join(' ')).not.toMatch(/8 May 2012/);
   });
 });
 

@@ -5,7 +5,14 @@ import type { TaxYearResult } from './compute';
 import { gainParts } from './cgt-2027-sales';
 import { roundCents } from './money';
 import { combine, withReasons } from './review';
-import type { DisposalKind, IsoDate, MatchingLabel, ReviewReason, Status } from './types';
+import type {
+  DisposalKind,
+  IsoDate,
+  MatchingLabel,
+  MethodOrigin,
+  ReviewReason,
+  Status,
+} from './types';
 
 export interface SoldSecuritiesFigures {
   proceeds: number;
@@ -35,6 +42,7 @@ export interface SoldSecurityRow extends SoldSecuritiesFigures {
   units: number;
   parcels: number;
   matching: MatchingLabel | null;
+  matchingFrom?: MethodOrigin;
   status: Status;
   /** Why it needs review, while it does (design spec, "Why a figure needs review"). */
   reasons?: ReviewReason[];
@@ -66,6 +74,7 @@ export function soldSecuritiesReport(year: TaxYearResult): SoldSecuritiesReport 
         units: 0,
         parcels: 0,
         matching: d.matching,
+        ...(d.matchingFrom && { matchingFrom: d.matchingFrom }),
         status: 'confirmed',
         proceeds: 0,
         costBase: 0,

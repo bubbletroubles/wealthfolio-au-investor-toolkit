@@ -1,4 +1,5 @@
 // What computeTax takes and returns (moved out of compute.ts to keep it under 600 lines).
+import type { UnknownOwners } from './new-accounts';
 import type { NetCapitalGainResult } from './cgt';
 import type { Post2027Context } from './cgt-2027-sales';
 import type { IncomeLine } from './franking';
@@ -89,4 +90,6 @@ export interface ComputeResult {
   parcelInput: ParcelInput;
   /** The rules for CGT events from 1 July 2027 as applied, for a preview to apply them too. */
   post2027: Post2027Context;
+  /** New accounts a holding's figures wait on, worked out over every account (new-accounts.ts). */
+  ownersOf: UnknownOwners;
 }

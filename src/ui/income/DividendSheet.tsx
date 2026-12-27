@@ -74,7 +74,6 @@ interface Props {
   datesNeededIn: (fy: number) => boolean;
   /** Every activity the calculations use, to see when units changed. */
   activities: TaxActivity[];
-  resident: boolean;
   today: string;
   fyStart: string;
   onOpenStatements: () => void;
@@ -96,7 +95,6 @@ export function DividendSheet(props: Props) {
     statement,
     datesNeededIn,
     activities,
-    resident,
     today,
     fyStart,
     onOpenStatements,
@@ -138,7 +136,7 @@ export function DividendSheet(props: Props) {
   const taxTaken = Math.abs(activity.tax ?? 0) + Math.abs(pairedWith?.tax ?? 0);
   const stale =
     ann != null && (!fingerprintMatches(activity, ann.fingerprint) || together.otherChanged);
-  const guess = inferTaxField(activity, resident);
+  const guess = inferTaxField(activity);
 
   const draft = useMemo((): DividendAnnotation => {
     const company = !trust;
@@ -204,7 +202,6 @@ export function DividendSheet(props: Props) {
         structure ? { ...defaults, assetId: activity.assetId ?? '', structure } : undefined,
         {
           fyStart,
-          resident,
           today,
           pairedWith: conflict ? undefined : pairedWith,
           otherPart: other,
@@ -215,19 +212,7 @@ export function DividendSheet(props: Props) {
           }),
         },
       ),
-    [
-      activity,
-      draft,
-      defaults,
-      structure,
-      fyStart,
-      resident,
-      today,
-      statement,
-      pairedWith,
-      other,
-      conflict,
-    ],
+    [activity, draft, defaults, structure, fyStart, today, statement, pairedWith, other, conflict],
   );
 
   const holding = { accountId: activity.accountId, assetId: activity.assetId ?? '' };

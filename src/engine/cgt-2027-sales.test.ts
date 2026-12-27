@@ -8,15 +8,15 @@ import { computeTax } from './compute';
 import { buildParcels } from './parcels';
 import { assignAccount } from './settings';
 import { act, amma, buy, divAnn, etf, label, sell, settings } from './test-helpers';
-import type { Disposal, EntityType, TaxActivity, TransitionSnapshot } from './types';
+import type { Disposal, EntityType, Settings, TaxActivity, TransitionSnapshot } from './types';
 
 /** The sale lines for these activities, with the 2027 rules applied for `entity`. */
 function lines(
   activities: TaxActivity[],
   valuePerUnit: number | null,
-  extra: Partial<Post2027Context> & { entity?: EntityType; residency?: 'foreign_resident' } = {},
+  extra: Partial<Post2027Context> & { entity?: EntityType } = {},
 ): Disposal[] {
-  const rules = cgtRulesFor({ entity: extra.entity ?? 'individual', residency: extra.residency });
+  const rules = cgtRulesFor({ entity: extra.entity ?? 'individual' });
   return applyPost2027Rules(buildParcels({ activities }).disposals, {
     rulesFor: () => rules,
     transitionValues: new Map(
@@ -136,14 +136,6 @@ describe('who the deemed sale reaches', () => {
     expect(d!.post2027).toMatchObject({ deferred: null, gain: 300 });
     expect(d!.discountEligible).toBe(true);
     expect(d!.status).toBe('confirmed');
-  });
-
-  it('a foreign resident: no deemed sale (s 112-155(1)(d)) and no discount', () => {
-    const [d] = lines([buy('2020-01-15', 100, 10), sell('2028-01-10', 100, 13)], 12, {
-      residency: 'foreign_resident',
-    });
-    expect(d!.post2027).toMatchObject({ deferred: null, gain: 300 });
-    expect(d!.discountEligible).toBe(false);
   });
 
   it('a pre-CGT parcel: the gain to 30 June 2027 is disregarded, the cost base reset to that value (s 112-175)', () => {
@@ -312,7 +304,7 @@ describe('choosing parcels by gain for a sale from 1 July 2027', () => {
     expect(d.notes.join(' ')).toMatch(/Minimise CGT ranked/);
   });
 
-  it('a super fund account moved to an individual keeps the discount its past sales ranked with (s 115-100(b))', () => {
+  it('an account ranks with its own taxpayer’s rules: a super fund keeps the discount, an individual doesn’t (s 115-100)', () => {
     const acts = [buy('2025-01-01', 1, 10), buy('2027-07-01', 1, 12), sell('2027-08-01', 1, 20)];
     const both = settings({
       taxpayers: [
@@ -324,13 +316,14 @@ describe('choosing parcels by gain for a sale from 1 July 2027', () => {
         { taxpayerId: 'sam', method: 'minimise_cgt', from: '2020-01-01' },
       ],
     });
-    const moved = assignAccount(both, 'acc1', 'sam', '2028-01-01');
-    // The fund ranked the older unit at $6.67 (discounted) against $8: it stays the one sold.
-    for (const s of [both, moved]) {
+    const moved = assignAccount(both, 'acc1', 'sam');
+    // The fund ranks the older unit at $6.67 (discounted) against $8; the individual at $10.
+    const sold = (s: Settings) => {
       const r = buildParcels({ activities: acts, settings: s });
-      expect(r.disposals[0]!.acquired).toBe('2025-01-01');
-      expect(r.salePools[acts[2]!.id]!.keepsDiscount).toBe(true);
-    }
+      return [r.disposals[0]!.acquired, r.salePools[acts[2]!.id]!.keepsDiscount];
+    };
+    expect(sold(both)).toEqual(['2025-01-01', true]);
+    expect(sold(moved)).toEqual(['2027-07-01', false]);
   });
 
   it("a super fund's pending E10 gain at the sale ranks with its discount (s 104-107A, s 115-100(b))", () => {

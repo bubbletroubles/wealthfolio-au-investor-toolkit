@@ -6,7 +6,6 @@ import {
   removeTaxpayer,
   setCarriedLoss,
   setMatchingDefault,
-  keepAccountMatching,
   setRelatedPayments,
   updateTaxpayer,
   withAccounts,
@@ -39,15 +38,22 @@ describe('settings helpers', () => {
 
   it('adds, renames and assigns accounts to a second taxpayer (one return per taxpayer)', () => {
     const { settings: s1, id } = addTaxpayer(defaultSettings(['a', 'b']), 'Child');
-    const s2 = assignAccount(updateTaxpayer(s1, id, { name: 'Sam' }, TODAY), 'b', id, TODAY);
+    const s2 = assignAccount(updateTaxpayer(s1, id, { name: 'Sam' }), 'b', id);
     expect(s2.taxpayers.map((t) => t.name)).toEqual(['Me', 'Sam']);
     expect(s2.accounts.find((a) => a.accountId === 'b')?.taxpayerId).toBe(id);
   });
 
+  it('a removed taxpayer’s id is never given to another', () => {
+    const one = addTaxpayer(defaultSettings(['a']), 'Sam');
+    const two = addTaxpayer(removeTaxpayer(one.settings, one.id), 'Alex');
+    const three = addTaxpayer(removeTaxpayer(two.settings, two.id), 'Kim');
+    expect(new Set([one.id, two.id, three.id]).size).toBe(3);
+  });
+
   it('removing a taxpayer moves their accounts to the first one and drops their losses', () => {
     const { settings: s1, id } = addTaxpayer(defaultSettings(['a', 'b']), 'Child');
-    const s2 = setCarriedLoss(assignAccount(s1, 'b', id, TODAY), id, 2025, 100);
-    const s3 = removeTaxpayer(s2, id, TODAY);
+    const s2 = setCarriedLoss(assignAccount(s1, 'b', id), id, 2025, 100);
+    const s3 = removeTaxpayer(s2, id);
     expect(s3.taxpayers.map((t) => t.id)).toEqual(['default']);
     expect(s3.accounts.find((a) => a.accountId === 'b')?.taxpayerId).toBe('default');
     expect(s3.carriedLosses).toEqual([]);
@@ -55,7 +61,7 @@ describe('settings helpers', () => {
 
   it('never removes the last taxpayer', () => {
     const s = defaultSettings(['a']);
-    expect(removeTaxpayer(s, 'default', TODAY)).toBe(s);
+    expect(removeTaxpayer(s, 'default')).toBe(s);
   });
 
   it('a change of default matching method keeps earlier ones, so earlier sales keep their method; the same day replaces', () => {
@@ -70,54 +76,30 @@ describe('settings helpers', () => {
 
   it('removing a taxpayer drops their default matching method', () => {
     const { settings: s1, id } = addTaxpayer(defaultSettings(['a']), 'Child');
-    const s2 = removeTaxpayer(setMatchingDefault(s1, id, 'lifo', '2026-06-01'), id, TODAY);
+    const s2 = removeTaxpayer(setMatchingDefault(s1, id, 'lifo', '2026-06-01'), id);
     expect(s2.matchingDefaults).toEqual([]);
   });
 
-  it('moving an account to another taxpayer keeps its past sales’ methods; the new taxpayer’s default applies from the move', () => {
-    const { settings: s1, id: sam } = addTaxpayer(defaultSettings(['a']), 'Sam');
-    let s = setMatchingDefault(s1, 'default', 'minimise_cgt', '2026-01-01');
+  it('changing who an account belongs to applies the new taxpayer’s methods to its whole history', () => {
+    const { settings: s1, id: sam } = addTaxpayer(defaultSettings(['a', 'b']), 'Sam');
+    let s = setMatchingDefault(s1, 'default', 'minimise_cgt', '2020-01-01');
     s = setMatchingDefault(s, sam, 'lifo', '2020-01-01');
-    const moved = assignAccount(s, 'a', sam, TODAY);
-    expect(defaultMethodFor(moved, 'a', '2025-06-01')).toBe('fifo'); // before Me's first change
-    expect(defaultMethodFor(moved, 'a', '2026-03-01')).toBe('minimise_cgt'); // Me's default then
-    expect(defaultMethodFor(moved, 'a', TODAY)).toBe('lifo'); // Sam's from the move
+    const moved = assignAccount(s, 'a', sam);
+    expect(defaultMethodFor(moved, 'a', '2021-06-01')).toBe('lifo');
+    expect(defaultMethodFor(moved, 'b', '2021-06-01')).toBe('minimise_cgt');
+    // A correction made by mistake is undone by choosing the first taxpayer again.
+    expect(assignAccount(moved, 'a', 'default')).toEqual(s);
   });
 
-  it('removing a taxpayer keeps their accounts’ past sales on the methods they had', () => {
-    const { settings: s1, id: a } = addTaxpayer(defaultSettings([]), 'A');
-    let s = assignAccount(withAccounts(s1, ['x']), 'x', a, '2025-01-01');
-    s = setMatchingDefault(s, a, 'minimise_cgt', '2026-01-01');
-    const after = removeTaxpayer(s, a, TODAY);
-    expect(after.accounts.find((x) => x.accountId === 'x')?.taxpayerId).toBe('default');
-    expect(defaultMethodFor(after, 'x', '2026-03-01')).toBe('minimise_cgt');
-    expect(defaultMethodFor(after, 'x', TODAY)).toBe('fifo');
-  });
-
-  it('moving an account twice keeps each earlier period’s method', () => {
+  it('removing a taxpayer applies the first remaining one’s methods to their accounts’ history', () => {
     const { settings: s1, id: sam } = addTaxpayer(defaultSettings(['a']), 'Sam');
-    let s = setMatchingDefault(s1, 'default', 'maximise_gain', '2026-01-01');
-    s = assignAccount(s, 'a', sam, '2026-06-01');
-    s = setMatchingDefault(s, sam, 'lifo', '2026-06-01');
-    s = assignAccount(s, 'a', 'default', TODAY);
-    expect(defaultMethodFor(s, 'a', '2026-03-01')).toBe('maximise_gain');
-    expect(defaultMethodFor(s, 'a', '2026-08-01')).toBe('lifo');
-    expect(defaultMethodFor(s, 'a', TODAY)).toBe('maximise_gain');
-    // One run of ranges per account, joined where the method is the same.
-    expect(
-      keepAccountMatching(s, 'a', TODAY)
-        .accountMatching!.filter((k) => k.accountId === 'a')
-        .map((k) => [k.method, k.from, k.until]),
-    ).toEqual([
-      ['fifo', '0001-01-01', '2026-01-01'],
-      ['maximise_gain', '2026-01-01', '2026-06-01'],
-      ['lifo', '2026-06-01', TODAY],
-    ]);
+    let s = setMatchingDefault(assignAccount(s1, 'a', sam), sam, 'minimise_cgt', '2020-01-01');
+    s = setMatchingDefault(s, 'default', 'lifo', '2020-01-01');
+    expect(defaultMethodFor(removeTaxpayer(s, sam), 'a', '2021-06-01')).toBe('lifo');
   });
 
-  it('assigning an account to the taxpayer it already has changes nothing', () => {
-    const s = defaultSettings(['a']);
-    expect(assignAccount(s, 'a', 'default', TODAY).accountMatching).toBeUndefined();
+  it('refuses to move an account to a taxpayer that no longer exists', () => {
+    expect(() => assignAccount(defaultSettings(['a']), 'a', 'gone')).toThrow(/no longer exists/);
   });
 
   it('records and clears a related payments declaration (ITAA 1997 s 207-145)', () => {

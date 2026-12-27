@@ -199,6 +199,7 @@ export function Sheets(p: {
           )}
           parcelInput={data.result.parcelInput}
           post2027={data.result.post2027}
+          ownersOf={data.result.ownersOf}
           accountName={
             data.portfolio.accounts.find((a) => a.id === pickingSale.accountId)?.name ?? 'Account'
           }
@@ -229,16 +230,6 @@ export function Sheets(p: {
             )
           }
           activities={data.result.parcelInput.activities}
-          resident={
-            (
-              data.settings.taxpayers.find(
-                (t) =>
-                  t.id ===
-                  data.settings.accounts.find((a) => a.accountId === editingActivity.accountId)
-                    ?.taxpayerId,
-              ) ?? data.settings.taxpayers[0]
-            )?.residency !== 'foreign_resident'
-          }
           today={localToday(data.portfolio.timeZone)}
           fyStart={fyStart}
           onOpenStatements={() => {

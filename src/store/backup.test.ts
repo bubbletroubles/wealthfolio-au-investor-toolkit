@@ -261,18 +261,30 @@ describe('backup validation of nested fields', () => {
     ).toThrow(/damaged/);
   });
 
-  it('accepts methods kept for a moved account, and rejects a range without an end date', () => {
+  it('accepts a backup with the methods older versions kept for a moved account, now unused', () => {
     const kept = { accountId: 'a', method: 'lifo', from: '0001-01-01', until: '2026-12-02' };
     expect(() =>
       parseBackup(file({ [KEYS.settings]: { ...goodSettings, accountMatching: [kept] } })),
     ).not.toThrow();
-    expect(() =>
-      parseBackup(
-        file({
-          [KEYS.settings]: { ...goodSettings, accountMatching: [{ ...kept, until: undefined }] },
-        }),
-      ),
-    ).toThrow(/damaged/);
+  });
+
+  it('accepts the accounts whose owner was confirmed, or none (from an older version), and rejects a damaged list', () => {
+    const restore = (confirmedAccounts?: unknown) => () =>
+      parseBackup(file({ [KEYS.settings]: { ...goodSettings, confirmedAccounts } }));
+    expect(restore(['a'])).not.toThrow();
+    expect(restore()).not.toThrow();
+    expect(restore([1])).toThrow(/damaged/);
+    expect(restore('a')).toThrow(/damaged/);
+  });
+
+  it('accepts a holding’s own method, and rejects an unknown one or one with no holding', () => {
+    const own = { taxpayerId: 'default', assetId: 'VAS', method: 'lifo', from: '2026-01-01' };
+    const restore = (m: object) => () =>
+      parseBackup(file({ [KEYS.settings]: { ...goodSettings, holdingMatching: [m] } }));
+    expect(restore(own)).not.toThrow();
+    expect(restore({ ...own, accountId: 'a', method: 'default' })).not.toThrow();
+    expect(restore({ ...own, method: 'average' })).toThrow(/damaged/);
+    expect(restore({ ...own, assetId: undefined })).toThrow(/damaged/);
   });
 
   it('a sale’s parcel choice needs its parcels list, and a known method if it has one', () => {

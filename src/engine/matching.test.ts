@@ -344,7 +344,7 @@ describe('a sale’s parcels to choose from, and a preview of a choice', () => {
   });
 });
 
-describe('Minimise CGT keeps the discount its sales were ranked with (s 115-100; design spec, "Parcel management")', () => {
+describe('Minimise CGT ranks with the discount of the account’s taxpayer, for every year (s 115-100; design spec, "Parcel management")', () => {
   // Sold 100 at $20 in June 2025. Old: $4, discount-eligible (gain $16, $8 after a 50% discount).
   // New: $10, under 12 months (gain $10). At 50% Minimise CGT takes Old; at 0% (a company), New.
   const acts = [
@@ -362,35 +362,22 @@ describe('Minimise CGT keeps the discount its sales were ranked with (s 115-100;
     buildParcels({ activities: acts, settings }).disposals.find((d) => d.activityId === 'sale')!
       .parcelId;
 
-  it('as reported: an individual (50%) takes the discounted parcel', () => {
+  it('an individual (50%) takes the discounted parcel', () => {
     expect(parcelSold(individual)).toBe('p_old');
   });
 
-  it('moving the account to a company taxpayer later doesn’t change the parcels its past sale took', () => {
+  it('moving the account to a company ranks its past sales with the company’s, none', () => {
     const added = addTaxpayer(individual, 'Pty Ltd');
-    const company = updateTaxpayer(added.settings, added.id, { entity: 'company' }, '2026-12-02');
+    const company = updateTaxpayer(added.settings, added.id, { entity: 'company' });
     const moved = assignAccount(
       setMatchingDefault(company, added.id, 'minimise_cgt', '2000-01-01'),
       'acc1',
       added.id,
-      '2026-12-02',
     );
-    expect(parcelSold(moved)).toBe('p_old');
+    expect(parcelSold(moved)).toBe('p_new');
   });
 
-  it('changing the taxpayer’s entity later doesn’t change the parcels its past sales took', () => {
-    expect(
-      parcelSold(updateTaxpayer(individual, 'default', { entity: 'company' }, '2026-12-02')),
-    ).toBe('p_old');
-  });
-
-  it('a sale after the entity change ranks with the new discount', () => {
-    const later = [...acts.slice(0, 2), sell('2027-01-10', 100, 20, { id: 'sale' })];
-    const settings = updateTaxpayer(individual, 'default', { entity: 'company' }, '2026-12-02');
-    // Both are eligible by then: Old $16, New $10, no discount either way, so New.
-    expect(
-      buildParcels({ activities: later, settings }).disposals.find((d) => d.activityId === 'sale')!
-        .parcelId,
-    ).toBe('p_new');
+  it('correcting the taxpayer’s entity to a company ranks its past sales with no discount', () => {
+    expect(parcelSold(updateTaxpayer(individual, 'default', { entity: 'company' }))).toBe('p_new');
   });
 });
