@@ -53,6 +53,17 @@ const selections = async (store: AnnotationStore) =>
   (await store.loadAll()).filter((a): a is ParcelSelection => a.kind === 'parcel_selection');
 
 describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
+  it('names the holding’s own method as the default, and starts from it', () => {
+    const holdingMatching = [
+      { taxpayerId: 'me', assetId: 'VAS', method: 'lifo' as const, from: '2026-01-01' },
+    ];
+    setup(undefined, { ...input, settings: settings({ holdingMatching }) });
+    expect(selected(METHOD)).toBe('Holding default: Last in, first out');
+    const row = screen.getByText('2026-01-10').closest('tr')!;
+    expect(row.textContent).toContain('100');
+    expect(screen.getByText('2020-01-10').closest('tr')!.textContent).not.toMatch(/100$/);
+  });
+
   it('offers the portfolio default, the five methods and choosing parcels by hand', async () => {
     setup();
     expect(await select(METHOD)).toEqual([

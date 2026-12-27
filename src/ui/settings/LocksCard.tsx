@@ -27,7 +27,13 @@ import { useSaveSettings } from '../shared/useSaveSettings';
 
 /** The settings that decide which parcels a sale uses (Settings → matching and taxpayers). */
 const matchingInputs = (s: Settings) =>
-  JSON.stringify([s.matchingDefaults ?? [], s.accountMatching ?? [], s.taxpayers, s.accounts]);
+  JSON.stringify([
+    s.matchingDefaults ?? [],
+    s.holdingMatching ?? [],
+    s.accountMatching ?? [],
+    s.taxpayers,
+    s.accounts,
+  ]);
 
 /** "21 Dec 2026", in the user's local time. */
 const day = (iso: string) =>
@@ -122,10 +128,10 @@ export function LocksCard({
         </div>
         <CardDescription>
           Once you’ve lodged a tax return, lock its sales so the parcels they used can’t change:
-          changes to the portfolio default and parcel choices for single sales up to the lock are
-          refused. If transactions in the locked period change later, for example when you add past
-          ones, or the parcels a locked sale uses change for any other reason, those sales are
-          marked Needs review until you check them and lock again.
+          changes to default methods and parcel choices for single sales up to the lock are refused.
+          If transactions in the locked period change later, for example when you add past ones, or
+          the parcels a locked sale uses change for any other reason, those sales are marked Needs
+          review until you check them and lock again.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

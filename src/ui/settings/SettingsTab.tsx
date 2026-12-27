@@ -1,5 +1,6 @@
 // Settings: the cards, in order (design spec, "UI and screens").
 import { BackupCard, CoreWritesCard, DisclaimerCard } from './DataCards';
+import { HoldingMatchingCard } from './HoldingMatchingCard';
 import { HoldingsCard } from './HoldingsCard';
 import { LossesCard } from './LossesCard';
 import { LocksCard } from './LocksCard';
@@ -15,6 +16,7 @@ export function SettingsTab(props: Props) {
       <HoldingsCard {...props} />
       <LossesCard {...props} />
       <MatchingCard {...props} />
+      <HoldingMatchingCard {...props} />
       <LocksCard {...props} />
       <CoreWritesCard {...props} />
       <BackupCard {...props} />

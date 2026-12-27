@@ -428,6 +428,13 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                               .map((p) => p.activityId),
                           )
                         }
+                        holdingDefault={
+                          new Set(
+                            Object.values(data.result.salePools)
+                              .filter((p) => !p.chosenForSale && p.defaultFrom === 'holding')
+                              .map((p) => p.activityId),
+                          )
+                        }
                         onChooseParcels={openPicker}
                         returns={new Set(data.result.parcelInput.capitalReturns?.keys())}
                         onEditReturn={setReturnFor}

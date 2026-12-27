@@ -21,6 +21,7 @@ export function CapitalGains({
   filtered,
   choosable,
   chosenForSale,
+  holdingDefault,
   onChooseParcels,
   returns,
   onEditReturn,
@@ -32,6 +33,8 @@ export function CapitalGains({
   choosable: Set<string>;
   /** Sales with their own choice, not the portfolio default. */
   chosenForSale: Set<string>;
+  /** Sales on their holding's own default method. */
+  holdingDefault?: Set<string>;
   onChooseParcels: (saleId: string) => void;
   /** Returns of capital shared by a record date, which can be changed here. */
   returns: Set<string>;
@@ -83,6 +86,9 @@ export function CapitalGains({
       {d.kind === 'sale' && d.matching ? METHOD_TEXT[d.matching] : '-'}
       {d.kind === 'sale' && chosenForSale.has(d.activityId) && (
         <div className="text-muted-foreground text-xs">This sale</div>
+      )}
+      {d.kind === 'sale' && holdingDefault?.has(d.activityId) && (
+        <div className="text-muted-foreground text-xs">This holding</div>
       )}
     </>
   );

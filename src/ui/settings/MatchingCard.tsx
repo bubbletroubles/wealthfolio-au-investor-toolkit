@@ -1,14 +1,11 @@
 // Settings: the default parcel matching method, and changes to it from any date.
 import {
-  Alert,
-  AlertDescription,
   Button,
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-  Input,
   Table,
   TableBody,
   TableCell,
@@ -16,38 +13,19 @@ import {
   TableHeader,
   TableRow,
 } from '@wealthfolio/ui';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
-  fyLabel,
-  fyOf,
   lockedThrough,
-  MATCHING_METHODS,
   type MatchingMethod,
   METHOD_HELP,
-  METHOD_LABEL,
   METHOD_TEXT,
   removeMatchingDefault,
-  salesRematched,
-  type Settings,
   setMatchingDefault,
 } from '../../engine';
 import { DateField, isDate } from '../shared/DateField';
 import { Field, OptionSelect } from '../shared/forms';
+import { METHOD_OPTIONS, useMatchingChange } from './matching-change';
 import { type Props, useCardTaxpayer } from './shared';
-import { useSaveSettings } from '../shared/useSaveSettings';
-
-export const METHOD_OPTIONS = MATCHING_METHODS.map((m) => ({
-  value: m,
-  label: METHOD_TEXT[METHOD_LABEL[m]],
-}));
-
-/** A change waiting for the user to confirm, because it re-matches sales already made. */
-interface Pending {
-  apply: (s: Settings) => Settings;
-  rematched: { fy: number; sales: number }[];
-  /** The taxpayer it was asked for: choosing another drops it. */
-  taxpayerId: string;
-}
 
 /**
  * The default way sales pick parcels when none are chosen for the sale (design spec,
@@ -56,51 +34,15 @@ interface Pending {
  * sales"), such as when past transactions are added; one that re-matches past sales is
  * confirmed first, since they may already be on a return.
  */
-export function MatchingCard({
-  adapter,
-  settings,
-  taxpayerId: initialTaxpayer,
-  activities,
-  chosenSaleIds,
-  today,
-  onSaved,
-}: Props) {
-  const { save, error } = useSaveSettings(adapter, settings, onSaved);
-  const { taxpayerId, picker } = useCardTaxpayer(settings, initialTaxpayer);
+export function MatchingCard(props: Props) {
+  const { settings, today } = props;
+  const { taxpayerId, picker } = useCardTaxpayer(settings, props.taxpayerId);
+  const { change, notice } = useMatchingChange(props, taxpayerId);
   const [from, setFrom] = useState(today);
   const [method, setMethod] = useState<MatchingMethod>('fifo');
-  const [asked, setPending] = useState<Pending | null>(null);
-  // Dropped when another taxpayer is chosen, not kept for coming back to.
-  useEffect(() => setPending(null), [taxpayerId]);
-  const pending = asked?.taxpayerId === taxpayerId ? asked : null;
   const history = (settings.matchingDefaults ?? []).filter((m) => m.taxpayerId === taxpayerId);
   const through = lockedThrough(settings, taxpayerId);
   const locked = (date: string) => through != null && date <= through;
-
-  // Saved at once unless past sales would use other parcels: those are listed first.
-  const change = (apply: (s: Settings) => Settings) => {
-    let next: Settings;
-    try {
-      next = apply(settings);
-    } catch {
-      // Refused (a locked date): save shows the message the same way as any other error.
-      void save(apply);
-      return;
-    }
-    const rematched = salesRematched(settings, next, taxpayerId, activities, chosenSaleIds, (d) =>
-      fyOf(d),
-    );
-    if (rematched.length > 0) setPending({ apply, rematched, taxpayerId });
-    else void save(apply);
-  };
-  const confirm = async () => {
-    if (!pending) return;
-    if (await save(pending.apply)) setPending(null);
-  };
-  const exists = (s: Settings) => {
-    if (!s.taxpayers.some((t) => t.id === taxpayerId))
-      throw new Error('This taxpayer no longer exists. Choose a taxpayer and try again.');
-  };
 
   return (
     <Card>
@@ -111,9 +53,10 @@ export function MatchingCard({
         </div>
         <CardDescription>
           For sales left on the portfolio default (Capital gains → Parcels sold lets you choose for
-          one sale). Parcels are always taken from the account the sale was made in. A change
-          applies to sales from its date until the next change, so you can record the method used in
-          past years, for example when adding past transactions.
+          one sale, and a holding can have its own method, below). Parcels are always taken from the
+          account the sale was made in. A change applies to sales from its date until the next
+          change, so you can record the method used in past years, for example when adding past
+          transactions.
           {through && ` Sales up to ${through} are locked (below) and keep their parcels.`}
         </CardDescription>
       </CardHeader>
@@ -141,10 +84,7 @@ export function MatchingCard({
                     value={m.method}
                     onChange={(v) =>
                       v &&
-                      change((s) => {
-                        exists(s);
-                        return setMatchingDefault(s, taxpayerId, v as MatchingMethod, m.from);
-                      })
+                      change((s) => setMatchingDefault(s, taxpayerId, v as MatchingMethod, m.from))
                     }
                     options={METHOD_OPTIONS}
                     disabled={locked(m.from)}
@@ -184,38 +124,13 @@ export function MatchingCard({
           <Button
             variant="outline"
             disabled={!isDate(from)}
-            onClick={() =>
-              change((s) => {
-                exists(s);
-                return setMatchingDefault(s, taxpayerId, method, from);
-              })
-            }
+            onClick={() => change((s) => setMatchingDefault(s, taxpayerId, method, from))}
           >
             Add change
           </Button>
         </div>
         <p className="text-muted-foreground text-xs">{METHOD_HELP[method]}</p>
-        {pending && (
-          <Alert variant="warning">
-            <AlertDescription className="space-y-2">
-              <p>
-                This changes the parcels used by past sales:{' '}
-                {pending.rematched.map((r) => `${r.sales} in ${fyLabel(r.fy)}`).join(', ')}. If a
-                return with these sales is already lodged, its capital gains would no longer match
-                it. Lock lodged years below so they can’t change.
-              </p>
-              <div className="flex gap-2">
-                <Button size="sm" onClick={confirm}>
-                  Change them
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => setPending(null)}>
-                  Cancel
-                </Button>
-              </div>
-            </AlertDescription>
-          </Alert>
-        )}
-        {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
+        {notice}
       </CardContent>
     </Card>
   );

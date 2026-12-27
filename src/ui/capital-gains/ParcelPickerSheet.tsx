@@ -75,7 +75,7 @@ interface Props {
   onSaved: () => void | Promise<unknown>;
 }
 
-/** The choice for one sale: the portfolio default, a method, or the parcels themselves. */
+/** The choice for one sale: the default (the holding's or the portfolio's), a method, or the parcels themselves. */
 type Choice = 'default' | MatchingMethod | 'specific';
 
 /**
@@ -203,7 +203,7 @@ export function ParcelPickerSheet({
   const options = [
     {
       value: 'default' as const,
-      label: `Portfolio default: ${METHOD_TEXT[METHOD_LABEL[pool.defaultMethod]]}`,
+      label: `${pool.defaultFrom === 'holding' ? 'Holding default' : 'Portfolio default'}: ${METHOD_TEXT[METHOD_LABEL[pool.defaultMethod]]}`,
     },
     ...MATCHING_METHODS.map((m) => ({ value: m, label: METHOD_TEXT[METHOD_LABEL[m]] })),
     { value: 'specific' as const, label: 'Choose parcels myself' },
@@ -239,7 +239,7 @@ export function ParcelPickerSheet({
       }),
     );
   const writeChoice = async () => {
-    // The portfolio default is no saved choice at all.
+    // The default is no saved choice at all.
     if (choice === 'default') {
       if (existing) await adapter.store.remove(annotationKeyOf(existing));
       return;
