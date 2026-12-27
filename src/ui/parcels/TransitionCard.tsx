@@ -5,11 +5,8 @@ import {
   CardHeader,
   CardTitle,
   Input,
-  Table,
-  TableBody,
   TableCell,
   TableHead,
-  TableHeader,
   TableRow,
 } from '@wealthfolio/ui';
 import { useEffect, useRef, useState } from 'react';
@@ -26,6 +23,7 @@ import {
 import type { DataAdapter } from '../../sdk/adapter';
 import { StatusChip } from '../shared/bits';
 import { parseAmount } from '../shared/forms';
+import { StickyTable } from '../shared/StickyTable';
 
 interface Props {
   adapter: DataAdapter;
@@ -192,93 +190,88 @@ export function TransitionCard({ adapter, holdings, asOf, onSaved }: Props) {
           <Button variant="outline" size="sm" onClick={fetchCloses} disabled={busy}>
             Fill in closing prices from Wealthfolio
           </Button>
-          <Table>
-            <TableHeader>
-              <TableRow>
+          <StickyTable
+            head={
+              <>
                 <TableHead>Holding</TableHead>
                 <TableHead>Price per unit (AUD)</TableHead>
                 <TableHead>Price date</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {holdings.map((h) => {
-                const d = shown(h);
-                const value = parseAmount(d.value);
-                const changed =
-                  !h.snapshot ||
-                  value !== h.snapshot.valuePerUnitAud ||
-                  d.priceDate !== h.snapshot.priceDate ||
-                  d.source !== h.snapshot.valuationSource;
-                return (
-                  <TableRow key={h.assetId}>
-                    <TableCell className="font-medium">{h.symbol ?? h.assetId}</TableCell>
-                    <TableCell>
-                      <Input
-                        aria-label={`30 June 2027 price for ${h.symbol ?? h.assetId}`}
-                        inputMode="decimal"
-                        autoComplete="off"
-                        disabled={busy}
-                        value={d.value}
-                        // A price typed in is the 30 June 2027 close: its date is that day.
-                        onChange={(e) =>
-                          setPending((p) => ({
-                            ...p,
-                            [h.assetId]: {
-                              value: e.target.value,
-                              priceDate: TRANSITION_DATE,
-                              source: 'manual',
-                            },
-                          }))
+              </>
+            }
+          >
+            {holdings.map((h) => {
+              const d = shown(h);
+              const value = parseAmount(d.value);
+              const changed =
+                !h.snapshot ||
+                value !== h.snapshot.valuePerUnitAud ||
+                d.priceDate !== h.snapshot.priceDate ||
+                d.source !== h.snapshot.valuationSource;
+              return (
+                <TableRow key={h.assetId}>
+                  <TableCell className="font-medium">{h.symbol ?? h.assetId}</TableCell>
+                  <TableCell>
+                    <Input
+                      aria-label={`30 June 2027 price for ${h.symbol ?? h.assetId}`}
+                      inputMode="decimal"
+                      autoComplete="off"
+                      disabled={busy}
+                      value={d.value}
+                      // A price typed in is the 30 June 2027 close: its date is that day.
+                      onChange={(e) =>
+                        setPending((p) => ({
+                          ...p,
+                          [h.assetId]: {
+                            value: e.target.value,
+                            priceDate: TRANSITION_DATE,
+                            source: 'manual',
+                          },
+                        }))
+                      }
+                    />
+                    {notes[h.assetId] && (
+                      <p className="text-xs text-amber-700 dark:text-amber-400">
+                        {notes[h.assetId]}
+                      </p>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {d.priceDate}
+                    {d.source === 'quote' ? ' (Wealthfolio)' : ''}
+                  </TableCell>
+                  <TableCell>
+                    {h.snapshot ? (
+                      <StatusChip
+                        status={h.snapshot.status}
+                        reasons={noFix('Saved as Needs review: check the value and save it again.')}
+                      />
+                    ) : (
+                      <StatusChip
+                        status="needs_review"
+                        reasons={
+                          open
+                            ? becauseOf(...transitionIssues([h], asOf))
+                            : noFix('No 30 June 2027 value yet: record it here after 30 June 2027.')
                         }
                       />
-                      {notes[h.assetId] && (
-                        <p className="text-xs text-amber-700 dark:text-amber-400">
-                          {notes[h.assetId]}
-                        </p>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-sm">
-                      {d.priceDate}
-                      {d.source === 'quote' ? ' (Wealthfolio)' : ''}
-                    </TableCell>
-                    <TableCell>
-                      {h.snapshot ? (
-                        <StatusChip
-                          status={h.snapshot.status}
-                          reasons={noFix(
-                            'Saved as Needs review: check the value and save it again.',
-                          )}
-                        />
-                      ) : (
-                        <StatusChip
-                          status="needs_review"
-                          reasons={
-                            open
-                              ? becauseOf(...transitionIssues([h], asOf))
-                              : noFix(
-                                  'No 30 June 2027 value yet: record it here after 30 June 2027.',
-                                )
-                          }
-                        />
-                      )}
-                    </TableCell>
-                    <TableCell className="text-end">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy || !changed || value == null || !(value > 0)}
-                        onClick={() => save(h)}
-                      >
-                        Save
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-end">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || !changed || value == null || !(value > 0)}
+                      onClick={() => save(h)}
+                    >
+                      Save
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </StickyTable>
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
         </CardContent>
       )}

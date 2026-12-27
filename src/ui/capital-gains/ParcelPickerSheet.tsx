@@ -6,11 +6,8 @@ import {
   Sheet,
   SheetDescription,
   SheetTitle,
-  Table,
-  TableBody,
   TableCell,
   TableHead,
-  TableHeader,
   TableRow,
 } from '@wealthfolio/ui';
 import { useMemo, useState } from 'react';
@@ -61,6 +58,7 @@ import {
   SideSheetFooter,
   SideSheetHeader,
 } from '../shared/SheetLayout';
+import { StickyTable } from '../shared/StickyTable';
 
 interface Props {
   adapter: DataAdapter;
@@ -360,9 +358,9 @@ export function ParcelPickerSheet({
               indexation), so it can differ.
             </p>
           )}
-          <Table>
-            <TableHeader>
-              <TableRow>
+          <StickyTable
+            head={
+              <>
                 <TableHead>Bought</TableHead>
                 <TableHead className="text-end">Units held</TableHead>
                 <TableHead className="text-end">Cost base</TableHead>
@@ -371,71 +369,68 @@ export function ParcelPickerSheet({
                 </TableHead>
                 <TableHead>Discount</TableHead>
                 <TableHead className="text-end">Units sold</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {pool.parcels.map((p) => {
-                // Without the proceeds there is no gain to show (proceeds_unknown).
-                const o =
-                  proceedsPerUnit != null
-                    ? parcelOutcome(p, { ...context, proceedsPerUnit })
-                    : null;
-                // A pre-CGT parcel sold from 1 July 2027 was reacquired that day (s 112-175):
-                // a super fund's 12 months for the discount start then.
-                const eligibleFrom = discountEligibleFrom(
-                  isPreCgt(p.acquired) && requiresPost2027Rules(pool.date)
-                    ? POST_2027_START
-                    : p.acquired,
-                );
-                return (
-                  <TableRow key={p.id}>
-                    <TableCell>{p.acquired}</TableCell>
-                    <TableCell className="text-end">{formatUnits(p.units)}</TableCell>
-                    <TableCell className="text-end">
-                      <Money value={p.costBase} />
-                    </TableCell>
-                    <TableCell className="text-end">
-                      {o ? <Money value={o.gainPerUnit * p.units} /> : '-'}
-                    </TableCell>
-                    <TableCell className="text-sm">
-                      {/* From 1 July 2027 an individual's or trust's discount is only on the
+              </>
+            }
+          >
+            {pool.parcels.map((p) => {
+              // Without the proceeds there is no gain to show (proceeds_unknown).
+              const o =
+                proceedsPerUnit != null ? parcelOutcome(p, { ...context, proceedsPerUnit }) : null;
+              // A pre-CGT parcel sold from 1 July 2027 was reacquired that day (s 112-175):
+              // a super fund's 12 months for the discount start then.
+              const eligibleFrom = discountEligibleFrom(
+                isPreCgt(p.acquired) && requiresPost2027Rules(pool.date)
+                  ? POST_2027_START
+                  : p.acquired,
+              );
+              return (
+                <TableRow key={p.id}>
+                  <TableCell>{p.acquired}</TableCell>
+                  <TableCell className="text-end">{formatUnits(p.units)}</TableCell>
+                  <TableCell className="text-end">
+                    <Money value={p.costBase} />
+                  </TableCell>
+                  <TableCell className="text-end">
+                    {o ? <Money value={o.gainPerUnit * p.units} /> : '-'}
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {/* From 1 July 2027 an individual's or trust's discount is only on the
                           deferred gain to 30 June 2027 (s 112-160(3)); a super fund keeps its own. */}
-                      {pool.keepsDiscount && pool.discountRate > 0
-                        ? eligibleFrom > pool.date
-                          ? // Reaching 12 months from 1 July 2027 can cover only the gain to 30 June.
-                            discountToday(p.acquired, pool.date, rules).short
-                          : 'Yes'
-                        : pool.deemedSale &&
-                            !isPreCgt(p.acquired) &&
-                            !requiresPost2027Rules(p.acquired) &&
-                            eligibleFrom <= pool.date
-                          ? 'Deferred gain'
-                          : 'No'}
-                    </TableCell>
-                    <TableCell className="text-end">
-                      {method ? (
-                        <span aria-label={`Units sold from the parcel bought ${p.acquired}`}>
-                          {shownUnits[p.id] ? formatUnits(Number(shownUnits[p.id])) : '-'}
-                        </span>
-                      ) : (
-                        <Input
-                          aria-label={`Units sold from the parcel bought ${p.acquired}`}
-                          className="ms-auto w-28 text-end"
-                          inputMode="decimal"
-                          autoComplete="off"
-                          value={units[p.id] ?? ''}
-                          onChange={(e) => setUnits((u) => ({ ...u, [p.id]: e.target.value }))}
-                        />
-                      )}
-                      {!rowOk(p.id) && (
-                        <p className="text-destructive text-xs">0 to {formatUnits(p.units)}</p>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+                    {pool.keepsDiscount && pool.discountRate > 0
+                      ? eligibleFrom > pool.date
+                        ? // Reaching 12 months from 1 July 2027 can cover only the gain to 30 June.
+                          discountToday(p.acquired, pool.date, rules).short
+                        : 'Yes'
+                      : pool.deemedSale &&
+                          !isPreCgt(p.acquired) &&
+                          !requiresPost2027Rules(p.acquired) &&
+                          eligibleFrom <= pool.date
+                        ? 'Deferred gain'
+                        : 'No'}
+                  </TableCell>
+                  <TableCell className="text-end">
+                    {method ? (
+                      <span aria-label={`Units sold from the parcel bought ${p.acquired}`}>
+                        {shownUnits[p.id] ? formatUnits(Number(shownUnits[p.id])) : '-'}
+                      </span>
+                    ) : (
+                      <Input
+                        aria-label={`Units sold from the parcel bought ${p.acquired}`}
+                        className="ms-auto w-28 text-end"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        value={units[p.id] ?? ''}
+                        onChange={(e) => setUnits((u) => ({ ...u, [p.id]: e.target.value }))}
+                      />
+                    )}
+                    {!rowOk(p.id) && (
+                      <p className="text-destructive text-xs">0 to {formatUnits(p.units)}</p>
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </StickyTable>
 
           <div className="space-y-1 rounded-md border p-3 text-sm">
             {method && choice !== 'default' && !adds && (

@@ -9,7 +9,7 @@ import {
   type LabelPart,
   roundCents,
 } from '../../engine';
-import { Money, StatusChip } from '../shared/bits';
+import { FigureCells, useColumnCount } from './figures';
 
 interface Props {
   line: LabelLine;
@@ -21,6 +21,7 @@ interface Props {
 
 export function LabelRows({ line, breakdown, filter, accountName }: Props) {
   const { parts, working } = breakdown;
+  const columns = useColumnCount();
   // With a filter on, the labels it has a part of start open: that part is what was asked for.
   const [chosen, setOpen] = useState<boolean | null>(null);
   const open = chosen ?? (filter != null && parts.length > 0);
@@ -48,15 +49,10 @@ export function LabelRows({ line, breakdown, filter, accountName }: Props) {
             {line.label}
           </button>
         </TableCell>
-        <TableCell className="cursor-pointer" onClick={toggle}>
+        <TableCell className="cursor-pointer whitespace-normal" onClick={toggle}>
           {line.description}
         </TableCell>
-        <TableCell className="text-end">
-          <Money value={line.amountAud} />
-        </TableCell>
-        <TableCell>
-          <StatusChip status={line.status} reasons={line.reasons} />
-        </TableCell>
+        <FigureCells amount={line.amountAud} review={line} />
       </TableRow>
       {open && (
         <>
@@ -78,7 +74,7 @@ export function LabelRows({ line, breakdown, filter, accountName }: Props) {
           {parts.length === 0 && working.length === 0 && (
             <TableRow>
               <TableCell />
-              <TableCell colSpan={3} className="text-muted-foreground">
+              <TableCell colSpan={columns - 1} className="text-muted-foreground whitespace-normal">
                 {filter == null ? 'Nothing for this label.' : `Nothing from ${filter}.`}
               </TableCell>
             </TableRow>
@@ -103,13 +99,12 @@ function Inner({
   return (
     <TableRow className="bg-muted/30">
       <TableCell />
-      <TableCell className={strong ? 'font-medium' : 'text-muted-foreground'}>{text}</TableCell>
-      <TableCell className={`text-end ${strong ? 'font-medium' : ''}`}>
-        <Money value={amount} />
+      <TableCell
+        className={`whitespace-normal ${strong ? 'font-medium' : 'text-muted-foreground'}`}
+      >
+        {text}
       </TableCell>
-      <TableCell>
-        <StatusChip status={review.status} reasons={review.reasons} />
-      </TableCell>
+      <FigureCells amount={amount} review={review} strong={strong} />
     </TableRow>
   );
 }

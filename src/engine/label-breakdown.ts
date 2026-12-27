@@ -57,19 +57,7 @@ export function labelBreakdown(
   /** The Account and Holding filters: the parts to list. They never change the label. */
   shown: Shown = () => true,
 ): Map<string, LabelBreakdown> {
-  const symbols = new Map<string, string>();
-  const groups = new Map<string, { accountId: string; assetId: string | null }>();
-  const add = (accountId: string, assetId: string | null, symbol?: string | null) => {
-    groups.set(JSON.stringify([accountId, assetId]), { accountId, assetId });
-    if (assetId && symbol) symbols.set(assetId, symbol);
-  };
-  for (const i of year.income) add(i.accountId, i.assetId ?? null, i.symbol);
-  for (const d of year.disposals) add(d.accountId, d.assetId, d.symbol);
-  for (const s of year.statements)
-    add(s.statement.accountId, s.statement.assetId, s.payments[0]?.symbol);
-  for (const i of year.interest) add(i.accountId, null);
-
-  const alone = [...groups.values()].map((g) => ({ ...g, labels: labelsOf(year, g) }));
+  const { groups: alone, symbols } = labelsAlone(year);
   return new Map(
     year.labels.map((l) => {
       const parts = NOT_SPLIT.has(l.label)
@@ -90,6 +78,26 @@ export function labelBreakdown(
       ];
     }),
   );
+}
+
+/** The year's labels for each holding in each account by itself, and the holdings' names. */
+export function labelsAlone(year: TaxYearResult) {
+  const symbols = new Map<string, string>();
+  const groups = new Map<string, { accountId: string; assetId: string | null }>();
+  const add = (accountId: string, assetId: string | null, symbol?: string | null) => {
+    groups.set(JSON.stringify([accountId, assetId]), { accountId, assetId });
+    if (assetId && symbol) symbols.set(assetId, symbol);
+  };
+  for (const i of year.income) add(i.accountId, i.assetId ?? null, i.symbol);
+  for (const d of year.disposals) add(d.accountId, d.assetId, d.symbol);
+  for (const s of year.statements)
+    add(s.statement.accountId, s.statement.assetId, s.payments[0]?.symbol);
+  for (const i of year.interest) add(i.accountId, null);
+
+  return {
+    groups: [...groups.values()].map((g) => ({ ...g, labels: labelsOf(year, g) })),
+    symbols,
+  };
 }
 
 interface AlonePart {

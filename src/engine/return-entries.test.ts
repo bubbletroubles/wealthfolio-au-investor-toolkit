@@ -1,0 +1,284 @@
+// What myTax asks for, holding by holding (design spec, "By holding"; myTax 2026 instructions).
+// Synthetic fixtures only.
+import { describe, expect, it } from 'vitest';
+import { computeTax } from './compute';
+import { returnByHoldingReport } from './reports';
+import { ctx, parse, STATUS, tableOf } from './reports-test-helpers';
+import { returnEntries, type ReturnEntry } from './return-entries';
+import {
+  act,
+  ammaStatement,
+  buy,
+  divAnn,
+  etf,
+  sell,
+  settings,
+  statementPaymentA,
+  statementPaymentB,
+  unexplainedReviews,
+} from './test-helpers';
+import type { DistributionAnnotation, TaxActivity } from './types';
+
+const of = (symbol: string, accountId = 'acc1') => ({ assetId: symbol, symbol, accountId });
+const dividend = (symbol: string, amount: number, accountId = 'acc1', tax = 0) =>
+  act({ type: 'DIVIDEND', date: '2025-10-01', amount, tax, ...of(symbol, accountId) });
+const interest = (accountId: string, amount: number, tax = 0): TaxActivity =>
+  act({
+    type: 'INTEREST',
+    date: '2025-12-31',
+    amount,
+    tax,
+    accountId,
+    assetId: null,
+    symbol: null,
+  });
+
+/** Shares in two accounts, a foreign share, an ETF with a statement, interest, sales and an old loss. */
+const mixed = (statement: Partial<DistributionAnnotation> = {}) => {
+  const [co, co2, nz] = [
+    dividend('CO', 70),
+    dividend('CO', 30, 'acc2'),
+    dividend('NZ', 85, 'acc1', 15),
+  ];
+  return computeTax({
+    activities: [
+      buy('2024-01-10', 100, 10, of('CO')),
+      buy('2024-01-10', 100, 10, of('CO', 'acc2')),
+      buy('2024-01-10', 100, 10, of('NZ')),
+      buy('2024-01-10', 100, 10, of('VAS')),
+      sell('2025-09-01', 10, 15, of('CO')),
+      sell('2025-09-02', 10, 9, of('CO')),
+      co,
+      co2,
+      nz,
+      statementPaymentA,
+      statementPaymentB,
+      interest('acc1', 12, 1),
+      interest('acc2', 5),
+    ],
+    annotations: [
+      ammaStatement(statement),
+      divAnn(co.id, { frankedAud: 70, unfrankedAud: 0, frankingCreditAud: 30 }),
+      divAnn(co2.id, { frankedAud: 0, unfrankedAud: 30 }),
+      divAnn(nz.id, { taxFieldMeans: 'foreign', frankedAud: 0, unfrankedAud: 100 }),
+    ],
+    assetDefaults: [
+      etf,
+      { assetId: 'CO', structure: 'ordinary_share' },
+      { assetId: 'NZ', structure: 'ordinary_share' },
+    ],
+    settings: settings({
+      accounts: ['acc1', 'acc2'].map((accountId) => ({
+        accountId,
+        taxpayerId: 'me',
+        ownershipPct: 100,
+      })),
+    }),
+  });
+};
+const yearOf = (r: ReturnType<typeof computeTax>) => r.years.find((y) => y.fy === 2026)!;
+const amounts = (e: ReturnEntry | undefined) =>
+  Object.fromEntries(e!.lines.map((l) => [l.label || l.description, l.amountAud]));
+const find = (es: ReturnEntry[], section: string, symbol: string | null, account = 'acc1') =>
+  es.find((e) => e.section === section && e.symbol === symbol && e.accountId === account);
+
+describe('the return by holding', () => {
+  it('has a record for each account, company and fund, in the order of myTax’s sections', () => {
+    expect(returnEntries(yearOf(mixed())).map((e) => [e.section, e.symbol, e.accountId])).toEqual([
+      ['interest', null, 'acc1'],
+      ['interest', null, 'acc2'],
+      ['dividends', 'CO', 'acc1'],
+      ['dividends', 'CO', 'acc2'],
+      ['funds', 'VAS', 'acc1'],
+      ['foreign', 'NZ', 'acc1'],
+      ['capital_gains', 'CO', 'acc1'],
+      ['capital_gains', 'VAS', 'acc1'],
+      ['capital_gains', null, null],
+    ]);
+  });
+
+  it('gives each fund every label of its annual tax statement, 13C and 18A included', () => {
+    const fund = find(returnEntries(yearOf(mixed())), 'funds', 'VAS');
+    expect(fund!.lines.map((l) => [l.label, l.amountAud])).toEqual([
+      ['13U', 50],
+      ['13C', 70],
+      ['13Q', 21],
+      ['13R', 0],
+      ['13A', 0],
+      ['18A', 40],
+      ['18H', 70],
+      ['20E', 40],
+      ['20M', 40],
+      ['20O', 4],
+    ]);
+  });
+
+  it('works out the fund’s 18A and 18H from its gains when the statement prints neither', () => {
+    const { '18A': _a, '18H': _h, ...labels } = ammaStatement().labels;
+    const of18 = (capitalGains: DistributionAnnotation['capitalGains']) => {
+      const e = find(returnEntries(yearOf(mixed({ labels, capitalGains }))), 'funds', 'VAS');
+      return [amounts(e)['18A'], amounts(e)['18H']];
+    };
+    expect(of18({ discounted: 30, discountedShownAs: 'post_discount', otherMethod: 10 })).toEqual([
+      40, 70,
+    ]);
+    expect(of18({ discounted: 60, discountedShownAs: 'grossed_up', otherMethod: 10 })).toEqual([
+      40, 70,
+    ]);
+  });
+
+  it('shows 19K and 20F only for a fund that has some', () => {
+    const labels = { ...ammaStatement().labels, '19K': 3 };
+    const e = find(returnEntries(yearOf(mixed({ labels }))), 'funds', 'VAS');
+    expect(amounts(e)).toMatchObject({ '19K': 3 });
+    expect(amounts(e)).not.toHaveProperty('20F');
+  });
+
+  it('puts company dividends at item 11, and a foreign company’s at item 20', () => {
+    const es = returnEntries(yearOf(mixed()));
+    expect(amounts(find(es, 'dividends', 'CO'))).toEqual({
+      '11S': 0,
+      '11T': 70,
+      '11U': 30,
+      '11V': 0,
+    });
+    expect(amounts(find(es, 'foreign', 'NZ'))).toEqual({ '20E': 100, '20M': 100, '20O': 15 });
+    expect(find(es, 'dividends', 'NZ')).toBeUndefined();
+  });
+
+  it('gives each account its interest and tax withheld (10L, 10M)', () => {
+    const es = returnEntries(yearOf(mixed()));
+    expect(amounts(find(es, 'interest', null))).toEqual({ '10L': 12, '10M': 1 });
+    expect(amounts(find(es, 'interest', null, 'acc2'))).toEqual({ '10L': 5, '10M': 0 });
+  });
+
+  it('adds up to the return for every label but 18A and 18H', () => {
+    const y = yearOf(mixed());
+    const lines = returnEntries(y)
+      .filter((e) => e.accountId != null)
+      .flatMap((e) => e.lines);
+    for (const l of y.labels.filter((x) => !x.label.startsWith('18'))) {
+      const sum = lines.filter((x) => x.label === l.label).reduce((t, x) => t + x.amountAud, 0);
+      expect(sum, l.label).toBeCloseTo(l.amountAud, 2);
+    }
+  });
+
+  it('lists each holding’s gains and losses, then the return’s own totals (s 102-5(1))', () => {
+    const y = yearOf(mixed());
+    const es = returnEntries(y);
+    expect(amounts(find(es, 'capital_gains', 'CO'))).toEqual({
+      'Gains on units sold': 50,
+      'Losses on units sold': -10,
+    });
+    expect(amounts(find(es, 'capital_gains', 'VAS'))).toEqual({
+      'Gains distributed by the fund (its 18H)': 70,
+    });
+    const totals = es.at(-1)!;
+    expect(amounts(totals)).toEqual(
+      Object.fromEntries(
+        y.labels
+          .filter((l) => ['18H', '18A', '18V'].includes(l.label))
+          .map((l) => [l.label, l.amountAud]),
+      ),
+    );
+  });
+
+  it('leaves out what the filters hide, but never changes the return’s capital gains', () => {
+    const y = yearOf(mixed());
+    const all = returnEntries(y);
+    const some = returnEntries(y, (account) => account === 'acc2');
+    expect(some.map((e) => [e.section, e.symbol])).toEqual([
+      ['interest', null],
+      ['dividends', 'CO'],
+      ['capital_gains', null],
+    ]);
+    expect(some.at(-1)).toEqual(all.at(-1));
+  });
+});
+
+describe('a fund with no annual tax statement', () => {
+  const waiting = (asOf: string) =>
+    returnEntries(
+      yearOf(
+        computeTax({
+          activities: [
+            buy('2024-01-10', 10, 10),
+            act({ type: 'DIVIDEND', date: '2026-01-16', amount: 50 }),
+          ],
+          annotations: [],
+          assetDefaults: [etf],
+          settings: settings(),
+          asOf,
+        }),
+      ),
+    ).find((e) => e.section === 'funds')!;
+
+  it('is listed with no amounts to enter, saying why it needs review', () => {
+    const e = waiting('2026-12-01');
+    expect(e).toMatchObject({
+      symbol: 'VAS',
+      lines: [],
+      statement: 'missing',
+      status: 'needs_review',
+    });
+    expect(unexplainedReviews([e])).toEqual([]);
+  });
+
+  it('is only waiting while the year’s statements are not out', () => {
+    expect(waiting('2026-03-01')).toMatchObject({ lines: [], statement: 'not_due' });
+  });
+});
+
+describe('the return by holding as a file', () => {
+  it('has a row for every line, with every figure and status', () => {
+    const y = yearOf(mixed());
+    const { head, rows } = tableOf(returnByHoldingReport(y, ctx), 'section');
+    expect(head).toEqual([
+      'section',
+      'holding',
+      'account',
+      'label',
+      'description',
+      'amount_aud',
+      'status',
+    ]);
+    const entries = returnEntries(y);
+    expect(rows.map((r) => r.slice(1))).toEqual(
+      entries.flatMap((e) =>
+        e.lines.map((l) => [
+          e.accountId ? (e.symbol ?? '') : 'Whole return',
+          e.accountId ? `Account ${e.accountId}, main` : '',
+          l.label,
+          l.description,
+          String(l.amountAud),
+          STATUS[l.status],
+        ]),
+      ),
+    );
+  });
+
+  it('has a row for a fund with no statement, and is marked DRAFT', () => {
+    const y = yearOf(
+      computeTax({
+        activities: [
+          buy('2024-01-10', 10, 10),
+          act({ type: 'DIVIDEND', date: '2026-01-16', amount: 50 }),
+        ],
+        annotations: [],
+        assetDefaults: [etf],
+        settings: settings(),
+      }),
+    );
+    const file = returnByHoldingReport(y, ctx);
+    expect(tableOf(file, 'section').rows).toContainEqual([
+      'Managed fund distributions',
+      'VAS',
+      'Account acc1, main',
+      '',
+      'No annual tax statement entered',
+      '',
+      'Needs review',
+    ]);
+    expect(parse(file.csv).flat().join(' ')).toContain('DRAFT');
+  });
+});

@@ -1,16 +1,12 @@
 // Summary: the myTax labels for the year (design spec, "UI and screens").
 import { useMemo } from 'react';
 import {
+  AnimatedToggleGroup,
   Badge,
   Card,
   CardContent,
   CardHeader,
   CardTitle,
-  Table,
-  TableBody,
-  TableHead,
-  TableHeader,
-  TableRow,
 } from '@wealthfolio/ui';
 import {
   FIRST_UNPUBLISHED_RETURN_FY,
@@ -19,6 +15,7 @@ import {
   fyLabel,
   holdingRuleCoversTrusts,
   labelBreakdown,
+  returnEntries,
   type Settings,
   type TaxYearResult,
   trustCreditsOf,
@@ -28,6 +25,10 @@ import { ForeignTaxClaimQuestion } from '../shared/ForeignTaxClaimQuestion';
 import { RelatedPaymentsQuestion } from '../shared/RelatedPaymentsQuestion';
 import { TrustCreditsQuestion } from '../shared/TrustCreditsQuestion';
 import { StatusChip } from '../shared/bits';
+import { StickyTable } from '../shared/StickyTable';
+import { type SummaryBy, useSelection } from '../shared/selection';
+import { ByHolding } from './ByHolding';
+import { SummaryHead } from './figures';
 import { LabelRows } from './LabelRows';
 
 export function Summary({
@@ -63,6 +64,8 @@ export function Summary({
   const foreignTax = foreignTaxPaid(year.income, year.statements);
   const overFitoLimit = foreignTax > FITO_DE_MINIMIS_AUD;
   const breakdown = useMemo(() => labelBreakdown(year, shown), [year, shown]);
+  const entries = useMemo(() => returnEntries(year, shown), [year, shown]);
+  const { summaryBy, selectSummaryBy } = useSelection();
   const accountName = (id: string) => accounts.find((a) => a.id === id)?.name ?? 'Account';
   return (
     <Card>
@@ -75,21 +78,27 @@ export function Summary({
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <p className="text-muted-foreground mb-3 text-sm">
-          {filter == null
-            ? 'Select a label to see what makes it up.'
-            : `Each label’s amount is for the whole return. The lists under them show only ${filter}.`}
+        <AnimatedToggleGroup<SummaryBy>
+          aria-label="Lay out"
+          size="sm"
+          value={summaryBy}
+          onValueChange={selectSummaryBy}
+          items={[
+            { value: 'label', label: 'By label' },
+            { value: 'holding', label: 'By holding' },
+          ]}
+        />
+        <p className="text-muted-foreground my-3 text-sm">
+          {summaryBy === 'holding'
+            ? `What to enter for each account, company and fund, in the order of myTax’s sections.${filter == null ? '' : ` Showing only ${filter}; the capital gains totals are still the whole return’s.`}`
+            : filter == null
+              ? 'Select a label to see what makes it up.'
+              : `Each label’s amount is for the whole return. The lists under them show only ${filter}.`}
         </p>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Label</TableHead>
-              <TableHead>Description</TableHead>
-              <TableHead className="text-end">Amount</TableHead>
-              <TableHead>Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        {summaryBy === 'holding' ? (
+          <ByHolding entries={entries} accountName={accountName} />
+        ) : (
+          <StickyTable head={<SummaryHead />}>
             {year.labels.map((l) => (
               <LabelRows
                 key={l.label}
@@ -99,8 +108,8 @@ export function Summary({
                 accountName={accountName}
               />
             ))}
-          </TableBody>
-        </Table>
+          </StickyTable>
+        )}
         {hasCredits && (
           <div className="mt-4 rounded-md border p-3">
             <RelatedPaymentsQuestion

@@ -90,6 +90,7 @@ Laid out so it fits a phone without hiding anything, following common practice f
     - **Columns that don't fit fold into the row.** An arrow after the name opens them in place, under the row; the total row has its own. The name, the amount the table is about, the status and the row's button never fold. The rest fold from the right, after those marked to go first (`fold` on a column), such as Units and Purchases.
     - **Worked out from the widths the browser gives the columns** (`src/ui/shared/useFoldedColumns.ts`), not from set breakpoints, so it holds for any font, amount, window or sidebar. Columns come back when there is room, including room made by unticking others in the Columns menu.
     - **Headings wrap,** so the figures decide how wide a column is, and cells have half the usual side padding.
+  - **Headings stay visible while a table scrolls down** (decided 27 Dec 2026), on every screen and width. A long table therefore scrolls in its own box, no taller than the window, with the headings fixed at its top: `RecordTable` for the lists above, and `StickyTable` (`src/ui/shared/StickyTable.tsx`) for a plain table that can grow (Summary, holdings and matching methods in Settings, opening parcels, 30 June 2027 values, Parcels sold). `e2e/headings.spec.ts` checks it.
   - **Columns** menu: every figure can be shown or hidden, except the name and the status. In the reports, a column where every amount is $0 starts hidden, such as Purchases and Sales over a quiet month, so a hidden column never hides an amount by default. One that gains an amount, say over a longer period, comes into view; the filter, sorting and other columns stay as set.
   - **Status** filter, and headings that sort. The total is the first row and stays there. While the filter is on it adds up the rows shown and says so ("Total of 3 shown"); its status is theirs too.
   - **Row buttons** (Parcels sold on Capital gains, Edit on Income) are outlined, so they read as buttons in a column with no heading. A ticker that opens something is a link: a parcel's sheet on Parcels, a sale's parcels on Capital gains.
@@ -170,6 +171,28 @@ Decided 27 Dec 2026, for checking the Summary against past tax returns. Selectin
 - **20O** lists the foreign tax paid. Over $1,000 (s 770-75(2)) it then shows what was not claimed.
 - **With Account or Holding picked,** labels they have a part of start open, showing only those lines and their total. A line above the table says the amounts are still the whole return's.
 
+### By holding
+
+Decided 27 Dec 2026. The Summary has a switch: **By label** (above) and **By holding**, which is how a return is filled in. myTax asks for a record for each bank account, dividend and managed fund, then works out the totals (myTax 2026 instructions, in [legislation.md](../legislation.md)). Code: `src/engine/return-entries.ts` and `src/ui/summary/ByHolding.tsx`.
+
+| Section, in myTax's order | One record for each | Labels |
+| --- | --- | --- |
+| Interest | account | 10L, 10M |
+| Dividends | company in an account | 11S, 11T, 11U, 11V |
+| Managed fund distributions | fund or ETF in an account | 13U, 13C, 13Q, 13R, 13A, 18A, 18H, 20E, 20M, 20O, and 19K and 20F when there are some |
+| Other foreign income | foreign or New Zealand company in an account | 20E, 20M, 20O, 20F |
+| Capital gains or losses | the whole return | 18H, 18A, 18V, after each holding's own gains and losses |
+
+- **A fund's 18A and 18H are its own,** as its annual tax statement prints them, else worked out from the gains entered: 18A after the fund's discount, before any of the taxpayer's losses. So the funds' 18A don't add up to the return's 18A, and the screen says so. Every other label adds up to its total.
+- **Capital gains are entered as totals.** myTax asks for Total current year capital gains and Net capital gain for the whole return, funds included, not for each holding. Each holding's gains and losses are listed above them for checking.
+- **Dividends are the year's total** for a company. myTax may pre-fill each payment by itself; Income lists the payments.
+- **20O is the foreign tax each record paid.** The most that can be claimed over $1,000 is for the whole return, so it stays under By label.
+- **A fund with no annual tax statement** is listed with no amounts, only where to add one: a $0 to copy would be wrong.
+- **The filters** leave out records, never the return's capital gains totals. The switch, like the filters, is kept between tabs for the session and not saved.
+- **CSV:** "Tax return by holding", with a row for every line.
+- **Order of use:** it is worked out from the same data as the labels and saves nothing, so a new, updated or restored add-on needs no step. With nothing entered it shows what is missing (a fund's statement, a dividend that needs review); a change to old transactions shows at once.
+- **Not covered:** a joint account's full amounts and number of holders (accounts aren't split yet), credit for tax paid by a trustee (13S), and lowering 20O for foreign tax on discounted capital gains, which the ATO's page asks for.
+
 ### Narrow screens
 
 On a screen under 768px wide (Wealthfolio's own phone breakpoint, `useIsMobile`), the first screen shows content, not controls; wide screens are unchanged. Code: `src/ui/shared/narrow.ts` (the one check every phone layout uses), `ListRows.tsx`, and a `compact` toolbar in `filters.tsx`.
@@ -177,6 +200,7 @@ On a screen under 768px wide (Wealthfolio's own phone breakpoint, `useIsMobile`)
 - **Lists instead of tables:** Capital gains, Income, Parcels (open parcels and opening parcels) and the four reports show one small card per item, as Wealthfolio's Holdings page does: the holding and the amount (gain, cash, cost base, units) first, then what else to scan (units, dates, account, discount) and the status.
   - A capital gain or payment opens in place to show the other columns and its button (Parcels sold, Edit); a parcel opens the parcel sheet, and an opening parcel set its editor, as selecting them does on a wide screen.
   - A report's card opens to every figure, including those hidden in its table, and the total is the first card.
+- **Summary:** the status goes under the amount, as there is no room for its column, and text wraps.
 - **No card frame or heading row:** the Capital gains total is a line above the list.
 - **Toolbar:** the year stays in view; Account and Holding sit behind a **Filters** button that counts what is picked and opens a sheet from the bottom (`FilterSheet.tsx`), as on Wealthfolio's Holdings page. Reset filters stays in view whenever anything differs from the tab's default, years included, so a changed toolbar is always visible. The taxpayer picker shows only with more than one taxpayer.
 - **Disclaimer:** one line, "Not tax or financial advice · Full notice", once the notice has been accepted (the first-run dialog, the full notice and the export footer are unchanged).

@@ -6,14 +6,14 @@ Part of the [design spec](../design-spec.md).
 
 Every report covers one financial year per taxpayer and exports through `files.openSaveDialog` as CSV, with the disclaimer footer, the rules applied and the count of unconfirmed items.
 
-**As built (AU Reports):** four CSV files per taxpayer and year:
+**As built (AU Reports):** five CSV files per taxpayer and year:
 
-- **Files:** label summary (with the s 102-5 method statement lines), CGT schedule, income schedule (with the credit allowed after the holding period rule, the 45-day result, and TFN, foreign and non-resident withholding in their own columns) and cost base register (parcels held now).
+- **Files:** label summary (with the s 102-5 method statement lines), tax return by holding (what myTax asks for, record by record: see [By holding](screens.md#by-holding)), CGT schedule, income schedule (with the credit allowed after the holding period rule, the 45-day result, and TFN, foreign and non-resident withholding in their own columns) and cost base register (parcels held now).
 - **Header:** the first row names the report, taxpayer and year.
   - While any figure in the file is not Confirmed, the second row reads "DRAFT - N figures in this file not Confirmed. Do not lodge from this file as it is."; when the file's own rows are all Confirmed but the year isn't, it reads "DRAFT - other figures for this year are not Confirmed (see Needs data)."
 - **Footer:** each file ends with the export date, the year's Needs data count, the disclaimer, and the date the tax rules were last reviewed (`RULES_REVIEWED`).
 - **Formula guard:** text cells a spreadsheet would read as a formula (starting =, +, - or @) get a leading apostrophe, since account names are typed by users.
-- **Not built yet:** one column per holding in the label summary, and JSON export.
+- **Not built yet:** JSON export.
 
 ### Tax return label summary (individual)
 

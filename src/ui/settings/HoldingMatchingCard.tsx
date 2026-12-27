@@ -6,11 +6,8 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  Table,
-  TableBody,
   TableCell,
   TableHead,
-  TableHeader,
   TableRow,
 } from '@wealthfolio/ui';
 import { useState } from 'react';
@@ -24,6 +21,7 @@ import {
 } from '../../engine';
 import { DateField, isDate } from '../shared/DateField';
 import { Field, FieldRow, OptionSelect } from '../shared/forms';
+import { StickyTable } from '../shared/StickyTable';
 import { METHOD_OPTIONS, useMatchingChange } from './matching-change';
 import { type Props, useCardTaxpayer } from './shared';
 
@@ -80,58 +78,53 @@ export function HoldingMatchingCard(props: Props) {
       </CardHeader>
       <CardContent className="space-y-3">
         {saved.length > 0 && (
-          <Table>
-            <TableHeader>
-              <TableRow>
+          <StickyTable
+            head={
+              <>
                 <TableHead>Holding</TableHead>
                 <TableHead>From</TableHead>
                 <TableHead>Method</TableHead>
                 <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {saved.map(({ symbol, ...m }) => {
-                const locked = through != null && m.from <= through;
-                const where = `${symbol}, ${accountName(m.accountId)}, from ${m.from}`;
-                return (
-                  <TableRow key={`${m.assetId}|${m.accountId ?? ''}|${m.from}`}>
-                    <TableCell>
-                      <div className="font-medium">{symbol}</div>
-                      <div className="text-muted-foreground text-xs">
-                        {accountName(m.accountId)}
-                      </div>
-                    </TableCell>
-                    <TableCell>{m.from}</TableCell>
-                    <TableCell className="min-w-48">
-                      <OptionSelect
-                        aria-label={`Method: ${where}`}
-                        value={m.method}
-                        onChange={(v) =>
-                          v && change((s) => setHoldingMethod(s, { ...m, method: v }))
-                        }
-                        options={OPTIONS}
-                        disabled={locked}
-                      />
-                    </TableCell>
-                    <TableCell className="w-24 text-end">
-                      {locked ? (
-                        <span className="text-muted-foreground text-xs">Locked</span>
-                      ) : (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`Remove: ${where}`}
-                          onClick={() => change((s) => removeHoldingMethod(s, m))}
-                        >
-                          Remove
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+              </>
+            }
+          >
+            {saved.map(({ symbol, ...m }) => {
+              const locked = through != null && m.from <= through;
+              const where = `${symbol}, ${accountName(m.accountId)}, from ${m.from}`;
+              return (
+                <TableRow key={`${m.assetId}|${m.accountId ?? ''}|${m.from}`}>
+                  <TableCell>
+                    <div className="font-medium">{symbol}</div>
+                    <div className="text-muted-foreground text-xs">{accountName(m.accountId)}</div>
+                  </TableCell>
+                  <TableCell>{m.from}</TableCell>
+                  <TableCell className="min-w-48">
+                    <OptionSelect
+                      aria-label={`Method: ${where}`}
+                      value={m.method}
+                      onChange={(v) => v && change((s) => setHoldingMethod(s, { ...m, method: v }))}
+                      options={OPTIONS}
+                      disabled={locked}
+                    />
+                  </TableCell>
+                  <TableCell className="w-24 text-end">
+                    {locked ? (
+                      <span className="text-muted-foreground text-xs">Locked</span>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Remove: ${where}`}
+                        onClick={() => change((s) => removeHoldingMethod(s, m))}
+                      >
+                        Remove
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </StickyTable>
         )}
         {holdings.length === 0 ? (
           <p className="text-muted-foreground text-sm">No holdings in this taxpayer’s accounts.</p>

@@ -10,6 +10,7 @@ import type { TaxYearResult } from './compute';
 import { conversionText } from './foreign-currency';
 import { FIRST_UNPUBLISHED_RETURN_FY, NOTE_RETURN_NOT_PUBLISHED } from './labels';
 import { methodOriginText } from './matching';
+import { returnEntries, type ReturnSection } from './return-entries';
 import type { Disposal, IsoDate, Parcel, Status } from './types';
 import {
   csv,
@@ -52,6 +53,59 @@ export function labelSummaryReport(year: TaxYearResult, ctx: ReportContext): Csv
     ...footer(ctx, year),
   ];
   return { fileName: fileName(year, 'label-summary'), csv: csv(rows) };
+}
+
+const SECTION_TEXT: Record<ReturnSection, string> = {
+  interest: 'Interest',
+  dividends: 'Dividends',
+  funds: 'Managed fund distributions',
+  foreign: 'Other foreign income',
+  capital_gains: 'Capital gains or losses',
+};
+
+/** What myTax asks for, holding by holding (design spec, "By holding"). */
+export function returnByHoldingReport(year: TaxYearResult, ctx: ReportContext): CsvReport {
+  const entries = returnEntries(year);
+  // A fund with no statement still has a row, or it would look as if there were nothing to enter.
+  const rows = entries.flatMap((e): Cell[][] => {
+    const who = [
+      SECTION_TEXT[e.section],
+      e.accountId == null ? 'Whole return' : (e.symbol ?? e.assetId ?? ''),
+      e.accountId == null ? '' : ctx.accountName(e.accountId),
+    ];
+    return e.lines.length === 0
+      ? [
+          [
+            ...who,
+            '',
+            e.statement === 'not_due'
+              ? 'Annual tax statement not issued yet'
+              : 'No annual tax statement entered',
+            '',
+            STATUS_TEXT[e.status],
+          ],
+        ]
+      : e.lines.map((l) => [
+          ...who,
+          l.label,
+          l.description,
+          money(l.amountAud),
+          STATUS_TEXT[l.status],
+        ]);
+  });
+  const unconfirmed = entries
+    .flatMap((e) => (e.lines.length === 0 ? [e.status] : e.lines.map((l) => l.status)))
+    .filter((status) => status !== 'confirmed').length;
+  return {
+    fileName: fileName(year, 'return-by-holding'),
+    csv: csv([
+      ...header('Tax return by holding', year, unconfirmed),
+      ['section', 'holding', 'account', 'label', 'description', 'amount_aud', 'status'],
+      ...rows,
+      ...(year.fy >= FIRST_UNPUBLISHED_RETURN_FY ? [[], [NOTE_RETURN_NOT_PUBLISHED]] : []),
+      ...footer(ctx, year),
+    ]),
+  };
 }
 
 /** CGT schedule: one row per parcel consumed (design spec, "CGT schedule CSV columns"). */

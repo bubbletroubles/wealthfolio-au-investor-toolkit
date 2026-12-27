@@ -158,4 +158,61 @@ describe('what makes up a label (design spec, "What makes up a label")', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
     expect(await rowsOf('11S')).toEqual([['Unfranked amount', '$31.00']]);
   });
+
+  const byHolding = async () => {
+    await label('11S');
+    fireEvent.click(screen.getByRole('button', { name: 'By holding' }));
+    await screen.findByRole('heading', { name: 'Dividends' });
+  };
+  const text = () => screen.getAllByRole('row').map((r) => r.textContent ?? '');
+
+  it('switches to what myTax asks for by holding, and back (design spec, "By holding")', async () => {
+    await show();
+    await byHolding();
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+      'Interest',
+      'Dividends',
+      'Capital gains or losses',
+    ]);
+    const rows = text();
+    const at = rows.findIndex((r) => r.startsWith('CO · Broker'));
+    expect(rows[at + 1]).toMatch(/^11SUnfranked amount\$20\.00/);
+    expect(rows.some((r) => r.startsWith('CO · Super'))).toBe(true);
+    expect(rows.some((r) => r.startsWith('Whole return: enter these'))).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'By label' }));
+    expect(await label('11S')).toBeTruthy();
+  });
+
+  it('by holding, shows only the holding picked and keeps the choice between tabs', async () => {
+    await show();
+    await byHolding();
+    await pickFilter('Holding', 'OZ');
+    expect(screen.getByText(/Showing only OZ; .*still the whole return’s/)).toBeTruthy();
+    expect(text().some((r) => r.startsWith('CO ·'))).toBe(false);
+    await openView('Income');
+    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+    expect(await screen.findByRole('heading', { name: 'Dividends' })).toBeTruthy();
+  });
+});
+
+describe('by holding, a fund with no annual tax statement', () => {
+  it('says where to add it, and why it needs review', async () => {
+    await renderWith(
+      [
+        activity({
+          type: 'BUY',
+          date: '2024-01-10',
+          quantity: 10,
+          unitPrice: 10,
+          amount: 100,
+          fee: 0,
+        }),
+        activity({ type: 'DIVIDEND', date: '2026-01-16', amount: 50 }),
+      ],
+      (store) => store.saveAssetDefaults({ assetId: 'VAS', structure: 'etf_amit' }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'By holding' }));
+    const row = (await screen.findByText(/No annual tax statement entered/)).closest('tr')!;
+    expect(within(row).getByRole('button', { name: /Needs review/ })).toBeTruthy();
+  });
 });
