@@ -279,6 +279,34 @@ describe('columns that don’t fit (design spec, "Long tables")', () => {
     );
   });
 
+  it('fold headings and figures alike after a phone is turned upright and back', () => {
+    const listeners = new Set<() => void>();
+    const { matchMedia, innerWidth } = window;
+    window.matchMedia = ((query: string) => ({
+      ...matchMedia(query),
+      addEventListener: (_: string, l: () => void) => listeners.add(l),
+      removeEventListener: (_: string, l: () => void) => listeners.delete(l),
+    })) as unknown as typeof window.matchMedia;
+    const turn = (width: number) =>
+      act(() => {
+        window.innerWidth = width;
+        listeners.forEach((l) => l());
+      });
+    try {
+      box = 300;
+      render(table(withForeign));
+      expect(heads()).toEqual(['Holding', 'Cash', 'Status']);
+      turn(390);
+      expect(screen.queryByRole('table')).toBeNull();
+      turn(innerWidth);
+      expect(heads()).toEqual(['Holding', 'Cash', 'Status']);
+      expect(cells()[1]).toHaveLength(3);
+    } finally {
+      window.matchMedia = matchMedia;
+      window.innerWidth = innerWidth;
+    }
+  });
+
   it('come back when another is unticked in the Columns menu', async () => {
     box = 300;
     render(table(withForeign));

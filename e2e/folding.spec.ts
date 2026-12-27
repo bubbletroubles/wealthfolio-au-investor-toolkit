@@ -133,3 +133,29 @@ test('a row button keeps the focus when its sheet closes, with columns folded', 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('[data-same]')).toBeFocused();
 });
+
+test('headings and figures stay in line after turning a phone upright and back', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await openReport(page, 'Unrealised CGT');
+  /** Each row's cells that can be seen, by their place in the row. */
+  const shown = () =>
+    page
+      .locator('table:not(.sr-only) tr')
+      .evaluateAll((rows) =>
+        rows
+          .slice(0, 3)
+          .map((r) =>
+            [...r.children].flatMap((c, i) => (getComputedStyle(c).display === 'none' ? [] : [i])),
+          ),
+      );
+  await expect(page.getByRole('button', { name: /^More figures for/ }).first()).toBeVisible();
+  const before = await shown();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('table:not(.sr-only)')).toHaveCount(0);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.getByRole('button', { name: /^More figures for/ }).first()).toBeVisible();
+  expect(await shown()).toEqual(before);
+  expect(new Set(before.map(String)).size).toBe(1);
+});

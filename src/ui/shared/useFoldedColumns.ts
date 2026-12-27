@@ -17,7 +17,8 @@ export function useFoldedColumns(
   const [width, setWidth] = useState(0);
   const [, measureAgain] = useState(0);
   // A new object whenever something changed, so columns folded for the old widths can come back.
-  const basis = useMemo(() => ({}), [width, ...basisOf]);
+  // A new table too: a phone turned on its side draws one in place of its cards.
+  const basis = useMemo(() => ({}), [root, width, ...basisOf]);
   const fitted = useRef<object>(undefined);
   const [folded, setFolded] = useState(NONE);
 
