@@ -27,9 +27,15 @@ describe("each payment's ex-date", () => {
       divAnn('worked', { recordDate: '2026-01-05' }),
       divAnn('neither'),
     ]);
-    expect([...dates]).toEqual([
-      ['saved', '2026-01-02'],
-      ['worked', '2026-01-02'],
+    const at = { date: '2026-01-02', status: 'confirmed' };
+    expect([...dates]).toMatchObject([
+      ['saved', at],
+      ['worked', at],
     ]);
+  });
+
+  it('needs review while its details do', () => {
+    const dates = paymentExDates([divAnn('a', { exDate: '2026-01-02', status: 'needs_review' })]);
+    expect(dates.get('a')).toMatchObject({ date: '2026-01-02', status: 'needs_review' });
   });
 });

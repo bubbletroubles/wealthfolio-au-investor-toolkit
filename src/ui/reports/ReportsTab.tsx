@@ -11,6 +11,7 @@ import type {
   TaxYearResult,
   TransitionHolding,
   Issue,
+  PaymentExDate,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { PerformanceReport } from './PerformanceReport';
@@ -36,7 +37,7 @@ interface Props {
   activities: TaxActivity[];
   statements: StatementResult[];
   /** Each payment's ex-date, where known. */
-  exDates: ReadonlyMap<string, string>;
+  exDates: ReadonlyMap<string, PaymentExDate>;
   /** Needs data items, so a report row in review links to its own. */
   issues: Issue[];
   accounts: { id: string; name: string }[];

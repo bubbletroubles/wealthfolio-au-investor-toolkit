@@ -425,6 +425,8 @@ function reportTo(
     const last = unpriced.oldPrice(h.assetId, date);
     if (last) {
       h.notes.add(oldPriceText(last, date));
+      h.status = worstStatus(h.status, last.review.status);
+      h.reasons = uniqueReasons(h.reasons, last.review.reasons ?? []);
       if (last.quote.converted) h.notes.add(priceText(last.quote));
       return units * last.price;
     }

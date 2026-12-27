@@ -53,6 +53,8 @@ const dividend = act({ id: 'div', type: 'DIVIDEND', date: '2026-02-13', amount: 
 const gone = sell('2026-03-09', 1000, 0);
 const wound = [bought, returned, dividend, gone];
 const delisted = [q('2025-09-19', 0.5)];
+/** A payment's saved ex-date. */
+const on = (date: string) => ({ date, status: 'confirmed' as const });
 /** Added by the user in Wealthfolio: the holding is worthless. */
 const zero = () => ({ ...q('2026-06-01', 0), manual: true });
 
@@ -220,7 +222,7 @@ describe('a holding still held', () => {
   });
 
   it('takes a payment off per unit held at its ex-date, not when it was paid', () => {
-    const exDates = new Map([[returned.id, '2026-02-05']]);
+    const exDates = new Map([[returned.id, on('2026-02-05')]]);
     const activities = [bought, sell('2026-02-10', 900, 0.4), returned];
     const { income } = input(activities, delisted);
     const history = { activities, income, exDates };
@@ -228,10 +230,58 @@ describe('a holding still held', () => {
   });
 
   it('takes nothing off a price that had already fallen for the payment', () => {
-    const exDates = new Map([[returned.id, '2025-09-10']]);
+    const exDates = new Map([[returned.id, on('2025-09-10')]]);
     const activities = [bought, returned];
     const history = { activities, income: [], exDates };
     expect(rowOf(activities, delisted, { history }).endValue).toBe(500);
+  });
+
+  it('takes a payment off units entered in Wealthfolio only after its ex-date', () => {
+    const moved = act({ type: 'TRANSFER_IN', date: '2026-02-10', quantity: 1000, unitPrice: 0.6 });
+    const history = {
+      activities: [moved, returned],
+      income: [],
+      exDates: new Map([[returned.id, on('2026-02-05')]]),
+    };
+    expect(rowOf([moved, returned], delisted, { history }).endValue).toBe(420);
+  });
+
+  it('uses one ex-date for a payment made to two accounts, whichever has it saved', () => {
+    const other = (a: TaxActivity) => ({ ...a, id: `${a.id}-2`, accountId: 'acc2' });
+    const early = sell('2026-02-10', 900, 0.4);
+    const history = {
+      activities: [bought, other(bought), early, returned, other(returned)],
+      income: [],
+      exDates: new Map([[returned.id, on('2026-02-05')]]),
+    };
+    // $160 on 2,000 units.
+    const row = rowOf([other(bought), other(returned)], delisted, { history });
+    expect(row.endValue).toBe(420);
+  });
+
+  it('is Needs review in both reports when the ex-date is from details that no longer match', () => {
+    const issue = {
+      code: 'annotation_stale' as const,
+      activityId: returned.id,
+      message: 'Changed',
+    };
+    const stale = {
+      date: '2025-09-10',
+      status: 'needs_review' as const,
+      reasons: [{ kind: 'issue' as const, issue }],
+    };
+    const activities = [bought, returned];
+    const history = { activities, income: [], exDates: new Map([[returned.id, stale]]) };
+    const row = rowOf(activities, delisted, { history });
+    expect(row.status).toBe('needs_review');
+    expect(row.reasons).toEqual([{ kind: 'issue', issue }]);
+    const { parcels } = computeTax({ activities, annotations: [], assetDefaults: [] });
+    const parcel = unrealisedReport(parcels, { VAS: delisted }, END, {
+      taxpayer: { entity: 'individual' },
+      history,
+    }).rows[0]!;
+    expect(parcel.status).toBe('needs_review');
+    expect(parcel.reasons).toContainEqual({ kind: 'issue', issue });
   });
 
   it('reads splits and payments in accounts the report is not showing', () => {

@@ -246,7 +246,11 @@ function row(
     const missing = missingPriceReason(prices[p.assetId], p.assetId, asOf);
     flag(missing.message, [missing]);
   }
-  if (old) notes.push(oldPriceText(old, asOf));
+  if (old) {
+    notes.push(oldPriceText(old, asOf));
+    status = worstStatus(status, old.review.status);
+    reasons = uniqueReasons(reasons, old.review.reasons ?? []);
+  }
   if (quote?.converted) notes.push(priceText(quote));
   if (
     isForeignResidentIndividual(options.taxpayer) &&
