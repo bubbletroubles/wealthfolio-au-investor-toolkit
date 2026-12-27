@@ -9,7 +9,16 @@ import type { DataAdapter } from '../../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../../store/annotations';
 import { DISCLAIMER_VERSION } from '../shared/bits';
 import { App } from '../App';
-import { openView, selected } from '../shared/test-utils'; // also the matchMedia shim, and cleanup after each test
+import { openView, renderWith, selected } from '../shared/test-utils'; // also the matchMedia shim, and cleanup after each test
+
+describe('taxpayers (design spec, "Out of scope")', () => {
+  it('says foreign tax residents are not supported, and offers no residency to choose', async () => {
+    await renderWith([], (s) => s.saveSettings(defaultSettings(['acc1'])));
+    await openView('Settings');
+    expect(await screen.findByText(/Foreign tax residents are not supported/)).toBeTruthy();
+    expect(screen.queryByLabelText('Residency for tax')).toBeNull();
+  });
+});
 
 describe('backup export', () => {
   it('a cancelled save dialog does not count as a backup', async () => {

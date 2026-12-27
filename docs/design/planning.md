@@ -28,7 +28,7 @@ Part of the [design spec](../design-spec.md).
 
 ### Out of scope
 
-- **Foreign tax residents** (decided 27 Dec 2026): every taxpayer is treated as an Australian tax resident for the whole time they held their investments. The README says so.
+- **Foreign tax residents** (decided 27 Dec 2026): not supported. The add-on is only for people who were Australian tax residents for the whole time they held their investments, and its figures are wrong for anyone else. The README and Settings → Taxpayers say so.
   - Their rules differ throughout: gains and losses on assets that aren't taxable Australian property, which most listed shares and ETFs aren't, are disregarded (ITAA 1997 s 855-10, s 855-15, s 855-40); the CGT discount is cut for days as a foreign or temporary resident after 8 May 2012 (s 115-105, s 115-115); and becoming or ceasing to be a resident resets cost bases or is itself a CGT event (s 855-45, s 104-160).
   - Supporting only part of this, such as removing the discount, would give figures that look right and aren't.
 

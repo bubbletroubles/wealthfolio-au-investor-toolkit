@@ -86,9 +86,9 @@ export function TaxpayersCard({ adapter, settings, onSelectTaxpayer, today, onSa
           Add taxpayer
         </Button>
         <p className="text-muted-foreground text-xs">
-          Only individual returns for Australian tax residents are calculated so far. A child under
-          18 is taxed at special rates on most investment income; the add-on shows their labels but
-          doesn’t apply those rates.
+          Foreign tax residents are not supported. Only individual returns are calculated so far. A
+          child under 18 is taxed at special rates on most investment income; the add-on shows their
+          labels but doesn’t apply those rates.
         </p>
         {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
       </CardContent>
