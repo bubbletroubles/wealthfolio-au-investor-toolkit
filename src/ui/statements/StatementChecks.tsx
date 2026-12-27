@@ -9,6 +9,7 @@ export function StatementChecks({
   unchecked,
   hasFigures,
   anySuspect,
+  noForeignTotal,
 }: {
   checks: StatementCheck[];
   unchecked: UncheckedStatementCheck[];
@@ -16,8 +17,11 @@ export function StatementChecks({
   hasFigures: boolean;
   /** Some figures are marked in red. */
   anySuspect: boolean;
+  /** There is foreign income, but the total this fund prints was left blank. */
+  noForeignTotal: boolean;
 }) {
-  const allOk = checks.length > 0 && checks.every((c) => c.ok);
+  const addUp = checks.every((c) => c.ok);
+  const allOk = checks.length > 0 && addUp && !noForeignTotal;
   return (
     <Card>
       <CardHeader>
@@ -26,9 +30,11 @@ export function StatementChecks({
             ? hasFigures && unchecked.length > 0
               ? '✓ The figures that could be checked add up'
               : '✓ The figures add up'
-            : checks.length === 0
-              ? 'Checks'
-              : 'Some figures don’t add up'}
+            : noForeignTotal && addUp
+              ? 'A figure is missing'
+              : checks.length === 0
+                ? 'Checks'
+                : 'Some figures don’t add up'}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-1.5">
@@ -71,6 +77,15 @@ export function StatementChecks({
               )}
             </p>
           ))}
+        {noForeignTotal && (
+          <button
+            type="button"
+            className="block text-start text-xs text-amber-700 hover:underline dark:text-amber-400"
+            onClick={() => showField('au-st-foreignTotal')}
+          >
+            ✗ Enter the Total foreign income: there is an amount at 20E or 20F.
+          </button>
+        )}
         {hasFigures && unchecked.length > 0 && (
           <>
             <p className="pt-2 text-xs font-medium">Not checked</p>
@@ -97,10 +112,10 @@ export function StatementChecks({
             Check the figures marked in red against the statement.
           </p>
         )}
-        {hasFigures && !allOk && checks.length > 0 && (
+        {hasFigures && !allOk && (checks.length > 0 || noForeignTotal) && (
           <p className="text-xs">
             You can still save; the statement stays <StatusChip status="needs_review" /> until the
-            figures add up.
+            figures {addUp ? 'are all entered' : 'add up'}.
           </p>
         )}
       </CardContent>

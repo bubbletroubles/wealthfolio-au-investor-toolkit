@@ -130,6 +130,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     fyStart,
     input.fingerprint,
     input.draftActivities ?? [],
+    (assetId) => defaultsByAsset.get(assetId)?.issuer,
   );
   // A payment belongs to one statement. The editor enforces it; a restored backup might
   // not, and then neither statement can be Confirmed on the strength of that payment.

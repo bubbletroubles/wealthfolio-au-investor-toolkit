@@ -4,6 +4,7 @@ import {
   activityFingerprint,
   attributeFy,
   checkStatement,
+  foreignTotalMissing,
   discountStyleFrom,
   distributionDatesProblem,
   fyOf,
@@ -300,7 +301,15 @@ export function StatementEditor(props: Props) {
   // a field further down the form has a value. Fields not reached yet stay plain, so
   // nothing nags mid-entry. A saved statement being reopened has been finished.
   const lastFilled = order.reduce((last, k, i) => (amounts[k].trim() !== '' ? i : last), -1);
-  const neededBlank = useMemo(() => new Set(unchecked.flatMap((u) => u.fields)), [unchecked]);
+  const noForeignTotal = foreignTotalMissing(draft, issuer);
+  const neededBlank = useMemo(
+    () =>
+      new Set([
+        ...unchecked.flatMap((u) => u.fields),
+        ...(noForeignTotal ? (['foreignTotal'] as const) : []),
+      ]),
+    [unchecked, noForeignTotal],
+  );
   const missing = (k: FormField) =>
     hasFigures &&
     !suspect(k) &&
@@ -523,6 +532,7 @@ export function StatementEditor(props: Props) {
             unchecked={unchecked}
             hasFigures={hasFigures}
             anySuspect={order.some(suspect)}
+            noForeignTotal={noForeignTotal}
           />
 
           {invalid.length > 0 && (

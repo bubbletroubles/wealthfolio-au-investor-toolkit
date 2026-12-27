@@ -30,6 +30,21 @@ export function suspectFields(checks: StatementCheck[]): Set<StatementField> {
   return new Set(narrowed.length > 0 ? narrowed : all);
 }
 
+/** Whose statements print a total foreign income: ids from ISSUER_OPTIONS, as saved with a holding. */
+const PRINTS_FOREIGN_TOTAL: ReadonlySet<string> = new Set(['ishares', 'betashares']);
+
+/**
+ * The statement has foreign income (20E or 20F; ATO question 20) and its fund prints the total, but
+ * it wasn't entered: a figure left out, not one the statement doesn't have.
+ */
+export const foreignTotalMissing = (
+  s: Pick<DistributionAnnotation, 'labels' | 'foreignTotal'>,
+  issuer: string | undefined,
+): boolean =>
+  s.foreignTotal == null &&
+  (v(s.labels['20E']) !== 0 || v(s.labels['20F']) !== 0) &&
+  PRINTS_FOREIGN_TOTAL.has(issuer ?? '');
+
 /**
  * Whether a passing check confirms 20F (see StatementCheck.vouches). A failing check
  * doesn't: it says something is wrong, not that 20F is right.

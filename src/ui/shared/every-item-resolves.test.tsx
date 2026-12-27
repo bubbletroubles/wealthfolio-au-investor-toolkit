@@ -44,6 +44,7 @@ const EXAMPLES: Record<IssueCode, [TaxActivity | null, Partial<Issue>?]> = {
   tax_field_inferred: [dividend],
   trust_statement_missing: [dividend, statement],
   statement_net_cash_missing: [null, statement],
+  statement_foreign_total_missing: [null, statement],
   statement_does_not_add_up: [null, statement],
   statement_payments_changed: [null, statement],
   statement_20f_unconfirmed: [null, statement],

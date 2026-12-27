@@ -3,7 +3,7 @@
 // Made-up figures in each fund's layout (CLAUDE.md, "Data privacy").
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { STATEMENT_LABELS } from '../../engine';
+import { foreignTotalMissing, STATEMENT_LABELS } from '../../engine';
 import { ISSUER_OPTIONS, nameOf } from '../shared/options';
 import { renderApp, select, selected } from '../shared/test-utils';
 import { parseSum, sumOk } from './statement-form';
@@ -28,6 +28,16 @@ describe('the layouts', () => {
       for (const label of STATEMENT_LABELS) expect(fieldsOf(layoutFor(issuer))).toContain(label);
     },
   );
+
+  it('the total foreign income is needed for just the funds whose own layout has its box', () => {
+    for (const { value: issuer } of ISSUER_OPTIONS) {
+      const own = layoutFor(issuer) !== layoutFor('');
+      expect([issuer, foreignTotalMissing({ labels: { '20E': 5 } }, issuer)]).toEqual([
+        issuer,
+        own && fieldsOf(layoutFor(issuer)).includes('foreignTotal'),
+      ]);
+    }
+  });
 
   it('the general layout has every box, and is used for a fund with none of its own', () => {
     expect(layoutFor('')).toBe(layoutFor('vaneck'));
@@ -118,6 +128,30 @@ describe('choosing who issued the statement', () => {
     expect(marked()).toEqual([]);
     expect(screen.queryByText(/looks like it leaves out 20F/)).toBeNull();
     expect(screen.queryByText(/marked in red/)).toBeNull();
+  });
+
+  it('foreign income with no total entered asks for it, until it is entered or isn’t needed', async () => {
+    await renderApp();
+    await issuedBy('ishares');
+    const asked = () => screen.queryByRole('button', { name: /^✗ Enter the Total foreign income/ });
+    type(/^20O/, '0');
+    expect(asked()).toBeNull();
+    type(/^20E/, '40');
+    expect(asked()).toBeTruthy();
+    expect(screen.getByText('A figure is missing')).toBeTruthy();
+    expect(screen.getByText(/You can still save/).textContent).toContain('Needs review');
+    // Amber once a box further down is filled in, like any other blank one that is needed.
+    type(/^Gross amount - Cash/, '40');
+    const total = box(/^Total Foreign income/);
+    expect(total.className).toContain('border-warning');
+    fireEvent.click(asked()!);
+    expect(document.activeElement).toBe(total);
+    type(/^Total Foreign income/, '40');
+    expect(asked()).toBeNull();
+    type(/^Total Foreign income/, '');
+    expect(asked()).toBeTruthy();
+    await issuedBy('vanguard');
+    expect(asked()).toBeNull();
   });
 
   it('never loses or hides a figure the new layout has no box for', async () => {
