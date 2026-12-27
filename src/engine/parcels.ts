@@ -22,6 +22,13 @@ import {
   samePicks,
 } from './matching';
 import { isZeroAmount, isZeroUnits } from './money';
+import {
+  type CapitalReturn,
+  gainOnSoldUnits,
+  returnDateIssue,
+  returnWeighting,
+  returnWithoutUnits,
+} from './capital-returns';
 import { datingReasons, weightedReview } from './parcel-reasons';
 import { becauseOf, combine, type Reviewed, withReasons } from './review';
 import { effectiveDate, orderActivities } from './activity-order';
@@ -63,6 +70,11 @@ export interface ParcelInput {
    * held on their own date.
    */
   amitWeighting?: Map<string, AmitWeighting>;
+  /**
+   * Returns of capital shared by who held the units at the record date, with the dates saved for
+   * them (capital-returns.ts).
+   */
+  capitalReturns?: Map<string, CapitalReturn>;
 }
 
 /** How one AMIT cost base adjustment is spread across parcels. */
@@ -235,11 +247,14 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     review: Reviewed;
     /** Weight on units that left the taxpayer's accounts (an unpaired transfer out). */
     lost: number;
+    /** A return of capital: the units sold since its ex-date, which are paid but not lowered. */
+    soldBeforePaid?: { parcel: Parcel; weight: number; saleId: string; choice: Reviewed }[];
   }
   const weighted: Weighted[] = [];
   for (const a of ordered) {
-    const w = input.amitWeighting?.get(a.id);
-    if (!w || stepOf(a) !== 'cost' || a.type !== 'ADJUSTMENT') continue;
+    const paid = input.capitalReturns?.get(a.id);
+    const w = paid?.recordDate ? returnWeighting(a, paid) : input.amitWeighting?.get(a.id);
+    if (!w || stepOf(a) !== 'cost' || (!paid && a.type !== 'ADJUSTMENT')) continue;
     const holdingActs = ordered.filter(
       (x) => x.accountId === a.accountId && x.assetId === a.assetId,
     );
@@ -280,14 +295,21 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       totalWeight: totals.reduce((t, u) => t + u, 0),
       reached: false,
       applied: false,
-      review: weightedReview(a, w, datesCertain),
+      review: paid
+        ? combine([paid.review, { status: datesCertain ? 'confirmed' : 'estimated' }])
+        : weightedReview(a, w, datesCertain),
       lost: 0,
+      ...(paid && { soldBeforePaid: [] }),
     });
+    if (paid && !datesCertain) issues.push(returnDateIssue(a, 'exDate'));
     if (w.yearEstimated) {
       issues.push({
         code: 'amit_adjustment_unmatched',
         activityId: a.id,
         assetId: a.assetId,
+        // Its fix opens that year's statement.
+        accountId: a.accountId,
+        fy: w.fy,
         message: `AMIT cost base change not matched to an annual tax statement: taken as the change for the year ending ${w.fyEnd}. Enter that year's statement to confirm it.`,
       });
     }
@@ -449,7 +471,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
             activityId: a.id,
             assetId,
             message:
-              'Units moved between accounts of different taxpayers: a change of ownership is a CGT event (s 104-10), which is not handled yet.',
+              'Units moved between accounts of different taxpayers: a change of ownership is a CGT event (s 104-10). In Wealthfolio, replace the transfer with a sale in one account and a purchase in the other, both at the market value that day.',
           });
         // Same owner: no CGT event; parcels keep their dates and cost (Wealthfolio R2.4).
         const movedWeights = weightsInTransit.get(pair.outId) ?? [];
@@ -632,16 +654,29 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     x.applied = true;
     if (isZeroAmount(x.amount)) return;
     if (!(x.totalWeight > 0)) {
-      issues.push({
-        code: 'cost_adjustment_without_parcels',
-        activityId: x.activity.id,
-        assetId: x.assetId,
-        message:
-          'AMIT cost base change on a holding with no units in this account on the year’s record dates.',
-      });
+      issues.push(
+        x.soldBeforePaid
+          ? returnWithoutUnits(x.activity, 'recordDate')
+          : {
+              code: 'cost_adjustment_without_parcels',
+              activityId: x.activity.id,
+              assetId: x.assetId,
+              message:
+                'AMIT cost base change on a holding with no units in this account on the year’s record dates.',
+            },
+      );
       return;
     }
     reportLost(x);
+    for (const s of x.soldBeforePaid ?? []) {
+      const amount = (x.amount * s.weight) / x.totalWeight;
+      disposals.push(
+        gainOnSoldUnits(x.activity, s.parcel, amount, combine([x.review, s.choice]), {
+          saleId: s.saleId,
+          exDate: x.snapshots[0]!,
+        }),
+      );
+    }
     // Every open parcel still holding weight, including units since moved to another account.
     for (const list of open.values()) {
       for (const p of list) {
@@ -669,7 +704,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       code: 'amit_share_unapplied',
       activityId: x.activity.id,
       assetId: x.assetId,
-      message: `Units transferred out with no matching transfer in had a share of this AMIT cost base change (about $${missing.toFixed(2)}), which isn't applied to any parcel. If they left your ownership, record the transfer as a sale.`,
+      message: `Units transferred out with no matching transfer in had a share of this ${x.soldBeforePaid ? 'return of capital' : 'AMIT cost base change'} (about $${missing.toFixed(2)}), which isn't applied to any parcel. If they left your ownership, record the transfer as a sale.`,
     });
     x.review = combine([x.review], unapplied);
   }
@@ -682,7 +717,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
   function pendingAmitShares(p: Parcel): { perUnit: number; fyEnd: IsoDate }[] {
     const shares: { perUnit: number; fyEnd: IsoDate }[] = [];
     for (const x of weighted) {
-      if (x.applied || x.assetId !== p.assetId || !(x.totalWeight > 0) || !(p.units > 0)) continue;
+      if (x.soldBeforePaid || x.applied || x.assetId !== p.assetId) continue;
+      if (!(x.totalWeight > 0) || !(p.units > 0)) continue;
       const wgt = x.weights.get(p.id) ?? 0;
       if (!(wgt > 0)) continue;
       const share = (x.amount * wgt) / p.units / x.totalWeight;
@@ -699,6 +735,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     p: Parcel,
     take: number,
     sale: TaxActivity,
+    /** How sure it is that the sale used this parcel. */
+    choice: Reviewed,
   ): { shares: { amount: number; x: Weighted }[]; review: Reviewed; notes: string[] } {
     const shares: { amount: number; x: Weighted }[] = [];
     let review: Reviewed = { status: 'confirmed' };
@@ -709,6 +747,11 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       if (wgt > 0 && x.totalWeight > 0) {
         const sold = (wgt * take) / p.units;
         x.weights.set(p.id, wgt - sold);
+        // Sold with the return of capital still to be paid: a gain of its own when it is.
+        if (x.soldBeforePaid) {
+          x.soldBeforePaid.push({ parcel: { ...p }, weight: sold, saleId: sale.id, choice });
+          continue;
+        }
         const share = (x.amount * sold) / x.totalWeight;
         shares.push({ amount: x.increase ? share : -share, x });
         review = combine([review, x.review]);
@@ -817,6 +860,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     const weightedAdj = weightedById.get(a.id);
     if (weightedAdj) {
       weightedAdj.reached = true;
+      // The payment's currency is as unsure as any other amount's.
+      if (weightedAdj.soldBeforePaid) weightedAdj.review = combine([weightedAdj.review, base]);
       // Applied once the year's last record date has passed (a June-quarter record date
       // can fall in July, after the adjustment's own date).
       if (weightedAdj.taken === weightedAdj.snapshots.length) applyWeighted(weightedAdj);
@@ -827,25 +872,33 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     const list = holding(a.accountId, assetId);
     const totalUnits = list.reduce((t, p) => t + p.units, 0);
     if (isZeroUnits(totalUnits)) {
-      issues.push({
-        code: 'cost_adjustment_without_parcels',
-        activityId: a.id,
-        assetId,
-        message: 'Cost base adjustment on a holding with no open parcels in this account.',
-      });
+      issues.push(
+        input.capitalReturns?.has(a.id)
+          ? returnWithoutUnits(a, 'paid')
+          : {
+              code: 'cost_adjustment_without_parcels',
+              activityId: a.id,
+              assetId,
+              message: 'Cost base adjustment on a holding with no open parcels in this account.',
+            },
+      );
       return;
     }
     const increase = a.subtype === SUBTYPE_NOTIONAL_DISTRIBUTION;
-    // Not tied to a fund year (a cash return of capital, or a holding not set up as a
-    // trust): spread by units held on the activity's date, marked Estimated.
+    // Not tied to a fund year or a record date: spread by units held on the activity's date,
+    // marked Estimated.
     const review = combine([base, { status: 'estimated' }]);
-    issues.push({
-      code: 'cost_adjustment_by_units',
-      activityId: a.id,
-      assetId,
-      message:
-        'Cost base adjustment spread across parcels by units held on the activity date. If this holding is an ETF or managed fund, set its type in Settings → Holdings.',
-    });
+    issues.push(
+      input.capitalReturns?.has(a.id)
+        ? returnDateIssue(a, 'recordDate')
+        : {
+            code: 'cost_adjustment_by_units',
+            activityId: a.id,
+            assetId,
+            message:
+              'This cost base change is shared by the units held on its date, because the holding isn’t set as an ETF or managed fund. Set its type in Settings → Holdings. If it is a company share, check the transaction in Wealthfolio.',
+          },
+    );
     for (const p of list) applyShare(p, (amount * p.units) / totalUnits, increase, a, review);
   }
 
@@ -1046,7 +1099,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     let matched = 0;
     for (const { parcel: p, units: take } of picks) {
       const fraction = take / p.units;
-      const amit = amitShareBeforeSale(p, take, a);
+      const amit = amitShareBeforeSale(p, take, a, combine([selection, roughRanking]));
       // Each year's share in turn (s 104-107B(4)(b)): an excess larger than the cost base at
       // that point is a capital gain, CGT event E10 (s 104-107E), and the base stays at 0.
       // It happens just before the sale, or at the end of the fund year if that was earlier.

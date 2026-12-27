@@ -306,13 +306,21 @@ export const PHONE_ACTIVITIES = (() => {
  */
 export function withFixes(
   ui: ReactNode,
-  { reporting = false, activities = [] }: { reporting?: boolean; activities?: TaxActivity[] } = {},
+  {
+    reporting = false,
+    activities = [],
+    statements = [],
+  }: {
+    reporting?: boolean;
+    activities?: TaxActivity[];
+    statements?: FixContextValue['statements'];
+  } = {},
 ) {
   const opened: Fix[] = [];
   const value: FixContextValue = {
     adapter: {} as DataAdapter,
     settings: defaultSettings(['acc1']),
-    statements: [],
+    statements,
     accounts: [{ id: 'acc1', name: 'Broker' }],
     activities: new Map(activities.map((a) => [a.id, a])),
     postDirectly: false,

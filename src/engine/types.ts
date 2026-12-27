@@ -1,5 +1,10 @@
 // Engine types. No SDK imports: the adapter in src/sdk/ converts SDK rows into these.
 
+import type { IssueCode } from './issue-codes';
+import type { ForeignTaxClaim, TrustCreditClaim } from './claim-types';
+
+export type * from './claim-types';
+
 /** Calendar date as YYYY-MM-DD, already converted to the taxpayer's local day. */
 export type IsoDate = string;
 
@@ -100,7 +105,7 @@ export interface DividendAnnotation extends AnnotationBase {
   kind: 'dividend';
   /** Last day of the distribution period: sets the FY of a trust distribution. */
   periodEnd?: IsoDate;
-  /** AMIT apportionment weighting. */
+  /** AMIT apportionment weighting, and who a return of capital was paid to. */
   recordDate?: IsoDate;
   exDate?: IsoDate;
   frankedAud?: number;
@@ -350,6 +355,11 @@ export interface Settings {
    * longer applies and the year asks again.
    */
   foreignTaxClaim?: ForeignTaxClaim[];
+  /**
+   * The trust franking credits claimed for a year the holding period rule applies to them
+   * (trust-credits.ts). Each keeps the credit it was given for: if one changes, the year asks again.
+   */
+  trustCreditClaims?: TrustCreditClaim[];
   disclaimerAcceptedAt?: string;
   /**
    * How activities the add-on adds to Wealthfolio are saved: 'draft' (default)
@@ -363,59 +373,7 @@ export interface Settings {
 // Results
 // ---------------------------------------------------------------------------
 
-export type IssueCode =
-  | 'oversold'
-  | 'missing_opening_parcel'
-  | 'opening_parcel_units_mismatch'
-  | 'transfer_unpaired'
-  | 'transfer_between_taxpayers'
-  | 'split_without_ratio'
-  | 'bad_parcel_selection'
-  | 'parcel_choice_changed'
-  | 'cost_adjustment_without_parcels'
-  | 'amit_apportionment_estimated'
-  | 'cost_adjustment_by_units'
-  | 'amit_adjustment_unmatched'
-  | 'amit_share_unapplied'
-  | 'amit_ex_date_estimated'
-  | 'leap_day_anniversary'
-  | 'non_aud_currency'
-  | 'fx_rate_check'
-  | 'cost_base_unknown'
-  | 'proceeds_unknown'
-  | 'dividend_without_franking'
-  | 'dividend_amounts_mismatch'
-  | 'franking_credit_mismatch'
-  | 'trust_distribution_without_period_end'
-  | 'tax_field_unknown'
-  | 'asset_structure_unknown'
-  | 'annotation_stale'
-  | 'annotation_orphaned'
-  | 'tax_field_inferred'
-  | 'trust_statement_missing'
-  | 'statement_does_not_add_up'
-  | 'statement_net_cash_missing'
-  | 'statement_payments_changed'
-  | 'amit_adjustment_not_posted'
-  | 'ex_date_missing'
-  | 'related_payments_undeclared'
-  | 'related_payment_unsure'
-  | 'trust_credits_over_threshold'
-  | 'foreign_tax_over_limit'
-  | 'statement_20f_unconfirmed'
-  | 'holding_period_no_units'
-  | 'dividend_without_holding'
-  | 'amit_record_dates_missing'
-  | 'record_date_missing'
-  | 'transition_value_missing'
-  | 'locked_sales_changed';
-
-export interface ForeignTaxClaim {
-  taxpayerId: string;
-  fy: number;
-  claimAud: number;
-  taxPaidAud: number;
-}
+export type { IssueCode };
 
 /**
  * Why a figure is Needs review (design spec, "Why a figure needs review"): a Needs data item,
@@ -542,6 +500,11 @@ export interface Disposal {
   matching: MatchingLabel | null;
   /** An E10 line made just before a sale (its activityId is the adjustment's): that sale's activity. */
   atSale?: string;
+  /**
+   * A return of capital paid after the units were sold (CGT event C2; its activityId is the
+   * payment's): that sale's activity, and the ex-date the right to be paid dates from.
+   */
+  paidAfterSale?: { saleId: string; exDate: IsoDate };
   /**
    * A sale line's cost base changes for the units sold, as the parcel had them at the sale
    * (AMIT shares applied just before it included), and the parcel's splits: what the split of

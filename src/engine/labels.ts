@@ -10,7 +10,8 @@ import { becauseOf, combine, noFix, type Reviewed, uniqueReasons, withReasons } 
 import { nzCreditInE, nzCreditShort20M, returnLabel20E } from './nz-credit';
 import { statement20fIssue } from './statements';
 import { worstStatus } from './status';
-import type { Issue, ReviewReason, StatementLabel, Status } from './types';
+import { allowedTrustCredit, type TrustCreditLabel } from './trust-credits';
+import type { Issue, ReviewReason, StatementLabel, Status, TrustCreditClaim } from './types';
 
 export function buildLabels(
   cgt: NetCapitalGainResult,
@@ -22,6 +23,8 @@ export function buildLabels(
   foreignTaxClaimAud: (taxPaidAud: number) => number | undefined = () => undefined,
   /** The year's Needs data items, for the reasons a label needs review. */
   yearIssues: Issue[] = [],
+  /** The trust franking credits claimed, where the holding period rule applies to them. */
+  trustClaim?: TrustCreditClaim,
 ): LabelLine[] {
   const trustCreditStatus = typeof trustCredit === 'string' ? { status: trustCredit } : trustCredit;
   const amountsOf = (xs: IncomeLine[]): Reviewed[] =>
@@ -61,6 +64,8 @@ export function buildLabels(
   );
   const fromStatements = (label: StatementLabel) =>
     statements.reduce((t, st) => t + (st.statement.labels[label] ?? 0), 0);
+  const trustCredits = (label: TrustCreditLabel) =>
+    statements.reduce((t, st) => t + allowedTrustCredit(trustClaim, st, label), 0);
   // 20E and 20M go on the return without the NZ franking credit, which goes at 20F
   // (ATO, Supplementary tax return 2026 instructions, question 20, Part E).
   const foreignForReturn = (label: '20E' | '20M') =>
@@ -161,7 +166,7 @@ export function buildLabels(
           line(
             '13Q',
             'Share of franking credits from franked dividends',
-            fromStatements('13Q'),
+            trustCredits('13Q'),
             combine([trustStatus, fromStatements('13Q') !== 0 ? trustCreditStatus : undefined]),
           ),
           line(
@@ -218,7 +223,7 @@ export function buildLabels(
                 line(
                   '20F',
                   'Australian franking credits from a New Zealand franking company',
-                  fromStatements('20F') + nzCredits,
+                  trustCredits('20F') + nzCredits,
                   combine(
                     [
                       ...(fromStatements('20F') !== 0 ? [trustStatus, trustCreditStatus] : []),

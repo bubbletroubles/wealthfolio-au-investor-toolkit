@@ -1,11 +1,15 @@
 // Year exports for the accountant (design spec, "Reports and exports"): label summary,
 // CGT schedule, income schedule and cost base register, as CSV. Pure functions: the UI
 // saves the text through the host's save dialog.
-import { discountEligibleFrom } from './discount';
+import { cgtRulesFor } from './cgt-2027';
+import { isPreCgt } from './cgt-1985';
+import { POST_2027_START } from './dates';
+import { discountEligibleFrom, requiresPost2027Rules } from './discount';
+import { discountToday } from './discount-wording';
 import type { TaxYearResult } from './compute';
 import { conversionText } from './foreign-currency';
 import { FIRST_UNPUBLISHED_RETURN_FY, NOTE_RETURN_NOT_PUBLISHED } from './labels';
-import type { Disposal, Parcel, Status } from './types';
+import type { Disposal, IsoDate, Parcel, Status } from './types';
 import {
   csv,
   type Cell,
@@ -213,12 +217,17 @@ export function incomeScheduleReport(year: TaxYearResult, ctx: ReportContext): C
   return { fileName: fileName(year, 'income-schedule'), csv: csv(rows) };
 }
 
-/** Cost base register: open parcels with every adjustment applied (design spec, "Other reports"). */
+/**
+ * Cost base register: open parcels with every adjustment applied (design spec, "Other reports").
+ * `today` decides what the CGT discount covers.
+ */
 export function costBaseRegisterReport(
   year: TaxYearResult,
   parcels: Parcel[],
   ctx: ReportContext,
+  today: IsoDate,
 ): CsvReport {
+  const rules = cgtRulesFor(year.taxpayer);
   const open = parcels
     .filter((p) => p.units > 1e-9)
     .sort(
@@ -240,6 +249,7 @@ export function costBaseRegisterReport(
       'parcel_id',
       'acquired',
       'discount_eligible_from',
+      'cgt_discount',
       'units',
       'cost_base_aud',
       'reduced_cost_base_aud',
@@ -253,8 +263,13 @@ export function costBaseRegisterReport(
       p.symbol ?? p.assetId,
       p.id,
       p.acquired,
-      // A sale from this day passes the 12-month test (s 115-25(1)).
-      discountEligibleFrom(p.acquired),
+      // A sale from this day passes the 12-month test (s 115-25(1)). From 1 July 2027 a pre-CGT
+      // parcel counts as bought again that day (s 112-175(2)(b), note 4).
+      discountEligibleFrom(
+        isPreCgt(p.acquired) && requiresPost2027Rules(today) ? POST_2027_START : p.acquired,
+      ),
+      // From 1 July 2027 that can be only the gain to 30 June 2027, or none (s 112-160(3)).
+      discountToday(p.acquired, today, rules).short,
       p.units,
       money(p.costBase),
       money(p.reducedCostBase),

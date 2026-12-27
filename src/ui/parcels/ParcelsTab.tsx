@@ -22,13 +22,14 @@ import {
   type ReviewReason,
   type Status,
   type TaxActivity,
+  discountToday,
 } from '../../engine';
 import { formatUnits, Money, StatusChip } from '../shared/bits';
 import { ListRow, ListRows } from '../shared/ListRows';
 import { nameList } from '../shared/names';
 import { useNarrow } from '../shared/narrow';
 import { RecordTable } from '../shared/RecordTable';
-import { COST_BASE_CHANGES_HELP, discountToday, parcelReview } from './ParcelDetailSheet';
+import { COST_BASE_CHANGES_HELP, parcelReview } from './ParcelDetailSheet';
 
 /** A transfer in's saved opening parcels. */
 export interface OpeningSet {

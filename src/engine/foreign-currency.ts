@@ -3,7 +3,7 @@
 // transaction or event (ITAA 1997 s 960-50(6) item 5), and each amount is translated before the
 // gain is worked out from them (s 960-50(4)). The time is the trade date (s 109-5(2), event A1).
 import { addDays } from './dates';
-import type { AudConversion, IsoDate, Status, TaxActivity } from './types';
+import type { AudConversion, IsoDate, Issue, Status, TaxActivity } from './types';
 
 /** Australian dollars for one unit of a currency on a day. */
 export interface AudRate {
@@ -172,3 +172,12 @@ export function conversionText(c: AudConversion): string {
       return used;
   }
 }
+
+/** Interest in a foreign currency, used as entered: one Needs data item. */
+export const interestIssue = (i: TaxActivity, fy: number): Issue => ({
+  code: 'non_aud_currency',
+  activityId: i.id,
+  accountId: i.accountId,
+  fy,
+  message: `Interest in ${i.currency}: foreign currency conversion is not supported yet, so the amount is used as entered.`,
+});

@@ -82,14 +82,16 @@ describe('a cost base change with no distributions to share it by', () => {
     fy: 2026,
     message: '',
   };
-  it('opens the statement when that is what says so, not for an adjustment in Wealthfolio', () => {
+  it('opens the statement when that is what says so, else the adjustment in Wealthfolio', () => {
     expect(fixesFor({ ...item, annotationKey: 'k' }, undefined)).toEqual([
       {
         label: 'Open',
         fix: { kind: 'statement', target: { accountId: 'acc1', assetId: 'VAS', fy: 2026 } },
       },
     ]);
-    expect(fixesFor({ ...item, activityId: 'a' }, undefined)).toEqual([]);
+    expect(fixesFor({ ...item, activityId: 'a' }, undefined)).toEqual([
+      { label: 'Open in Wealthfolio', fix: { kind: 'activity', activityId: 'a' } },
+    ]);
   });
 });
 

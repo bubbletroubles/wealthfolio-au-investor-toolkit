@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Choosing a sale's parcels (design spec, "Parcel management"). Synthetic fixtures only.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import {
   activityFingerprint,
@@ -9,6 +9,7 @@ import {
   cgtRulesFor,
   lockMatching,
   type ParcelInput,
+  type Settings,
   type ParcelSelection,
 } from '../../engine';
 import { buy, sell, settings } from '../../engine/test-helpers';
@@ -414,16 +415,29 @@ describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
 
   // A super fund keeps its discount from 1 July 2027 (s 115-100(b)); an individual's sale has
   // it only on the deferred gain to 30 June 2027 (s 112-160(3)).
+  const beforeChange = [
+    buy('2025-01-01', 1, 10, { id: 'b-old' }),
+    buy('2026-06-29', 1, 10, { id: 'b-last' }),
+    buy('2026-06-30', 1, 10, { id: 'b-0630' }),
+    buy('2026-07-01', 1, 10, { id: 'b-0701' }),
+    buy('2026-07-02', 1, 10, { id: 'b-0702' }),
+    sell('2026-12-26', 1, 20, { id: 's3' }),
+  ];
   const fundSale = sell('2028-08-01', 1, 20, { id: 's3' });
   const fundActivities = [
     buy('2025-01-01', 1, 10, { id: 'f-old' }),
     buy('2027-07-01', 1, 12, { id: 'f-new' }),
     fundSale,
   ];
-  const renderFor = (entity: 'smsf' | 'individual' | 'company', activities = fundActivities) => {
+  const renderFor = (
+    entity: 'smsf' | 'individual' | 'company' | 'trust',
+    activities = fundActivities,
+    residency?: 'foreign_resident',
+    more: Partial<Settings> = {},
+  ) => {
     const parcelInput: ParcelInput = {
       activities,
-      settings: settings({ taxpayers: [{ id: 'me', name: 'Me', entity }] }),
+      settings: settings({ taxpayers: [{ id: 'me', name: 'Me', entity, residency }], ...more }),
     };
     const pool = buildParcels(parcelInput).salePools['s3']!;
     render(
@@ -467,6 +481,52 @@ describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
       sell('2027-09-01', 1, 20, { id: 's3' }),
     ]);
     expect(screen.getByText('From 2028-07-02')).toBeTruthy();
+  });
+
+  it("an individual's sale before 1 July 2027: a parcel reaching 12 months from then says the discount covers only the gain to 30 June 2027 (s 112-160(3))", () => {
+    renderFor('individual', beforeChange);
+    expect(screen.getByText('Yes')).toBeTruthy();
+    // The last purchase to reach 12 months under the current rules.
+    expect(screen.getByText('From 2027-06-30')).toBeTruthy();
+    for (const from of ['2027-07-01', '2027-07-02', '2027-07-03'])
+      expect(screen.getByText(`Gain to 30 June 2027, from ${from}`)).toBeTruthy();
+  });
+
+  it("a super fund's sale before 1 July 2027 keeps the plain dates (s 115-100(b)), and a company has none (s 115-10)", () => {
+    renderFor('smsf', beforeChange);
+    for (const from of ['2027-06-30', '2027-07-01', '2027-07-02', '2027-07-03'])
+      expect(screen.getByText(`From ${from}`)).toBeTruthy();
+    cleanup();
+    renderFor('company', beforeChange);
+    expect(screen.getAllByText('No')).toHaveLength(5);
+  });
+
+  it.each([
+    ['a super fund', 'smsf', undefined],
+    ['a foreign-resident individual', 'individual', 'foreign_resident'],
+  ] as const)(
+    "a sale made before the account became %s's keeps an individual's wording, as it keeps the 50%% discount (s 115-100)",
+    (_who, entity, residency) => {
+      renderFor(entity, beforeChange, residency, {
+        accountMatching: [
+          {
+            accountId: beforeChange[0]!.accountId,
+            method: 'fifo',
+            from: '1900-01-01',
+            until: '2027-01-01',
+            discountRate: 0.5,
+          },
+        ],
+      });
+      expect(screen.getByText('From 2027-06-30')).toBeTruthy();
+      expect(screen.getByText('Gain to 30 June 2027, from 2027-07-02')).toBeTruthy();
+    },
+  );
+
+  it('a foreign-resident trust has no discount to come from 1 July 2027 (s 115-100(ab))', () => {
+    renderFor('trust', beforeChange, 'foreign_resident');
+    expect(screen.getByText('From 2027-06-30')).toBeTruthy();
+    expect(screen.getAllByText('None from 1 July 2027')).toHaveLength(3);
   });
 
   it('a super fund on Minimise CGT ranks with its discount, as the saved sale does', async () => {

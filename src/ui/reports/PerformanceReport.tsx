@@ -7,6 +7,7 @@ import {
   performanceReport,
   performanceTotals,
   type ChartRange,
+  type HoldingHistory,
   type IncomeLine,
   type PerformanceFigures,
   type PerformanceReport as Report,
@@ -29,6 +30,8 @@ interface Props {
   activities: TaxActivity[];
   income: IncomeLine[];
   statements: StatementResult[];
+  /** The holdings in all the taxpayer's accounts, for one with no recent price. */
+  history: HoldingHistory;
   /** Needs data items, so a row in review links to its own. */
   issues?: Issue[];
   fyStart: string;
@@ -59,13 +62,14 @@ export function PerformanceReport(p: Props) {
             activities: p.activities,
             income: p.income,
             statements: p.statements,
+            history: p.history,
             issues: p.issues,
             prices: prices.data,
             start,
             end,
           })
         : null,
-    [prices.data, p.activities, p.income, p.statements, p.issues, start, end],
+    [prices.data, p.activities, p.income, p.statements, p.history, p.issues, start, end],
   );
 
   // Columns that are often all $0 start hidden, so the rest have more room; never one with an
@@ -80,6 +84,7 @@ export function PerformanceReport(p: Props) {
         activities={p.activities}
         income={p.income}
         statements={p.statements}
+        history={p.history}
         issues={p.issues}
         fyStart={p.fyStart}
         today={p.today}

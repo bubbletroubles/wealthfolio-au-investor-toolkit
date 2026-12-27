@@ -26,7 +26,7 @@ export function ExDateHelp({
           Without it, the cost base change is <StatusChip status="estimated" />. Payment advices
           often leave it out. Worked out from the record date, it is {date}
           {certain ? '' : ', but there may have been an ASX holiday in between'}: check it against
-          the fund’s distribution announcement.{' '}
+          the announcement of the payment.{' '}
           <Button
             variant="link"
             size="xs"

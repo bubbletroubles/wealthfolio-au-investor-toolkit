@@ -77,3 +77,9 @@ export function fyLabel(fy: number): string {
 
 /** Start of the new CGT rules (Treasury Laws Amendment (Tax Reform No. 1) Act 2026). */
 export const POST_2027_START: IsoDate = '2027-07-01';
+
+/** The same day `months` later (YYYY-MM-DD), as amitPosted's matching window counts it. */
+export function monthsAfter(date: string, months: number): string {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1 + months, d)).toISOString().slice(0, 10);
+}

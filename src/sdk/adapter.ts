@@ -139,12 +139,14 @@ export class DataAdapter {
    */
   async quoteHistory(
     assetId: string,
-  ): Promise<{ date: string; close: number; currency: string }[]> {
+  ): Promise<{ date: string; close: number; currency: string; manual?: boolean }[]> {
     const quotes = await this.ctx.api.quotes.getHistory(assetId);
     return quotes.flatMap((q) => {
       const close = toNumber(q.close);
       const date = quoteDay(q.timestamp);
-      return close == null || !date ? [] : [{ date, close, currency: q.currency }];
+      return close == null || !date
+        ? []
+        : [{ date, close, currency: q.currency, manual: q.dataSource === 'MANUAL' }];
     });
   }
 
@@ -169,9 +171,9 @@ export class DataAdapter {
     );
   }
 
-  /** Open a holding's page in Wealthfolio, where its prices are (`/holdings/:assetId`). */
-  async openHolding(assetId: string): Promise<void> {
-    await this.ctx.api.navigation.navigate(`/holdings/${encodeURIComponent(assetId)}`);
+  /** Open a holding's Price History in Wealthfolio, where a price is added (Add Quote). */
+  async openPriceHistory(assetId: string): Promise<void> {
+    await this.ctx.api.navigation.navigate(`/holdings/${encodeURIComponent(assetId)}?tab=quotes`);
   }
 
   /** Open Wealthfolio's general settings, where its exchange rates are entered. */

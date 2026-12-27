@@ -35,6 +35,8 @@ interface Props {
   /** Activities in this taxpayer's accounts. */
   activities: TaxActivity[];
   statements: StatementResult[];
+  /** Each payment's ex-date, where known. */
+  exDates: ReadonlyMap<string, string>;
   /** Needs data items, so a report row in review links to its own. */
   issues: Issue[];
   accounts: { id: string; name: string }[];
@@ -85,6 +87,15 @@ export function ReportsTab(p: Props) {
     () => p.allYears.flatMap((y) => y.income).filter((i) => shown(i.accountId, i.assetId)),
     [p.allYears, shown],
   );
+  // Every account's: a split or payment changes the unit price whichever accounts are shown.
+  const history = useMemo(
+    () => ({
+      activities: p.activities,
+      income: p.allYears.flatMap((y) => y.income),
+      exDates: p.exDates,
+    }),
+    [p.activities, p.allYears, p.exDates],
+  );
   const statements = useMemo(
     () => p.statements.filter((s) => shown(s.statement.accountId, s.statement.assetId)),
     [p.statements, shown],
@@ -118,6 +129,7 @@ export function ReportsTab(p: Props) {
           years={p.years}
           parcels={p.parcels}
           accounts={p.accounts}
+          today={today}
         />
       )}
       {report === 'performance' && (
@@ -126,6 +138,7 @@ export function ReportsTab(p: Props) {
           activities={activities}
           income={income}
           statements={statements}
+          history={history}
           issues={p.issues}
           fyStart={p.fyStart}
           today={today}
@@ -155,6 +168,7 @@ export function ReportsTab(p: Props) {
         <UnrealisedReport
           adapter={p.adapter}
           parcels={parcels}
+          history={history}
           taxpayer={p.taxpayer ?? INDIVIDUAL}
           transitionValues={transitionValues}
           issues={p.issues}

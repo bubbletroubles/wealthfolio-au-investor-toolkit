@@ -23,7 +23,7 @@ import {
   useOptionalFixes,
   type FixContextValue,
 } from './FixActions';
-import { fixesFor, groupFix, INBOX_TITLES, INLINE_CODES } from './fixes';
+import { canDelete, fixesFor, groupFix, INBOX_TITLES, INLINE_CODES } from './fixes';
 import { useNarrow } from './narrow';
 
 /** The most reasons a panel lists at first; Show all lists the rest. */
@@ -182,7 +182,8 @@ function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => v
       const a = i.activityId ? f.activities.get(i.activityId) : undefined;
       const group = groupFix(i.code);
       // An item with no fix of its own in the add-on opens Needs data on it.
-      const nowhere = !INLINE_CODES.has(i.code) && !group && fixesFor(i, a).length === 0;
+      const nowhere =
+        !INLINE_CODES.has(i.code) && !group && !canDelete(i, a) && fixesFor(i, a).length === 0;
       return (
         <>
           <p className="font-medium">{INBOX_TITLES[i.code]}</p>
@@ -218,7 +219,7 @@ function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => v
     case 'no_price':
       return (
         <>
-          <p className="font-medium">No price in Wealthfolio</p>
+          <p className="font-medium">Needs a price in Wealthfolio</p>
           <p className="text-muted-foreground text-xs">{r.message}</p>
           {f.unsaved ? (
             <Unsaved note={f.unsaved} />
@@ -227,9 +228,9 @@ function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => v
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => leave(() => f.adapter.openHolding(r.assetId))}
+                onClick={() => leave(() => f.adapter.openPriceHistory(r.assetId))}
               >
-                Open the holding in Wealthfolio
+                Add a price in Wealthfolio
               </Button>
               {dataHealth}
             </div>

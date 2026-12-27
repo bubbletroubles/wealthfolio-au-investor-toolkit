@@ -1,7 +1,7 @@
-// The parcel detail sheet and Parcels page wording (design spec, "Parcel management"). Synthetic dates only.
+// What the discount covers, as the Parcels page, Unrealised CGT report and CSVs word it (design spec, "Parcel management"). Synthetic dates only.
 import { describe, expect, it } from 'vitest';
-import { cgtRulesFor } from '../../engine';
-import { discountToday } from './ParcelDetailSheet';
+import { cgtRulesFor } from './cgt-2027';
+import { discountToday } from './discount-wording';
 
 describe('whether a sale today gets the CGT discount (s 115-25(1); from 1 July 2027 only on the deferred gain, s 112-160)', () => {
   it('held over 12 months before 1 July 2027: eligible', () => {
@@ -51,11 +51,32 @@ describe('the discount guidance follows the taxpayer (cgtRulesFor; s 115-100, s 
     expect(discountToday('2020-01-10', '2028-01-01', rules).short).toBe('None from 1 July 2027');
   });
 
+  it('a foreign-resident individual: none, except that part can survive on a parcel bought by 8 May 2012, before and after 1 July 2027 (s 115-100(c), s 115-115)', () => {
+    const rules = cgtRulesFor({ entity: 'individual', residency: 'foreign_resident' });
+    for (const today of ['2026-12-26', '2027-07-01']) {
+      expect(discountToday('2012-05-08', today, rules).short).toBe(
+        'May be partial (bought by 8 May 2012)',
+      );
+      expect(discountToday('2012-05-09', today, rules).short).toBe('None');
+    }
+    // A company bought it that early too, but has no discount to keep (s 115-10).
+    expect(
+      discountToday('2012-05-08', '2026-12-26', cgtRulesFor({ entity: 'company' })).short,
+    ).toBe('None');
+  });
+
   it('a pre-CGT parcel: no discount needed before 1 July 2027, then reset, its gain to then disregarded (s 112-175)', () => {
     expect(discountToday('1980-03-01', '2026-12-03').short).toBe('Not needed (pre-CGT)');
     const d = discountToday('1980-03-01', '2027-09-01');
     expect(d.short).toBe('Reset at 30 June 2027');
     expect(d.sentence).toContain('disregarded');
     expect(d.sentence).not.toMatch(/discount/);
+  });
+
+  it("a super fund's pre-CGT parcel counts its 12 months from the reset on 1 July 2027 (s 112-175, s 115-25(1))", () => {
+    const fund = cgtRulesFor({ entity: 'smsf' });
+    expect(discountToday('1980-03-01', '2027-07-01', fund).short).toBe('From 2028-07-02');
+    expect(discountToday('1980-03-01', '2028-07-01', fund).short).toBe('From 2028-07-02');
+    expect(discountToday('1980-03-01', '2028-07-02', fund).short).toBe('Eligible');
   });
 });

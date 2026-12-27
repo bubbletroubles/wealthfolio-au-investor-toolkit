@@ -107,6 +107,40 @@ for (const [what, path, height, franked] of [
     expect(over).toBeLessThanOrEqual(0);
   });
 
+test("a sale's Parcels sold looks like a button, fits a laptop window, and its ticker opens the same sheet", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1536, height: 730 });
+  await page.clock.setFixedTime(new Date('2026-12-21T01:00:00Z'));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'I agree' }).click();
+  await page.getByRole('tab', { name: 'Capital gains', exact: true }).click();
+  await usualTheme(page);
+  const button = page.getByRole('button', { name: 'Parcels sold', exact: true });
+  await expect(button).toBeVisible();
+  const border = await button.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { width: parseFloat(s.borderTopWidth), style: s.borderTopStyle };
+  });
+  expect(border).toEqual({ width: 1, style: 'solid' });
+  // Nothing to scroll sideways for: the button is in sight, in every box around it.
+  const over = await button.evaluate((el) => {
+    let most = 0;
+    for (let e = el.parentElement; e; e = e.parentElement)
+      if (e !== document.documentElement) most = Math.max(most, e.scrollWidth - e.clientWidth);
+    return most;
+  });
+  expect(over).toBeLessThanOrEqual(1);
+
+  const choice = page.getByLabel('Parcels for this sale', { exact: true });
+  await button.click();
+  await expect(choice).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(choice).toHaveCount(0);
+  await page.getByRole('button', { name: /^CO sold 2025-09-10: parcels sold$/ }).click();
+  await expect(choice).toBeVisible();
+});
+
 test('on a phone, a choice opens over the sheet and comes back to it', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 700 });
   const sheet = await openPayment(page);
@@ -146,3 +180,35 @@ for (const [width, height] of [
       await expect(el).toBeInViewport({ ratio: 1 });
     }
   });
+
+for (const [size, width, height] of [
+  ['wide', 1280, 800],
+  ['phone', 390, 844],
+] as const) {
+  test(`a return of capital is resolved in a sheet like the others (${size})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.clock.setFixedTime(new Date('2026-12-21T01:00:00Z'));
+    await page.goto('/?returned');
+    await page.getByRole('button', { name: 'I agree' }).click();
+    const inbox = page.getByRole('button', { name: /^Needs data/ });
+    await inbox.click();
+    const kind = page.getByRole('button', { name: /Returns of capital needing a record date/ });
+    await kind.click();
+    await page.getByRole('button', { name: 'Enter record date' }).click();
+    const sheet = page.getByRole('dialog', { name: /^CO · return of capital paid/ });
+    await expect(sheet).toBeVisible();
+    await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    // As wide as Wealthfolio's activity editor, or the whole phone, with nothing past its edges.
+    expect((await boxOf(sheet)).right).toBeCloseTo(width, 0);
+    expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const save = sheet.getByRole('button', { name: 'Save' });
+    await expect(save).toBeDisabled();
+    await expect(save).toBeInViewport();
+    await sheet.getByRole('spinbutton', { name: /day/i }).click();
+    await page.keyboard.type('31102025');
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect(sheet).toBeHidden();
+    await expect(kind).toHaveCount(0);
+  });
+}

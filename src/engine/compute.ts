@@ -2,8 +2,13 @@
 import { netCapitalGain } from './cgt';
 import { cgtRulesFor } from './cgt-2027';
 import { applyPost2027Rules } from './cgt-2027-sales';
-import { fyLabel, fyOf, fyRange } from './dates';
-import { applyFrankingRules, isTrustStructure, trustFrankingStatus } from './franking';
+import { fyLabel, fyOf, fyRange, monthsAfter } from './dates';
+import {
+  applyFrankingRules,
+  holdingRuleCoversTrusts,
+  isTrustStructure,
+  trustFrankingStatus,
+} from './franking';
 import { otherPartOf, pairedDividends } from './drp-pairs';
 import { checkAnnotations, type IntegrityResult, reviewIfStale, staleReasons } from './integrity';
 import {
@@ -22,6 +27,9 @@ import {
 } from './activity-steps';
 import { reviewLockedSales } from './matching-locks';
 import { reviewSalesAgainstStatements } from './statement-sales';
+import { capitalReturns } from './capital-returns';
+import { paymentExDates } from './ex-dates';
+import { trustCreditClaimFor } from './trust-credits';
 import { buildParcels, type AmitWeighting, type ParcelInput } from './parcels';
 import {
   hasAmitChange,
@@ -48,7 +56,7 @@ import type {
   Taxpayer,
   TransitionSnapshot,
 } from './types';
-import { convertTrades, isAudCode } from './foreign-currency';
+import { convertTrades, interestIssue, isAudCode } from './foreign-currency';
 import { buildLabels, estimateUnpublishedLabels } from './labels';
 import {
   dedupeIssues,
@@ -319,6 +327,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     openingParcels,
     ...(settings && { settings }),
     amitWeighting,
+    capitalReturns: capitalReturns(activities, dividendAnn, amitWeighting, structureOf),
   };
   const parcelResult = buildParcels(parcelInput);
 
@@ -487,6 +496,10 @@ export function computeTax(input: ComputeInput): ComputeResult {
       const interestIssues: Issue[] = b.interest
         .filter((i) => !isAudCode(i.currency))
         .map((i) => interestIssue(i, fy));
+      // Under the small shareholder exemption every credit is allowed, whatever was answered before.
+      const trustClaim = holdingRuleCoversTrusts(b.income, b.statements, taxpayer.entity)
+        ? trustCreditClaimFor(settings, tpId, fy, b.statements).current
+        : undefined;
       const trustCreditStatus = trustFrankingStatus(
         b.income,
         b.statements,
@@ -516,6 +529,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
           trustCredit,
           (paid) => claimForForeignTax(settings, tpId, fy, paid).current?.claimAud,
           yearItems,
+          trustClaim,
         ),
         fy,
       );
@@ -540,6 +554,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
         labels,
         statements: b.statements,
         trustCreditStatus,
+        ...(trustClaim && { trustCreditClaim: trustClaim }),
         ...(trustCredit?.reasons && { trustCreditReasons: trustCredit.reasons }),
         issues,
         ...combine(labels),
@@ -573,22 +588,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
     integrity,
     transition,
     salePools: parcelResult.salePools,
+    exDates: paymentExDates(dividendAnn.values()),
     parcelInput,
     post2027,
   };
-}
-
-/** Interest in a foreign currency, used as entered: one Needs data item. */
-const interestIssue = (i: TaxActivity, fy: number): Issue => ({
-  code: 'non_aud_currency',
-  activityId: i.id,
-  accountId: i.accountId,
-  fy,
-  message: `Interest in ${i.currency}: foreign currency conversion is not supported yet, so the amount is used as entered.`,
-});
-
-/** The same day `months` later (YYYY-MM-DD), as amitPosted's matching window counts it. */
-function monthsAfter(date: string, months: number): string {
-  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
-  return new Date(Date.UTC(y, m - 1 + months, d)).toISOString().slice(0, 10);
 }

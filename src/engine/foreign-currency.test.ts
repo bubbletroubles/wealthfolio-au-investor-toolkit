@@ -319,7 +319,9 @@ describe('foreign currency trades in AUD at the rate on the trade date (s 960-50
     const schedule = cgtScheduleReport(year, ctx).csv;
     expect(schedule).toContain('Cost: Converted from USD at 1.5');
     expect(schedule).toContain('Proceeds: Converted from USD at 1.6');
-    expect(costBaseRegisterReport(year, r.parcels, ctx).csv).toContain('Converted from USD at 1.5');
+    expect(costBaseRegisterReport(year, r.parcels, ctx, '2026-11-30').csv).toContain(
+      'Converted from USD at 1.5',
+    );
   });
 });
 

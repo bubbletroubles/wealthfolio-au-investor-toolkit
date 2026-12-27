@@ -38,7 +38,7 @@ function periodOf(date: IsoDate, by: PerformanceChange['by'], fyStart: string) {
  * the first day to the end. Each is the difference between the report's figures to date, so
  * together they add up to the figures on the last date exactly.
  *
- * A period ending on a date with no price for a holding is joined to the next one: the
+ * A period ending on a date a holding can't be valued is joined to the next one: the
  * holding would be valued at $0 there, a false loss followed by a false gain.
  */
 export function performanceChanges(

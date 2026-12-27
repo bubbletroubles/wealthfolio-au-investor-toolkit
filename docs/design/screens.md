@@ -84,6 +84,7 @@ Laid out so it fits a phone without hiding anything, following common practice f
   - **The page never scrolls sideways.** The table sits in a box no taller than the window; what doesn't fit scrolls inside the box, with the headings staying at its top.
   - **Columns** menu: every figure can be shown or hidden, except the name and the status. Performance starts with Capital returns and Foreign tax credits hidden while every amount in them is $0, so a hidden column never hides an amount by default. One that gains an amount, say over a longer period, comes into view; the filter, sorting and other columns stay as set.
   - **Status** filter, and headings that sort. The total is the first row and stays there. While the filter is on it adds up the rows shown and says so ("Total of 3 shown"); its status is theirs too.
+  - **Row buttons** (Parcels sold on Capital gains, Edit on Income) are outlined, so they read as buttons in a column with no heading. A ticker that opens something is a link: a parcel's sheet on Parcels, a sale's parcels on Capital gains.
   - Neither changes the CSV, which always has every row and column, nor the toolbar's filters, which also decide what the chart and the CSV cover.
   - A trust payment on Income has "-" for its franked, unfranked and credit amounts, with the way to its statement under its name.
 
@@ -108,7 +109,7 @@ Decided 19 Dec 2026. Every **Needs review** on every screen is a button. It open
 | Reason | Its button |
 | --- | --- |
 | A Needs data item (`Issue`) | Its fix, as in Needs data: the dividend editor, opening parcels, choosing parcels, the statement editor, Settings, or the question it asks. Opened from AU Reports, AU Investor opens on that fix. An item with no fix in the add-on opens Needs data on it. |
-| A missing price | Wealthfolio's page for the holding (`/holdings/<assetId>`), where its prices are, and **See all in Data Health** (`/health`), which lists them for every holding |
+| A missing price | The holding's Price History in Wealthfolio (`/holdings/<assetId>?tab=quotes`), where a price is added (Add Quote), and **See all in Data Health** (`/health`), which lists them for every holding |
 | A missing exchange rate | Wealthfolio's exchange rates, in its general settings, and **See all in Data Health** |
 | Something the add-on can't work out or doesn't do yet (trust gain categories from 1 July 2027, a return of capital over the cost base from then, a foreign resident's discount to 8 May 2012, a 29 February purchase sold the day after the anniversary, foreign income) | None: the panel says what it is, so nothing looks like the user's to fix |
 
@@ -124,7 +125,7 @@ Decided 19 Dec 2026. Every **Needs review** on every screen is a button. It open
   - **A payment's record date** is kept apart (`recordDates`), and only its row and editor add it in (`paymentReview`), so no income label takes it on.
   - **Saved details whose activity changed** carry their `annotation_stale` item as their reason while the calculations use them (`reviewIfStale`); it is never saved.
   - **New Needs data item:** a dividend whose saved franked and unfranked amounts don't add up to the cash plus tax taken out (`dividend_amounts_mismatch`) was Needs review with no item; it now has one, fixed in the dividend editor.
-  - **Reports:** Performance and Unrealised CGT take the Needs data items (`issues`), to link a row to the items for its activities or its 30 June 2027 value; without them the reason is the row's note. A missing close is `no_rate` when Wealthfolio has a price in another currency that day but no exchange rate, otherwise `no_price`.
+  - **Reports:** Performance and Unrealised CGT take the Needs data items (`issues`), to link a row to the items for its activities or its 30 June 2027 value; without them the reason is the row's note. A missing close is `no_rate` when Wealthfolio's last price is in another currency with no exchange rate, otherwise `no_price`. An old price is used, so neither is raised for it unless the units were split or paid something since (reports.md, "Holdings with no recent price").
 - **Code:** Needs data and the panel open fixes the same way.
   - `StatusChip` takes the figure's `reasons`; Needs review with reasons is `ReviewChip` (`src/ui/shared/ReviewPanel.tsx`), and without them, or outside the app shell, a plain label. Performance and Unrealised CGT get the Needs data items from the app shell. Opening parcel sets have their reasons from `openingSetReview`.
   - `src/ui/shared/fixes.ts` says which fix each Needs data item has (`fixesFor`, `groupFix`) and holds the item titles; `FixActions.tsx` draws its buttons (`IssueActions`) and in-place questions (`IssueQuestion`), and `useFixOpener.ts` opens a fix: the dividend editor, opening parcels, choosing parcels, the statement editor, Settings, or Needs data with every filter cleared, on the sheet that has the item, which is marked. The app shell provides them to every screen (`FixProvider`).
@@ -141,6 +142,10 @@ Built in 1.2.0 (planned 19 Dec 2026). Add-ons can't add checks to Wealthfolio's 
   - **A fix opened from it** covers it, and closing the fix brings it back on that item, so a list can be worked through without reopening it. The app shell keeps which sheet is open, since the statement editor replaces the page.
   - **It closes** when its last item is fixed, or another view is opened.
 - **Updated** says when the figures were last worked out, with a button to read the transactions again.
+- **Every item can be resolved** (decided 27 Dec 2026): each kind has a button, a question or its group's button, and a test fails for a kind with none (`every-item-resolves.test.tsx`).
+  - **Open in Wealthfolio** goes to the transaction, for what only Wealthfolio can put right: a missing price, holding or split ratio, a transfer with no other side, or more units sold than held.
+  - **Saved details for a transaction that is now another kind** can be deleted, as no form edits them.
+  - **Not yet:** a dividend in a foreign currency only opens the transaction, as the add-on doesn't convert it.
 - **Nothing to list:** "Nothing needs data" only when there are no items at all, without calling the figures right. When the toolbar hides some, it says how many, also under a list it only shortens.
 - **No dismissing** (decided 21 Dec 2026), unlike Data Health: a dismissed item would still keep its figures Needs review, so hiding it would mislead.
 - **Code:** `src/ui/inbox/` has the list, row and sheet, and `items.ts` the filtering and grouping. `ISSUE_KINDS` in `src/ui/shared/fixes.ts` gives every item code its category and the status it leaves a figure with, and `INBOX_TITLES` its title; the type check fails for a code left out of either.
@@ -192,7 +197,7 @@ On a screen under 768px wide (Wealthfolio's own phone breakpoint, `useIsMobile`)
     - A failed create refreshes, so a retry never repeats a side already created.
 - **Sales dated before the adjustment:** a sale after the statement's year that is dated before the matched adjustment still takes its share of the change (see "As built" under AMIT cost base adjustments), so the adjustment's date in Wealthfolio doesn't need to change.
 - **From FY 2027/28:** trust capital gains are not discounted and are Needs review, since the add-on doesn't read the gain categories (s 115-235) from statements yet.
-- **13Q and 20F** follow the company franking rules, and both count toward the $5,000 threshold (Part 3-6 applies to an NZ franking company as if it were an Australian resident, ITAA 1997 s 220-25, so its credits are grossed up and give a tax offset through a trust under s 207-35 and 207-45, subject to the qualified person rules in s 207-145 and 207-150): above the $5,000 threshold, or without a related payments declaration, it is Needs review.
+- **13Q and 20F** follow the company franking rules, and both count toward the $5,000 threshold (Part 3-6 applies to an NZ franking company as if it were an Australian resident, ITAA 1997 s 220-25, so its credits are grossed up and give a tax offset through a trust under s 207-35 and 207-45, subject to the qualified person rules in s 207-145 and 207-150): without a related payments declaration, or above the $5,000 threshold until the taxpayer says what they claim, it is Needs review.
 - **Missing or unfinished statements:** while a trust payment has no statement, 18H, 18A and 18V are Needs review too, and so is the loss carried into the next year, since the missing gains could use it up. The same applies while any of the year's statements is in review (for example its figures don't add up).
 - **One statement per payment:** a payment covers one statement only; if a restored backup links one payment to two statements, both are Needs review with an item to untick it on the wrong one.
 - **Re-saving an AMMA with linked adjustments.** For each subtype the add-on compares the amount the statement now requires with the total of its linked adjustments that are not VOID.

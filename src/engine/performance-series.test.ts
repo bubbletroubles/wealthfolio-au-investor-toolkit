@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { performanceReport, type PerformanceInput } from './performance';
-import { closeOn, type PriceQuote } from './prices';
+import { closeOn, lastPrice, type PriceQuote } from './prices';
 import {
   addMonths,
   CHART_RANGES,
@@ -16,6 +16,10 @@ import { act, buy, divAnn, sell } from './test-helpers';
 import type { TaxActivity } from './types';
 
 const q = (date: string, close: number): PriceQuote => ({ date, close, currency: 'AUD' });
+
+/** The closes on some days in US dollars, with no exchange rate, so they can't be used. */
+const noRate = (quotes: PriceQuote[], when: (date: string) => boolean) =>
+  quotes.map((x) => (when(x.date) ? { ...x, currency: 'USD' } : x));
 
 /** A close every day from start to end, rising by a cent a day from `from`. */
 function dailyPrices(start: string, end: string, from: number): PriceQuote[] {
@@ -160,9 +164,9 @@ describe('performanceSeries: missing prices', () => {
     buy('2025-02-03', 100, 10, { assetId, symbol: assetId, ...extra });
   const all = dailyPrices('2025-01-01', '2026-12-31', 10);
 
-  it('names a holding with no price on a few dates, where the report values it at $0', () => {
+  it('names a holding with no exchange rate on a few dates, where the report values it at $0', () => {
     const i = input([held('VAS')], null, '2026-12-01');
-    const VAS = all.filter((x) => x.date < '2026-01-01' || x.date > '2026-02-28');
+    const VAS = noRate(all, (d) => d >= '2026-01-01' && d <= '2026-02-28');
     const { points, leftOut } = performanceSeries({ ...i, prices: { VAS } });
     expect(leftOut).toEqual([]);
     const gap = points.filter((p) => p.unpriced.length > 0);
@@ -190,23 +194,39 @@ describe('performanceSeries: missing prices', () => {
     expect(performanceSeries({ ...i, prices: { VAS: all, NEW } }).leftOut).toEqual(['NEW']);
   });
 
-  it('leaves out a holding whose prices stop before the last date, which would show as a loss', () => {
+  it('draws a holding whose prices stop at its last price, Estimated from then', () => {
     const i = input([held('VAS'), held('OLD')], '2025-12-01', '2026-12-01');
     const OLD = all.filter((x) => x.date <= '2026-11-10');
+    const { points, leftOut } = performanceSeries({ ...i, prices: { VAS: all, OLD } });
+    expect(leftOut).toEqual([]);
+    const alone = input([held('VAS')], '2025-12-01', '2026-12-01');
+    const vas = seriesPoints({ ...alone, prices: { VAS: all } }).at(-1)!;
+    expect(points.at(-1)!.status).toBe('estimated');
+    expect(points.at(-1)!.marketValue - vas.marketValue).toBeCloseTo(100 * OLD.at(-1)!.close);
+  });
+
+  it('leaves out a holding with no exchange rate for its last prices, which would show as a loss', () => {
+    const i = input([held('VAS'), held('OLD')], '2025-12-01', '2026-12-01');
+    const OLD = noRate(all, (d) => d > '2026-11-10');
     const { points, leftOut } = performanceSeries({ ...i, prices: { VAS: all, OLD } });
     expect(leftOut).toEqual(['OLD']);
     const alone = input([held('VAS')], '2025-12-01', '2026-12-01');
     expect(points.at(-1)).toEqual(seriesPoints({ ...alone, prices: { VAS: all } }).at(-1));
     // A price up to a week old still counts, as in the report.
-    const recent = all.filter((x) => x.date <= '2026-11-25');
+    const recent = noRate(all, (d) => d > '2026-11-25');
     expect(performanceSeries({ ...i, prices: { VAS: all, OLD: recent } }).leftOut).toEqual([]);
   });
 
   it('leaves out holdings whose gaps together would leave nothing to draw', () => {
-    // Six holdings, each with no price for a different sixth of the range.
+    // Six holdings, each with no exchange rate for a different sixth of the range.
     const ids = ['A', 'B', 'C', 'D', 'E', 'F'];
     const gaps = Object.fromEntries(
-      ids.map((id, n) => [id, all.filter((_, d) => d < 33 || Math.floor((d - 33) / 112) !== n)]),
+      ids.map((id, n) => [
+        id,
+        all.map((x, d) =>
+          d < 33 || Math.floor((d - 33) / 112) !== n ? x : { ...x, currency: 'USD' },
+        ),
+      ]),
     );
     const i = input([held('VAS'), ...ids.map((id) => held(id))], null, '2026-12-01');
     const { points, leftOut } = performanceSeries({ ...i, prices: { VAS: all, ...gaps } });
@@ -235,11 +255,13 @@ describe('performanceSeries: missing prices', () => {
     const usd = { date: '2026-08-03', close: 99, currency: 'USD' };
     const VAS = [usd, ...i.prices.VAS!.filter((x) => x.date.slice(5, 7) !== '10').reverse()];
     const gappy = { ...i, prices: { VAS } };
+    // A recent close, else the last price.
+    const value = (d: string) => closeOn(VAS, d) ?? lastPrice(VAS, d)?.close ?? 0;
     for (const p of seriesPoints(gappy, 60)) {
       const t = performanceReport({ ...gappy, end: p.date }).totals;
       const held = p.date < '2026-03-02' ? 100 : 60;
       expect(p.marketValue).toBe(t.endValue);
-      expect(p.marketValue).toBeCloseTo(held * (closeOn(VAS, p.date) ?? 0), 2);
+      expect(p.marketValue).toBeCloseTo(held * value(p.date), 2);
       expect(p.totalReturn).toBe(t.totalReturn);
     }
   });

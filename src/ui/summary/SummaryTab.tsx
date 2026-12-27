@@ -17,29 +17,40 @@ import {
   FITO_DE_MINIMIS_AUD,
   foreignTaxPaid,
   fyLabel,
+  holdingRuleCoversTrusts,
   type Settings,
   type TaxYearResult,
+  trustCreditsOf,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { ForeignTaxClaimQuestion } from '../shared/ForeignTaxClaimQuestion';
 import { RelatedPaymentsQuestion } from '../shared/RelatedPaymentsQuestion';
+import { TrustCreditsQuestion } from '../shared/TrustCreditsQuestion';
 import { Money, StatusChip } from '../shared/bits';
 
 export function Summary({
   year,
   adapter,
   settings,
+  accounts,
   onSaved,
 }: {
   year: TaxYearResult;
   adapter: DataAdapter;
   settings: Settings;
+  accounts: { id: string; name: string }[];
   onSaved: () => void;
 }) {
   // The year's related payments answer is asked wherever it has franking credits (s 207-145).
   const hasCredits =
     year.labels.some((l) => ['11U', '13Q', '20F'].includes(l.label) && l.amountAud !== 0) ||
-    year.income.some((i) => i.frankingCreditAud > 0);
+    year.income.some((i) => i.frankingCreditAud > 0) ||
+    // Claiming none of a trust's credits leaves its labels at $0, but the answer is still needed.
+    trustCreditsOf(year.statements).length > 0;
+  // Trust credits the 45-day rule applies to: what is claimed is the taxpayer's answer.
+  const asksTrustCredits =
+    trustCreditsOf(year.statements).length > 0 &&
+    holdingRuleCoversTrusts(year.income, year.statements, year.taxpayer.entity);
   // Over $1,000 of foreign tax, what is claimed at 20O is the taxpayer's answer (s 770-75(2)).
   const foreignTax = foreignTaxPaid(year.income, year.statements);
   const overFitoLimit = foreignTax > FITO_DE_MINIMIS_AUD;
@@ -85,6 +96,20 @@ export function Summary({
               settings={settings}
               taxpayerId={year.taxpayer.id}
               fy={year.fy}
+              onSaved={onSaved}
+            />
+          </div>
+        )}
+        {asksTrustCredits && (
+          <div className="mt-4 rounded-md border p-3">
+            <TrustCreditsQuestion
+              key={`${year.taxpayer.id}-${year.fy}`}
+              adapter={adapter}
+              settings={settings}
+              taxpayerId={year.taxpayer.id}
+              fy={year.fy}
+              statements={year.statements}
+              accounts={accounts}
               onSaved={onSaved}
             />
           </div>

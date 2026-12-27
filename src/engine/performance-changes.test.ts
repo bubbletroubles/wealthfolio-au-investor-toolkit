@@ -8,14 +8,15 @@ import type { PriceQuote } from './prices';
 import { act, buy, divAnn, sell } from './test-helpers';
 import type { TaxActivity } from './types';
 
-/** A close for every day from start to end, as the function gives it (null: no price). */
-function prices(start: string, end: string, close: (date: string) => number | null) {
+/** A close for every day from start to end, as the function gives it (null: no price, 'no rate': in US dollars). */
+function prices(start: string, end: string, close: (date: string) => number | 'no rate' | null) {
   const out: PriceQuote[] = [];
   for (let d = new Date(`${start}T00:00:00Z`); ; d.setUTCDate(d.getUTCDate() + 1)) {
     const date = d.toISOString().slice(0, 10);
     if (date > end) return out;
     const c = close(date);
-    if (c != null) out.push({ date, close: c, currency: 'AUD' });
+    if (c === 'no rate') out.push({ date, close: 10, currency: 'USD' });
+    else if (c != null) out.push({ date, close: c, currency: 'AUD' });
   }
 }
 
@@ -28,7 +29,7 @@ const ACTIVITIES = [
 function changes(
   start: string | null,
   end: string,
-  close: (date: string) => number | null,
+  close: (date: string) => number | 'no rate' | null,
   activities: TaxActivity[] = ACTIVITIES,
   fyStart?: string,
 ) {
@@ -101,12 +102,12 @@ describe('performanceChanges', () => {
     expectAddsUp(s);
   });
 
-  it('joins a month with no price at its end to the next, so no false loss or gain shows', () => {
-    // No price from 20 February to 10 March 2026, longer than a price is carried forward.
+  it('joins a month with no exchange rate at its end to the next, so no false loss or gain shows', () => {
+    // No exchange rate from 15 February to 10 March 2026.
     const s = changes(
       '2025-07-01',
       '2026-06-30',
-      (d) => (d >= '2026-02-15' && d <= '2026-03-10' ? null : 10),
+      (d) => (d >= '2026-02-15' && d <= '2026-03-10' ? 'no rate' : 10),
       [buy('2024-02-05', 100, 10)],
     );
     expect(s.leftOut).toEqual([]);

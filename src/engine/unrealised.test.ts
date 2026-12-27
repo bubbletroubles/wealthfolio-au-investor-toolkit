@@ -79,6 +79,8 @@ describe('unrealisedReport: before 1 July 2027 (s 115-25, s 115-100)', () => {
     );
     expect(r.rows[0]!.status).toBe('needs_review');
     expect(r.rows[0]!.notes.join(' ')).toMatch(/8 May 2012/);
+    // The Discount column agrees with the note.
+    expect(r.rows[0]!.discount).toBe('May be partial (bought by 8 May 2012)');
   });
 
   it('leaves out a parcel sold down to a floating-point remainder', () => {

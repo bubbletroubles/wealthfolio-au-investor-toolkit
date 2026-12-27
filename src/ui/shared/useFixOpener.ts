@@ -42,6 +42,7 @@ export function useFixOpener(p: {
   sheets: {
     setEditing: (activityId: string | null) => void;
     setOpeningFor: (activityId: string | null) => void;
+    setReturnFor: (activityId: string | null) => void;
     openPicker: (saleId: string) => void;
     setPicking: (picking: null) => void;
     setViewingParcel: (parcelId: string | null) => void;
@@ -63,6 +64,11 @@ export function useFixOpener(p: {
   }, [tab]);
 
   const open = (fix: Fix) => {
+    // Wealthfolio's own page, the same from either sidebar entry.
+    if (fix.kind === 'activity') {
+      void p.adapter.openActivity(fix.activityId);
+      return;
+    }
     if (reporting) {
       void p.openInvestorAt(FIX_VIEW[fix.kind], fix);
       return;
@@ -71,6 +77,7 @@ export function useFixOpener(p: {
     // the fix isn't left behind it.
     p.sheets.setEditing(null);
     p.sheets.setOpeningFor(null);
+    p.sheets.setReturnFor(null);
     p.sheets.setPicking(null);
     p.sheets.setViewingParcel(null);
     switch (fix.kind) {
@@ -79,6 +86,9 @@ export function useFixOpener(p: {
         break;
       case 'opening':
         p.sheets.setOpeningFor(fix.activityId);
+        break;
+      case 'return':
+        p.sheets.setReturnFor(fix.activityId);
         break;
       case 'parcels':
         // A sale with no parcels to choose from (all from other accounts) has no picker.

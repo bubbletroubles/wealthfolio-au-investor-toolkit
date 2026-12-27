@@ -7,9 +7,9 @@ import {
   feeOutsideValue,
   SUBTYPE_DRIP,
   SUBTYPE_RETURN_OF_CAPITAL,
+  unitDelta,
   unitsValue,
 } from './activity-steps';
-import { effectiveDate, orderActivities } from './activity-order';
 import { addDays } from './dates';
 import { conversionText, isUnconverted } from './foreign-currency';
 import type { IncomeLine } from './franking';
@@ -26,6 +26,14 @@ import type { StatementResult } from './statements';
 import { worstStatus } from './status';
 import { pairTransfers } from './transfers';
 import type { IsoDate, Issue, ReviewReason, Status, TaxActivity } from './types';
+import {
+  type DatedStep,
+  type HoldingHistory,
+  oldPriceLookup,
+  oldPriceText,
+  payoutLookup,
+  stepsOf,
+} from './unpriced';
 
 export interface PerformanceInput {
   /** POSTED activities in the accounts the report covers. */
@@ -40,6 +48,8 @@ export interface PerformanceInput {
   start: IsoDate | null;
   /** Last day of the period (today for a period still running). */
   end: IsoDate;
+  /** The holdings in all the taxpayer's accounts, when the report covers only some of them. */
+  history?: HoldingHistory;
   /** Needs data items, so a row in review links to the ones for its activities. */
   issues?: Issue[];
 }
@@ -129,28 +139,6 @@ const percentOf = (f: PerformanceFigures): PerformanceRow['percent'] => {
   };
 };
 
-/** The unit change an activity makes, given the units held just before it. */
-function unitDelta(a: TaxActivity, held: number): number | null {
-  const q = Math.abs(a.quantity ?? 0);
-  switch (a.type) {
-    case 'BUY':
-    case 'TRANSFER_IN':
-      return q;
-    case 'DIVIDEND':
-      return a.subtype === SUBTYPE_DRIP ? q : 0;
-    case 'SELL':
-    case 'TRANSFER_OUT':
-      return -q;
-    case 'SPLIT': {
-      // SPLIT carries the ratio in amount (Wealthfolio R1.5), as in parcels.ts.
-      const ratio = a.amount ?? a.quantity;
-      return ratio != null && ratio > 0 ? held * ratio - held : null;
-    }
-    default:
-      return 0;
-  }
-}
-
 /**
  * Tax credits per income line: tax paid for the investor that comes back as a tax offset, so
  * it is part of the return.
@@ -234,25 +222,29 @@ export function preparePerformance(input: Omit<PerformanceInput, 'end'>): {
   const pairs = pairTransfers(input.activities);
   // The parcels' order and dates (activity-order.ts), so units agree with the Parcels tab:
   // a paired transfer takes effect on its pair's departure and arrival dates.
-  const steps = orderActivities(input.activities, pairs).map((a) => ({
-    a,
-    date: effectiveDate(a, pairs),
-    paired: pairs.has(a.id),
-  }));
+  const steps = stepsOf(input.activities, pairs);
   const credit = creditsByPayment(input.income, input.statements);
   const close = closeLookup(input.prices);
+  const unpriced = {
+    payout: payoutLookup(input, steps, input.history?.activities),
+    oldPrice: oldPriceLookup({ ...(input.history ?? input), prices: input.prices }),
+  };
   let first = steps[0]?.date;
   for (const line of input.income)
     if (line.assetId && (first == null || line.paymentDate < first)) first = line.paymentDate;
-  return { first, reportTo: (end) => reportTo(input, end, steps, credit, close) };
+  return { first, reportTo: (end) => reportTo(input, end, steps, credit, close, unpriced) };
 }
 
 function reportTo(
   input: Omit<PerformanceInput, 'end'>,
   end: IsoDate,
-  steps: { a: TaxActivity; date: IsoDate; paired: boolean }[],
+  steps: DatedStep[],
   credit: ReturnType<typeof creditsByPayment>,
   closeAt: ReturnType<typeof closeLookup>,
+  unpriced: {
+    payout: ReturnType<typeof payoutLookup>;
+    oldPrice: ReturnType<typeof oldPriceLookup>;
+  },
 ): PerformanceReport {
   const { start } = input;
   const accs = new Map<string, Acc>();
@@ -411,17 +403,44 @@ function reportTo(
     if (c.note) h.notes.add(c.note);
   }
 
-  /** The units' value, or null (Needs review) when there is no price for the date. */
+  /**
+   * The units' value with no recent price (design spec, "Holdings with no recent price"): what they
+   * went on to pay if since sold, else the last price. Null when neither is known.
+   */
+  const valueWithoutPrice = (h: Acc, units: number, date: IsoDate): number | null => {
+    const last = unpriced.oldPrice(h.assetId, date);
+    const outdated = last && 'since' in last ? last : null;
+    const reason = missingPriceReason(input.prices[h.assetId], h.assetId, date, outdated);
+    const paid = reason.kind === 'no_rate' ? null : unpriced.payout(h.assetId, date);
+    if (paid != null) {
+      h.notes.add(
+        `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${date}. The holding has since been sold, so it is valued at what it went on to pay: $${paid.amount.toFixed(2)}.`,
+      );
+      for (const a of paid.doubtful)
+        review(
+          h,
+          `${a.type === 'SELL' ? 'Sale' : 'Purchase'} on ${a.date}: ${conversionText(a.converted!)}`,
+          about(['fx_rate_check'], a),
+        );
+      return paid.amount;
+    }
+    if (last && 'close' in last) {
+      h.notes.add(oldPriceText(last, date));
+      if (last.converted) h.notes.add(priceText(last));
+      return units * last.close;
+    }
+    review(h, `${reason.message} The holding is valued at $0.`, reason);
+    return null;
+  };
+
+  /** The units' value, or null (Needs review) when there is nothing to value them by. */
   const valueOn = (h: Acc, units: number, date: IsoDate): number | null => {
     if (isZeroUnits(units)) return 0;
     const close = closeAt(h.assetId, date);
     if (close == null) {
-      review(
-        h,
-        `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${date}, so the holding is valued at $0.`,
-        missingPriceReason(input.prices[h.assetId], h.assetId, date),
-      );
-      return null;
+      const value = valueWithoutPrice(h, units, date);
+      if (value != null) h.status = worstStatus(h.status, 'estimated');
+      return value;
     }
     // At a daily market rate: never better than Estimated.
     if (close.converted) {

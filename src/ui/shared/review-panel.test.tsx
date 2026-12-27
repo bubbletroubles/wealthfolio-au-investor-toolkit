@@ -57,21 +57,44 @@ describe('Needs review opens why', () => {
     expect(screen.queryByRole('button', { name: 'Confirmed' })).toBeNull();
   });
 
-  it('a missing price opens the holding in Wealthfolio', async () => {
-    const openHolding = vi.fn(async () => undefined);
+  it('a missing price opens the holding’s Price History in Wealthfolio', async () => {
+    const openPriceHistory = vi.fn(async () => undefined);
     await renderWith(
       [activity({ type: 'BUY', date: '2024-01-10', quantity: 10, unitPrice: 10, amount: 100 })],
       undefined,
-      { quoteHistory: async () => [], openHolding },
+      { quoteHistory: async () => [], openPriceHistory },
       'reports',
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
     const chips = await screen.findAllByRole('button', { name: 'Needs review' });
     fireEvent.click(chips[0]!);
-    expect(await screen.findByText('No price in Wealthfolio')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Open the holding in Wealthfolio' }));
-    expect(openHolding).toHaveBeenCalledWith('VAS');
+    expect(await screen.findByText('Needs a price in Wealthfolio')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a price in Wealthfolio' }));
+    expect(openPriceHistory).toHaveBeenCalledWith('VAS');
     await waitFor(() => expect(screen.queryByText(PANEL)).toBeNull());
+  });
+
+  it('a holding that has paid since its last price asks for a newer one, and opens where to add it', async () => {
+    const openPriceHistory = vi.fn(async () => undefined);
+    await renderWith(
+      [
+        activity({ type: 'BUY', date: '2024-01-10', quantity: 10, unitPrice: 10, amount: 100 }),
+        activity({ type: 'DIVIDEND', date: '2025-02-10', amount: 5 }),
+      ],
+      undefined,
+      {
+        quoteHistory: async () => [{ date: '2024-06-03', close: 10, currency: 'AUD' }] as never,
+        openPriceHistory,
+      },
+      'reports',
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
+    // The page's own chip, first, is for its setup items; the parcel's row is last.
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Needs review' })).at(-1)!);
+    const add = await screen.findByRole('button', { name: 'Add a price in Wealthfolio' });
+    expect(screen.getAllByText(/This has paid you since the last price/)).not.toHaveLength(0);
+    fireEvent.click(add);
+    expect(openPriceHistory).toHaveBeenCalledWith('VAS');
   });
 
   it('a missing price also opens Wealthfolio’s Data Health, which lists every one', async () => {
@@ -123,7 +146,7 @@ describe('Needs review in a sentence opens why, when a figure is behind it', () 
     fireEvent.click(
       within_(/The chart can't be drawn/).getByRole('button', { name: 'Needs review' }),
     );
-    expect(await screen.findByText('No price in Wealthfolio')).toBeTruthy();
+    expect(await screen.findByText('Needs a price in Wealthfolio')).toBeTruthy();
   });
 
   it('an explanation of what the statuses mean stays a plain label', async () => {
@@ -259,7 +282,7 @@ describe('what the panel lists', () => {
     expect(screen.getByText(/And 2 more/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: `Show all ${MAX_REASONS + 2}` }));
     expect(screen.getAllByRole('listitem')).toHaveLength(MAX_REASONS + 2);
-    expect(screen.getByText('No price in Wealthfolio')).toBeTruthy();
+    expect(screen.getByText('Needs a price in Wealthfolio')).toBeTruthy();
     expect(opened).toEqual([]);
   });
 
@@ -270,13 +293,13 @@ describe('what the panel lists', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('an item with no fix of its own opens Needs data on it', () => {
-    const item: Issue = { code: 'cost_adjustment_by_units', assetId: 'VAS', message: 'Spread.' };
+  it('an item whose transaction isn’t there to fix opens Needs data on it', () => {
+    const item: Issue = { code: 'dividend_without_franking', assetId: 'VAS', message: 'None.' };
     const opened = withFixes(
       <ReviewReasons reasons={[{ kind: 'issue', issue: item }]} onLeave={() => undefined} />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Open in Needs data' }));
-    expect(opened).toEqual([{ kind: 'inbox', key: expect.stringContaining('cost_adjustment') }]);
+    expect(opened).toEqual([{ kind: 'inbox', key: expect.stringContaining('dividend_without') }]);
   });
 
   it('groups the reasons by holding when they cover more than one', () => {

@@ -135,6 +135,9 @@ export function removeTaxpayer(settings: Settings, id: string, today: IsoDate): 
     ...(settings.foreignTaxClaim && {
       foreignTaxClaim: settings.foreignTaxClaim.filter((c) => c.taxpayerId !== id),
     }),
+    ...(settings.trustCreditClaims && {
+      trustCreditClaims: settings.trustCreditClaims.filter((c) => c.taxpayerId !== id),
+    }),
     ...(settings.matchingDefaults && {
       matchingDefaults: settings.matchingDefaults.filter((m) => m.taxpayerId !== id),
     }),

@@ -1,6 +1,7 @@
 // Annotation integrity (design spec, "Integrity"): an annotation whose activity
 // changed in Wealthfolio since it was saved is stale; one whose activity no longer
 // exists (or is no longer POSTED) is orphaned.
+import { isCapitalReturn } from './capital-returns';
 import { pairProblem, partsLeftOver } from './drp-pairs';
 import { annotationKeyOf } from './keys';
 import { fingerprintMatches } from './fingerprint';
@@ -42,9 +43,16 @@ export function checkAnnotations(
       });
       continue;
     }
-    // A dividend saved as one with the activity for its other part depends on both.
+    // A dividend saved as one with the activity for its other part depends on both. A return of
+    // capital is never part of one: a link from when it was a dividend only marks the other part
+    // as left over, until that has details of its own.
     const paired =
-      ann.kind === 'dividend' && ann.pairedWith && !isTrust(activity.assetId ?? '') ? ann : null;
+      ann.kind === 'dividend' &&
+      ann.pairedWith &&
+      !isCapitalReturn(activity) &&
+      !isTrust(activity.assetId ?? '')
+        ? ann
+        : null;
     const pair = paired?.pairedWith;
     const problem = paired && pairProblem(paired, byId, annotations);
     const changed =

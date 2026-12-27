@@ -9,9 +9,11 @@ import { RecordTable } from '../shared/RecordTable';
 
 /**
  * A row's key: an E10 line made at a sale carries the adjustment's activityId, so one
- * adjustment and parcel can give a line per sale, told apart by the sale (`atSale`).
+ * adjustment and parcel can give a line per sale, told apart by the sale (`atSale`). So can a
+ * return of capital paid after its units were sold (`paidAfterSale`).
  */
-const eventKey = (d: Disposal) => `${d.activityId}-${d.parcelId}-${d.atSale ?? ''}`;
+const eventKey = (d: Disposal) =>
+  `${d.activityId}-${d.parcelId}-${d.atSale ?? d.paidAfterSale?.saleId ?? ''}`;
 
 export function CapitalGains({
   year,
@@ -20,6 +22,8 @@ export function CapitalGains({
   choosable,
   chosenForSale,
   onChooseParcels,
+  returns,
+  onEditReturn,
 }: {
   year: TaxYearResult;
   disposals: Disposal[];
@@ -29,6 +33,9 @@ export function CapitalGains({
   /** Sales with their own choice, not the portfolio default. */
   chosenForSale: Set<string>;
   onChooseParcels: (saleId: string) => void;
+  /** Returns of capital shared by a record date, which can be changed here. */
+  returns: Set<string>;
+  onEditReturn: (activityId: string) => void;
 }) {
   const narrow = useNarrow();
   if (disposals.length === 0) return <Empty />;
@@ -80,12 +87,18 @@ export function CapitalGains({
     </>
   );
   // On every line of a sale: sorting and the Status filter can leave any one of them on its own.
-  const parcelsSold = (d: Disposal) =>
-    d.kind === 'sale' &&
-    choosable.has(d.activityId) && (
-      <Button variant="ghost" size="sm" onClick={() => onChooseParcels(d.activityId)}>
+  const canChoose = (d: Disposal) => d.kind === 'sale' && choosable.has(d.activityId);
+  const rowAction = (d: Disposal) =>
+    canChoose(d) ? (
+      <Button variant="outline" size="sm" onClick={() => onChooseParcels(d.activityId)}>
         Parcels sold
       </Button>
+    ) : (
+      returns.has(d.activityId) && (
+        <Button variant="outline" size="sm" onClick={() => onEditReturn(d.activityId)}>
+          Record date
+        </Button>
+      )
     );
 
   // A phone: the total as a line, then a row per event (design spec, "Narrow screens").
@@ -121,7 +134,7 @@ export function CapitalGains({
                       ['Parcels', method(d)],
                     ]}
                   />
-                  {parcelsSold(d)}
+                  {rowAction(d)}
                 </>
               }
             />
@@ -146,7 +159,20 @@ export function CapitalGains({
               id: 'asset',
               label: 'Asset',
               sort: (d) => d.symbol ?? d.assetId,
-              cell: (d) => d.symbol ?? d.assetId,
+              // Opens the same sheet as Parcels sold, as a parcel's ticker opens its own.
+              cell: (d) =>
+                canChoose(d) ? (
+                  <Button
+                    variant="link"
+                    className="h-auto p-0"
+                    aria-label={`${d.symbol ?? 'Holding'} sold ${d.disposed}: parcels sold`}
+                    onClick={() => onChooseParcels(d.activityId)}
+                  >
+                    {d.symbol ?? d.assetId}
+                  </Button>
+                ) : (
+                  (d.symbol ?? d.assetId)
+                ),
             },
             {
               id: 'acquired',
@@ -221,7 +247,7 @@ export function CapitalGains({
               sort: (d) => (d.kind === 'sale' && d.matching ? METHOD_TEXT[d.matching] : ''),
               cell: method,
             },
-            { id: 'choose', label: 'Parcels sold', actions: true, right: true, cell: parcelsSold },
+            { id: 'choose', label: 'Actions', actions: true, right: true, cell: rowAction },
           ]}
         />
       </CardContent>

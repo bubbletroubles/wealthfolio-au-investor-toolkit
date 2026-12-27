@@ -114,21 +114,77 @@ describe('one row per CGT event (design spec, "Parcel management")', () => {
     notes: [],
   });
 
-  it('keys E10 lines made at two sales apart, so React keeps each row its own (s 104-107B(4)(b))', () => {
+  // One return of capital paid after two sales of the same parcel (CGT event C2, s 104-25).
+  const paidAfter = (saleId: string): Disposal => ({
+    ...e10('', '2026-04-01'),
+    activityId: 'roc',
+    atSale: undefined,
+    paidAfterSale: { saleId, exDate: '2026-01-10' },
+  });
+
+  it('keys E10 and C2 lines made for two sales apart, so React keeps each row its own (s 104-107B(4)(b))', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     render(
       <CapitalGains
+        returns={new Set()}
+        onEditReturn={() => undefined}
         year={{ cgt: { netCapitalGain: 10 } } as TaxYearResult}
-        disposals={[e10('s1', '2026-02-01'), e10('s2', '2026-03-01')]}
+        disposals={[
+          e10('s1', '2026-02-01'),
+          e10('s2', '2026-03-01'),
+          paidAfter('s1'),
+          paidAfter('s2'),
+          // What is left of the parcel, with an excess over its cost base.
+          { ...e10('', '2026-04-01'), activityId: 'roc', atSale: undefined },
+        ]}
         filtered={false}
         choosable={new Set()}
         chosenForSale={new Set()}
         onChooseParcels={() => undefined}
       />,
     );
-    expect(screen.getAllByText('VAS')).toHaveLength(2);
+    expect(screen.getAllByText('VAS')).toHaveLength(5);
     expect(errors.mock.calls.flat().join(' ')).not.toMatch(/same key/);
     errors.mockRestore();
+  });
+
+  it('the ticker and Parcels sold both open the sale on that row, on each of its lines; other CGT events have neither', () => {
+    const sale = (activityId: string, parcelId: string, disposed: string): Disposal => ({
+      ...e10('', disposed),
+      atSale: undefined,
+      activityId,
+      kind: 'sale',
+      parcelId,
+    });
+    const opened: string[] = [];
+    render(
+      <CapitalGains
+        returns={new Set()}
+        onEditReturn={() => undefined}
+        year={{ cgt: { netCapitalGain: 10 } } as TaxYearResult}
+        disposals={[
+          sale('sale1', 'p1', '2026-02-01'),
+          sale('sale1', 'p2', '2026-02-01'),
+          sale('sale2', 'p3', '2026-03-01'),
+          e10('sale2', '2026-03-01'),
+        ]}
+        filtered={false}
+        choosable={new Set(['sale1', 'sale2'])}
+        chosenForSale={new Set()}
+        onChooseParcels={(id) => opened.push(id)}
+      />,
+    );
+    const first = screen.getAllByRole('button', { name: 'VAS sold 2026-02-01: parcels sold' });
+    const second = screen.getAllByRole('button', { name: 'VAS sold 2026-03-01: parcels sold' });
+    expect([first.length, second.length]).toEqual([2, 1]);
+    for (const b of [...first, ...second]) fireEvent.click(b);
+    expect(opened.splice(0)).toEqual(['sale1', 'sale1', 'sale2']);
+    // The E10 line has its ticker as plain text, and no button.
+    expect(screen.getAllByText('VAS')).toHaveLength(4);
+    const buttons = screen.getAllByRole('button', { name: 'Parcels sold' });
+    expect(buttons).toHaveLength(3);
+    for (const b of buttons) fireEvent.click(b);
+    expect(opened).toEqual(['sale1', 'sale1', 'sale2']);
   });
 
   it('offers Parcels sold on whichever lines of a sale are shown, and sorts Discount by days held', async () => {
@@ -143,6 +199,8 @@ describe('one row per CGT event (design spec, "Parcel management")', () => {
     });
     render(
       <CapitalGains
+        returns={new Set()}
+        onEditReturn={() => undefined}
         year={{ cgt: { netCapitalGain: 10 } } as TaxYearResult}
         disposals={[
           line('p1', 1000, 'confirmed'),
@@ -190,6 +248,8 @@ describe('one row per CGT event (design spec, "Parcel management")', () => {
     };
     render(
       <CapitalGains
+        returns={new Set()}
+        onEditReturn={() => undefined}
         year={{ cgt: { netCapitalGain: 36 } } as TaxYearResult}
         disposals={[sale]}
         filtered={false}
@@ -225,6 +285,8 @@ describe('one row per CGT event (design spec, "Parcel management")', () => {
     });
     render(
       <CapitalGains
+        returns={new Set()}
+        onEditReturn={() => undefined}
         year={{ cgt: { netCapitalGain: 36 } } as TaxYearResult}
         disposals={[line('p1', 1000), line('p2', 2500), line('p3', 400)]}
         filtered={false}

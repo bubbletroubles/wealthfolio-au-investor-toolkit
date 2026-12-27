@@ -9,6 +9,7 @@ import { roundCents } from './money';
 import { returnLabel20E } from './nz-credit';
 import { combine, noFix, type Reviewed, uniqueReasons, withReasons } from './review';
 import { worstStatus } from './status';
+import { allowedTrustCredit } from './trust-credits';
 import type { ReviewReason, Status } from './types';
 
 export interface TaxableIncomeFigures {
@@ -142,7 +143,19 @@ export function taxableIncomeReport(year: TaxYearResult): TaxableIncomeReport {
     r.trustIncome += s.labels['13U'] ?? 0;
     r.trustFranked += s.labels['13C'] ?? 0;
     // 20F, the NZ franking credit, is left out of 20E above but is still a credit.
+    const denied = (label: '13Q' | '20F') =>
+      (s.labels[label] ?? 0) - allowedTrustCredit(year.trustCreditClaim, st, label);
     r.frankingCredits += (s.labels['13Q'] ?? 0) + (s.labels['20F'] ?? 0);
+    r.frankingCredits -= denied('13Q') + denied('20F');
+    // 13C includes its credit. 20E, as shown here, doesn't include 20F (returnLabel20E).
+    if (denied('13Q') >= 0.005)
+      r.notes.push(
+        `Franking credits of ${denied('13Q').toFixed(2)} (13Q) are not claimed (holding period rule). They are still in the income shown at 13C, and the same amount can be deducted (s 207-150(3)).`,
+      );
+    if (denied('20F') >= 0.005)
+      r.notes.push(
+        `Franking credits of ${denied('20F').toFixed(2)} (20F) are not claimed (holding period rule). They are not in the income shown, so there is nothing to deduct.`,
+      );
     r.tfnWithheld += s.labels['13R'] ?? 0;
     r.capitalGains += s.labels['18H'] ?? 0;
     // Without the NZ franking credit, as at label 20E (ATO question 20 Part E).

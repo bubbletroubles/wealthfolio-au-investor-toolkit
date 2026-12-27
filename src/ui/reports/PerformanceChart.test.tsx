@@ -210,9 +210,20 @@ describe('the Performance chart, "Where it came from"', () => {
 });
 
 describe('the Performance chart with missing prices', () => {
-  it('says the chart has gaps, as Needs review, when some dates have no price', async () => {
+  it('has no gaps when prices stop for a while: the last one is used', async () => {
     const all = closes();
     await openPerformance(all.filter((c) => c.date < '2025-08-01' || c.date > '2025-10-01'));
+    expect(screen.queryByText(/The chart has gaps/)).toBeNull();
+    expect(screen.getByLabelText('Legend')).toBeTruthy();
+  });
+
+  it('says the chart has gaps, as Needs review, when some dates have no exchange rate', async () => {
+    const all = closes();
+    await openPerformance(
+      all.map((c) =>
+        c.date < '2025-08-01' || c.date > '2025-10-01' ? c : { ...c, currency: 'USD' },
+      ),
+    );
     const note = screen.getByText(
       /The chart has gaps on dates with no price or exchange rate for VAS/,
     );

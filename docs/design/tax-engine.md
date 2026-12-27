@@ -47,7 +47,7 @@ Every event that adds units creates a parcel; every event that removes units con
 
 Built (`src/engine/matching.ts`, `src/ui/capital-gains/ParcelPickerSheet.tsx`).
 
-- **Parcels sold:** on Capital gains, every line of a sale has **Parcels sold** (sorting or the Status filter can leave any one on its own; the choice is for the whole sale), and the Parcels column says which method chose them ("This sale" when chosen for that sale).
+- **Parcels sold:** on Capital gains, every line of a sale has a **Parcels sold** button, and its ticker opens the same sheet (decided 27 Dec 2026: the button read as plain text) (sorting or the Status filter can leave any one on its own; the choice is for the whole sale), and the Parcels column says which method chose them ("This sale" when chosen for that sale).
   - The sheet lists the parcels the account held just before the sale (`salePools`), each with its acquisition date, units, cost base, gain or loss if all sold, and whether the discount applies (or the date it would).
   - Each cost base includes the parcel's share of any AMIT cost base change applied just before the sale (s 104-107B(4)(b)), stopping at nil, and an excess over it is the parcel's E10 gain (s 104-107E), discounted on its own 12-month test and with the taxpayer's discount at its own date (the sale, or the fund year end if earlier), even when the sale is from 1 July 2027. The gain-based methods rank on both, so they rank on the gains the sale realises.
   - The sale's total includes any E10 gain its parcels make just before it (s 104-107E). With the proceeds unknown, no total is shown.
@@ -63,11 +63,12 @@ Built (`src/engine/matching.ts`, `src/ui/capital-gains/ParcelPickerSheet.tsx`).
 - **Effects:** a different choice changes which parcels remain (later sales, the cost base register, the 30 June 2027 values) and won't match Wealthfolio's own cost basis, which is FIFO; the picker says so. The reconciliation view (not built) should explain the difference rather than flag it.
 - **Needs data:** a selection that no longer fits, one whose method would now pick other parcels, or one whose sale changed in Wealthfolio, is listed with **Choose parcels**, which opens the same sheet.
 - **Parcel holdings:** the Parcels page lists each open parcel with its account, acquisition date, the first day a sale gets the discount (the day after the first anniversary, s 115-25(1); by the rules of the account's taxpayer (`cgtRulesFor`). For an individual or trust, "Gain to 30 June 2027" when that day, or today, is on or after 1 July 2027, since from then only the deferred gain gets the discount, and "Indexed instead" for a parcel bought from 1 July 2027; a foreign resident gets "None from 1 July 2027". A super fund keeps its discount dates; a company shows "None". A pre-CGT parcel shows "Not needed (pre-CGT)", then "Reset at 30 June 2027" from 1 July 2027), units, cost base, cost per unit, the net of its cost base changes (returns of capital and AMIT cost base changes, explained on hover) and its status.
-  - The cost base register CSV has the same date in `discount_eligible_from`.
+  - A super fund's pre-CGT parcel counts its 12 months from 1 July 2027, so it reads "From 2028-07-02", then "Eligible".
+  - The cost base register CSV has the 12-month date in `discount_eligible_from` and the same words in `cgt_discount`.
 - **Why a parcel has its status:** selecting a parcel opens a sheet that splits its status into its parts: the purchase (with any transfers it came through to this account, kept on the parcel as `via`) and each cost base change, each with its own status and the Needs data messages raised on its activity. A parcel's status is the least certain of these.
   - Each part links to its activity in Wealthfolio (Activities, filtered to that one activity), and a cost base change matched to an annual tax statement also opens that statement.
   - A transfer in with no history, or an opening parcel, has a button to add or edit the opening parcels.
-- The picker's preview splits each gain from 1 July 2027 as the saved sale will (`applyPost2027Rules`). Its Discount column follows the taxpayer: "Yes" or the date where the sale keeps the discount, "Deferred gain" where only the gain to 30 June 2027 can get it, otherwise "No".
+- The picker's preview splits each gain from 1 July 2027 as the saved sale will (`applyPost2027Rules`). Its Discount column follows the taxpayer: "Yes" where the sale keeps the discount, or what a discount still to come covers in the Parcels page's words (`discountToday`, so "Gain to 30 June 2027, from <date>" for a parcel reaching 12 months from 1 July 2027), "Deferred gain" where only the gain to 30 June 2027 can get it, otherwise "No".
 - **Not built:** what-if sales that haven't happened.
 
 ### Locking past sales
@@ -155,8 +156,24 @@ Built (`src/engine/matching-locks.ts`, Settings → Locking past sales). Decided
     - Its CGT schedule line names no matching method (no parcels were matched); one made at a sale carries the sale's.
   - **Transfers:** units transferred to the taxpayer's other account keep the weight they earned; units still on their way when the change is applied take their share when they arrive.
     - Units that leave with no matching transfer in take their share with them: it is applied to no parcel, and the adjustment is Needs review with a Needs data item naming the amount (if they left the taxpayer's ownership, the transfer should be a sale).
-  - **Spread by units held instead:** adjustments on holdings not set up as a trust, and cash returns of capital (`DIVIDEND` subtype `RETURN_OF_CAPITAL`), are spread by units held on their date, Estimated, with their own Needs data item (record dates don't change them).
+  - **Spread by units held instead:** a `NOTIONAL_DISTRIBUTION` on a holding not set up as a trust, or a `RETURN_OF_CAPITAL` adjustment on a holding with no type set (it could be an AMIT change), is spread by units held on its date, Estimated, with a Needs data item to set the type. Other returns of capital follow "Returns of capital" below.
 - **Effect on the core self-check:** core spreads `NOTIONAL_DISTRIBUTION` and `RETURN_OF_CAPITAL` its own way, so per-parcel figures can differ from core. The check compares totals per holding, which must match; per-parcel differences are expected and not flagged.
+
+### Returns of capital
+
+A cash return of capital (`DIVIDEND` subtype `RETURN_OF_CAPITAL`), or a `RETURN_OF_CAPITAL` adjustment on a company share, is paid to whoever was on the register at its record date (`capital-returns.ts`; ATO class rulings CR 2025/17, CR 2025/92 and CR 2026/20). It is never income.
+
+- **Record date:** saved in the payment's details (a dividend annotation with only its dates), with the payment's fingerprint. Without one it is shared by the units held when it was paid, Estimated, with a Needs data item (`return_record_date_missing`) that takes the date. A parcel's details open the same sheet, so a date can be changed later.
+- **Always asked for** (decided 27 Dec 2026), even when units look unchanged: how far back to look can't be known without the date.
+- **Ex-date:** worked out from the record date and asked for only when units changed in the 7 days before it, as for AMIT distributions.
+- **Units still owned when it is paid:** their cost base is lowered (CGT event G1, s 104-135; E4, s 104-70, for a trust), and any excess over it is a gain. A sale on the payment date is of units still owned.
+- **Units bought from the ex-date:** no share.
+- **Units sold from the ex-date and before the payment:** the right to be paid is an asset of its own that ends when it is paid (CGT event C2, s 104-25). The sale used the units' whole cost base, so the right has none and their share is all a gain, on the payment date. It is a discount capital gain if the units were bought at least 12 months before the payment (s 115-25(1)). The sale itself is unchanged.
+  - **From 1 July 2027:** a right that began after 30 June 2027 is a plain gain by the taxpayer's discount rules. One held on 30 June 2027 (ex-date before 1 July 2027, paid after) is Needs review: its value that day could make it a deferred gain, which isn't worked out.
+  - **Pre-CGT units:** a super fund's 12 months count from 1 July 2027, as for a sale. A right held on 30 June 2027 says the gain to then could be disregarded.
+  - **Once saved as one dividend with another payment:** the return of capital needs only its own dates; the other payment stays Needs review until it has details of its own.
+  - **Changing the date later:** the gain's line on Capital gains opens the same sheet, as there may be no parcel left to open it from.
+- **Transfers and splits:** units moved to the taxpayer's other account take their share with them; a split doesn't change a parcel's share.
 
 ### Franking credits and dividends
 
@@ -340,7 +357,10 @@ In the year's results:
     - Units still held whose 45 days haven't run yet pass, Estimated, until they have.
   - **Result:** the credit on units that fail is left out of 11U (the franked amount stays in 11T; Example 6), and a part pass allows the credit on the passing units only (Example 7). The Income tab's Credit allowed column shows what goes in 11U, with the statement's credit under it when they differ.
   - **Missing data:** a missing ex-dividend date where the test applies is Needs review with a Needs data item; no units held on the ex-date is Needs review; a payment with no holding in Wealthfolio can't be tested and says so.
-  - **Not modelled:** preference shares (90 days) and days of materially diminished risk (hedges, options); shares are taken as ordinary shares held at risk. Trust franking credits (13Q, 20F) over the threshold stay Needs review: for a widely held trust the rule applies to the units in the trust, which isn't built yet.
+  - **Not modelled:** preference shares (90 days) and days of materially diminished risk (hedges, options); shares are taken as ordinary shares held at risk. For trust franking credits (13Q, 20F) see the next point.
+  - **Trust credits the rule applies to** (over the threshold, or a taxpayer that isn't an individual): for a widely held trust the rule applies to the units in the trust, which the add-on doesn't test, so it asks what the taxpayer claims (`trust-credits.ts`, `trustCreditClaims` in Settings). It is asked in Needs data and on the Summary: all of them, or an amount for each statement's 13Q and 20F.
+    - 13Q and 20F take what is claimed. 13C stays as printed: a credit not allowed is still in income, and the same amount can be deducted (s 207-150(1)(g), (3)). 20F is not in the 20E shown, so nothing is deducted for it. The taxable income report says how much; the add-on doesn't place the deduction on the return.
+    - The answer is kept with the credits it was given for. If one changes, it is asked again. It doesn't apply in a year the small shareholder exemption does.
 - **Threshold boundary.** Settled: exactly $5,000.00 qualifies.
   - Former ITAA 1936 s 160APHT(1)(b) says the total of the franking rebates "does not exceed $5000" (ITAA 1936 compilation of 1 July 2006, which still prints Division 1A).
   - A credit relying on the exemption is only as certain as the credit amounts in that total: while a statement with 13Q or 20F is in review, or a dividend's credit is estimated, the credit is Estimated (a statement in review with no franking credits doesn't count).
@@ -371,7 +391,7 @@ Purchases and sales in a foreign currency are converted to AUD once (`foreign-cu
 
 - **Record of the rate:** the rate and where it came from are shown on the parcel and the sale, and are in the notes of the CGT schedule and cost base register CSVs. The ATO doesn't prescribe a source, but the rate and its source need to be kept.
 - **Reading the rates:** `exchangeRates.getAll` gives the pairs, and each pair's id is also the id of its price history (`quotes.getHistory`). A rate's day is its London day: Yahoo stamps each rate at midnight there, which is 23:00 UTC the day before in British summer time. Of two rates for one day, the one the user entered in Wealthfolio is used, otherwise the later one. `getRatesForDates` is not used: it falls back to the nearest rate of any age, or a later one, without saying so. If the rates can't be read, the add-on still loads and the trades stay as entered.
-- **Prices** (`prices.ts`, `convertPrices`): the Performance and Unrealised CGT reports and the chart convert each foreign close at the rate for its own day, or the last one up to 7 days before it. An AUD close is used over a converted one on the same day. A converted value is never better than Estimated, and the report's notes name the rate. A price with no rate isn't used, so the holding is Needs review as if it had no price.
+- **Prices** (`prices.ts`, `convertPrices`): the Performance and Unrealised CGT reports and the chart convert each foreign close at the rate for its own day, or the last one up to 7 days before it. An AUD close is used over a converted one on the same day. A converted value is never better than Estimated, and the report's notes name the rate. A price with no rate isn't used, so the holding is Needs review.
   - The 30 June 2027 values saved in Parcels are filled in from AUD closes only; for another holding the user enters the value.
 - **Not converted yet:** dividends, interest and transfers from or to outside the user's accounts in a foreign currency (Needs review, see "Missing values" and income rules above).
 - **Not worked out:** gains and losses on foreign currency itself (Division 775): holding and spending foreign cash (s 775-40), and the change in the rate between a trade and its payment, which can adjust the cost base or be its own CGT event (s 775-70, s 775-75).

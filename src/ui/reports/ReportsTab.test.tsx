@@ -2,6 +2,7 @@
 // Reports tab screens (design spec, "Portfolio reports"). Synthetic data only.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { activityFingerprint } from '../../engine';
 import { act as activity, divAnn, settings } from '../../engine/test-helpers';
 import { filterPicker, renderWith, select } from '../shared/test-utils';
 
@@ -94,7 +95,7 @@ describe('Reports tab', () => {
     expect(within(row).getByText('$60.00')).toBeTruthy();
     expect(within(row).getByText('$72.00')).toBeTruthy();
     expect(within(row).getByText('$6.00')).toBeTruthy();
-    expect(within(row).getByText('Now')).toBeTruthy();
+    expect(within(row).getByText('Eligible')).toBeTruthy();
   });
 
   it('saves the unrealised CGT CSV with a footer saying the 2027 rules are applied, not that they are not', async () => {
@@ -205,5 +206,41 @@ describe('holdings priced in a foreign currency', () => {
     // Neither the US dollar price nor the value it would give is shown.
     expect(rowOf('2024-01-10').textContent).toContain('$0.00');
     expect(rowOf('2024-01-10').textContent).not.toMatch(/\$12(0)?\.00/);
+  });
+});
+
+describe('a holding with no recent price', () => {
+  it('is valued at it in both reports, when a payment since had left the price by its record date', async () => {
+    const returned = activity({
+      id: 'roc',
+      type: 'DIVIDEND',
+      subtype: 'RETURN_OF_CAPITAL',
+      date: '2026-02-13',
+      amount: 80,
+    });
+    await renderWith(
+      [
+        activity({ type: 'BUY', date: '2024-01-10', quantity: 1000, unitPrice: 0.6 }),
+        activity({ type: 'SELL', date: '2026-02-11', quantity: 900, unitPrice: 0.4 }),
+        returned,
+      ],
+      async (store) => {
+        await store.saveAssetDefaults({ assetId: 'VAS', structure: 'ordinary_share' });
+        await store.save(
+          divAnn('roc', {
+            recordDate: '2026-02-09',
+            fingerprint: activityFingerprint(returned),
+          }),
+          2026,
+        );
+      },
+      { quoteHistory: async () => [{ date: '2026-02-09', close: 0.5, currency: 'AUD' }] },
+      'reports',
+    );
+    // Ex-date Friday 6 February, so the price of the 9th had fallen for it: 100 units at $0.50.
+    expect(await screen.findAllByText('$50.00')).not.toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Unrealised CGT' }));
+    await waitFor(() => expect(rowOf('2024-01-10').textContent).toContain('$50.00'));
+    expect(rowOf('2024-01-10').textContent).not.toContain('Needs review');
   });
 });

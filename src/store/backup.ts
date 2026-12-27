@@ -2,6 +2,7 @@
 // (design spec, "Integrity").
 import { MATCHING_METHODS } from '../engine/matching';
 import { validForeignTaxClaims } from '../engine/settings';
+import { validTrustCreditClaims } from '../engine/trust-credits';
 import { isShardKeyFor, KEYS, type StorageIndex } from './storage-keys';
 
 /** Days between backup reminders (design spec, "Integrity"). */
@@ -95,6 +96,7 @@ function validSettings(v: Record<string, unknown>): boolean {
       true,
     ) &&
     validForeignTaxClaims(v.foreignTaxClaim) &&
+    validTrustCreditClaims(v.trustCreditClaims) &&
     list(
       v.matchingDefaults,
       (m) => isStr(m.taxpayerId) && MATCHING_METHODS.includes(m.method as never) && isDate(m.from),

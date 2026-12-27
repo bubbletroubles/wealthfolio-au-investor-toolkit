@@ -12,6 +12,7 @@ import type {
   Annotation,
   AssetDefaults,
   Disposal,
+  IsoDate,
   Issue,
   Parcel,
   ReviewReason,
@@ -20,6 +21,7 @@ import type {
   Status,
   TaxActivity,
   Taxpayer,
+  TrustCreditClaim,
 } from './types';
 
 export interface ComputeInput {
@@ -65,6 +67,8 @@ export interface TaxYearResult {
   trustCreditStatus?: Status;
   /** Why the trust franking credits need review, while they do. */
   trustCreditReasons?: ReviewReason[];
+  /** What the taxpayer claims of the trust franking credits, given for the credits as they are now. */
+  trustCreditClaim?: TrustCreditClaim;
   issues: Issue[];
   status: Status;
 }
@@ -79,6 +83,8 @@ export interface ComputeResult {
   transition: TransitionHolding[];
   /** Each sale's parcels to choose from (design spec, "Parcel management"). */
   salePools: Record<string, SalePool>;
+  /** The ex-date of each payment whose details give it, or its record date (paymentExDates). */
+  exDates: Map<string, IsoDate>;
   /** What the parcels were built from, so a parcel choice can be previewed (previewSale). */
   parcelInput: ParcelInput;
   /** The rules for CGT events from 1 July 2027 as applied, for a preview to apply them too. */

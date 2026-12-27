@@ -89,9 +89,28 @@ describe('unrealisedCsv', () => {
     const out = lines(unrealisedCsv(report, 'Me', ctx).csv);
     expect(out[1]).toBe(PORTFOLIO_NOT_FOR_LODGING);
     expect(out).toContain(
-      'VAS,"Broker, main",2024-01-10,60,600,12,720,120,2025-01-11,true,Current rules,,,60,Estimated,',
+      'VAS,"Broker, main",2024-01-10,60,600,12,720,120,2025-01-11,true,Eligible,Current rules,,,60,Estimated,',
     );
-    expect(out).toContain('Total,,,,600,,720,120,,,,,,60,Estimated,');
+    expect(out).toContain('Total,,,,600,,720,120,,,,,,,60,Estimated,');
+  });
+
+  it('says what the discount covers beside its date, with every row as wide as the header (s 112-160(3))', () => {
+    const parcels = computeTax({
+      activities: [buy('2026-07-02', 100, 10)],
+      annotations: [],
+      assetDefaults: [],
+    }).parcels;
+    const report = unrealisedReport(parcels, { VAS: [q('2026-12-26', 12)] }, '2026-12-26', {
+      taxpayer: { entity: 'individual' },
+    });
+    const out = lines(unrealisedCsv(report, 'Me', ctx).csv);
+    const header = out.find((l) => l.startsWith('holding,'))!;
+    expect(header).toContain(',discount_eligible_from,discount_eligible_now,cgt_discount,rules,');
+    expect(out).toContain(
+      'VAS,"Broker, main",2026-07-02,100,1000,12,1200,200,2027-07-03,false,"Gain to 30 June 2027, from 2027-07-03",Current rules,,,200,Estimated,',
+    );
+    const total = out.find((l) => l.startsWith('Total,'))!;
+    expect(total.split(',')).toHaveLength(header.split(',').length);
   });
 
   it('shows the deferred and post-2027 gains of a deemed sale at 30 June 2027 (Subdiv 112-E)', () => {
@@ -104,7 +123,7 @@ describe('unrealisedCsv', () => {
     const out = lines(unrealisedCsv(report, 'Me', ctx).csv);
     // 60 units, cost base 600: deferred 900 - 600 = 300, post 960 - 900 = 60, taxable 150 + 60.
     expect(out).toContain(
-      'VAS,"Broker, main",2024-01-10,60,600,16,960,360,2025-01-11,true,Deemed sale at 30 June 2027,300,60,210,Estimated,',
+      'VAS,"Broker, main",2024-01-10,60,600,16,960,360,2025-01-11,true,Gain to 30 June 2027,Deemed sale at 30 June 2027,300,60,210,Estimated,',
     );
   });
 });

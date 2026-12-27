@@ -9,7 +9,7 @@ import {
   labelSummaryReport,
   type ReportContext,
 } from './reports';
-import { act, buy, divAnn, sell } from './test-helpers';
+import { act, buy, divAnn, sell, settings } from './test-helpers';
 
 const ctx: ReportContext = {
   accountName: (id) => (id === 'acc1' ? 'Broker, main' : id),
@@ -128,7 +128,7 @@ describe('year exports (design spec, "Reports and exports")', () => {
   it('cost base register lists the parcels held now', () => {
     const r = result();
     const year = r.years.find((y) => y.fy === 2025)!;
-    const lines = costBaseRegisterReport(year, r.parcels, ctx).csv.split('\r\n');
+    const lines = costBaseRegisterReport(year, r.parcels, ctx, '2026-11-30').csv.split('\r\n');
     expect(
       lines.some(
         (l) => l.startsWith('"Broker, main",VAS,') && l.includes(',60,600,600,0,0,Confirmed'),
@@ -145,13 +145,57 @@ describe('parcel holdings (design spec, "Other reports": cost base register)', (
       r.years.find((y) => y.fy === 2025)!,
       r.parcels,
       ctx,
+      '2026-11-30',
     ).csv.split('\r\n');
     expect(
       lines.some((l) =>
-        l.startsWith('account,symbol,parcel_id,acquired,discount_eligible_from,units,'),
+        l.startsWith(
+          'account,symbol,parcel_id,acquired,discount_eligible_from,cgt_discount,units,',
+        ),
       ),
     ).toBe(true);
-    expect(lines.some((l) => l.includes(',2024-01-10,2025-01-11,60,600,'))).toBe(true);
+    expect(lines.some((l) => l.includes(',2024-01-10,2025-01-11,Eligible,60,600,'))).toBe(true);
+  });
+});
+
+describe('what the discount covers, in the cost base register (s 112-160(3), s 115-100)', () => {
+  const lineFor = (
+    entity: 'individual' | 'company' | 'smsf',
+    today: string,
+    bought = '2026-07-01',
+  ) => {
+    const r = computeTax({
+      activities: [buy(bought, 100, 10)],
+      annotations: [],
+      assetDefaults: [],
+      settings: settings({ taxpayers: [{ id: 'me', name: 'Me', entity }] }),
+    });
+    const year = { ...result().years[0]!, taxpayer: { id: 'me', name: 'Me', entity } };
+    return costBaseRegisterReport(year, r.parcels, ctx, today)
+      .csv.split('\r\n')
+      .find((l) => l.includes(`,${bought},`));
+  };
+
+  it('reaching 12 months after 1 July 2027, only the gain to 30 June 2027 gets it', () => {
+    expect(lineFor('individual', '2026-12-26')).toContain(
+      ',2026-07-01,2027-07-02,"Gain to 30 June 2027, from 2027-07-02",100,',
+    );
+    expect(lineFor('individual', '2027-07-02')).toContain(
+      ',2026-07-01,2027-07-02,Gain to 30 June 2027,100,',
+    );
+  });
+
+  it("a super fund's pre-CGT parcel: the date and the words both count from the reset on 1 July 2027 (s 112-175)", () => {
+    expect(lineFor('smsf', '2027-06-30', '1980-03-01')).toContain(
+      ',1980-03-01,1981-03-02,Not needed (pre-CGT),100,',
+    );
+    expect(lineFor('smsf', '2027-07-01', '1980-03-01')).toContain(
+      ',1980-03-01,2028-07-02,From 2028-07-02,100,',
+    );
+  });
+
+  it('a company gets none, whatever the date (s 115-10)', () => {
+    expect(lineFor('company', '2028-01-01')).toContain(',2026-07-01,2027-07-02,None,100,');
   });
 });
 

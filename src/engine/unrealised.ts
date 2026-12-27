@@ -17,15 +17,10 @@ import {
 import { isPreCgt, NOTE_PRE_CGT_K6 } from './cgt-1985';
 import { indexedCostBase } from './cpi';
 import { POST_2027_START } from './dates';
+import { discountToday } from './discount-wording';
 import { discountEligibleFrom, discountTest, requiresPost2027Rules } from './discount';
 import { roundCents, UNIT_EPSILON } from './money';
-import {
-  missingPriceReason,
-  PRICE_MAX_AGE_DAYS,
-  priceText,
-  quoteOn,
-  type PriceQuote,
-} from './prices';
+import { missingPriceReason, priceText, quoteOn, type PriceQuote } from './prices';
 import { becauseOf, combine, noFix, reasonsOf, uniqueReasons, withReasons } from './review';
 import { worstStatus } from './status';
 import { TRANSITION_DATE } from './transition';
@@ -38,6 +33,7 @@ import type {
   Status,
   Taxpayer,
 } from './types';
+import { type HoldingHistory, oldPriceLookup, oldPriceText } from './unpriced';
 
 /** Which CGT rules decide a parcel's estimated taxable gain. */
 export type UnrealisedRule =
@@ -74,6 +70,8 @@ export interface UnrealisedRow {
   /** First day a sale gets the discount (s 115-25(1)); from 1 July 2027 also the deemed sale test. */
   discountEligibleFrom: IsoDate;
   discountEligibleNow: boolean;
+  /** What the discount covers and from when, in words (discountToday). */
+  discount: string;
   rule: UnrealisedRule;
   /** Deemed sale only: 30 June 2027 value less the cost base at that date (s 112-160). */
   deferredGain: number | null;
@@ -110,15 +108,18 @@ export interface UnrealisedOptions {
   issues?: Issue[];
   /** 30 June 2027 values per unit saved in the Parcels tab, by asset id (Subdiv 112-E). */
   transitionValues?: Record<string, { valuePerUnitAud: number; status: Status }>;
+  /**
+   * The holdings' activities and income, which say whether an old price can still be used (design
+   * spec, "Holdings with no recent price"). Without them only a recent price is.
+   */
+  history?: HoldingHistory;
   /** CPI index numbers by quarter (CPI_INDEX, the bundled table, when left out). */
   cpi?: Readonly<Record<string, number>>;
 }
 
-const NOTE_NO_PRICE = (asOf: IsoDate) =>
-  `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${asOf}.`;
 const NOTE_NO_TRANSITION =
   'No 30 June 2027 value, so the deemed sale (Subdiv 112-E) cannot be worked out; no discount is applied.';
-export const NOTE_NO_TRANSITION_PRE_CGT =
+const NOTE_NO_TRANSITION_PRE_CGT =
   'No 30 June 2027 value, so the reset cost base (s 112-175) cannot be worked out; the gain shown is from the purchase cost.';
 const NOTE_FOREIGN_RESIDENT =
   'Bought by 8 May 2012: a foreign resident keeps part of the discount for the gain up to then (s 115-115), which needs the 8 May 2012 value; no discount is applied here.';
@@ -153,9 +154,14 @@ export function unrealisedReport(
   options: UnrealisedOptions,
 ): UnrealisedReport {
   const rules = cgtRulesFor(options.taxpayer);
+  const { history } = options;
+  const oldPrice = history ? oldPriceLookup({ ...history, prices }) : () => null;
   const rows = parcels
     .filter((p) => p.units > UNIT_EPSILON && p.acquired <= asOf)
-    .map((p) => row(p, prices, asOf, rules, options))
+    .map((p) => {
+      const r = row(p, prices, asOf, rules, options, oldPrice);
+      return { ...r, discount: discountCover(r, asOf, rules) };
+    })
     .sort(
       (a, b) =>
         (a.symbol ?? a.assetId).localeCompare(b.symbol ?? b.assetId) ||
@@ -166,6 +172,19 @@ export function unrealisedReport(
     rows,
     totals: unrealisedTotals(rows),
   };
+}
+
+/**
+ * What the discount covers, as the Parcels page says it, except where the 30 June 2027 value
+ * decides it: without the value the gain to then isn't known, and with no gain to then there is
+ * nothing to discount (s 112-160(3), s 102-5 step 5).
+ */
+function discountCover(r: Omit<UnrealisedRow, 'discount'>, asOf: IsoDate, rules: CgtRules): string {
+  const reset = r.rule === 'pre_cgt' && requiresPost2027Rules(asOf);
+  if ((r.rule === 'deemed_sale' && r.deferredGain == null) || (reset && r.post2027Gain == null))
+    return 'Needs the 30 June 2027 value';
+  if (r.rule === 'deemed_sale' && r.deferredGain! <= 0) return 'None (no gain to 30 June 2027)';
+  return discountToday(r.acquired, asOf, rules).short;
 }
 
 /** The total of some of the report's rows: all of them, or those a filter leaves on screen. */
@@ -187,8 +206,14 @@ function row(
   asOf: IsoDate,
   rules: CgtRules,
   options: UnrealisedOptions,
-): UnrealisedRow {
-  const quote = quoteOn(prices[p.assetId], asOf);
+  oldPrice: ReturnType<typeof oldPriceLookup>,
+): Omit<UnrealisedRow, 'discount'> {
+  // With no recent price, the last one (design spec, "Holdings with no recent price").
+  const recent = quoteOn(prices[p.assetId], asOf);
+  const last = recent ? null : oldPrice(p.assetId, asOf);
+  const old = last && 'close' in last ? last : null;
+  const outdated = last && 'since' in last ? last : null;
+  const quote = recent ?? old;
   const price = quote?.close ?? null;
   const marketValue = price == null ? 0 : p.units * price;
   const gain = marketValue - p.costBase;
@@ -219,8 +244,11 @@ function row(
         noFix('The saved 30 June 2027 value needs checking.', p.assetId),
       );
   };
-  if (price == null)
-    flag(NOTE_NO_PRICE(asOf), [missingPriceReason(prices[p.assetId], p.assetId, asOf)]);
+  if (price == null) {
+    const missing = missingPriceReason(prices[p.assetId], p.assetId, asOf, outdated);
+    flag(missing.message, [missing]);
+  }
+  if (old) notes.push(oldPriceText(old, asOf));
   if (quote?.converted) notes.push(priceText(quote));
   if (
     isForeignResidentIndividual(options.taxpayer) &&

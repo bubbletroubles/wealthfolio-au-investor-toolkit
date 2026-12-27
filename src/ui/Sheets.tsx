@@ -11,6 +11,7 @@ import {
 import type { DataAdapter } from '../sdk/adapter';
 import { ParcelPickerSheet } from './capital-gains/ParcelPickerSheet';
 import { DividendSheet } from './income/DividendSheet';
+import { CapitalReturnSheet } from './parcels/CapitalReturnSheet';
 import { OpeningParcelSheet } from './parcels/OpeningParcelSheet';
 import { ParcelDetailSheet } from './parcels/ParcelDetailSheet';
 import type { StatementTarget } from './shared/navigation';
@@ -20,6 +21,11 @@ import { localToday, type TaxData } from './shared/useTaxData';
 export function useSheets() {
   const [editing, setEditing] = useState<string | null>(null);
   const [openingFor, setOpeningFor] = useState<string | null>(null);
+  // `token` tells one opening from the next, so a save still running can't close a later one.
+  const [returning, setReturning] = useState<{ activityId: string; token: number } | null>(null);
+  const returnCount = useRef(0);
+  const setReturnFor = (activityId: string | null) =>
+    setReturning(activityId ? { activityId, token: (returnCount.current += 1) } : null);
   // Which sale's parcel picker is open; `token` tells one opening from the next, even of the same sale.
   const [picking, setPicking] = useState<{ saleId: string; token: number } | null>(null);
   const pickerCount = useRef(0);
@@ -30,6 +36,9 @@ export function useSheets() {
     setEditing,
     openingFor,
     setOpeningFor,
+    returning,
+    setReturning,
+    setReturnFor,
     picking,
     setPicking,
     openPicker,
@@ -54,6 +63,7 @@ function targets(sheets: ReturnType<typeof useSheets>, data: TaxData) {
   return {
     editingActivity: activity(payment?.activityId ?? sheets.editing),
     openingActivity: activity(sheets.openingFor),
+    returnActivity: activity(sheets.returning?.activityId),
     pickingSale: pickingPool && activity(saleId),
     pickingPool,
     viewedParcel: sheets.viewingParcel
@@ -65,7 +75,9 @@ function targets(sheets: ReturnType<typeof useSheets>, data: TaxData) {
 /** Whether one of them is on screen: Needs data's own sheet waits behind it. */
 export function sheetShown(sheets: ReturnType<typeof useSheets>, data: TaxData): boolean {
   const t = targets(sheets, data);
-  return Boolean(t.editingActivity || t.openingActivity || t.pickingSale || t.viewedParcel);
+  return Boolean(
+    t.editingActivity || t.openingActivity || t.returnActivity || t.pickingSale || t.viewedParcel,
+  );
 }
 
 export function Sheets(p: {
@@ -80,11 +92,24 @@ export function Sheets(p: {
   onOpenStatements: (fy: number | undefined) => void;
 }) {
   const { adapter, data, byActivity, fyStart } = p;
-  const { setEditing, setOpeningFor, picking, setPicking, setViewingParcel } = p.sheets;
-  const { editingActivity, openingActivity, pickingSale, pickingPool, viewedParcel } = targets(
-    p.sheets,
-    data,
-  );
+  const {
+    setEditing,
+    setOpeningFor,
+    returning,
+    setReturning,
+    setReturnFor,
+    picking,
+    setPicking,
+    setViewingParcel,
+  } = p.sheets;
+  const {
+    editingActivity,
+    openingActivity,
+    returnActivity,
+    pickingSale,
+    pickingPool,
+    viewedParcel,
+  } = targets(p.sheets, data);
 
   const detailsOf = (activityId: string) =>
     data.annotations.find(
@@ -104,6 +129,25 @@ export function Sheets(p: {
           )}
           fyStart={fyStart}
           onClose={() => setOpeningFor(null)}
+          onSaved={p.onSaved}
+        />
+      )}
+      {returnActivity && (
+        <CapitalReturnSheet
+          key={`${returnActivity.id}#${returning!.token}`}
+          adapter={adapter}
+          activity={returnActivity}
+          existing={detailsOf(returnActivity.id)}
+          activities={data.result.parcelInput.activities}
+          accountName={
+            data.portfolio.accounts.find((a) => a.id === returnActivity.accountId)?.name ??
+            'Account'
+          }
+          fyStart={fyStart}
+          onClose={(
+            (token) => () =>
+              setReturning((cur) => (cur?.token === token ? null : cur))
+          )(returning!.token)}
           onSaved={p.onSaved}
         />
       )}
@@ -129,6 +173,11 @@ export function Sheets(p: {
           onEditOpening={(id) => {
             setViewingParcel(null);
             setOpeningFor(id);
+          }}
+          takesRecordDate={(id) => data.result.parcelInput.capitalReturns?.has(id) ?? false}
+          onEditReturn={(id) => {
+            setViewingParcel(null);
+            setReturnFor(id);
           }}
           onOpenActivity={(id) => void adapter.openActivity(id)}
           onOpenStatement={(target) => {
