@@ -436,7 +436,8 @@ describe('the return by holding as a file', () => {
     const notes = rows.filter((r) => r[7] !== '').map((r) => [r[1], r[3] || r[4], r[7]]);
     const listed = 'the gains counted there are listed for checking under Capital gains or losses';
     const checking = 'For checking only: already counted in the whole return figures';
-    const total = 'Counts only the gains listed for checking in this section';
+    const gains = 'Counts only the gains listed for checking in this section';
+    const net = "Those gains after this year's and earlier years' losses, and any CGT discount";
     expect(notes).toEqual([
       [
         'VAS',
@@ -447,8 +448,8 @@ describe('the return by holding as a file', () => {
       ['CO', 'Gains on units sold', checking],
       ['CO', 'Losses on units sold', checking],
       ['VAS', 'Gains distributed by the fund (its 18H)', checking],
-      ['Whole return', '18H', total],
-      ['Whole return', '18A', total],
+      ['Whole return', '18H', gains],
+      ['Whole return', '18A', net],
     ]);
   });
 
@@ -492,7 +493,7 @@ describe('the return by holding as a file', () => {
         .map((r) => [r[3], r[7]]),
     ).toEqual([
       ['18H', 'Counts only the gains listed for checking in this section'],
-      ['18A', 'Counts only the gains listed for checking in this section'],
+      ['18A', "Those gains after this year's and earlier years' losses, and any CGT discount"],
       ['18V', ''],
     ]);
     expect(parse(file.csv).flat().join(' ')).toContain('DRAFT');

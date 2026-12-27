@@ -81,7 +81,11 @@ function capitalGainsNote(e: ReturnEntry, label: string): string {
   if (e.section === 'capital_gains') {
     if (e.accountId != null)
       return 'For checking only: already counted in the whole return figures';
-    return total ? 'Counts only the gains listed for checking in this section' : '';
+    if (label === '18H') return 'Counts only the gains listed for checking in this section';
+    // Steps 1 to 4 of the method statement (s 102-5(1)): the file has no row for these.
+    return label === '18A'
+      ? "Those gains after this year's and earlier years' losses, and any CGT discount"
+      : '';
   }
   if (e.section !== 'funds' || !total) return '';
   const own = label === '18A' ? "The fund's own, before the taxpayer's losses" : "The fund's own";
