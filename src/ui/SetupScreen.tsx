@@ -16,7 +16,7 @@ export function SetupScreen(props: Props) {
     reload.current = onSaved();
   });
   const [others, setOthers] = useState(settings.taxpayers.length > 1);
-  // A change not confirmed yet, in either card, isn't in the list being agreed to.
+  // A change not confirmed or not shown yet, in either card, isn't in the list being agreed to.
   const [moving, setMoving] = useState(false);
   const [editing, setEditing] = useState(false);
   const waiting = moving || editing;
@@ -54,9 +54,6 @@ export function SetupScreen(props: Props) {
   };
   // While the list agreed to is saved, it can't be changed: the screen closes after.
   const [confirming, setConfirming] = useState(false);
-  // As drawn when the confirmation is saved: what the user has seen.
-  const shown = useRef(settings);
-  shown.current = settings;
   const owners = (s: typeof settings) =>
     JSON.stringify(
       accounts.map((a) => {
@@ -66,14 +63,16 @@ export function SetupScreen(props: Props) {
     );
   const confirm = async () => {
     const before = failures.current;
+    // The list agreed to is the one on screen at the press.
+    const shown = owners(settings);
     // Including any started while waiting.
     while (saves.size > 0) await Promise.all(saves);
     // A failure since the press cancels it, even if the list has been said to be right meanwhile.
     if (failures.current !== before || failedNow.current || asking.current) return;
     setConfirming(true);
     const saved = await save((s) => {
-      // Changed on another device, or a change here not drawn yet.
-      if (owners(s) !== owners(shown.current))
+      // Changed on another device.
+      if (owners(s) !== shown)
         throw new Error('The list changed meanwhile. Check it, then confirm again.');
       return confirmAccounts(
         s,
@@ -107,9 +106,7 @@ export function SetupScreen(props: Props) {
             )}
           </div>
           {waiting && (
-            <p className="text-muted-foreground text-sm">
-              Finish or cancel the change below first.
-            </p>
+            <p className="text-muted-foreground text-sm">A change below isn’t finished yet.</p>
           )}
           {failed && !waiting && (
             <div className="space-y-2">

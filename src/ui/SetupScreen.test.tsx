@@ -159,7 +159,7 @@ describe('a new add-on', () => {
     let fail = () => {};
     const held = new Promise<void>((_, reject) => (fail = () => reject(new Error('disk full'))));
     const write = vi.spyOn(store, 'saveSettings').mockImplementationOnce(() => held);
-    await select('Taxpayer for Broker', 'Sam');
+    rename('Alex');
     await waitFor(() => expect(write).toHaveBeenCalled());
     press('Confirm accounts');
     press('Confirm accounts');
@@ -179,8 +179,8 @@ describe('a new add-on', () => {
       .spyOn(store, 'saveSettings')
       .mockRejectedValueOnce(new Error('disk full'))
       .mockImplementationOnce(() => held);
-    await select('Taxpayer for Broker', 'Sam');
     rename('Alex');
+    rename('Alexis');
     press('Confirm accounts');
     fireEvent.click(await screen.findByRole('button', { name: 'The list is right' }));
     await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
@@ -251,6 +251,55 @@ describe('a new add-on', () => {
     await waitFor(() => expect(confirmButton().matches(':disabled')).toBe(false));
     press('Confirm accounts');
     await waitFor(async () => expect((await saved())?.confirmedAccounts).toEqual(['acc1']));
+  });
+
+  it('can be confirmed only once a move just made is saved and shown', async () => {
+    const { store, saved } = await open({ accounts: [BROKER], settings: withSam });
+    await asks();
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    const write = store.saveSettings.bind(store);
+    vi.spyOn(store, 'saveSettings').mockImplementationOnce(async (s) => {
+      await held;
+      await write(s);
+    });
+    await select('Taxpayer for Broker', 'Sam');
+    await waitFor(() => expect(confirmButton().disabled).toBe(true));
+    finish();
+    await waitFor(() => expect(confirmButton().disabled).toBe(false));
+    expect(selected('Taxpayer for Broker')).toBe('Sam');
+    press('Confirm accounts');
+    await waitFor(async () => expect((await saved())?.confirmedAccounts).toEqual(['acc1']));
+    expect(screen.queryByText(/The list changed meanwhile/)).toBeNull();
+  });
+
+  it('isn’t confirmed with an owner that another device changed after the press', async () => {
+    let updated = () => {};
+    const { store, saved } = await open({
+      accounts: [BROKER],
+      settings: withSam,
+      extra: {
+        onPortfolioUpdated: async (cb) => {
+          updated = cb;
+          return () => undefined;
+        },
+      },
+    });
+    await asks();
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    const write = store.saveSettings.bind(store);
+    const save = vi.spyOn(store, 'saveSettings').mockImplementationOnce(() => held);
+    rename('Alex');
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    press('Confirm accounts');
+    // The new owner arrives, and is drawn, while the press waits for the name to save.
+    await write(assignAccount(withSam, 'acc1', sam));
+    updated();
+    await waitFor(() => expect(selected('Taxpayer for Broker')).toBe('Sam'));
+    finish();
+    expect(await screen.findByText(/The list changed meanwhile/)).toBeTruthy();
+    expect((await saved())?.confirmedAccounts).toBeUndefined();
   });
 
   it('isn’t confirmed while an unlock fails to save', async () => {

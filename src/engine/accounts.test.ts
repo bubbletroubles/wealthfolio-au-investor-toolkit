@@ -81,14 +81,25 @@ describe('an account added after the first setup (design spec, "Taxpayers and fi
     expect(asked(one, third).map(([, id]) => id)).toEqual(['acc2', 'acc3']);
   });
 
-  it('has to be answered before a lock takes in its transactions', () => {
-    const at = '2026-12-01T00:00:00Z';
-    const lock = (s: typeof one, through = '2026-06-30') =>
-      lockMatching(s, s.taxpayers[0]!.id, through, at, activities);
+  it('has to be answered before anyone’s sales are locked in a period with its transactions', () => {
+    const lock = (
+      s: Settings,
+      { who = 'default', through = '2026-06-30', acts = activities } = {},
+    ) => lockMatching(s, who, through, '2026-12-01T00:00:00Z', acts);
     expect(() => lock(one)).toThrow(/new account has transactions/);
     expect(() => lock(two)).toThrow(/new account has transactions/);
-    expect(() => lock(one, '2000-06-30')).not.toThrow();
+    // It counts under the first taxpayer meanwhile, but may be the other's.
+    expect(() => lock(two, { who: sam })).toThrow(/new account has transactions/);
+    expect(() => lock(one, { through: '2000-06-30' })).not.toThrow();
     expect(() => lock(confirmAccounts(one, ['acc2']))).not.toThrow();
+    // A transfer that takes effect in the period, though its new account's leg is dated after it.
+    const move = { quantity: 50, unitPrice: 10, sourceGroupId: 'g' };
+    const moved = [
+      act({ type: 'TRANSFER_OUT', date: '2025-07-02', ...move, ...inAcc2 }),
+      act({ type: 'TRANSFER_IN', date: '2025-06-30', ...move }),
+    ];
+    expect(() => lock(one, { through: '2025-06-30', acts: moved })).toThrow(/new account/);
+    expect(() => lock(one, { through: '2025-06-29', acts: moved })).not.toThrow();
   });
 
   it('is settled by choosing its owner, confirming the one shown, or leaving it out', () => {

@@ -40,7 +40,10 @@ export function useConfirmedChange(
   onSaving?: (saved: Promise<boolean>) => void,
 ) {
   const { adapter, settings, onSaved } = data;
-  const { save: saveNow, error } = useSaveSettings(adapter, settings, onSaved);
+  const reload = useRef<unknown>(null);
+  const { save: saveNow, error } = useSaveSettings(adapter, settings, () => {
+    reload.current = onSaved();
+  });
   // Saves not finished yet: one could still fail, and what it changes isn't on screen.
   const [saving, setSaving] = useState(0);
   const save: typeof saveNow = (update) => {
@@ -59,9 +62,12 @@ export function useConfirmedChange(
   // For a save that waits its turn: transactions can arrive meanwhile.
   const latest = useRef(data);
   latest.current = data;
+  // Until a change is saved and the screen shows it.
+  const [changing, setChanging] = useState(0);
   /** Save it, applied to the settings as stored now, if the sales it affects are those shown. */
   const saveIf = async (next: Change, shown: string | null) => {
     let differs = false;
+    setChanging((n) => n + 1);
     const saved = await save((s) => {
       const now = reach(s, next, latest.current);
       differs = now != null && now !== (shown ?? '');
@@ -74,8 +80,10 @@ export function useConfirmedChange(
     else if (differs) {
       // Ask about the sales it affects now: reload the settings this screen is behind on.
       setPending((p) => (p && p.change !== next ? p : { change: next, scope }));
-      onSaved();
+      reload.current = onSaved();
     }
+    await Promise.resolve(reload.current).catch(() => undefined);
+    setChanging((n) => n - 1);
   };
   const change = (next: Change) => {
     const shown = reach(settings, next, data);
@@ -112,5 +120,5 @@ export function useConfirmedChange(
       {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
     </>
   );
-  return { change, notice, save, waiting: pending != null, saving: saving > 0 };
+  return { change, notice, save, waiting: pending != null || changing > 0, saving: saving > 0 };
 }

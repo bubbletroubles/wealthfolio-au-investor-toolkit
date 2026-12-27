@@ -47,7 +47,7 @@ const LODGED =
 const reassigned: Change['affects'] = (before, after, { activities }) =>
   salesReassigned(before, after, activities, (d) => fyOf(d));
 
-/** For the setup screen: whether a change waits to be confirmed, and each save as it starts. */
+/** For the setup screen: whether a change waits to be confirmed or shown, and each save as it starts. */
 type CardProps = Props & {
   onWaiting?: (waiting: boolean) => void;
   onSaving?: (saved: Promise<boolean>) => void;
