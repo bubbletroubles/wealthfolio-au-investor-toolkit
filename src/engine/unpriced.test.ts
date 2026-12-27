@@ -140,6 +140,23 @@ describe('a holding since sold, with no price until then', () => {
     expect(row.notes.join(' ')).toContain('from 2025-09-19');
   });
 
+  it('that the user priced at $0 before the sale stays $0 until then', () => {
+    const row = rowOf([bought, sell('2026-07-01', 1000, 0.1)], [...delisted, zero()], {
+      start: '2026-06-20',
+    });
+    expect([row.startValue, row.totalReturn]).toEqual([0, 100]);
+  });
+
+  it('moved to an account the report is not showing is not sold', () => {
+    const move = { sourceGroupId: 'g', quantity: 1000, unitPrice: 0.9 };
+    const out = act({ type: 'TRANSFER_OUT', date: '2026-01-10', ...move });
+    const into = act({ type: 'TRANSFER_IN', date: '2026-01-12', accountId: 'acc2', ...move });
+    const history = { activities: [bought, out, into], income: [] };
+    expect(rowOf([bought, out], delisted, { history }).startValue).toBe(500);
+    // To someone else, it is.
+    expect(rowOf([bought, out], delisted).startValue).toBe(900);
+  });
+
   it('moved between two accounts is not sold until the last units are', () => {
     const move = { sourceGroupId: 'g', quantity: 1000, unitPrice: 0.6 };
     const out = act({ type: 'TRANSFER_OUT', date: '2026-01-10', ...move });

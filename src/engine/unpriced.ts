@@ -85,11 +85,15 @@ export interface Payout {
 export function payoutLookup(
   { activities, income, prices }: UnpricedInput,
   steps: DatedStep[] = stepsOf(activities),
+  /** The activities in all the taxpayer's accounts, when these are only some of them. */
+  everywhere: TaxActivity[] = activities,
 ): (assetId: string, date: IsoDate) => Payout | null {
+  const ownMoves = pairTransfers(everywhere);
   const holdings = byHolding(steps);
   const foreign = foreignPayments(activities);
   return (assetId, from) => {
-    if (!lastPrice(prices[assetId], from)) return null;
+    // A $0 the user added says what it was worth then.
+    if (!lastPrice(prices[assetId], from)?.close) return null;
     const held = new Map<string, number>();
     // Units in all the accounts. A transfer between them doesn't count as leaving.
     let units = 0;
@@ -107,6 +111,8 @@ export function payoutLookup(
       const trades = a.type === 'BUY' || a.type === 'SELL' || a.subtype === SUBTYPE_DRIP;
       const moves = a.type === 'TRANSFER_IN' || a.type === 'TRANSFER_OUT';
       if (!paired && (trades || moves || isReturn(a))) {
+        // Moved to or from an account of theirs that isn't shown: not sold, whatever its value.
+        if (ownMoves.has(a.id)) return null;
         if (isUnconverted(a, paired)) return null;
         if (a.converted?.status === 'needs_review') doubtful.push(a);
         const value = isReturn(a) ? a.amount && Math.abs(a.amount) : unitsValue(a);

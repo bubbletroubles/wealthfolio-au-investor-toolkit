@@ -226,7 +226,7 @@ export function preparePerformance(input: Omit<PerformanceInput, 'end'>): {
   const credit = creditsByPayment(input.income, input.statements);
   const close = closeLookup(input.prices);
   const unpriced = {
-    payout: payoutLookup(input, steps),
+    payout: payoutLookup(input, steps, input.history?.activities),
     oldPrice: oldPriceLookup({ ...(input.history ?? input), prices: input.prices }),
   };
   let first = steps[0]?.date;

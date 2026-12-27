@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Every kind of Needs data item has a way to resolve it (design spec, "Needs data"): a button, a
 // question, or its group's button. Synthetic data only.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { type Issue, type IssueCode, type TaxActivity } from '../../engine';
 import { act as activity, amma, buy, divAnn, sell } from '../../engine/test-helpers';
@@ -126,6 +126,23 @@ describe('saved details for a transaction that is now another kind', () => {
     );
     expect(screen.getByRole('button', { name: 'Delete saved details' })).toBeTruthy();
   });
+
+  it('can be deleted when it is now a dividend, whose form edits only dividend details', () => {
+    const stale = (annotationKey: string) =>
+      withFixes(
+        <IssueActions
+          issue={{ code: 'annotation_stale', activityId: dividend.id, annotationKey, message: '' }}
+          activity={dividend}
+        />,
+      );
+    stale('parcel_selection:pay');
+    expect(screen.getByRole('button', { name: 'Delete saved details' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Fix' })).toBeNull();
+    cleanup();
+    stale('dividend:pay');
+    expect(screen.getByRole('button', { name: 'Fix' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Delete saved details' })).toBeNull();
+  });
 });
 
 describe('a return of capital', () => {
@@ -197,6 +214,28 @@ describe('a return of capital', () => {
     expect(screen.getByText(INBOX_TITLES.annotation_stale)).toBeTruthy();
   });
 
+  it('saved after its sheet was closed and opened again leaves the new one open', async () => {
+    const { store } = await renderWith([bought, returned], share as never);
+    let finish = () => {};
+    vi.spyOn(store, 'updateDividend').mockReturnValue(
+      new Promise<void>((resolve) => (finish = resolve)) as never,
+    );
+    await openItems(TITLE);
+    const open = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Enter record date' }));
+      return screen.findByRole('dialog', { name: /return of capital paid/ });
+    };
+    const first = await open();
+    await setDate(dateBox('Record date'), '2025-10-31');
+    fireEvent.click(within(first).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(first).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(first.isConnected).toBe(false));
+    await open();
+    await setDate(dateBox('Record date'), '2025-10-30');
+    await act(async () => finish());
+    expect(dateIn(dateBox('Record date'))).toBe('2025-10-30');
+  });
+
   it('asks for the ex-date only when units changed just before the record date', async () => {
     const late = buy('2025-10-29', 100, 1);
     await renderWith([bought, late, returned], share as never);
@@ -241,6 +280,12 @@ describe('trust franking credits over $5,000 (s 207-150)', () => {
     expect(row()).toContain('$1,500.00');
     fireEvent.click(screen.getByRole('button', { name: 'Yes, claim all' }));
     await waitFor(() => expect(row()).toContain('$6,000.00'));
+    // Claiming none still leaves the year's related payments question to answer, on this page.
+    fireEvent.click(screen.getByRole('button', { name: 'Not all' }));
+    fireEvent.change(screen.getByLabelText('VAS, Broker: 13Q'), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Claim these amounts' }));
+    await waitFor(() => expect(screen.getByText(/Claimed:/).textContent).toContain('$0.00'));
+    expect(screen.getAllByText(/related payment/i).length).toBeGreaterThan(0);
   });
 });
 

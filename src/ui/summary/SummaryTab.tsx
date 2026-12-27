@@ -44,7 +44,9 @@ export function Summary({
   // The year's related payments answer is asked wherever it has franking credits (s 207-145).
   const hasCredits =
     year.labels.some((l) => ['11U', '13Q', '20F'].includes(l.label) && l.amountAud !== 0) ||
-    year.income.some((i) => i.frankingCreditAud > 0);
+    year.income.some((i) => i.frankingCreditAud > 0) ||
+    // Claiming none of a trust's credits leaves its labels at $0, but the answer is still needed.
+    trustCreditsOf(year.statements).length > 0;
   // Trust credits the 45-day rule applies to: what is claimed is the taxpayer's answer.
   const asksTrustCredits =
     trustCreditsOf(year.statements).length > 0 &&

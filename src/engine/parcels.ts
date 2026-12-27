@@ -248,7 +248,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     /** Weight on units that left the taxpayer's accounts (an unpaired transfer out). */
     lost: number;
     /** A return of capital: the units sold since its ex-date, which are paid but not lowered. */
-    soldBeforePaid?: { parcel: Parcel; weight: number; saleId: string }[];
+    soldBeforePaid?: { parcel: Parcel; weight: number; saleId: string; choice: Reviewed }[];
   }
   const weighted: Weighted[] = [];
   for (const a of ordered) {
@@ -671,7 +671,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     for (const s of x.soldBeforePaid ?? []) {
       const amount = (x.amount * s.weight) / x.totalWeight;
       disposals.push(
-        gainOnSoldUnits(x.activity, s.parcel, amount, x.review, {
+        gainOnSoldUnits(x.activity, s.parcel, amount, combine([x.review, s.choice]), {
           saleId: s.saleId,
           exDate: x.snapshots[0]!,
         }),
@@ -735,6 +735,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     p: Parcel,
     take: number,
     sale: TaxActivity,
+    /** How sure it is that the sale used this parcel. */
+    choice: Reviewed,
   ): { shares: { amount: number; x: Weighted }[]; review: Reviewed; notes: string[] } {
     const shares: { amount: number; x: Weighted }[] = [];
     let review: Reviewed = { status: 'confirmed' };
@@ -747,7 +749,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         x.weights.set(p.id, wgt - sold);
         // Sold with the return of capital still to be paid: a gain of its own when it is.
         if (x.soldBeforePaid) {
-          x.soldBeforePaid.push({ parcel: { ...p }, weight: sold, saleId: sale.id });
+          x.soldBeforePaid.push({ parcel: { ...p }, weight: sold, saleId: sale.id, choice });
           continue;
         }
         const share = (x.amount * sold) / x.totalWeight;
@@ -1097,7 +1099,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     let matched = 0;
     for (const { parcel: p, units: take } of picks) {
       const fraction = take / p.units;
-      const amit = amitShareBeforeSale(p, take, a);
+      const amit = amitShareBeforeSale(p, take, a, combine([selection, roughRanking]));
       // Each year's share in turn (s 104-107B(4)(b)): an excess larger than the cost base at
       // that point is a capital gain, CGT event E10 (s 104-107E), and the base stays at 0.
       // It happens just before the sale, or at the end of the fund year if that was earlier.

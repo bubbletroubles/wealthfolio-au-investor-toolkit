@@ -228,6 +228,33 @@ describe('units sold before it was paid, around 30 June 2027', () => {
   });
 });
 
+describe('units sold before it was paid, their parcel in doubt', () => {
+  it('needs review like the sale, whose saved parcels no longer fit', () => {
+    const r = computeTax({
+      activities: [
+        buy('2023-01-10', 1000, 1),
+        sell('2025-11-05', 1000, 2, { id: 's1' }),
+        paid(1000),
+      ],
+      annotations: [
+        divAnn('roc', { recordDate: RECORD }),
+        {
+          kind: 'parcel_selection',
+          activityId: 's1',
+          fingerprint: 'fp',
+          status: 'confirmed',
+          updatedAt: '2026-01-01T00:00:00Z',
+          picks: [{ parcelId: 'gone', units: 1000 }],
+        },
+      ],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+    });
+    expect(codes(r)).toContain('bad_parcel_selection');
+    expect(gains(r)).toMatchObject([{ status: 'needs_review' }]);
+    expect(gains(r)[0]!.reasons).toMatchObject([{ issue: { code: 'bad_parcel_selection' } }]);
+  });
+});
+
 describe('one parcel sold in two sales before it was paid', () => {
   it('gives a line for each, naming its sale', () => {
     const r = run(

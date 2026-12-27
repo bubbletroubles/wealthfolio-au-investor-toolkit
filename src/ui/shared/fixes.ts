@@ -251,7 +251,15 @@ export function fixesFor(i: Issue, a: TaxActivity | undefined): FixButton[] {
       label: code === 'annotation_stale' ? 'Check dates' : 'Enter record date',
       fix: { kind: 'return', activityId: a.id },
     });
-  if (a?.type === 'DIVIDEND' && !isReturn && DIVIDEND_CODES.has(code) && !statement)
+  // Details saved for a sale or transfer that is now a dividend aren't a dividend's to edit.
+  const otherKind = i.annotationKey != null && !i.annotationKey.startsWith('dividend:');
+  if (
+    a?.type === 'DIVIDEND' &&
+    !isReturn &&
+    DIVIDEND_CODES.has(code) &&
+    !statement &&
+    !(code === 'annotation_stale' && otherKind)
+  )
     buttons.push({ label: 'Fix', fix: { kind: 'dividend', activityId: a.id } });
   if (
     (code === 'missing_opening_parcel' ||
