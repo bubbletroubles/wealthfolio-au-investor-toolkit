@@ -131,17 +131,6 @@ function validSettings(v: Record<string, unknown>): boolean {
                 x.fys.every(isNum),
             ))),
       true,
-    ) &&
-    list(
-      v.accountMatching,
-      (m) =>
-        isStr(m.accountId) &&
-        (m.assetId === undefined || isStr(m.assetId)) &&
-        MATCHING_METHODS.includes(m.method as never) &&
-        isDate(m.from) &&
-        isDate(m.until) &&
-        (m.discountRate === undefined || isNum(m.discountRate)),
-      true,
     )
   );
 }

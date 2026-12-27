@@ -17,7 +17,6 @@ import {
   defaultFor,
   effectiveMethod,
   methodOrigin,
-  keptDiscountRate,
   METHOD_LABEL,
   orderParcels,
   samePicks,
@@ -62,12 +61,7 @@ export interface ParcelInput {
   settings?: Partial<
     Pick<
       Settings,
-      | 'accounts'
-      | 'taxpayers'
-      | 'matchingDefaults'
-      | 'holdingMatching'
-      | 'accountMatching'
-      | 'matchingLocks'
+      'accounts' | 'taxpayers' | 'matchingDefaults' | 'holdingMatching' | 'matchingLocks'
     >
   >;
   /**
@@ -133,15 +127,10 @@ export function buildParcels(input: ParcelInput): ParcelResult {
   };
   /**
    * Whether a CGT event on `date` can get the discount. Individuals and trusts lose it from
-   * 1 July 2027 (s 115-100(aa), (ab)); super funds and companies keep their rules. Where the
-   * account's methods were kept on a move or an entity change, the discount kept with them
-   * decides: 50% is only ever an individual's or trust's (s 115-100), so the sale ranks as it
-   * did when reported.
+   * 1 July 2027 (s 115-100(aa), (ab)); super funds and companies keep their rules.
    */
   const keepsDiscountOn = (accountId: string, date: IsoDate) => {
     if (!requiresPost2027Rules(date)) return true;
-    const kept = keptDiscountRate(input.settings, accountId, date);
-    if (kept != null) return kept !== 0.5;
     const tp = taxpayerOfAccount(accountId);
     return tp != null && tp.entity !== 'individual' && tp.entity !== 'trust';
   };
@@ -934,10 +923,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     // As at the sale: each year's share in turn, an excess over the cost base being an E10
     // gain at the sale or the fund year end if earlier, and the base staying at 0 (s 104-107E),
     // exactly as the sale applies them below.
-    // The taxpayer's discount (s 115-100): the one kept if the account's methods were kept on a
-    // move or an entity change, so the sale ranks its parcels as it did when reported.
-    const taxpayerRate =
-      keptDiscountRate(input.settings, a.accountId, a.date) ?? discountRateOf(a.accountId);
+    // The taxpayer's discount (s 115-100).
+    const taxpayerRate = discountRateOf(a.accountId);
     const excess: Record<string, { perUnit: number; taxablePerUnit: number }> = {};
     const atSale = list.map((p) => {
       let cost = p.units > 0 ? p.costBase / p.units : 0;
@@ -950,13 +937,10 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         if (cost >= 0) continue;
         const when = a.date < sh.fyEnd ? a.date : sh.fyEnd;
         gain += -cost;
-        // Discounted at its own date, even when the sale is from 1 July 2027: the taxpayer's
-        // discount then, kept if the entity or taxpayer changed between it and the sale.
-        const whenRate =
-          keptDiscountRate(input.settings, a.accountId, when) ?? discountRateOf(a.accountId);
+        // Discounted at its own date, even when the sale is from 1 July 2027.
         taxable +=
           discountTest(p.acquired, when).eligible && keepsDiscountOn(a.accountId, when)
-            ? -cost * (1 - whenRate)
+            ? -cost * (1 - taxpayerRate)
             : -cost;
         cost = 0;
       }

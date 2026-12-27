@@ -125,20 +125,4 @@ describe('a method for one holding (TD 33 para 4)', () => {
     expect(await screen.findByText(/different now/)).toBeTruthy();
     expect(await methods()).toEqual([]);
   });
-
-  it('says when sales before an account changed hands keep the method they had', async () => {
-    const { card } = await open({
-      ...saved,
-      holdingMatching: [saved.holdingMatching![0]!],
-      accountMatching: [
-        { accountId: 'acc1', method: 'fifo', from: '0001-01-01', until: '2024-12-01' },
-      ],
-    });
-    const note = 'Sales in Broker before 2024-12-01 keep the method they had.';
-    expect(within(card).getAllByText(note)).toHaveLength(1);
-    await setDate(dateBox('Applies from'), '2024-11-30');
-    expect(within(card).getAllByText(note, { exact: false })).toHaveLength(2);
-    await setDate(dateBox('Applies from'), '2024-12-01');
-    expect(within(card).getAllByText(note, { exact: false })).toHaveLength(1);
-  });
 });

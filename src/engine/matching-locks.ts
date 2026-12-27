@@ -256,6 +256,37 @@ export function assertNotLocked(
     );
 }
 
+/** Past sales counted by financial year, oldest first. */
+export type SalesByYear = { fy: number; sales: number }[];
+
+const byYear = (sales: TaxActivity[], fyOf: (date: IsoDate) => number): SalesByYear => {
+  const counts = new Map<number, number>();
+  for (const a of sales) counts.set(fyOf(a.date), (counts.get(fyOf(a.date)) ?? 0) + 1);
+  return [...counts].map(([fy, sales]) => ({ fy, sales })).sort((a, b) => a.fy - b.fy);
+};
+
+/**
+ * Sales in accounts whose taxpayer, or whose taxpayer's entity, is different after a change: they
+ * move to another return, or their discount changes (s 115-100), whatever parcels they use.
+ */
+export function salesReassigned(
+  before: Settings,
+  after: Settings,
+  activities: TaxActivity[],
+  fyOf: (date: IsoDate) => number,
+): SalesByYear {
+  const owner = (s: Settings, accountId: string) => {
+    const id = taxpayerOfAccount(s, accountId);
+    return `${id}|${s.taxpayers.find((t) => t.id === id)?.entity ?? ''}`;
+  };
+  return byYear(
+    activities.filter(
+      (a) => a.type === 'SELL' && owner(before, a.accountId) !== owner(after, a.accountId),
+    ),
+    fyOf,
+  );
+}
+
 /**
  * Sales that may use other parcels after a change of default method, counted by financial
  * year: each sale on a default (no choice of its own) whose method changes, and
@@ -269,13 +300,13 @@ export function salesRematched(
   activities: TaxActivity[],
   chosen: Set<string>,
   fyOf: (date: IsoDate) => number,
-): { fy: number; sales: number }[] {
+): SalesByYear {
   const pairs = pairTransfers(activities);
   // Per account and holding, the first sale the change reaches: it and every later one count.
   const reached = new Set<string>();
   /** Transfers out made after such a sale: the parcels they move differ too. */
   const departed = new Set<string>();
-  const byFy = new Map<number, number>();
+  const changed: TaxActivity[] = [];
   // In the order the parcels replay them.
   for (const a of orderActivities(activities, pairs)) {
     const assetId = a.assetId ?? '';
@@ -295,10 +326,9 @@ export function salesRematched(
       reached.add(holding);
     }
     if (owner === EXCLUDED_TAXPAYER_ID) continue;
-    const fy = fyOf(a.date);
-    byFy.set(fy, (byFy.get(fy) ?? 0) + 1);
+    changed.push(a);
   }
-  return [...byFy].map(([fy, sales]) => ({ fy, sales })).sort((a, b) => a.fy - b.fy);
+  return byYear(changed, fyOf);
 }
 
 /**

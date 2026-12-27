@@ -271,7 +271,7 @@ describe('saved opening parcels can be reopened from Parcels', () => {
     });
     await renderWith([out, transfer], async (store) => {
       await store.saveSettings(
-        assignAccount(defaultSettings(['acc1', 'acc9']), 'acc9', 'excluded', '2026-12-02'),
+        assignAccount(defaultSettings(['acc1', 'acc9']), 'acc9', 'excluded'),
       );
       await store.save(
         {

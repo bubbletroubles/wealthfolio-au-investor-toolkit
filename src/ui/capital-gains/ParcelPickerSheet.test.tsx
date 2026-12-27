@@ -535,22 +535,6 @@ describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
     expect(screen.getAllByText('No')).toHaveLength(5);
   });
 
-  it("a sale made before the account became a super fund's keeps an individual's wording, as it keeps the 50% discount (s 115-100)", () => {
-    renderFor('smsf', beforeChange, {
-      accountMatching: [
-        {
-          accountId: beforeChange[0]!.accountId,
-          method: 'fifo',
-          from: '1900-01-01',
-          until: '2027-01-01',
-          discountRate: 0.5,
-        },
-      ],
-    });
-    expect(screen.getByText('From 2027-06-30')).toBeTruthy();
-    expect(screen.getByText('Gain to 30 June 2027, from 2027-07-02')).toBeTruthy();
-  });
-
   it('a super fund on Minimise CGT ranks with its discount, as the saved sale does', async () => {
     // Older: $10 gain, a third off = $6.67; newer: $8, held under 12 months at 2027-08-01.
     const early = sell('2027-08-01', 1, 20, { id: 's4' });

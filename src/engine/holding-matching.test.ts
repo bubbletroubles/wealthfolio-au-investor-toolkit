@@ -179,12 +179,9 @@ describe('where a sale’s method was set, on its lines', () => {
     expect(text(withMethods(entry()), gone)).toEqual(['LIFO', 'This holding, all accounts']);
   });
 
-  it('says a method was kept from before the account moved', () => {
+  it('is the new taxpayer’s once the account is theirs', () => {
     const { settings, id } = addTaxpayer(withMethods(entry()), 'Sam');
-    expect(text(assignAccount(settings, 'acc1', id, TODAY))).toEqual([
-      'LIFO',
-      'Kept from before the account or taxpayer changed',
-    ]);
+    expect(text(assignAccount(settings, 'acc1', id))).toEqual(['FIFO', 'No default set']);
   });
 
   it('doesn’t say a sale’s own method will apply later while its saved parcels stay', () => {
@@ -263,7 +260,7 @@ describe('past sales counted across a transfer (the parcels move with it)', () =
   });
 
   it('leaves out sales in an account that isn’t included', () => {
-    const settings = assignAccount(base(), 'acc2', EXCLUDED_TAXPAYER_ID, '2020-01-01');
+    const settings = assignAccount(base(), 'acc2', EXCLUDED_TAXPAYER_ID);
     const activities = [...bought, sold, ...moved('2024-08-01'), later];
     expect(count(activities, settings)).toEqual([{ fy: 2024, sales: 1 }]);
   });
@@ -284,59 +281,42 @@ describe('a holding’s method and locked sales (design spec, "Locking past sale
   });
 });
 
-describe('past sales keep a holding’s method', () => {
+describe('a holding’s methods when who an account belongs to is corrected', () => {
+  // The first taxpayer: LIFO in all accounts, maximise gain in acc1 alone. Sam: minimise gain in all.
   const setUp = () => {
     const { settings, id: sam } = addTaxpayer(
-      withMethods(
-        entry(),
-        entry({ accountId: 'acc1', method: 'maximise_gain', from: '2026-04-01' }),
-        entry({ accountId: 'acc1', method: 'default', from: '2026-06-01' }),
-      ),
+      withMethods(entry(), entry({ accountId: 'acc1', assetId: 'CBA', method: 'maximise_gain' })),
       'Sam',
     );
-    // Sam's own method for the holding must not reach sales from before the move.
-    return {
-      sam,
-      s: setHoldingMethod(
-        settings,
-        entry({ taxpayerId: sam, method: 'minimise_gain', from: '2020-01-01' }),
-      ),
-    };
+    const theirs = entry({ taxpayerId: sam, method: 'minimise_gain', from: '2020-01-01' });
+    return { sam, s: setHoldingMethod(settings, theirs) };
   };
-  const over = (s: Settings, assetId = 'VAS') =>
-    ['2025-12-31', '2026-02-01', '2026-05-01', '2026-07-01', TODAY].map((d) =>
-      defaultMethodFor(s, 'acc1', d, assetId),
-    );
+  const day = '2026-07-01';
+  const over = (s: Settings, accountId: string) =>
+    ['VAS', 'CBA'].map((assetId) => defaultMethodFor(s, accountId, day, assetId));
 
-  it('when the account moves to another taxpayer, whose methods apply from the move', () => {
+  it('one for all accounts stays with its taxpayer; one for that account goes with it', () => {
     const { s, sam } = setUp();
-    const past = ['minimise_cgt', 'lifo', 'maximise_gain', 'lifo'];
-    expect(over(s)).toEqual([...past, 'lifo']);
-    const moved = assignAccount(s, 'acc1', sam, TODAY);
-    expect(over(moved)).toEqual([...past, 'minimise_gain']);
-    expect(over(moved, 'CBA')).toEqual([...Array(4).fill('minimise_cgt'), 'fifo']);
-    // The other account is still the first taxpayer's.
-    expect(defaultMethodFor(moved, 'acc2', TODAY, 'VAS')).toBe('lifo');
-    // Moved back: every earlier stretch still as it was, and one-account methods are gone.
-    const back = assignAccount(moved, 'acc1', 'default', '2027-01-15');
-    expect(over(back)).toEqual([...past, 'minimise_gain']);
-    expect(defaultMethodFor(back, 'acc1', '2027-01-15', 'VAS')).toBe('lifo');
-    expect(back.holdingMatching!.some((m) => m.accountId === 'acc1')).toBe(false);
+    expect(over(s, 'acc1')).toEqual(['lifo', 'maximise_gain']);
+    const moved = assignAccount(s, 'acc1', sam);
+    expect(over(moved, 'acc1')).toEqual(['minimise_gain', 'maximise_gain']);
+    expect(over(moved, 'acc2')[0]).toBe('lifo');
+    expect(assignAccount(moved, 'acc1', 'default')).toEqual(s);
   });
 
-  it('when their taxpayer is removed, whose own methods go', () => {
+  it('one for an account comes back with it after the account was left out', () => {
     const { s, sam } = setUp();
-    const owned = assignAccount(s, 'acc1', sam, '2026-07-01');
-    const after = removeTaxpayer(owned, sam, TODAY);
-    expect(defaultMethodFor(after, 'acc1', '2026-08-01', 'VAS')).toBe('minimise_gain');
-    expect(defaultMethodFor(after, 'acc1', TODAY, 'VAS')).toBe('lifo');
+    const out = assignAccount(s, 'acc1', EXCLUDED_TAXPAYER_ID);
+    expect(over(assignAccount(out, 'acc1', sam), 'acc1')).toEqual([
+      'minimise_gain',
+      'maximise_gain',
+    ]);
+  });
+
+  it('removing their taxpayer drops those for all accounts and keeps those for one', () => {
+    const { s, sam } = setUp();
+    const after = removeTaxpayer(assignAccount(s, 'acc1', sam), sam);
+    expect(over(after, 'acc1')).toEqual(['lifo', 'maximise_gain']);
     expect(after.holdingMatching!.some((m) => m.taxpayerId === sam)).toBe(false);
-  });
-
-  it('when their taxpayer’s entity changes, with the discount they were ranked with (s 115-100)', () => {
-    const { s } = setUp();
-    const after = updateTaxpayer(s, 'default', { entity: 'smsf' }, TODAY);
-    expect(over(after)).toEqual(over(s));
-    expect(after.accountMatching!.every((k) => k.discountRate === 0.5)).toBe(true);
   });
 });

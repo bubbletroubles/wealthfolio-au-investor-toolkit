@@ -261,18 +261,11 @@ describe('backup validation of nested fields', () => {
     ).toThrow(/damaged/);
   });
 
-  it('accepts methods kept for a moved account, and rejects a range without an end date', () => {
+  it('accepts a backup with the methods older versions kept for a moved account, now unused', () => {
     const kept = { accountId: 'a', method: 'lifo', from: '0001-01-01', until: '2026-12-02' };
     expect(() =>
       parseBackup(file({ [KEYS.settings]: { ...goodSettings, accountMatching: [kept] } })),
     ).not.toThrow();
-    expect(() =>
-      parseBackup(
-        file({
-          [KEYS.settings]: { ...goodSettings, accountMatching: [{ ...kept, until: undefined }] },
-        }),
-      ),
-    ).toThrow(/damaged/);
   });
 
   it('accepts a holding’s own method, and rejects an unknown one or one with no holding', () => {

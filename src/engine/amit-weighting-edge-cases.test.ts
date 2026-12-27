@@ -198,15 +198,13 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
     );
   });
 
-  it('an E10 gain is discounted at the rate the taxpayer had on its date, even if the entity changed before the sale (s 115-100)', () => {
-    // As above, but the individual becomes a company on 15 July 2027, between A's E10 at 30 June
-    // and the sale on 1 August. A's E10 keeps the individual's 50%: $5 a unit, so A is still first.
+  it('an E10 gain is ranked with the taxpayer’s own discount: none for a company (s 115-10)', () => {
+    // As above, but for a company: A's $10 E10 gain a unit is taxed in full.
     const pays = [act({ type: 'DIVIDEND', date: '2027-01-16', amount: 5 })];
     const settings = updateTaxpayer(
       setMatchingDefault(defaultSettings(['acc1']), 'default', 'minimise_cgt', '2000-01-01'),
       'default',
       { entity: 'company' },
-      '2027-07-15',
     );
     const r = computeTax({
       activities: [
@@ -223,10 +221,8 @@ describe('AMIT weighting edge cases (s 104-107A, s 104-107B, s 104-107E)', () =>
       assetDefaults: [etf],
       settings,
     });
-    expect(Object.values(r.salePools)[0]!.excess['p_A']!.taxablePerUnit).toBeCloseTo(5, 6);
-    expect(r.years.flatMap((y) => y.disposals).find((d) => d.kind === 'sale')!.parcelId).toBe(
-      'p_A',
-    );
+    const { excess } = Object.values(r.salePools)[0]!;
+    expect(excess['p_A']!.taxablePerUnit).toBeCloseTo(excess['p_A']!.perUnit, 6);
   });
 
   it('an E10 gain at the end of the fund year names no matching method: no parcels were matched', () => {

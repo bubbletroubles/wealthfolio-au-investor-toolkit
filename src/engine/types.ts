@@ -299,17 +299,9 @@ export interface MatchingLock {
 
 /**
  * Where the method a sale used was set: the sale itself, its holding (in the sale's account or in
- * all), the portfolio default, or nowhere (FIFO). 'kept': in force before the account moved to
- * another taxpayer or the taxpayer changed (`accountMatching`), as the holding's own or not.
+ * all), the portfolio default, or nowhere (FIFO).
  */
-export type MethodSource =
-  | 'sale'
-  | 'holding_account'
-  | 'holding'
-  | 'portfolio'
-  | 'none'
-  | 'kept_holding'
-  | 'kept';
+export type MethodSource = 'sale' | 'holding_account' | 'holding' | 'portfolio' | 'none';
 
 /** Where a sale's method came from; `insteadOf`: the method set, when it couldn't be used. */
 export interface MethodOrigin {
@@ -343,21 +335,6 @@ export interface Settings {
   matchingDefaults?: { taxpayerId: string; method: MatchingMethod; from: IsoDate }[];
   /** Methods for single holdings, ahead of `matchingDefaults`. */
   holdingMatching?: HoldingMethod[];
-  /**
-   * Methods kept for an account's past sales when it moved to another taxpayer: sales in
-   * [from, until) use `method`, whatever the new taxpayer's defaults say. Covers every day
-   * before the move, so the move never re-matches sales already reported.
-   */
-  accountMatching?: {
-    accountId: string;
-    /** Set where the holding's own method was in force: ahead of the account's. */
-    assetId?: string;
-    method: MatchingMethod;
-    from: IsoDate;
-    until: IsoDate;
-    /** The CGT discount those sales were ranked with (Minimise CGT), from the taxpayer then (s 115-100). */
-    discountRate?: number;
-  }[];
   /**
    * Locks on matching, newest last: sales on or before `through` keep the methods and parcels
    * they have, for a year already lodged (design spec, "Locking past sales"). The latest entry

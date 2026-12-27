@@ -205,8 +205,6 @@ const SOURCE_TEXT: Record<MethodSource, string> = {
   holding: 'This holding, all accounts',
   portfolio: 'Portfolio default',
   none: 'No default set',
-  kept_holding: 'Kept from before the account or taxpayer changed',
-  kept: 'Kept from before the account or taxpayer changed',
 };
 
 /** Where a sale's method was set, in words: Capital gains, its sheet and the CSV files share it. */
@@ -254,10 +252,7 @@ export function suggestPicks(
 }
 
 type MethodSettings = Partial<
-  Pick<
-    Settings,
-    'accounts' | 'taxpayers' | 'matchingDefaults' | 'holdingMatching' | 'accountMatching'
-  >
+  Pick<Settings, 'accounts' | 'taxpayers' | 'matchingDefaults' | 'holdingMatching'>
 >;
 
 /** The entry in force on a day: the latest from that day or earlier. */
@@ -272,8 +267,9 @@ function inForce<T extends { from: IsoDate }>(entries: T[], date: IsoDate): T | 
  * the holding's method in the sale's account, the holding's in every account, the taxpayer's
  * portfolio default, else FIFO, each being the latest chosen from the sale date or earlier. So a
  * change applies from its own day, and sales already reported keep the method they were matched
- * with. An account not assigned in Settings belongs to the first taxpayer. An account moved from
- * another taxpayer keeps, for sales before the move, the methods it had then (`accountMatching`).
+ * with. An account not assigned in Settings belongs to the first taxpayer. Changing
+ * who an account belongs to corrects its whole history, so the new taxpayer's methods apply to
+ * all of it.
  */
 export function defaultFor(
   settings: MethodSettings | undefined,
@@ -281,14 +277,6 @@ export function defaultFor(
   saleDate: IsoDate,
   assetId?: string,
 ): { method: MatchingMethod; from: MethodSource } {
-  // Kept from before the account moved to this taxpayer: the holding's own first.
-  const kept = (settings?.accountMatching ?? []).filter(
-    (m) => m.accountId === accountId && m.from <= saleDate && saleDate < m.until,
-  );
-  const keptHolding = assetId != null && kept.find((m) => m.assetId === assetId);
-  if (keptHolding) return { method: keptHolding.method, from: 'kept_holding' };
-  const keptAccount = kept.find((m) => m.assetId == null);
-  if (keptAccount) return { method: keptAccount.method, from: 'kept' };
   const taxpayerId =
     settings?.accounts?.find((a) => a.accountId === accountId)?.taxpayerId ??
     settings?.taxpayers?.[0]?.id;
@@ -312,18 +300,6 @@ export function defaultFor(
     : { method: 'fifo', from: 'none' };
 }
 
-/**
- * The day an account's kept methods end (`accountMatching`: it moved, or its taxpayer changed),
- * or null when it has none. Sales before then keep the method they had, whatever is set now.
- */
-export const keptUntil = (
-  settings: MethodSettings | undefined,
-  accountId: string,
-): IsoDate | null =>
-  (settings?.accountMatching ?? [])
-    .filter((m) => m.accountId === accountId)
-    .reduce<IsoDate | null>((t, m) => (t == null || m.until > t ? m.until : t), null);
-
 /** The method alone (defaultFor). */
 export const defaultMethodFor = (
   settings: MethodSettings | undefined,
@@ -331,21 +307,6 @@ export const defaultMethodFor = (
   saleDate: IsoDate,
   assetId?: string,
 ): MatchingMethod => defaultFor(settings, accountId, saleDate, assetId).method;
-
-/**
- * The CGT discount a sale was ranked with when its account's methods were kept on a move or
- * an entity change (`accountMatching`), so Minimise CGT picks the same parcels as before.
- * Undefined: the taxpayer's own rate now.
- */
-export function keptDiscountRate(
-  settings: Partial<Pick<Settings, 'accountMatching'>> | undefined,
-  accountId: string,
-  saleDate: IsoDate,
-): number | undefined {
-  return settings?.accountMatching?.find(
-    (m) => m.accountId === accountId && m.from <= saleDate && saleDate < m.until,
-  )?.discountRate;
-}
 
 /** The taxpayer's default today, and from when (null: FIFO, never changed). */
 export function currentMatchingDefault(

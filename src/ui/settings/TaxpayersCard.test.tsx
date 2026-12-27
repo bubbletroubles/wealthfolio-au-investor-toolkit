@@ -1,0 +1,117 @@
+// @vitest-environment jsdom
+// Settings → Taxpayers and Accounts: changing who an account belongs to, or a taxpayer's type,
+// corrects the whole history (design spec, "Taxpayers and filters"). Synthetic fixtures only.
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { addTaxpayer, assignAccount, defaultSettings, lockMatching } from '../../engine';
+import type { Settings } from '../../engine';
+import { buy, sell } from '../../engine/test-helpers';
+import type { PortfolioData } from '../../sdk/adapter';
+import { openView, renderWith, select, selected } from '../shared/test-utils'; // also cleanup after each test
+
+const activities = [
+  buy('2020-01-10', 100, 4, { id: 'b1' }),
+  sell('2024-03-01', 10, 10, { id: 's1' }),
+  sell('2024-04-01', 10, 10, { id: 's2' }),
+  sell('2025-03-01', 10, 10, { id: 's3' }),
+];
+const accounts = [
+  { id: 'acc1', name: 'Broker' },
+  { id: 'acc2', name: 'New broker' },
+] as PortfolioData['accounts'];
+const { settings: two, id: sam } = addTaxpayer(defaultSettings(['acc1', 'acc2']), 'Sam');
+const SALES = '2 in FY 2023/24, 1 in FY 2024/25';
+
+const open = async (settings: Settings = two) => {
+  const r = await renderWith(activities, (s) => s.saveSettings(settings), {}, 'main', { accounts });
+  await openView('Settings');
+  await screen.findByLabelText('Taxpayer for Broker');
+  const stored = async () => (await r.store.loadSettings())!;
+  const owner = async (id: string) =>
+    (await stored()).accounts.find((a) => a.accountId === id)?.taxpayerId;
+  return { ...r, stored, owner };
+};
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+describe('changing who an account belongs to', () => {
+  it('lists the past sales that move and saves once confirmed', async () => {
+    const { owner } = await open();
+    await select('Taxpayer for Broker', 'Sam');
+    const ask = await screen.findByText(/^This moves Broker, with its whole history, to Sam’s/);
+    expect(ask.textContent).toContain(`Past sales that move: ${SALES}.`);
+    expect(await owner('acc1')).toBe('default');
+    press('Move account');
+    await waitFor(async () => expect(await owner('acc1')).toBe(sam));
+    expect(screen.queryByText(/^This moves Broker/)).toBeNull();
+  });
+
+  it('changes nothing when cancelled', async () => {
+    const { owner } = await open();
+    await select('Taxpayer for Broker', 'Sam');
+    await screen.findByText(/^This moves Broker/);
+    press('Cancel');
+    expect(screen.queryByText(/^This moves Broker/)).toBeNull();
+    expect(selected('Taxpayer for Broker')).toBe('Me');
+    expect(await owner('acc1')).toBe('default');
+  });
+
+  it('saves at once for an account with no past sales, as when setting up', async () => {
+    const { owner } = await open();
+    await select('Taxpayer for New broker', 'Sam');
+    await waitFor(async () => expect(await owner('acc2')).toBe(sam));
+    expect(screen.queryByRole('button', { name: 'Move account' })).toBeNull();
+  });
+
+  it('lists the past sales left out when the account is in no tax return', async () => {
+    await open();
+    await select('Taxpayer for Broker', 'Not included in any tax return');
+    expect(await screen.findByText(/^This leaves Broker/)).toHaveProperty(
+      'textContent',
+      expect.stringContaining(`Past sales left out: ${SALES}.`),
+    );
+  });
+
+  it('is refused while its taxpayer has locked sales', async () => {
+    const lock = lockMatching(two, 'default', '2024-06-30', '2026-12-27T00:00:00Z', activities);
+    const { owner } = await open(lock);
+    await select('Taxpayer for Broker', 'Sam');
+    expect(await screen.findByText(/are locked\. Unlock them/)).toBeTruthy();
+    expect(await owner('acc1')).toBe('default');
+  });
+
+  it('is refused if the new taxpayer was removed before it was confirmed', async () => {
+    const { owner, stored } = await open();
+    await select('Taxpayer for Broker', 'Sam');
+    await screen.findByText(/^This moves Broker/);
+    // Sam has no sales, so is removed at once.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[1]!);
+    expect(await screen.findByText('This change can no longer be saved.')).toBeTruthy();
+    press('Move account');
+    expect(await screen.findByText(/taxpayer no longer exists/)).toBeTruthy();
+    expect((await stored()).taxpayers).toHaveLength(1);
+    expect(await owner('acc1')).toBe('default');
+  });
+});
+
+describe('changing or removing a taxpayer', () => {
+  it('a new type is for every year, so its past sales are listed first (s 115-100)', async () => {
+    const { stored } = await open(defaultSettings(['acc1', 'acc2']));
+    await select('Entity type', 'Company (not yet supported)');
+    const ask = await screen.findByText(/for every year, not from today/);
+    expect(ask.textContent).toContain(SALES);
+    expect((await stored()).taxpayers[0]!.entity).toBe('individual');
+    press('Change type');
+    await waitFor(async () => expect((await stored()).taxpayers[0]!.entity).toBe('company'));
+  });
+
+  it('removing one with past sales says whose they become and is confirmed first', async () => {
+    const { stored, owner } = await open(assignAccount(two, 'acc1', sam));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[1]!);
+    const ask = await screen.findByText(/^This moves Sam’s accounts.* to Me’s tax returns/);
+    expect(ask.textContent).toContain(SALES);
+    expect((await stored()).taxpayers).toHaveLength(2);
+    press('Remove taxpayer');
+    await waitFor(async () => expect((await stored()).taxpayers).toHaveLength(1));
+    expect(await owner('acc1')).toBe('default');
+  });
+});

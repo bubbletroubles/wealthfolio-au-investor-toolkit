@@ -101,7 +101,7 @@ describe('saving it', () => {
     const s = claim(settings(declared), 6000);
     expect(setTrustCreditClaim(s, 'me', 2026, null).trustCreditClaims).toEqual([]);
     const two = { ...s, taxpayers: [...s.taxpayers, { ...s.taxpayers[0]!, id: 'other' }] };
-    expect(removeTaxpayer(two, 'me', '2026-07-01').trustCreditClaims).toEqual([]);
+    expect(removeTaxpayer(two, 'me').trustCreditClaims).toEqual([]);
     expect(trustCreditClaimFor(undefined, 'me', 2026, [])).toEqual({});
   });
 

@@ -20,6 +20,7 @@ import {
   assignAccount,
   removeMatchingDefault,
   removeTaxpayer,
+  updateTaxpayer,
   setMatchingDefault,
 } from './settings';
 import { act, buy, sell, settings } from './test-helpers';
@@ -347,11 +348,14 @@ describe('locking past sales once a return is lodged (TD 33 para 3: records supp
       ...s,
       taxpayers: [...s.taxpayers, { id: 'sam', name: 'Sam', entity: 'individual' as const }],
     };
-    expect(() => removeTaxpayer(withTwo, 'me', '2026-12-21')).toThrow(/locked/);
-    expect(() => assignAccount(withTwo, 'acc1', 'sam', '2026-12-21')).toThrow(/locked/);
+    expect(() => removeTaxpayer(withTwo, 'me')).toThrow(/locked/);
+    expect(() => assignAccount(withTwo, 'acc1', 'sam')).toThrow(/locked/);
+    // The entity decides the CGT discount (s 115-100), for the locked years too.
+    expect(() => updateTaxpayer(withTwo, 'me', { entity: 'company' })).toThrow(/locked/);
+    expect(updateTaxpayer(withTwo, 'me', { name: 'Alex' }).taxpayers[0]?.name).toBe('Alex');
     // Once unlocked, both go ahead; removing the taxpayer drops their lock history.
     const open = unlockMatching(withTwo, 'me', AT);
-    expect(assignAccount(open, 'acc1', 'sam', '2026-12-21').accounts[0]?.taxpayerId).toBe('sam');
-    expect(removeTaxpayer(open, 'me', '2026-12-21').matchingLocks).toEqual([]);
+    expect(assignAccount(open, 'acc1', 'sam').accounts[0]?.taxpayerId).toBe('sam');
+    expect(removeTaxpayer(open, 'me').matchingLocks).toEqual([]);
   });
 });

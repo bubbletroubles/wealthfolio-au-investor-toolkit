@@ -20,13 +20,17 @@ import {
   assignAccount,
   type EntityType,
   EXCLUDED_TAXPAYER_ID,
+  fyOf,
   removeTaxpayer,
+  salesReassigned,
+  type Settings,
+  type TaxActivity,
   type Taxpayer,
   updateTaxpayer,
 } from '../../engine';
 import { OptionSelect } from '../shared/forms';
 import type { Props } from './shared';
-import { useSaveSettings } from '../shared/useSaveSettings';
+import { useConfirmedChange } from './confirmed-change';
 
 export const ENTITY_OPTIONS = [
   { value: 'individual', label: 'Individual' },
@@ -36,9 +40,37 @@ export const ENTITY_OPTIONS = [
   { value: 'trust', label: 'Trust (not yet supported)' },
 ] as const satisfies readonly { value: EntityType; label: string }[];
 
+const LODGED =
+  ' If a return with these sales is already lodged, its figures would no longer match it.';
+
+/** The past sales a change of owner or entity type affects. */
+const reassigned = (activities: TaxActivity[]) => (before: Settings, after: Settings) =>
+  salesReassigned(before, after, activities, (d) => fyOf(d));
+
 /** Taxpayers: one tax return each (design spec, "Taxpayers and filters"). */
-export function TaxpayersCard({ adapter, settings, onSelectTaxpayer, today, onSaved }: Props) {
-  const { save, error } = useSaveSettings(adapter, settings, onSaved);
+export function TaxpayersCard(props: Props) {
+  const { settings, activities, onSelectTaxpayer } = props;
+  const { change, notice, save } = useConfirmedChange(props);
+  const affects = reassigned(activities);
+  const edit = (t: Taxpayer, patch: Partial<Omit<Taxpayer, 'id'>>) => {
+    if (patch.entity == null) return void save((s) => updateTaxpayer(s, t.id, patch));
+    const type = ENTITY_OPTIONS.find((o) => o.value === patch.entity)!.label;
+    change({
+      apply: (s) => updateTaxpayer(s, t.id, patch),
+      affects,
+      ask: (sales) =>
+        `This changes ${t.name} to ${type} for every year, not from today. The CGT discount and parcels can change for past sales: ${sales}.${LODGED}`,
+      confirm: 'Change type',
+    });
+  };
+  const remove = (t: Taxpayer) =>
+    change({
+      apply: (s) => removeTaxpayer(s, t.id),
+      affects,
+      ask: (sales) =>
+        `This moves ${t.name}’s accounts, with their whole history, to ${settings.taxpayers.find((x) => x.id !== t.id)?.name}’s tax returns. Past sales that move: ${sales}.${LODGED}`,
+      confirm: 'Remove taxpayer',
+    });
   return (
     <Card>
       <CardHeader>
@@ -64,8 +96,8 @@ export function TaxpayersCard({ adapter, settings, onSelectTaxpayer, today, onSa
                 key={t.id}
                 taxpayer={t}
                 canRemove={settings.taxpayers.length > 1}
-                onChange={(patch) => save((s) => updateTaxpayer(s, t.id, patch, today))}
-                onRemove={() => save((s) => removeTaxpayer(s, t.id, today))}
+                onChange={(patch) => edit(t, patch)}
+                onRemove={() => remove(t)}
               />
             ))}
           </TableBody>
@@ -90,7 +122,7 @@ export function TaxpayersCard({ adapter, settings, onSelectTaxpayer, today, onSa
           child under 18 is taxed at special rates on most investment income; the add-on shows their
           labels but doesn’t apply those rates.
         </p>
-        {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
+        {notice}
       </CardContent>
     </Card>
   );
@@ -150,8 +182,22 @@ export function TaxpayerRow({
 }
 
 /** Which taxpayer's return each Wealthfolio account belongs to, or none. */
-export function AccountsCard({ adapter, settings, accounts, today, onSaved }: Props) {
-  const { save, error } = useSaveSettings(adapter, settings, onSaved);
+export function AccountsCard(props: Props) {
+  const { settings, accounts, activities } = props;
+  const { change, notice } = useConfirmedChange(props);
+  const move = (a: Props['accounts'][number], to: string) => {
+    const name = settings.taxpayers.find((t) => t.id === to)?.name;
+    change({
+      apply: (s) => assignAccount(s, a.id, to),
+      affects: reassigned(activities),
+      ask: (sales) =>
+        (name
+          ? `This moves ${a.name}, with its whole history, to ${name}’s tax returns, and ${name}’s parcel methods apply to it. Past sales that move: ${sales}.`
+          : `This leaves ${a.name}, with its whole history, out of every tax return. Past sales left out: ${sales}.`) +
+        LODGED,
+      confirm: 'Move account',
+    });
+  };
   if (accounts.length === 0) return null;
   const options = [
     ...settings.taxpayers.map((t) => ({ value: t.id, label: t.name })),
@@ -164,7 +210,8 @@ export function AccountsCard({ adapter, settings, accounts, today, onSaved }: Pr
         <CardDescription>
           Whose tax return each account belongs to. An account that isn’t included is left out of
           every figure. Joint accounts aren’t split yet: assign a joint account to one person for
-          now.
+          now. Changing who an account belongs to corrects its whole history. If shares really
+          changed hands, record a sale and a purchase in Wealthfolio instead.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -181,7 +228,7 @@ export function AccountsCard({ adapter, settings, accounts, today, onSaved }: Pr
                       settings.taxpayers[0]?.id ??
                       ''
                     }
-                    onChange={(v) => v && save((s) => assignAccount(s, a.id, v, today))}
+                    onChange={(v) => v && move(a, v)}
                     options={options}
                   />
                 </TableCell>
@@ -189,7 +236,7 @@ export function AccountsCard({ adapter, settings, accounts, today, onSaved }: Pr
             ))}
           </TableBody>
         </Table>
-        {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
+        {notice}
       </CardContent>
     </Card>
   );

@@ -61,14 +61,7 @@ describe('Taxpayers and register filters (design spec, "Taxpayers and filters")'
     await store.saveAssetDefaults({ assetId: 'KID', structure: 'ordinary_share' });
     const base = defaultSettings(['acc1', 'acc2', 'acc3']);
     const { settings: withKid, id } = addTaxpayer(base, 'Kid');
-    await store.saveSettings(
-      assignAccount(
-        assignAccount(withKid, 'acc2', id, '2026-12-02'),
-        'acc3',
-        'excluded',
-        '2026-12-02',
-      ),
-    );
+    await store.saveSettings(assignAccount(assignAccount(withKid, 'acc2', id), 'acc3', 'excluded'));
     const div = (accountId: string, assetId: string, amount: number) =>
       activity({
         type: 'DIVIDEND',
@@ -236,7 +229,7 @@ describe('Settings saves, statement payments and switching taxpayer', () => {
         await s.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' });
         const added = addTaxpayer(defaultSettings(['acc1', 'acc2']), 'Kid');
         kid = added.id;
-        await s.saveSettings(assignAccount(added.settings, 'acc2', kid, '2026-12-02'));
+        await s.saveSettings(assignAccount(added.settings, 'acc2', kid));
       },
       {
         accounts,

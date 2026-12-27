@@ -272,7 +272,6 @@ interface Settings {
   matchingDefaults?: { taxpayerId: string; method: 'fifo' | 'lifo' | 'maximise_gain' | 'minimise_gain' | 'minimise_cgt'; from: string }[];  // each change in force from its date until the next; FIFO before the first
   holdingMatching?: { taxpayerId: string; assetId: string; accountId?: string; method: 'fifo' | 'lifo' | 'maximise_gain' | 'minimise_gain' | 'minimise_cgt' | 'default'; from: string }[];  // a holding's own method, in one account or (no accountId) all; 'default' ends it
   matchingLocks?: { taxpayerId: string; through: string | null; at: string; holdings: { assetId: string; hash: string }[] }[];  // locks on past sales, newest last; through null = unlocked (Locking past sales)
-  accountMatching?: { accountId: string; assetId?: string; method: 'fifo' | 'lifo' | 'maximise_gain' | 'minimise_gain' | 'minimise_cgt'; from: string; until: string; discountRate?: number }[];  // methods kept for an account's earlier sales when it moves to another taxpayer or its taxpayer's discount changes, each with the CGT discount Minimise CGT used to rank those sales
   amitApportionment: 'record_date_weighted' | 'units_at_30_june';  // always record-date weighted; 'units_at_30_june' is no longer offered and is ignored
   cgtRules: { version: string; smsfDiscount: number; withinCategoryLossOrder: 'largest_gain_first' | 'manual' };  // category order fixed by s 102-5
   cpi: { source: 'abs' | 'manual'; series?: string; table?: { quarter: string; index: number }[] };

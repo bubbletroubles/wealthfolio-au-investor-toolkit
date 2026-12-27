@@ -27,13 +27,7 @@ import { useSaveSettings } from '../shared/useSaveSettings';
 
 /** The settings that decide which parcels a sale uses (Settings → matching and taxpayers). */
 const matchingInputs = (s: Settings) =>
-  JSON.stringify([
-    s.matchingDefaults ?? [],
-    s.holdingMatching ?? [],
-    s.accountMatching ?? [],
-    s.taxpayers,
-    s.accounts,
-  ]);
+  JSON.stringify([s.matchingDefaults ?? [], s.holdingMatching ?? [], s.taxpayers, s.accounts]);
 
 /** "21 Dec 2026", in the user's local time. */
 const day = (iso: string) =>

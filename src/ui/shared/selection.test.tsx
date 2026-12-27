@@ -45,7 +45,7 @@ async function open(page: AddonPage) {
   const result = await renderWith(
     ACTIVITIES,
     async (s: AnnotationStore) => {
-      await s.saveSettings(assignAccount(settings, 'acc2', kid, '2026-12-02'));
+      await s.saveSettings(assignAccount(settings, 'acc2', kid));
       for (const assetId of ['CO', 'KID'])
         await s.saveAssetDefaults({ assetId, structure: 'ordinary_share' });
     },
