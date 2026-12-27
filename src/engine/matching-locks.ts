@@ -265,25 +265,26 @@ const byYear = (sales: TaxActivity[], fyOf: (date: IsoDate) => number): SalesByY
  * were transferred to after that. `activities` are those the calculation uses, so transfers
  * pair as they do there.
  */
-function salesReached(
+export function salesReached(
   activities: TaxActivity[],
   starts: (a: TaxActivity) => boolean,
-): TaxActivity[] {
+): { sales: TaxActivity[]; holdings: Map<string, IsoDate> } {
   const pairs = pairTransfers(activities);
-  /** Account and holding. */
-  const reached = new Set<string>();
+  /** Account and holding, with the day it is reached. */
+  const reached = new Map<string, IsoDate>();
   /** Transfers out made since: the parcels they move differ too. */
   const departed = new Set<string>();
   const sales: TaxActivity[] = [];
   for (const a of orderActivities(activities, pairs)) {
     const holding = `${a.accountId}|${a.assetId}`;
     const arrived = a.type === 'TRANSFER_IN' && departed.has(pairs.get(a.id)?.outId ?? '');
-    if (arrived || starts(a)) reached.add(holding);
+    if (!reached.has(holding) && (arrived || starts(a)))
+      reached.set(holding, effectiveDate(a, pairs));
     if (!reached.has(holding)) continue;
     if (a.type === 'TRANSFER_OUT') departed.add(a.id);
     if (a.type === 'SELL') sales.push(a);
   }
-  return sales;
+  return { sales, holdings: reached };
 }
 
 /**
@@ -303,8 +304,8 @@ export function salesReassigned(
   };
   const starts = (a: TaxActivity) => owner(before, a.accountId) !== owner(after, a.accountId);
   // An account can be left out before or after, so its sales and transfers count in one only.
-  const sales = [before, after].flatMap((s) =>
-    salesReached(includedActivities(activities, s), starts),
+  const sales = [before, after].flatMap(
+    (s) => salesReached(includedActivities(activities, s), starts).sales,
   );
   return byYear([...new Set(sales)], fyOf);
 }
@@ -330,7 +331,7 @@ export function salesRematched(
     !chosen.has(a.id) &&
     taxpayerOfAccount(before, a.accountId) === taxpayerId &&
     method(before, a) !== method(after, a);
-  return byYear(salesReached(includedActivities(activities, before), starts), fyOf);
+  return byYear(salesReached(includedActivities(activities, before), starts).sales, fyOf);
 }
 
 /**

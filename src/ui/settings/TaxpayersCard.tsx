@@ -47,10 +47,14 @@ const LODGED =
 const reassigned: Change['affects'] = (before, after, { activities }) =>
   salesReassigned(before, after, activities, (d) => fyOf(d));
 
+/** `onWaiting`: told whether a change waits to be confirmed (the setup screen). */
+type CardProps = Props & { onWaiting?: (waiting: boolean) => void };
+
 /** Taxpayers: one tax return each (design spec, "Taxpayers and filters"). */
-export function TaxpayersCard(props: Props) {
+export function TaxpayersCard({ onWaiting, ...props }: CardProps) {
   const { settings, onSelectTaxpayer } = props;
-  const { change, notice, save } = useConfirmedChange(props);
+  const { change, notice, save, waiting } = useConfirmedChange(props);
+  useEffect(() => onWaiting?.(waiting), [onWaiting, waiting]);
   // One added but not given an account: their income would stay in someone else's return.
   const unassigned =
     settings.taxpayers.length > 1
@@ -192,10 +196,7 @@ export function TaxpayerRow({
 }
 
 /** Which taxpayer's return each Wealthfolio account belongs to, or none. */
-export function AccountsCard({
-  onWaiting,
-  ...props
-}: Props & { onWaiting?: (waiting: boolean) => void }) {
+export function AccountsCard({ onWaiting, ...props }: CardProps) {
   const { settings, accounts } = props;
   const { change, notice, save, waiting } = useConfirmedChange(props);
   useEffect(() => onWaiting?.(waiting), [onWaiting, waiting]);

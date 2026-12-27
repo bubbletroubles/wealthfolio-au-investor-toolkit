@@ -1,5 +1,5 @@
 // Default settings and small helpers for editing them (design spec, "Types").
-import { confirmAccounts, EXCLUDED_TAXPAYER_ID } from './accounts';
+import { confirmAccounts, EXCLUDED_TAXPAYER_ID, isNewAccount } from './accounts';
 import { assertNotLocked, lockedThrough } from './matching-locks';
 import type { ForeignTaxClaim, IsoDate, MatchingMethod, Settings, Taxpayer } from './types';
 
@@ -148,7 +148,9 @@ export function assignAccount(settings: Settings, accountId: string, taxpayerId:
   const current =
     settings.accounts.find((a) => a.accountId === accountId)?.taxpayerId ??
     settings.taxpayers[0]?.id;
-  if (current !== taxpayerId && current != null)
+  // A new account counts under the first taxpayer only until the user says whose it is: it was
+  // never theirs, so their lock doesn't hold it.
+  if (current !== taxpayerId && current != null && !isNewAccount(settings, accountId))
     assertNoLock(settings, current, 'moving their account');
   return {
     ...settings,

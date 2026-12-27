@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { confirmAccounts, EXCLUDED_TAXPAYER_ID } from './accounts';
 import { computeTax } from './compute';
+import { lockMatching } from './matching-locks';
 import { addTaxpayer, assignAccount, defaultSettings, withAccounts } from './settings';
-import { act, buy, sell } from './test-helpers';
-import type { Settings } from './types';
+import { act, buy, divAnn, sell } from './test-helpers';
+import type { ReviewReason, Settings } from './types';
 
 // acc1 was there at setup; acc2 came later.
 const inAcc2 = { accountId: 'acc2' };
@@ -92,5 +93,70 @@ describe('an account added after the first setup (design spec, "Taxpayers and fi
   it('a holding bought in an account already confirmed asks nothing about whose it is', () => {
     const more = [activities[0]!, buy('2026-01-10', 5, 20, { assetId: 'NEW', symbol: 'NEW' })];
     expect(asked(two, more)).toEqual([]);
+  });
+
+  it('can be given to its owner or left out while the first taxpayer has a lock, which was never on it', () => {
+    const locked = lockMatching(two, 'default', '2025-06-30', '2026-12-27T00:00:00Z', activities);
+    const all = withAccounts(locked, ['acc1', 'acc2']);
+    expect(assignAccount(all, 'acc2', sam).confirmedAccounts).toEqual(['acc1', 'acc2']);
+    expect(() => assignAccount(all, 'acc2', EXCLUDED_TAXPAYER_ID)).not.toThrow();
+    expect(() => assignAccount(all, 'acc1', sam)).toThrow(/locked/);
+    // Once answered, the account is held by its taxpayer's lock like any other.
+    expect(() => assignAccount(confirmAccounts(all, ['acc2']), 'acc2', sam)).toThrow(/locked/);
+  });
+});
+
+describe('figures in other accounts that depend on a new account, with several taxpayers', () => {
+  const unknown = (x: { reasons?: ReviewReason[] }) =>
+    (x.reasons ?? []).some((r) => r.kind === 'issue' && r.issue.code === 'account_owner_unknown');
+
+  it('sales and parcels are Needs review from the day its units arrive, not before', () => {
+    const move = { date: '2025-09-01', quantity: 50, unitPrice: 10, sourceGroupId: 'g' };
+    const r = run(two, [
+      buy('2024-01-10', 100, 10),
+      buy('2024-01-10', 100, 10, inAcc2),
+      sell('2025-08-01', 10, 15, { id: 'before' }),
+      act({ type: 'TRANSFER_OUT', ...move, ...inAcc2 }),
+      act({ type: 'TRANSFER_IN', ...move }),
+      sell('2025-10-01', 10, 15, { id: 'after' }),
+    ]);
+    const sale = (id: string) =>
+      r.years.flatMap((y) => y.disposals).find((d) => d.activityId === id)!;
+    expect(unknown(sale('before'))).toBe(false);
+    expect(unknown(sale('after'))).toBe(true);
+    expect(r.parcels.filter((p) => p.accountId === 'acc1').every(unknown)).toBe(true);
+  });
+
+  it('a credit the 45-day test decided is Needs review if the new account traded that holding (former s 160APHO)', () => {
+    const dividend = (assetId: string) =>
+      act({ id: assetId, type: 'DIVIDEND', date: '2025-10-15', amount: 14000, assetId });
+    const both = ['VAS', 'CBA'].flatMap((assetId) => [
+      buy('2024-01-10', 100, 10, { assetId }),
+      dividend(assetId),
+    ]);
+    const acts = [...both, buy('2025-09-20', 100, 10, inAcc2)];
+    const r = computeTax({
+      activities: acts,
+      annotations: both
+        .filter((a) => a.type === 'DIVIDEND')
+        .map((a) =>
+          divAnn(a.id, {
+            frankedAud: 14000,
+            unfrankedAud: 0,
+            frankingCreditAud: 6000,
+            exDate: '2025-10-01',
+            relatedPayment: 'none',
+          }),
+        ),
+      assetDefaults: ['VAS', 'CBA'].map((assetId) => ({ assetId, structure: 'ordinary_share' })),
+      settings: two,
+    });
+    const line = (id: string) => r.years.flatMap((y) => y.income).find((i) => i.activityId === id)!;
+    expect(line('VAS').holdingPeriod).not.toBeNull();
+    expect(line('VAS').creditStatus).toBe('needs_review');
+    expect(unknown({ reasons: line('VAS').creditReasons })).toBe(true);
+    // Its cash amounts don't depend on the test, and the new account never held CBA.
+    expect(line('VAS').amountsStatus).toBe('confirmed');
+    expect(line('CBA').creditStatus).toBe('confirmed');
   });
 });

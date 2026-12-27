@@ -86,6 +86,23 @@ describe('a new add-on', () => {
     press('Cancel');
     await waitFor(() => expect(confirm().disabled).toBe(false));
   });
+
+  it('can’t be confirmed while removing a person waits for an answer', async () => {
+    const { saved } = await open({
+      accounts: [BROKER],
+      activities: old,
+      settings: assignAccount(withSam, 'acc1', sam),
+    });
+    await asks();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[1]!);
+    await screen.findByText(/^This moves Sam’s accounts/);
+    const confirm = () =>
+      screen.getByRole('button', { name: 'Confirm accounts' }) as HTMLButtonElement;
+    expect(confirm().disabled).toBe(true);
+    press('Remove taxpayer');
+    await waitFor(async () => expect((await saved())?.taxpayers).toHaveLength(1));
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+  });
 });
 
 describe('an add-on already in use', () => {

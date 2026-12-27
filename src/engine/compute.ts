@@ -25,7 +25,8 @@ import {
   SUBTYPE_NOTIONAL_DISTRIBUTION,
   SUBTYPE_RETURN_OF_CAPITAL,
 } from './activity-steps';
-import { excludedAccounts, includedActivities, newAccounts } from './accounts';
+import { excludedAccounts, includedActivities } from './accounts';
+import { newAccounts } from './new-accounts';
 import { reviewLockedSales } from './matching-locks';
 import { reviewSalesAgainstStatements } from './statement-sales';
 import { capitalReturns } from './capital-returns';
@@ -385,9 +386,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     transitionValues: new Map(snapshots.map((x) => [x.assetId, x])),
     issues: transitionItems,
   };
-  const disposals = applyPost2027Rules(locked.disposals, post2027).map((d) =>
-    owners.reviewed(d.accountId, d),
-  );
+  const disposals = applyPost2027Rules(locked.disposals, post2027).map(owners.reviewedSale);
   const otherIssues = [
     ...statementIssues,
     ...missing.values(),
@@ -519,7 +518,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
         taxpayer.entity,
       );
       const yearItems = [...franking.issues, ...yearIssues];
-      const lines = explainCredits(incomeLines, yearItems);
+      const lines = explainCredits(incomeLines, yearItems).map(owners.reviewedCredit);
       const trustCredit = trustCreditReasons(trustCreditStatus, yearItems);
       const labels = estimateUnpublishedLabels(
         buildLabels(
@@ -583,7 +582,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     ),
   ];
   return {
-    parcels: parcelResult.parcels.map((p) => owners.reviewed(p.accountId, p)),
+    parcels: parcelResult.parcels.map(owners.reviewedParcel),
     years,
     statements,
     issues: dedupeIssues(allIssues),

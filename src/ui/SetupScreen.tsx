@@ -11,8 +11,10 @@ export function SetupScreen(props: Props) {
   const { adapter, settings, accounts, onSaved } = props;
   const { save, error } = useSaveSettings(adapter, settings, onSaved);
   const [others, setOthers] = useState(settings.taxpayers.length > 1);
-  // A move not confirmed yet isn't in the list being agreed to.
-  const [waiting, setWaiting] = useState(false);
+  // A change not confirmed yet, in either card, isn't in the list being agreed to.
+  const [moving, setMoving] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const waiting = moving || editing;
   return (
     <div className="space-y-4">
       <Card>
@@ -52,8 +54,8 @@ export function SetupScreen(props: Props) {
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
         </CardContent>
       </Card>
-      {others && <TaxpayersCard {...props} />}
-      <AccountsCard {...props} onWaiting={setWaiting} />
+      {others && <TaxpayersCard {...props} onWaiting={setEditing} />}
+      <AccountsCard {...props} onWaiting={setMoving} />
     </div>
   );
 }
