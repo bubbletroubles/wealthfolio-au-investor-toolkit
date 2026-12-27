@@ -35,6 +35,13 @@ export function unknownOwners(items: Issue[], activities: TaxActivity[]): Unknow
       .map((o) => o.issue);
 }
 
+const mark = <T extends Reviewed>(figure: T, found: Issue[]): T =>
+  found.length ? { ...figure, ...combine([figure], becauseOf(...found)) } : figure;
+
+/** A sale, Needs review while it waits on a new account's owner: as saved, or a preview of one. */
+export const ownerReviewed = (d: Disposal, ownersOf: UnknownOwners): Disposal =>
+  mark(d, ownersOf(d.accountId, d.assetId, d.disposed));
+
 /**
  * New accounts with transactions. They count under the first taxpayer until the user says whose
  * they are: with one taxpayer that is only a reminder; with several the figures could be in the
@@ -58,8 +65,6 @@ export function newAccounts(settings: Settings | undefined, activities: TaxActiv
     marking.filter((issue) =>
       activities.some((a) => a.accountId === issue.accountId && a.assetId === assetId),
     );
-  const mark = <T extends Reviewed>(figure: T, found: Issue[]): T =>
-    found.length ? { ...figure, ...combine([figure], becauseOf(...found)) } : figure;
   return {
     issues: [...issues.values()],
     ofHolding,
@@ -69,7 +74,7 @@ export function newAccounts(settings: Settings | undefined, activities: TaxActiv
         figure,
         marking.filter((i) => i.accountId === accountId),
       ),
-    reviewedSale: (d: Disposal): Disposal => mark(d, ofHolding(d.accountId, d.assetId, d.disposed)),
+    reviewedSale: (d: Disposal): Disposal => ownerReviewed(d, ofHolding),
     reviewedParcel: (p: Parcel): Parcel => mark(p, ofHolding(p.accountId, p.assetId, null)),
     /** A payment, whose amounts have a status of their own (its labels read it). */
     reviewedPayment: (i: IncomeItem): IncomeItem => {

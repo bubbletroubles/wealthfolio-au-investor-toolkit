@@ -206,7 +206,13 @@ export function AccountsCard({ onWaiting, onSaving, ...props }: CardProps) {
   const move = (a: Props['accounts'][number], to: string) => {
     const name = settings.taxpayers.find((t) => t.id === to)?.name;
     change({
-      apply: (s) => assignAccount(s, a.id, to),
+      apply: (s) => {
+        // One removed and another added meanwhile can have the same id, but not be who was named.
+        const named = s.taxpayers.find((t) => t.id === to);
+        if (named && named.name !== name)
+          throw new Error('The taxpayers changed meanwhile. Choose whose account it is again.');
+        return assignAccount(s, a.id, to);
+      },
       affects: reassigned,
       ask: (sales) =>
         (name

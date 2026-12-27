@@ -48,21 +48,25 @@ export function SetupScreen(props: Props) {
       onSaved();
     });
   };
+  // While the list agreed to is saved, it can't be changed: the screen closes after.
+  const [confirming, setConfirming] = useState(false);
   const confirm = async () => {
     const before = failures.current;
     // Including any started while waiting.
     while (saves.size > 0) await Promise.all(saves);
     // A failure since the press cancels it, even if the list has been said to be right meanwhile.
     if (failures.current !== before || failedNow.current || asking.current) return;
-    await save((s) =>
+    setConfirming(true);
+    const saved = await save((s) =>
       confirmAccounts(
         s,
         accounts.map((a) => a.id),
       ),
     );
+    if (!saved) setConfirming(false);
   };
   return (
-    <div className="space-y-4">
+    <fieldset disabled={confirming} className="min-w-0 space-y-4">
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Whose accounts are these?</CardTitle>
@@ -104,6 +108,6 @@ export function SetupScreen(props: Props) {
       {others && <TaxpayersCard {...props} onWaiting={setEditing} onSaving={onSaving} />}
       <AccountsCard {...props} onWaiting={setMoving} onSaving={onSaving} />
       {showLocks && <LocksCard {...props} />}
-    </div>
+    </fieldset>
   );
 }

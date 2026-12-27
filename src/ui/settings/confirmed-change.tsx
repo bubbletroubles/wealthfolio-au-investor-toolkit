@@ -66,10 +66,11 @@ export function useConfirmedChange(
         throw new Error('The past sales this changes are different now. Check them and try again.');
       return next.apply(s);
     });
-    if (saved) setPending(null);
+    // Another change may have been asked about meanwhile: it keeps its question.
+    if (saved) setPending((p) => (p?.change === next ? null : p));
     else if (differs) {
       // Ask about the sales it affects now: reload the settings this screen is behind on.
-      setPending({ change: next, scope });
+      setPending((p) => (p && p.change !== next ? p : { change: next, scope }));
       onSaved();
     }
   };

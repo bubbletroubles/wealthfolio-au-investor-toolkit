@@ -2,7 +2,7 @@
 // Settings → Taxpayers and Accounts: changing who an account belongs to, or a taxpayer's type,
 // corrects the whole history (design spec, "Taxpayers and filters"). Synthetic fixtures only.
 import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { addTaxpayer, assignAccount, defaultSettings, lockMatching } from '../../engine';
 import type { Settings } from '../../engine';
 import { buy, sell } from '../../engine/test-helpers';
@@ -22,8 +22,8 @@ const accounts = [
 const { settings: two, id: sam } = addTaxpayer(defaultSettings(['acc1', 'acc2']), 'Sam');
 const SALES = '2 in FY 2023/24, 1 in FY 2024/25';
 
-const open = async (settings: Settings = two) => {
-  const r = await renderWith(activities, (s) => s.saveSettings(settings), {}, 'main', { accounts });
+const open = async (settings: Settings = two, acts = activities) => {
+  const r = await renderWith(acts, (s) => s.saveSettings(settings), {}, 'main', { accounts });
   await openView('Settings');
   await screen.findByLabelText('Taxpayer for Broker');
   const stored = async () => (await r.store.loadSettings())!;
@@ -90,6 +90,44 @@ describe('changing who an account belongs to', () => {
     expect(await screen.findByText(/taxpayer no longer exists/)).toBeTruthy();
     expect((await stored()).taxpayers).toHaveLength(1);
     expect(await owner('acc1')).toBe('default');
+  });
+
+  it('is refused if another taxpayer has taken the place of the one named', async () => {
+    const { owner, stored } = await open();
+    await select('Taxpayer for Broker', 'Sam');
+    await screen.findByText(/^This moves Broker/);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[1]!);
+    await waitFor(async () => expect((await stored()).taxpayers).toHaveLength(1));
+    press('Add taxpayer');
+    // The same id as Sam had.
+    await waitFor(async () => expect((await stored()).taxpayers[1]?.id).toBe(sam));
+    await screen.findByText('This change can no longer be saved.');
+    press('Move account');
+    expect(await screen.findByText(/taxpayers changed meanwhile/)).toBeTruthy();
+    expect(await owner('acc1')).toBe('default');
+  });
+
+  it('keeps the question about a second move when the first finishes saving', async () => {
+    const more = [...activities, sell('2025-04-01', 5, 10, { id: 's4', accountId: 'acc2' })];
+    const { store, owner } = await open(two, more);
+    await select('Taxpayer for Broker', 'Sam');
+    await screen.findByText(/^This moves Broker/);
+    const write = store.saveSettings.bind(store);
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    const save = vi.spyOn(store, 'saveSettings').mockImplementationOnce(async (s) => {
+      await held;
+      await write(s);
+    });
+    press('Move account');
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    await select('Taxpayer for New broker', 'Sam');
+    await screen.findByText(/^This moves New broker/);
+    finish();
+    await waitFor(() => expect(selected('Taxpayer for Broker')).toBe('Sam'));
+    expect(screen.getByText(/^This moves New broker/)).toBeTruthy();
+    press('Move account');
+    await waitFor(async () => expect(await owner('acc2')).toBe(sam));
   });
 });
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Whose accounts are these: each situation in the design spec's "Order of use" matrix. Synthetic
 // fixtures only (CLAUDE.md, "Data privacy").
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   addTaxpayer,
@@ -205,6 +205,26 @@ describe('a new add-on', () => {
     );
   });
 
+  it('can’t be changed while it is being confirmed', async () => {
+    const { store } = await open({ accounts: [BROKER], activities: old, settings: withSam });
+    await asks();
+    let fail = () => {};
+    const held = new Promise<void>((_, reject) => (fail = () => reject(new Error('disk full'))));
+    const write = vi.spyOn(store, 'saveSettings').mockImplementationOnce(() => held);
+    press('Confirm accounts');
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    const owner = screen.getByLabelText('Taxpayer for Broker');
+    const name = screen.getAllByLabelText('Taxpayer name')[1]!;
+    expect([owner, name, confirmButton()].map((x) => x.matches(':disabled'))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    fail();
+    await screen.findByText(/disk full/);
+    expect(owner.matches(':disabled')).toBe(false);
+  });
+
   it('isn’t confirmed when a move is asked about while an earlier change is still saving', async () => {
     const { store, saved } = await open({
       accounts: [BROKER],
@@ -336,5 +356,29 @@ describe('an add-on already in use', () => {
     expect(await screen.findByText(title)).toBeTruthy();
     await select('Taxpayer', 'Sam');
     expect(await screen.findByText(title)).toBeTruthy();
+  });
+});
+
+describe('a sale of an account added later, with several taxpayers', () => {
+  it('is Needs review in the preview of its parcels, as in Capital gains', async () => {
+    const inNew = { accountId: 'acc2' };
+    const trades = [
+      buy('2024-01-10', 100, 10, { id: 'n1', ...inNew }),
+      sell('2025-08-01', 10, 15, { id: 'n2', ...inNew }),
+    ];
+    const preview = async (confirmed: string[]) => {
+      await open({
+        accounts: [BROKER, NEW],
+        activities: trades,
+        settings: confirmAccounts(withSam, confirmed),
+      });
+      fireEvent.click(await screen.findByRole('tab', { name: 'Capital gains' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Parcels sold' }));
+      await screen.findByLabelText('Parcels for this sale');
+      return within(screen.getByRole('dialog')).queryAllByText('Needs review').length;
+    };
+    expect(await preview(['acc1'])).toBeGreaterThan(0);
+    cleanup();
+    expect(await preview(['acc1', 'acc2'])).toBe(0);
   });
 });
