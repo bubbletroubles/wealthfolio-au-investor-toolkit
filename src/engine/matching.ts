@@ -312,6 +312,18 @@ export function defaultFor(
     : { method: 'fifo', from: 'none' };
 }
 
+/**
+ * The day an account's kept methods end (`accountMatching`: it moved, or its taxpayer changed),
+ * or null when it has none. Sales before then keep the method they had, whatever is set now.
+ */
+export const keptUntil = (
+  settings: MethodSettings | undefined,
+  accountId: string,
+): IsoDate | null =>
+  (settings?.accountMatching ?? [])
+    .filter((m) => m.accountId === accountId)
+    .reduce<IsoDate | null>((t, m) => (t == null || m.until > t ? m.until : t), null);
+
 /** The method alone (defaultFor). */
 export const defaultMethodFor = (
   settings: MethodSettings | undefined,

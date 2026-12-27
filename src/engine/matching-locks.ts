@@ -5,7 +5,7 @@
 // sold"). Once a year is lodged, a lock keeps its sales on the methods and parcels it was
 // lodged with: method changes and parcel choices up to the lock are refused, and an activity
 // edited or added in the locked period makes the holding's locked sales Needs review.
-import { effectiveDate } from './activity-order';
+import { effectiveDate, orderActivities } from './activity-order';
 import { fyOf as fyOfDate, isCalendarDate } from './dates';
 import { activityFingerprint, fnv1a } from './fingerprint';
 import { defaultMethodFor } from './matching';
@@ -20,6 +20,13 @@ import type {
   Settings,
   TaxActivity,
 } from './types';
+
+/**
+ * Account assignment meaning "not part of any tax return" (e.g. a test or
+ * someone else's account in the same Wealthfolio profile). Its activities are
+ * left out of every calculation.
+ */
+export const EXCLUDED_TAXPAYER_ID = 'excluded';
 
 /** Locks kept per taxpayer, newest last: enough to show when the lock was last changed. */
 const LOCK_HISTORY = 20;
@@ -253,7 +260,7 @@ export function assertNotLocked(
  * Sales that may use other parcels after a change of default method, counted by financial
  * year: each sale on a default (no choice of its own) whose method changes, and
  * every later sale of that holding in that account, which draws from what the earlier ones
- * left. Shown before the change is saved, since past sales may already be on a return.
+ * left, or in an account that units were transferred to after one. Shown before the change is saved, since past sales may already be on a return.
  */
 export function salesRematched(
   before: Settings,
@@ -263,33 +270,31 @@ export function salesRematched(
   chosen: Set<string>,
   fyOf: (date: IsoDate) => number,
 ): { fy: number; sales: number }[] {
-  const sales = activities
-    .filter((a) => a.type === 'SELL' && taxpayerOfAccount(before, a.accountId) === taxpayerId)
-    // In the order the parcels replay them (orderActivities): by date, then when created.
-    .sort((a, b) =>
-      a.date !== b.date
-        ? a.date < b.date
-          ? -1
-          : 1
-        : a.createdAt !== b.createdAt
-          ? a.createdAt < b.createdAt
-            ? -1
-            : 1
-          : a.id < b.id
-            ? -1
-            : 1,
-    );
+  const pairs = pairTransfers(activities);
   // Per account and holding, the first sale the change reaches: it and every later one count.
   const reached = new Set<string>();
+  /** Transfers out made after such a sale: the parcels they move differ too. */
+  const departed = new Set<string>();
   const byFy = new Map<number, number>();
-  for (const a of sales) {
-    const holding = `${a.accountId}|${a.assetId ?? ''}`;
+  // In the order the parcels replay them.
+  for (const a of orderActivities(activities, pairs)) {
+    const assetId = a.assetId ?? '';
+    const holding = `${a.accountId}|${assetId}`;
+    if (a.type === 'TRANSFER_IN') {
+      // Other parcels left the sending account, so other ones arrive in this one.
+      if (departed.has(pairs.get(a.id)?.outId ?? '')) reached.add(holding);
+      continue;
+    }
+    if (a.type === 'TRANSFER_OUT' && reached.has(holding)) departed.add(a.id);
+    if (a.type !== 'SELL') continue;
+    const owner = taxpayerOfAccount(before, a.accountId);
     if (!reached.has(holding)) {
-      if (chosen.has(a.id)) continue;
-      const was = defaultMethodFor(before, a.accountId, a.date, a.assetId ?? undefined);
-      if (was === defaultMethodFor(after, a.accountId, a.date, a.assetId ?? undefined)) continue;
+      if (owner !== taxpayerId || chosen.has(a.id)) continue;
+      const was = defaultMethodFor(before, a.accountId, a.date, assetId);
+      if (was === defaultMethodFor(after, a.accountId, a.date, assetId)) continue;
       reached.add(holding);
     }
+    if (owner === EXCLUDED_TAXPAYER_ID) continue;
     const fy = fyOf(a.date);
     byFy.set(fy, (byFy.get(fy) ?? 0) + 1);
   }

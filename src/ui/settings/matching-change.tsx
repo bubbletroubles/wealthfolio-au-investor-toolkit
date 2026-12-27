@@ -20,10 +20,13 @@ export const METHOD_OPTIONS = MATCHING_METHODS.map((m) => ({
   label: METHOD_TEXT[METHOD_LABEL[m]],
 }));
 
+/** "3 in FY 2023/24, 1 in FY 2024/25". */
+const listed = (r: { fy: number; sales: number }[]) =>
+  r.map((x) => `${x.sales} in ${fyLabel(x.fy)}`).join(', ');
+
 /** A change waiting for the user to confirm, because it re-matches sales already made. */
 interface Pending {
   apply: (s: Settings) => Settings;
-  rematched: { fy: number; sales: number }[];
   /** The taxpayer it was asked for: choosing another drops it. */
   taxpayerId: string;
 }
@@ -44,6 +47,20 @@ export function useMatchingChange(
   useEffect(() => setPending(null), [taxpayerId]);
   const pending = asked?.taxpayerId === taxpayerId ? asked : null;
 
+  /** The past sales a change re-matches in these settings; null when it is refused (locked). */
+  const reach = (s: Settings, apply: Pending['apply']): string | null => {
+    let next: Settings;
+    try {
+      next = apply(s);
+    } catch {
+      return null;
+    }
+    return listed(salesRematched(s, next, taxpayerId, activities, chosenSaleIds, (d) => fyOf(d)));
+  };
+
+  // Worked out from the settings as they are now, as the other card can change them meanwhile.
+  const reaches = pending && reach(settings, pending.apply);
+
   // Saved at once unless past sales would use other parcels: those are listed first.
   const change = (edit: (s: Settings) => Settings) => {
     const apply = (s: Settings) => {
@@ -51,22 +68,20 @@ export function useMatchingChange(
         throw new Error('This taxpayer no longer exists. Choose a taxpayer and try again.');
       return edit(s);
     };
-    let next: Settings;
-    try {
-      next = apply(settings);
-    } catch {
-      // Refused (a locked date): save shows the message the same way as any other error.
-      void save(apply);
-      return;
-    }
-    const rematched = salesRematched(settings, next, taxpayerId, activities, chosenSaleIds, (d) =>
-      fyOf(d),
-    );
-    if (rematched.length > 0) setPending({ apply, rematched, taxpayerId });
+    // Refused (a locked date): save shows the message the same way as any other error.
+    if (reach(settings, apply)) setPending({ apply, taxpayerId });
     else void save(apply);
   };
   const confirm = async () => {
-    if (pending && (await save(pending.apply))) setPending(null);
+    if (!pending) return;
+    const shown = reaches;
+    const saved = await save((s) => {
+      // Applied to the settings as saved now: only the sales listed may change.
+      if ((reach(s, pending.apply) ?? shown) !== shown)
+        throw new Error('The past sales this changes are different now. Check them and try again.');
+      return pending.apply(s);
+    });
+    if (saved) setPending(null);
   };
 
   const notice = (
@@ -75,10 +90,9 @@ export function useMatchingChange(
         <Alert variant="warning">
           <AlertDescription className="space-y-2">
             <p>
-              This changes the parcels used by past sales:{' '}
-              {pending.rematched.map((r) => `${r.sales} in ${fyLabel(r.fy)}`).join(', ')}. If a
-              return with these sales is already lodged, its capital gains would no longer match it.
-              Lock lodged years below so they can’t change.
+              {reaches
+                ? `This changes the parcels used by past sales: ${reaches}. If a return with these sales is already lodged, its capital gains would no longer match it. Lock lodged years below so they can’t change.`
+                : 'This no longer changes the parcels used by any past sale.'}
             </p>
             <div className="flex gap-2">
               <Button size="sm" onClick={confirm}>

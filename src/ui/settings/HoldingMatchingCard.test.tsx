@@ -25,8 +25,8 @@ const saved: Settings = {
     },
   ],
 };
-const open = async (settings: Settings = defaultSettings(['acc1'])) => {
-  const r = await renderWith(activities, (s) => s.saveSettings(settings));
+const open = async (settings: Settings = defaultSettings(['acc1']), held = activities) => {
+  const r = await renderWith(held, (s) => s.saveSettings(settings));
   await openView('Settings');
   const card = (await screen.findByText('Different method for a holding')).closest<HTMLElement>(
     '[data-slot="card"]',
@@ -86,5 +86,59 @@ describe('a method for one holding (TD 33 para 4)', () => {
     press('Add method');
     expect(await within(card).findByText(/Sales up to 2024-06-30 are locked/)).toBeTruthy();
     expect(await methods()).toEqual(saved.holdingMatching);
+  });
+
+  it('the past sales listed follow a change made in the other card before it is confirmed', async () => {
+    const own = { ...saved.holdingMatching![0]!, method: 'fifo' as const };
+    const cba = [
+      buy('2020-01-10', 100, 4, { id: 'c1', assetId: 'CBA', symbol: 'CBA' }),
+      sell('2025-03-01', 50, 10, { id: 'c2', assetId: 'CBA', symbol: 'CBA' }),
+    ];
+    const { store } = await open({ ...saved, holdingMatching: [own] }, [...activities, ...cba]);
+    // The portfolio default doesn't reach VAS, which has its own method.
+    await setDate(dateBox('From'), '2023-07-01');
+    await select('Method', 'Last in, first out');
+    press('Add change');
+    expect(await screen.findByText(/past sales: 1 in FY 2024\/25\./)).toBeTruthy();
+    press('Remove: VAS, All accounts, from 2023-07-01');
+    expect(
+      await screen.findByText(/past sales: 1 in FY 2023\/24, 1 in FY 2024\/25\./),
+    ).toBeTruthy();
+    press('Change them');
+    await waitFor(async () =>
+      expect((await store.loadSettings())?.matchingDefaults).toMatchObject([{ method: 'lifo' }]),
+    );
+  });
+
+  it('is refused when the past sales it changes differ from those listed (saved on another device)', async () => {
+    const { store, methods } = await open();
+    await select('Holding', 'VAS');
+    await setDate(dateBox('Applies from'), '2023-07-01');
+    await select('Holding’s method', 'Last in, first out');
+    press('Add method');
+    await screen.findByText(/1 in FY 2023\/24/);
+    await store.saveSettings({
+      ...defaultSettings(['acc1']),
+      matchingDefaults: [{ taxpayerId: 'default', method: 'lifo', from: '2020-01-01' }],
+    });
+    press('Change them');
+    expect(await screen.findByText(/different now/)).toBeTruthy();
+    expect(await methods()).toEqual([]);
+  });
+
+  it('says when sales before an account changed hands keep the method they had', async () => {
+    const { card } = await open({
+      ...saved,
+      holdingMatching: [saved.holdingMatching![0]!],
+      accountMatching: [
+        { accountId: 'acc1', method: 'fifo', from: '0001-01-01', until: '2024-12-01' },
+      ],
+    });
+    const note = 'Sales in Broker before 2024-12-01 keep the method they had.';
+    expect(within(card).getAllByText(note)).toHaveLength(1);
+    await setDate(dateBox('Applies from'), '2024-11-30');
+    expect(within(card).getAllByText(note, { exact: false })).toHaveLength(2);
+    await setDate(dateBox('Applies from'), '2024-12-01');
+    expect(within(card).getAllByText(note, { exact: false })).toHaveLength(1);
   });
 });

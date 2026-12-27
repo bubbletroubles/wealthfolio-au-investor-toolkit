@@ -6,7 +6,7 @@ import { fyOf } from './dates';
 import { activityFingerprint } from './fingerprint';
 import { removeHoldingMethod, setHoldingMethod } from './holding-matching';
 import { defaultFor, defaultMethodFor, methodOriginText } from './matching';
-import { lockMatching, salesRematched } from './matching-locks';
+import { EXCLUDED_TAXPAYER_ID, lockMatching, salesRematched } from './matching-locks';
 import {
   addTaxpayer,
   assignAccount,
@@ -218,6 +218,54 @@ describe('where a sale’s method was set, on its lines', () => {
       'FIFO',
       'This holding, all accounts (minimise gain once the proceeds are entered)',
     ]);
+  });
+});
+
+describe('past sales counted across a transfer (the parcels move with it)', () => {
+  const move = { assetId: 'VAS', quantity: 100, unitPrice: 5, sourceGroupId: 'g' };
+  const bought = [
+    buy('2020-01-10', 100, 4, { id: 'b1' }),
+    buy('2023-01-10', 100, 12, { id: 'b2' }),
+  ];
+  const moved = (date: string) => [
+    act({ type: 'TRANSFER_OUT', date, id: 'out', ...move }),
+    act({ type: 'TRANSFER_IN', date, id: 'in', accountId: 'acc2', ...move }),
+  ];
+  const later = sell('2025-03-01', 50, 10, { id: 's2', accountId: 'acc2' });
+  const count = (activities: TaxActivity[], settings = base()) =>
+    salesRematched(
+      settings,
+      setHoldingMethod(settings, entry({ accountId: 'acc1', from: '2023-07-01' })),
+      'default',
+      activities,
+      new Set(),
+      (d) => fyOf(d),
+    );
+  const sold = sell('2024-03-01', 100, 10, { id: 's1' });
+
+  it('counts the receiving account’s later sales, whose parcels do change', () => {
+    const activities = [...bought, sold, ...moved('2024-08-01'), later];
+    expect(count(activities)).toEqual([
+      { fy: 2024, sales: 1 },
+      { fy: 2025, sales: 1 },
+    ]);
+    const costOf = (settings: Settings) =>
+      computeTax({ activities, annotations: [], assetDefaults: [], settings })
+        .years.flatMap((y) => y.disposals)
+        .find((d) => d.activityId === 's2')!.costBase;
+    const after = setHoldingMethod(base(), entry({ accountId: 'acc1', from: '2023-07-01' }));
+    expect([costOf(base()), costOf(after)]).toEqual([600, 200]);
+  });
+
+  it('leaves them out when the units moved before the first sale reached', () => {
+    const activities = [...bought, ...moved('2023-08-01'), sold, later];
+    expect(count(activities)).toEqual([{ fy: 2024, sales: 1 }]);
+  });
+
+  it('leaves out sales in an account that isn’t included', () => {
+    const settings = assignAccount(base(), 'acc2', EXCLUDED_TAXPAYER_ID, '2020-01-01');
+    const activities = [...bought, sold, ...moved('2024-08-01'), later];
+    expect(count(activities, settings)).toEqual([{ fy: 2024, sales: 1 }]);
   });
 });
 

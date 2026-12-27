@@ -25,7 +25,7 @@ import {
   SUBTYPE_NOTIONAL_DISTRIBUTION,
   SUBTYPE_RETURN_OF_CAPITAL,
 } from './activity-steps';
-import { reviewLockedSales } from './matching-locks';
+import { EXCLUDED_TAXPAYER_ID, reviewLockedSales } from './matching-locks';
 import { reviewSalesAgainstStatements } from './statement-sales';
 import { capitalReturns } from './capital-returns';
 import { paymentExDates } from './ex-dates';
@@ -40,7 +40,7 @@ import {
 } from './record-dates';
 import { pairTransfers } from './transfers';
 import { yearInDoubtIssues } from './year-in-doubt';
-import { claimForForeignTax, EXCLUDED_TAXPAYER_ID, includedActivities } from './settings';
+import { claimForForeignTax, includedActivities } from './settings';
 import { AMIT_MATCH_MONTHS_AFTER } from './amit-adjustments';
 import { evaluateStatements, type StatementResult, trustGainItems } from './statements';
 import type { ComputeInput, ComputeResult, TaxYearResult } from './compute-types';

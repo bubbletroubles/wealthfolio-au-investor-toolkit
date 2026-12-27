@@ -16,6 +16,7 @@ import {
 import { useState } from 'react';
 import {
   type HoldingMethod,
+  keptUntil,
   lockedThrough,
   METHOD_HELP,
   removeHoldingMethod,
@@ -63,6 +64,17 @@ export function HoldingMatchingCard(props: Props) {
     .filter((m) => m.taxpayerId === taxpayerId)
     .map((m) => ({ ...m, symbol: symbols.get(m.assetId) ?? m.assetId }))
     .sort((a, b) => a.symbol.localeCompare(b.symbol) || a.from.localeCompare(b.from));
+  /** Accounts where sales from the date on keep an earlier method, so this one starts later there. */
+  const keptNote = (id: string | undefined, start: string) =>
+    theirs
+      .filter((a) => id == null || a.id === id)
+      .flatMap((a) => {
+        const until = keptUntil(settings, a.id);
+        return until != null && start < until
+          ? [`Sales in ${a.name} before ${until} keep the method they had.`]
+          : [];
+      })
+      .join(' ');
   const through = lockedThrough(settings, taxpayerId);
 
   return (
@@ -101,7 +113,12 @@ export function HoldingMatchingCard(props: Props) {
                         {accountName(m.accountId)}
                       </div>
                     </TableCell>
-                    <TableCell>{m.from}</TableCell>
+                    <TableCell>
+                      {m.from}
+                      <div className="text-muted-foreground text-xs">
+                        {keptNote(m.accountId, m.from)}
+                      </div>
+                    </TableCell>
                     <TableCell className="min-w-48">
                       <OptionSelect
                         aria-label={`Method: ${where}`}
@@ -173,7 +190,8 @@ export function HoldingMatchingCard(props: Props) {
             <p className="text-muted-foreground text-xs">
               {method === 'default'
                 ? 'From this date the holding goes back to what applies without this method.'
-                : METHOD_HELP[method]}
+                : METHOD_HELP[method]}{' '}
+              {isDate(from) && keptNote(accountId, from)}
             </p>
             <Button
               variant="outline"

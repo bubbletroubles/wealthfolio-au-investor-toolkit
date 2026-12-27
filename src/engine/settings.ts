@@ -1,7 +1,7 @@
 // Default settings and small helpers for editing them (design spec, "Types").
 import { discountPercentage } from './cgt';
 import { defaultFor, keptDiscountRate } from './matching';
-import { assertNotLocked, lockedThrough } from './matching-locks';
+import { assertNotLocked, EXCLUDED_TAXPAYER_ID, lockedThrough } from './matching-locks';
 import type {
   ForeignTaxClaim,
   IsoDate,
@@ -12,13 +12,6 @@ import type {
 } from './types';
 
 export const DEFAULT_TAXPAYER_ID = 'default';
-
-/**
- * Account assignment meaning "not part of any tax return" (e.g. a test or
- * someone else's account in the same Wealthfolio profile). Its activities are
- * left out of every calculation.
- */
-export const EXCLUDED_TAXPAYER_ID = 'excluded';
 
 /** The activities the return uses: those of accounts not excluded (Settings → Accounts). */
 export function includedActivities<T extends { accountId: string }>(
