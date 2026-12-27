@@ -16,6 +16,8 @@ interface Selection {
   /** The Account and Holding filters, and the taxpayer they were set for. */
   filter: RegisterFilter;
   filterTaxpayerId: string | null;
+  /** Needs data's own, as it lists everyone's items. */
+  inboxFilter: RegisterFilter;
   /** The Performance report's period. */
   range: ChartRange;
   /** Whether the Summary is laid out by label or by holding. */
@@ -31,6 +33,7 @@ const INITIAL: Selection = {
   fy: null,
   filter: NO_FILTER,
   filterTaxpayerId: null,
+  inboxFilter: NO_FILTER,
   range: '1Y',
   summaryBy: 'label',
 };
@@ -65,6 +68,7 @@ const selectTaxpayer = (taxpayerId: string) =>
   );
 const selectFilter = (filterTaxpayerId: string, filter: RegisterFilter) =>
   update({ filter, filterTaxpayerId });
+const selectInboxFilter = (inboxFilter: RegisterFilter) => update({ inboxFilter });
 
 /** The selection, for this session only (it is not saved). */
 export function useSelection() {
@@ -80,5 +84,6 @@ export function useSelection() {
     selectSummaryBy,
     selectTaxpayer,
     selectFilter,
+    selectInboxFilter,
   };
 }

@@ -180,7 +180,7 @@ function Reason({ reason: r, onLeave }: { reason: ReviewReason; onLeave: () => v
     case 'issue': {
       const i = r.issue;
       const a = i.activityId ? f.activities.get(i.activityId) : undefined;
-      const group = groupFix(i.code);
+      const group = groupFix(i.code, [i]);
       // An item with no fix of its own in the add-on opens Needs data on it.
       const nowhere =
         !INLINE_CODES.has(i.code) && !group && !canDelete(i, a) && fixesFor(i, a).length === 0;

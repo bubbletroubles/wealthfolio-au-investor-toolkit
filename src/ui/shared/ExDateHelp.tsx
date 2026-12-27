@@ -1,8 +1,8 @@
 // What an ex-distribution date is, and the one worked out from the record date, offered but never
 // filled in (design spec, "AMIT apportionment across parcels").
-import { Button } from '@wealthfolio/ui';
 import { exDateForRecordDate } from '../../engine';
 import { StatusChip } from './bits';
+import { TextLink } from './TextLink';
 
 /** Shown inside a paragraph, beside an ex-date box, when units changed just before the record date. */
 export function ExDateHelp({
@@ -27,14 +27,7 @@ export function ExDateHelp({
           often leave it out. Worked out from the record date, it is {date}
           {certain ? '' : ', but there may have been an ASX holiday in between'}: check it against
           the announcement of the payment.{' '}
-          <Button
-            variant="link"
-            size="xs"
-            className="h-auto p-0 text-xs"
-            onClick={() => onUse(date)}
-          >
-            Use {date}
-          </Button>
+          <TextLink onClick={() => onUse(date)}>Use {date}</TextLink>
         </>
       )}
     </>

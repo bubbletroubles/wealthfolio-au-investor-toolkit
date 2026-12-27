@@ -25,30 +25,22 @@ export function ticksOnOffer(ticks: YearTicks | undefined, years: number[]) {
   return left.length > 0 ? left : undefined;
 }
 
-/** The years ticked on Income (Payments and Tax statements) and Needs data, and the taxpayer they were ticked for. */
+/** The years ticked on Income (Payments and Tax statements), and the taxpayer they were ticked for. */
 export interface TickedYears {
   taxpayerId: string;
   income?: YearTicks;
-  inbox?: YearTicks;
 }
 
 /**
- * What still applies: nothing for another taxpayer, nor for a tab whose ticked years are all gone.
- * The same object when nothing has changed. Kept in place of the old ticks, so none come back.
+ * What still applies: nothing for another taxpayer, nor once the ticked years are all gone. The
+ * same object when nothing has changed. Kept in place of the old ticks, so none come back.
  */
-export function ticksKept(
+export const ticksKept = (
   ticked: TickedYears | null,
   taxpayerId: string,
-  years: { income: number[]; inbox: number[] },
-): TickedYears | null {
-  if (ticked?.taxpayerId !== taxpayerId) return null;
-  const gone = (['income', 'inbox'] as const).filter(
-    (tab) => ticked[tab] != null && ticksOnOffer(ticked[tab], years[tab]) == null,
-  );
-  return gone.length === 0
-    ? ticked
-    : { ...ticked, ...Object.fromEntries(gone.map((tab) => [tab, undefined])) };
-}
+  years: number[],
+): TickedYears | null =>
+  ticked?.taxpayerId === taxpayerId && ticksOnOffer(ticked.income, years) != null ? ticked : null;
 
 /** What the closed control reads: "All years", "FY 2025/26", "3 years" or "No years". */
 export function ticksLabel(ticks: YearTicks, years: number[]): string {

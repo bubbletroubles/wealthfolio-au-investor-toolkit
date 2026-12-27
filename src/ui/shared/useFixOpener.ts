@@ -35,7 +35,12 @@ export function useFixOpener(p: {
   tab: View;
   setTab: (v: View) => void;
   refresh: () => unknown;
-  resetFilters: () => void;
+  /** Clear Needs data's filters, so an item opened there is in the list. */
+  resetInbox: () => void;
+  /** Another taxpayer for the other tabs, when none of these is the one chosen. */
+  showTaxpayer: (taxpayerIds: string[]) => void;
+  /** Make sure a holding in one of these accounts is listed on the other tabs. */
+  showHolding: (accountIds: string[], assetId: string) => void;
   sheets: {
     setEditing: (activityId: string | null) => void;
     setOpeningFor: (activityId: string | null) => void;
@@ -88,14 +93,17 @@ export function useFixOpener(p: {
         p.setStatementTarget(fix.target);
         break;
       case 'settings':
+        p.showTaxpayer(fix.taxpayerIds ?? []);
         p.setTab('settings');
         break;
-      case 'transition':
+      case 'transition': {
+        const held = data?.result.transition.find((h) => h.assetId === fix.assetId);
+        if (held) p.showHolding(held.accountIds, held.assetId);
         p.setTab('parcels');
         break;
+      }
       case 'inbox':
-        // Every filter cleared, so the item is in the list.
-        p.resetFilters();
+        p.resetInbox();
         setInbox({
           code: data?.result.issues.find((i) => issueKey(i) === fix.key)?.code,
           focus: fix.key,

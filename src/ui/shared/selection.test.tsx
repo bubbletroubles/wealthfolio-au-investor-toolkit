@@ -84,12 +84,13 @@ describe('the toolbar selection', () => {
   it('forgets the years ticked when the taxpayer changes, so they don’t come back', async () => {
     await open('summary');
     const first = selected('Taxpayer')!;
-    await openView('Needs data');
+    await openView('Income');
+    const usual = yearTicks().textContent;
     await tickYears('FY 2024/25');
-    expect(yearTicks().textContent).not.toBe('All years');
+    expect(yearTicks().textContent).not.toBe(usual);
     await select('Taxpayer', 'Kid');
-    expect(yearTicks().textContent).toBe('All years');
+    expect(yearTicks().textContent).toBe(usual);
     await select('Taxpayer', first);
-    expect(yearTicks().textContent).toBe('All years');
+    expect(yearTicks().textContent).toBe(usual);
   });
 });

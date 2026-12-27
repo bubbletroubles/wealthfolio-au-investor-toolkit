@@ -448,7 +448,10 @@ describe('an add-on already in use', () => {
     await openView('Needs data');
     const title = 'Accounts that may be in the wrong person’s tax return';
     expect(await screen.findByText(title)).toBeTruthy();
+    // Needs data is for everyone: whoever is chosen on the other tabs makes no difference.
+    await openView('Summary');
     await select('Taxpayer', 'Sam');
+    await openView('Needs data');
     expect(await screen.findByText(title)).toBeTruthy();
   });
 });
