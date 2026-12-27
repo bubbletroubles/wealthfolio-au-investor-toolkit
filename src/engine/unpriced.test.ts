@@ -1,6 +1,7 @@
 // Holdings with no recent price (design spec, "Holdings with no recent price"). Synthetic only.
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
+import type { PaymentExDate } from './ex-dates';
 import { performanceReport, type PerformanceInput } from './performance';
 import { performanceSeries } from './performance-series';
 import { convertPrices, type PriceQuote } from './prices';
@@ -259,6 +260,78 @@ describe('a holding still held', () => {
     expect(row.endValue).toBe(420);
   });
 
+  it('uses each payment’s own ex-date when a dividend and a return of capital share a day', () => {
+    const activities = [bought, returned, dividend];
+    const history = {
+      ...input(activities, delisted),
+      exDates: new Map([
+        ['div', on('2025-09-10')],
+        [returned.id, on('2026-02-05')],
+      ]),
+    };
+    // Only the return of capital is taken off, whichever is listed first.
+    expect(rowOf(activities, delisted, { history }).endValue).toBe(420);
+  });
+
+  it('adds up two dividends paid to an account on one day', () => {
+    const special = { ...dividend, id: 'special', amount: 30 };
+    const activities = [bought, dividend, special];
+    expect(rowOf(activities, delisted).endValue).toBe(500 - 21 - 30);
+  });
+
+  it('works out each account by its own units when one was entered after the ex-date', () => {
+    const small = buy('2023-09-05', 100, 0.6);
+    const ten = { ...returned, amount: 10 };
+    const moved = act({
+      type: 'TRANSFER_IN',
+      date: '2026-02-10',
+      accountId: 'acc2',
+      quantity: 1000,
+      unitPrice: 0.6,
+    });
+    const hundred = { ...returned, id: 'roc-2', accountId: 'acc2', amount: 100 };
+    const history = {
+      activities: [small, ten, moved, hundred],
+      income: [],
+      exDates: new Map([[returned.id, on('2026-02-05')]]),
+    };
+    // 10 cents a unit in both.
+    expect(rowOf([small, ten], delisted, { history }).endValue).toBeCloseTo(40);
+  });
+
+  it('counts units moved between accounts after the ex-date with the account paid for them', () => {
+    const move = { sourceGroupId: 'g', quantity: 900, unitPrice: 0.6 };
+    const activities = [
+      buy('2023-09-05', 900, 0.6),
+      buy('2023-09-05', 100, 0.6, { accountId: 'acc2' }),
+      act({ type: 'TRANSFER_OUT', date: '2026-02-10', ...move }),
+      act({ type: 'TRANSFER_IN', date: '2026-02-10', accountId: 'acc2', ...move }),
+      { ...returned, accountId: 'acc2' },
+    ];
+    const history = {
+      activities,
+      income: [],
+      exDates: new Map([[returned.id, on('2026-02-05')]]),
+    };
+    expect(rowOf(activities, delisted, { history }).endValue).toBeCloseTo(420);
+  });
+
+  it('is Needs review when one account’s saved date is stale, though another’s is not', () => {
+    const second = { ...returned, id: 'roc-2', accountId: 'acc2' };
+    const issue = { code: 'annotation_stale' as const, activityId: 'roc-2', message: 'Changed' };
+    const stale = { kind: 'issue' as const, issue };
+    const activities = [bought, { ...bought, id: 'b2', accountId: 'acc2' }, returned, second];
+    const history = {
+      activities,
+      income: [],
+      exDates: new Map<string, PaymentExDate>([
+        [returned.id, on('2025-09-10')],
+        ['roc-2', { date: '2026-02-05', status: 'needs_review', reasons: [stale] }],
+      ]),
+    };
+    expect(rowOf(activities, delisted, { history }).status).toBe('needs_review');
+  });
+
   it('is Needs review in both reports when the ex-date is from details that no longer match', () => {
     const issue = {
       code: 'annotation_stale' as const,
@@ -289,9 +362,9 @@ describe('a holding still held', () => {
     const split = other(act({ type: 'SPLIT', date: '2026-02-01', amount: 2 }));
     const history = { activities: [bought, other({ ...bought, id: 'b2' }), split], income: [] };
     expect(rowOf([bought], delisted, { history }).status).toBe('needs_review');
-    // 80 paid on 2,000 units, half of them in the other account.
+    // 80 paid on the other account's 1,000 units: 8 cents on every unit.
     const activities = [bought, other({ ...bought, id: 'b2' }), other(returned)];
-    expect(rowOf([bought], delisted, { history: { activities, income: [] } }).endValue).toBe(460);
+    expect(rowOf([bought], delisted, { history: { activities, income: [] } }).endValue).toBe(420);
   });
 
   it('uses a price added in Wealthfolio from its day on', () => {

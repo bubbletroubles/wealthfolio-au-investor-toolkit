@@ -54,17 +54,12 @@ function byHolding(steps: DatedStep[]): Map<string, DatedStep[]> {
   return out;
 }
 
-interface Payment {
-  id: string;
-  date: IsoDate;
-}
-
 /** When a holding paid something in another currency, which isn't converted to dollars. */
-function foreignPayments(activities: TaxActivity[]): (assetId: string) => Payment[] {
-  const days = new Map<string, Payment[]>();
+function foreignPayments(activities: TaxActivity[]): (assetId: string) => TaxActivity[] {
+  const days = new Map<string, TaxActivity[]>();
   for (const a of activities)
     if (a.type === 'DIVIDEND' && a.assetId && isUnconverted(a, false))
-      days.set(a.assetId, [...(days.get(a.assetId) ?? []), { id: a.id, date: a.date }]);
+      days.set(a.assetId, [...(days.get(a.assetId) ?? []), a]);
   return (assetId) => days.get(assetId) ?? [];
 }
 
@@ -157,6 +152,30 @@ export interface HoldingHistory {
 }
 
 /**
+ * The units in an account a payment was for: those held before its ex-date, and any moved in after it
+ * from another account or entered as a transfer in, which came with the payment. When there were
+ * none, the units held when it was paid.
+ */
+function unitsPaidFor(
+  steps: DatedStep[],
+  accountId: string,
+  exDate: IsoDate,
+  paid: IsoDate,
+): number {
+  let held = 0;
+  let entitled = 0;
+  for (const { a, date, paired } of steps) {
+    if (date >= paid) break;
+    if (a.accountId !== accountId) continue;
+    const delta = unitDelta(a, held) ?? 0;
+    held += delta;
+    const moved = a.type === 'TRANSFER_IN' || (paired && a.type === 'TRANSFER_OUT');
+    if (date < exDate || moved) entitled += delta;
+  }
+  return entitled > UNIT_EPSILON ? entitled : held;
+}
+
+/**
  * The last price before a date, however old, less the dividends and returns of capital paid on each
  * unit since: they are no longer in the units. A price already falls for a payment on its ex-date, so
  * only one with a later ex-date is taken off, shared by the units held then; where the ex-date isn't
@@ -179,43 +198,45 @@ export function oldPriceLookup({
       return { price: 0, quote, paidPerUnit: 0, review: { status: 'confirmed' } };
     const own = holdings.get(assetId) ?? [];
     if (own.some((s) => s.a.type === 'SPLIT' && s.date > quote.date && s.date <= to)) return null;
-    // One payment by the company is an activity in each account that held it, and only some may
-    // have the ex-date saved: those of a day are taken together.
     const paid = [
       ...own
         .filter((s) => isReturn(s.a))
-        .map((s) => ({ id: s.a.id, date: s.date, amount: Math.abs(s.a.amount ?? 0) })),
+        .map(({ a, date }) => ({ ...a, date, kind: 'return', cash: Math.abs(a.amount ?? 0) })),
       ...income
         .filter((l) => l.assetId === assetId)
-        .map((l) => ({ id: l.activityId, date: l.paymentDate, amount: l.cashAud })),
-      ...foreign(assetId).map((f) => ({ ...f, amount: null })),
+        .map((l) => ({ ...l, id: l.activityId, date: l.paymentDate, kind: '', cash: l.cashAud })),
+      ...foreign(assetId).map((f) => ({ ...f, kind: isReturn(f) ? 'return' : '', cash: null })),
     ].filter((p) => p.date > quote.date && p.date <= to);
-    const unitsBefore = (day: IsoDate) => {
-      const held = new Map<string, number>();
-      let units = 0;
-      for (const { a, date, paired } of own) {
-        if (date >= day) break;
-        const before = held.get(a.accountId) ?? 0;
-        const delta = unitDelta(a, before) ?? 0;
-        held.set(a.accountId, before + delta);
-        if (!paired) units += delta;
-      }
-      return units;
-    };
-    let paidPerUnit = 0;
     const reviews: Reviewed[] = [];
-    for (const day of new Set(paid.map((p) => p.date))) {
-      const payments = paid.filter((p) => p.date === day);
-      const known = payments.flatMap((p) => exDates?.get(p.id) ?? []);
-      // Details still matching their activity before any that don't.
-      const ex = known.find((e) => e.status !== 'needs_review') ?? known[0];
+    // By day and kind, what the company paid: an activity in each account that held it.
+    const groups = new Map<string, Map<string, { cash: number; perUnit: number }>>();
+    for (const p of paid) {
+      // Its own ex-date, else the one saved for the same payment in another account.
+      const same = paid.filter(
+        (x) => x.date === p.date && x.kind === p.kind && x.accountId !== p.accountId,
+      );
+      const others = same.flatMap((x) => exDates?.get(x.id) ?? []);
+      const ex = exDates?.get(p.id) ?? others.find((e) => e.status !== 'needs_review') ?? others[0];
       if (ex) reviews.push(ex);
       if (ex && ex.date <= quote.date) continue;
-      if (payments.some((p) => p.amount == null)) return null;
-      const total = payments.reduce((t, p) => t + (p.amount ?? 0), 0);
-      // Units entered in Wealthfolio only after the ex-date were still paid for.
-      const units = [ex?.date ?? day, day].map(unitsBefore).find((n) => n > UNIT_EPSILON);
-      if (units != null) paidPerUnit += total / units;
+      if (p.cash == null) return null;
+      const units = unitsPaidFor(own, p.accountId, ex?.date ?? p.date, p.date);
+      if (!(units > UNIT_EPSILON)) continue;
+      const key = `${p.date}|${p.kind}`;
+      const accounts = groups.get(key) ?? new Map<string, { cash: number; perUnit: number }>();
+      const was = accounts.get(p.accountId) ?? { cash: 0, perUnit: 0 };
+      accounts.set(p.accountId, {
+        cash: was.cash + p.cash,
+        perUnit: was.perUnit + p.cash / units,
+      });
+      groups.set(key, accounts);
+    }
+    // The accounts agree on the amount a unit, to rounding: averaged by the cash each was paid.
+    let paidPerUnit = 0;
+    for (const accounts of groups.values()) {
+      const list = [...accounts.values()];
+      const cash = list.reduce((t, x) => t + x.cash, 0);
+      if (cash > 0) paidPerUnit += list.reduce((t, x) => t + x.perUnit * x.cash, 0) / cash;
     }
     return {
       price: Math.max(0, quote.close - paidPerUnit),
