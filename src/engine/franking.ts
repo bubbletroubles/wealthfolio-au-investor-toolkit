@@ -85,10 +85,6 @@ export const hasCredit = (i: IncomeItem) => i.frankingCreditAud > 0 || i.creditR
 /** ETFs and managed funds are trusts: their franking credits come from the annual tax statement. */
 export const isTrustStructure = (s: string) => s === 'etf_amit' || s === 'managed_fund';
 
-/** Up to three names for a sentence. */
-const namesText = (names: string[]) =>
-  names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
-
 /** Units for a sentence: up to 6 decimal places, without floating-point noise. */
 const unitsText = (n: number) => String(Number(n.toFixed(6)));
 
@@ -305,7 +301,7 @@ export function frankingLines(
         creditNote: trustsMissing
           ? 'Small shareholder exemption assumed; trust franking credits from statements not yet entered are not counted toward the $5,000 limit.'
           : unsure.length > 0
-            ? `Small shareholder exemption assumed: the year’s franking credits could still change, as ${namesText(unsure)} ${unsure.length > 1 ? 'need' : 'needs'} checking, and the 45-day rule applies if they go over $5,000.`
+            ? `Small shareholder exemption assumed: the year’s franking credits could still change, as ${unsure.join(', ')} ${unsure.length > 1 ? 'need' : 'needs'} checking, and the 45-day rule applies if they go over $5,000.`
             : 'Small shareholder exemption applies, so the 45-day holding period rule is not applied.',
       };
     }

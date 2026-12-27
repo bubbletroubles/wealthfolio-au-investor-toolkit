@@ -31,7 +31,7 @@ const run = (
     assetDefaults: [
       { ...etf, issuer: 'ishares' },
       { assetId: 'CO', structure: 'ordinary_share' },
-      { assetId: 'B2', structure: 'etf_amit' },
+      ...['B2', 'B3', 'B4'].map((assetId) => ({ assetId, structure: 'etf_amit' as const })),
     ],
     settings: settings({
       relatedPaymentsDeclaration: [{ taxpayerId: 'me', fy: 2026, noneMade: true }],
@@ -80,21 +80,23 @@ describe('a franking credit under the small shareholder exemption (former ITAA 1
     expect(run(extra).credit).toBe('estimated');
   });
 
-  it('names each holding that needs checking', () => {
-    const other = act({
-      id: 'o',
-      type: 'DIVIDEND',
-      date: '2025-11-03',
-      amount: 10,
-      assetId: 'B2',
-      symbol: 'B2',
-    });
-    const r = run(
-      { cash: { net: 99 } },
-      [amma([other], { assetId: 'B2', labels, cash: { net: 99 } })],
-      [other],
+  it('names every holding that needs checking', () => {
+    const others = ['B2', 'B3', 'B4'].map((assetId) =>
+      act({
+        id: assetId,
+        type: 'DIVIDEND',
+        date: '2025-11-03',
+        amount: 10,
+        assetId,
+        symbol: assetId,
+      }),
     );
-    expect(r.note).toMatch(/as (VAS, B2|B2, VAS) need checking/);
+    const statements = others.map((o) =>
+      amma([o], { assetId: o.assetId!, labels, cash: { net: 99 } }),
+    );
+    const r = run({ cash: { net: 99 } }, statements, others);
+    const named = /as (.+) need checking/.exec(r.note!)![1]!.split(', ');
+    expect(named.sort()).toEqual(['B2', 'B3', 'B4', 'VAS']);
   });
 
   it('is Estimated when a payment is on two statements, whatever else is wrong', () => {

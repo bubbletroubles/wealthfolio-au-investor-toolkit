@@ -3,8 +3,9 @@
 // "45-day holding period rule"). Made-up figures (CLAUDE.md, "Data privacy").
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { activityFingerprint, type DistributionAnnotation } from '../../engine';
+import { activityFingerprint, defaultSettings, type DistributionAnnotation } from '../../engine';
 import { act as activity, amma, divAnn } from '../../engine/test-helpers';
+import type { AnnotationStore } from '../../store/annotations';
 import { noRelatedPayments, renderWith } from '../shared/test-utils';
 
 const paid = activity({
@@ -29,11 +30,16 @@ const details = divAnn('co', {
   frankingCreditAud: 30,
 });
 
-const open = async (statement?: Partial<DistributionAnnotation>, answered = true) => {
-  await renderWith(
+const open = async (
+  statement?: Partial<DistributionAnnotation>,
+  answered = true,
+  setup: (s: AnnotationStore) => Promise<void> = async () => undefined,
+) => {
+  const { store } = await renderWith(
     statement ? [paid, fund] : [paid],
     async (s) => {
       if (answered) await noRelatedPayments(s);
+      await setup(s);
       await s.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' });
       await s.saveAssetDefaults({ assetId: 'VAS', structure: 'etf_amit', issuer: 'ishares' });
       await s.save(details, 2026);
@@ -49,7 +55,7 @@ const open = async (statement?: Partial<DistributionAnnotation>, answered = true
   const STATUSES = ['Confirmed', 'Estimated', 'Needs review'];
   const statusIn = (el: HTMLElement) =>
     STATUSES.filter((s) => within(el).queryAllByText(s).length > 0);
-  return { list: () => statusIn(row), editor: () => statusIn(sheet), sheet };
+  return { store, list: () => statusIn(row), editor: () => statusIn(sheet), sheet };
 };
 const labels = { '13U': 10, '13Q': 3, '20E': 40, '20M': 40 };
 
@@ -80,6 +86,34 @@ describe('a franked dividend’s status in its editor', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: /Needs review/ }));
     await waitFor(() => expect(document.body.textContent).toContain(why));
   });
+
+  it.each([
+    ['one taxpayer', [], 'for your whole year', ''],
+    [
+      'more than one',
+      [{ id: 'kid', name: 'Kid', entity: 'individual' as const }],
+      'for Me’s whole year',
+      ' (Me)',
+    ],
+  ])(
+    'the year’s question answered there says it is saved apart from the payment, and whose it is with %s',
+    async (_, more, said, name) => {
+      const { store, editor, sheet } = await open(undefined, false, async (s) => {
+        const d = defaultSettings(['acc1']);
+        await s.saveSettings({ ...d, taxpayers: [{ ...d.taxpayers[0]!, name: 'Me' }, ...more] });
+      });
+      fireEvent.click(within(sheet).getByRole('button', { name: /Needs review/ }));
+      const tick = await screen.findByRole('checkbox', {
+        name: `No related payments were made in FY 2025/26${name}`,
+      });
+      expect(document.body.textContent).toContain(`Saved as soon as you tick it, ${said}`);
+      fireEvent.click(tick);
+      await waitFor(() => expect(editor()).toEqual(['Confirmed']));
+      expect((await store.loadSettings())!.relatedPaymentsDeclaration).toMatchObject([
+        { fy: 2026, noneMade: true },
+      ]);
+    },
+  );
 
   it('follows what is typed: no franking credit leaves nothing in doubt', async () => {
     const { editor } = await open(undefined, false);

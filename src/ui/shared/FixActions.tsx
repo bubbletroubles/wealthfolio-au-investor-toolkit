@@ -34,6 +34,8 @@ export interface FixContextValue {
    * going there closes the sheet and its changes would be lost.
    */
   unsaved?: string;
+  /** In a payment's editor: an answer given there is saved at once, whatever happens to the payment. */
+  inPayment?: boolean;
 }
 
 const FixContext = createContext<FixContextValue | null>(null);
@@ -67,6 +69,7 @@ export function IssueQuestion({ issue: i }: { issue: Issue }) {
           taxpayerId={i.taxpayerId}
           fy={i.fy}
           onSaved={f.onRefresh}
+          apart={f.inPayment}
         />
       </div>
     );

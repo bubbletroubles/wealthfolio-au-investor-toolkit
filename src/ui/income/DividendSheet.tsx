@@ -270,6 +270,7 @@ export function DividendSheet(props: Props) {
   const fixes = useOptionalFixes();
   const previewFixes = fixes && {
     ...fixes,
+    inPayment: true,
     ...(current !== opened.current && {
       unsaved: 'Save the payment first: going to the fix would close it without your changes.',
     }),
