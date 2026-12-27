@@ -1,7 +1,7 @@
 // First setup: whose tax return each account belongs to (design spec, "Taxpayers and filters").
 // Shown once, before any figure, whether the add-on is new or was used before it asked.
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@wealthfolio/ui';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { confirmAccounts, matchingLockFor } from '../engine';
 import { LocksCard } from './settings/LocksCard';
 import { AccountsCard, TaxpayersCard } from './settings/TaxpayersCard';
@@ -25,14 +25,29 @@ export function SetupScreen(props: Props) {
   // Changes still being saved. The button stays usable meanwhile (leaving a name's box to press it
   // starts a save), but the list is confirmed only once they are all in it.
   const [saves] = useState(() => new Set<Promise<boolean>>());
+  // One failed since the last press: the list isn't what was meant, so it is shown again first.
+  const failed = useRef(false);
+  const [checkAgain, setCheckAgain] = useState(false);
+  // Read after waiting for saves, when a question may have been asked since the press.
+  const asking = useRef(waiting);
+  asking.current = waiting;
   const onSaving = (saved: Promise<boolean>) => {
     saves.add(saved);
-    void saved.finally(() => saves.delete(saved));
+    void saved.then((worked) => {
+      saves.delete(saved);
+      if (!worked) failed.current = true;
+    });
   };
   const confirm = async () => {
-    const worked = await Promise.all(saves);
-    // One failed: its card says why, and the list isn't what was meant.
-    if (worked.includes(false)) return;
+    setCheckAgain(false);
+    // Including any started while waiting.
+    while (saves.size > 0) await Promise.all(saves);
+    if (failed.current) {
+      failed.current = false;
+      setCheckAgain(true);
+      return;
+    }
+    if (asking.current) return;
     await save((s) =>
       confirmAccounts(
         s,
@@ -64,6 +79,11 @@ export function SetupScreen(props: Props) {
           {waiting && (
             <p className="text-muted-foreground text-sm">
               Finish or cancel the change below first.
+            </p>
+          )}
+          {checkAgain && (
+            <p className="text-destructive text-sm">
+              A change below wasn’t saved. Check the list, then confirm again.
             </p>
           )}
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}

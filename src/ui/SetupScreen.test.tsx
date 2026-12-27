@@ -128,6 +128,46 @@ describe('a new add-on', () => {
     expect((await saved())?.confirmedAccounts).toBeUndefined();
   });
 
+  it('isn’t confirmed by the press after a change failed, which says to check the list', async () => {
+    const { store, saved } = await open({ accounts: [BROKER], settings: withSam });
+    await asks();
+    vi.spyOn(store, 'saveSettings').mockRejectedValueOnce(new Error('disk full'));
+    const name = screen.getAllByLabelText('Taxpayer name')[1]!;
+    fireEvent.change(name, { target: { value: 'Alex' } });
+    fireEvent.blur(name);
+    // Failed before the click that follows.
+    await screen.findByText(/disk full/);
+    press('Confirm accounts');
+    expect(await screen.findByText(/A change below wasn’t saved/)).toBeTruthy();
+    expect((await saved())?.confirmedAccounts).toBeUndefined();
+    press('Confirm accounts');
+    await waitFor(async () => expect((await saved())?.confirmedAccounts).toEqual(['acc1']));
+  });
+
+  it('isn’t confirmed when a move is asked about while an earlier change is still saving', async () => {
+    const { store, saved } = await open({
+      accounts: [BROKER],
+      activities: old,
+      settings: withSam,
+    });
+    await asks();
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    const write = vi.spyOn(store, 'saveSettings').mockImplementationOnce(() => held);
+    const name = screen.getAllByLabelText('Taxpayer name')[1]!;
+    fireEvent.change(name, { target: { value: 'Alex' } });
+    fireEvent.blur(name);
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    press('Confirm accounts');
+    await select('Taxpayer for Broker', 'Sam');
+    await screen.findByText(/^This moves Broker/);
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(write).toHaveBeenCalledTimes(1);
+    expect((await saved())?.confirmedAccounts).toBeUndefined();
+    expect(screen.getByText(/^This moves Broker/)).toBeTruthy();
+  });
+
   it('is confirmed in one press straight after typing a name, which is saved first', async () => {
     const { saved } = await open({ accounts: [BROKER], settings: withSam });
     await asks();
