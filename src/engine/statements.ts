@@ -472,7 +472,8 @@ export function evaluateStatements(
         issues.push({
           code: 'statement_foreign_total_missing',
           ...ref,
-          message: title + 'enter its total foreign income, which checks the 20E entered.',
+          message:
+            title + 'enter its total foreign income (0 if none), which checks the 20E entered.',
         });
       }
       const nz = statement20fIssue(s, key, checks);

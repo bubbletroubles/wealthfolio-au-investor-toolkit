@@ -32,8 +32,33 @@ describe('the total foreign income (ATO question 20)', () => {
     },
   );
 
-  it('left blank with only 20F entered is missing too', () => {
-    expect(run({ labels: { '20F': 2 } }, { issuer: 'ishares' }).missing).toBe(true);
+  it.each(
+    (['20E', '20M', '20O', '20F'] as const).flatMap((label) =>
+      ['ishares', 'betashares'].map((issuer) => [label, issuer] as const),
+    ),
+  )('is missing with an amount at %s alone (%s), and not once entered', (label, issuer) => {
+    const labels = { [label]: 2 };
+    expect(run({ labels }, { issuer })).toMatchObject({ status: 'needs_review', missing: true });
+    expect(run({ labels, foreignTotal: 2 }, { issuer }).missing).toBe(false);
+  });
+
+  it('is the foreign income lines added up on a statement with no total line', () => {
+    // 20F and CFC income on lines of their own, apart from 20E.
+    const labels = { '20E': 100, '20M': 100, '20F': 10, '19K': 5 };
+    expect(run({ labels, foreignTotal: 115 }, { issuer: 'betashares' }).status).toBe('confirmed');
+    expect(run({ labels, foreignTotal: 100 }, { issuer: 'betashares' }).status).toBe(
+      'needs_review',
+    );
+  });
+
+  it('shows that 20E was missed, with 20M entered', () => {
+    const r = run({ labels: { '20M': 40 }, foreignTotal: 40 }, { issuer: 'ishares' });
+    expect([r.status, r.missing]).toEqual(['needs_review', false]);
+  });
+
+  it('is 0 with foreign tax on a capital gain and no foreign income (s 770-10)', () => {
+    const r = run({ labels: { '20O': 2 }, foreignTotal: 0 }, { issuer: 'ishares' });
+    expect([r.status, r.missing]).toEqual(['confirmed', false]);
   });
 
   it('entered and right, the statement is Confirmed', () => {
@@ -47,7 +72,7 @@ describe('the total foreign income (ATO question 20)', () => {
   });
 
   it('isn’t needed with no foreign income, blank or 0', () => {
-    for (const labels of [{ '13U': 10 }, { '13U': 10, '20E': 0, '20F': 0 }])
+    for (const labels of [{ '13U': 10 }, { '13U': 10, '20E': 0, '20M': 0, '20O': 0, '20F': 0 }])
       expect(run({ labels }, { issuer: 'ishares' }).status).toBe('confirmed');
   });
 

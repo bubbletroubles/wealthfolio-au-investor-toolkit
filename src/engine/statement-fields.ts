@@ -34,15 +34,17 @@ export function suspectFields(checks: StatementCheck[]): Set<StatementField> {
 const PRINTS_FOREIGN_TOTAL: ReadonlySet<string> = new Set(['ishares', 'betashares']);
 
 /**
- * The statement has foreign income (20E or 20F; ATO question 20) and its fund prints the total, but
- * it wasn't entered: a figure left out, not one the statement doesn't have.
+ * The statement has an amount at a foreign income label (ATO question 20) and its fund prints the
+ * total, but it wasn't entered: a figure left out, not one the statement doesn't have. 20M or 20O
+ * alone counts, as 20E may be what was missed. Where it wasn't (20O can be foreign tax on a capital
+ * gain, s 770-10), the total is 0.
  */
 export const foreignTotalMissing = (
   s: Pick<DistributionAnnotation, 'labels' | 'foreignTotal'>,
   issuer: string | undefined,
 ): boolean =>
   s.foreignTotal == null &&
-  (v(s.labels['20E']) !== 0 || v(s.labels['20F']) !== 0) &&
+  (['20E', '20M', '20O', '20F'] as const).some((label) => v(s.labels[label]) !== 0) &&
   PRINTS_FOREIGN_TOTAL.has(issuer ?? '');
 
 /**

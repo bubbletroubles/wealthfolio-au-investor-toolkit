@@ -104,7 +104,8 @@ const ISHARES: StatementLayout = [
       {
         field: 'foreignTotal',
         text: 'Total Foreign income - Tax Attribution column',
-        help: 'If there is no total line, use “Assessable foreign source income”.',
+        help: 'If there is no total line, add up the foreign income lines.',
+        adds: true,
       },
     ],
   },
@@ -182,7 +183,8 @@ const BETASHARES: StatementLayout = [
       {
         field: 'foreignTotal',
         text: 'Total foreign income - Attributable amount column',
-        help: 'The “Total foreign income” line, which includes the New Zealand franking credit, not “Assessable foreign source income”. If there is no total line, use “Assessable foreign source income”.',
+        help: 'The “Total foreign income” line, which includes the New Zealand franking credit, not “Assessable foreign source income”. If there is no total line, add up the foreign income lines.',
+        adds: true,
       },
     ],
   },
