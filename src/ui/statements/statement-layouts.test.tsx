@@ -186,6 +186,28 @@ describe('choosing who issued the statement', () => {
     expect(asked()).toBeNull();
   });
 
+  it('a fund that is cleared stays cleared once saved, so its total is no longer asked for', async () => {
+    const store = await renderApp();
+    const saveAndReopen = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+      await screen.findByText(/annual tax statement · year ended 30 June 2026/);
+    };
+    await issuedBy('ishares');
+    type(/^20E/, '12');
+    type(/^Net cash distribution/i, '12');
+    await saveAndReopen();
+    expect(selected(/^Issued by/)).toBe(nameOf(ISSUER_OPTIONS, 'ishares'));
+    await select(/^Issued by/, 'Choose…');
+    await saveAndReopen();
+    expect(selected(/^Issued by/)).toBe('Choose…');
+    expect(screen.queryByRole('button', { name: /^✗ Enter the Total foreign/ })).toBeNull();
+    expect((await store.loadAssetDefaults()).find((d) => d.assetId === 'ETF')).toEqual({
+      assetId: 'ETF',
+      structure: 'etf_amit',
+    });
+  });
+
   it('never loses or hides a figure the new layout has no box for', async () => {
     await renderApp();
     await issuedBy('betashares');

@@ -326,7 +326,8 @@ export function StatementEditor(props: Props) {
     try {
       await adapter.store.updateAssetDefaults(assetId, {
         structure: defaults?.structure ?? 'etf_amit',
-        ...(issuer && { issuer }),
+        // Cleared too: what the statement needs depends on whose it is.
+        issuer: issuer || undefined,
       });
       // Dates first: if a write fails, the form stays open and Save tries again.
       for (const a of datesNeeded ? editedPayments : []) {
