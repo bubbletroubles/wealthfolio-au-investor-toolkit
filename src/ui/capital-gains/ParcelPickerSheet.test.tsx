@@ -62,6 +62,21 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     );
   });
 
+  it('says a default that needs the proceeds isn’t used until they are entered', () => {
+    const matchingDefaults = [
+      { taxpayerId: 'me', method: 'minimise_gain' as const, from: '2020-01-01' },
+    ];
+    const unpriced = { ...sale, unitPrice: null, amount: null };
+    setup(undefined, {
+      activities: [old, recent, unpriced],
+      settings: settings({ matchingDefaults }),
+    });
+    expect(selected(METHOD)).toBe('Portfolio default: First in, first out');
+    expect(screen.getByText(/^The default is/).textContent).toBe(
+      'The default is minimise gain, which needs the proceeds. Until they are entered, the oldest parcels are used.',
+    );
+  });
+
   it('names the holding’s own method as the default, and starts from it', () => {
     const holdingMatching = [
       { taxpayerId: 'me', assetId: 'VAS', method: 'lifo' as const, from: '2026-01-01' },

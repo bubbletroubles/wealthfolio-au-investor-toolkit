@@ -187,6 +187,30 @@ describe('where a sale’s method was set, on its lines', () => {
     ]);
   });
 
+  it('doesn’t say a sale’s own method will apply later while its saved parcels stay', () => {
+    const unpriced = { ...activities[2]!, unitPrice: null, amount: null };
+    const own = (parcelId: string | null) => ({
+      activities: [...activities.slice(0, 2), unpriced],
+      ...chosen({
+        method: 'minimise_gain',
+        fingerprint: activityFingerprint(unpriced),
+        picks: parcelId ? [{ parcelId, units: 50 }] : [],
+      }),
+    });
+    const { parcels } = computeTax({
+      activities,
+      annotations: [],
+      assetDefaults: [],
+      settings: base(),
+    });
+    const oldest = parcels.find((p) => p.acquired === '2020-01-10')!.id;
+    expect(text(base(), own(oldest))).toEqual(['FIFO', 'This sale']);
+    // Picking afresh each time, or with saved parcels that no longer fit, it will.
+    const later = ['FIFO', 'This sale (minimise gain once the proceeds are entered)'];
+    expect(text(base(), own(null))).toEqual(later);
+    expect(text(base(), own('gone'))).toEqual(later);
+  });
+
   it('names the method set when the unknown proceeds mean oldest first is used', () => {
     const unpriced = { ...activities[2]!, unitPrice: null, amount: null };
     const more = { activities: [...activities.slice(0, 2), unpriced] };

@@ -1087,9 +1087,14 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     }
 
     pool.matching = matching;
-    const matchingFrom: MethodOrigin = pool.chosenForSale
-      ? methodOrigin('sale', sel!.method ?? 'fifo', selMethod ?? 'fifo')
-      : pool.defaultFrom;
+    // Parcels saved for the sale stay while they fit, so only a method picking afresh changes
+    // once unknown proceeds are entered.
+    const picksAfresh = sel?.method && (sel.picks.length === 0 || !pool.savedPicksFit);
+    const matchingFrom: MethodOrigin = !pool.chosenForSale
+      ? pool.defaultFrom
+      : picksAfresh
+        ? methodOrigin('sale', sel.method!, selMethod!)
+        : { source: 'sale' };
     // From 1 July 2027 Minimise CGT ranks on the gain from the purchase cost with no discount,
     // not the deferred gain (discounted) and the indexed gain after it, so the parcels it picks
     // may not give the least CGT (design spec, "Parcel management").

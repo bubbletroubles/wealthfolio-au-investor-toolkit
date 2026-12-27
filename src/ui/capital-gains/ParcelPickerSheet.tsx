@@ -326,6 +326,12 @@ export function ParcelPickerSheet({
                 options={options}
               />
             </Field>
+            {choice === 'default' && pool.defaultFrom.insteadOf && (
+              <p className="text-muted-foreground mt-2 text-xs">
+                The default is {METHOD_TEXT[METHOD_LABEL[pool.defaultFrom.insteadOf]].toLowerCase()}
+                , which needs the proceeds. Until they are entered, the oldest parcels are used.
+              </p>
+            )}
             {choice !== 'default' && (
               <p className="text-muted-foreground mt-2 text-xs">
                 Without its own choice, this sale would use{' '}
