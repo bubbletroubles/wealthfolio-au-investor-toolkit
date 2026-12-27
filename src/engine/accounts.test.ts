@@ -81,6 +81,16 @@ describe('an account added after the first setup (design spec, "Taxpayers and fi
     expect(asked(one, third).map(([, id]) => id)).toEqual(['acc2', 'acc3']);
   });
 
+  it('has to be answered before a lock takes in its transactions', () => {
+    const at = '2026-12-01T00:00:00Z';
+    const lock = (s: typeof one, through = '2026-06-30') =>
+      lockMatching(s, s.taxpayers[0]!.id, through, at, activities);
+    expect(() => lock(one)).toThrow(/new account has transactions/);
+    expect(() => lock(two)).toThrow(/new account has transactions/);
+    expect(() => lock(one, '2000-06-30')).not.toThrow();
+    expect(() => lock(confirmAccounts(one, ['acc2']))).not.toThrow();
+  });
+
   it('is settled by choosing its owner, confirming the one shown, or leaving it out', () => {
     const all = withAccounts(two, ['acc1', 'acc2']);
     for (const s of [
@@ -106,7 +116,9 @@ describe('an account added after the first setup (design spec, "Taxpayers and fi
   });
 
   it('can be given to its owner or left out while the first taxpayer has a lock, which was never on it', () => {
-    const locked = lockMatching(two, 'default', '2025-06-30', '2026-12-27T00:00:00Z', activities);
+    // Locked before the account was added: a lock isn't taken with its transactions unanswered.
+    const before = activities.filter((a) => a.accountId === 'acc1');
+    const locked = lockMatching(two, 'default', '2025-06-30', '2026-12-27T00:00:00Z', before);
     const all = withAccounts(locked, ['acc1', 'acc2']);
     expect(assignAccount(all, 'acc2', sam).confirmedAccounts).toEqual(['acc1', 'acc2']);
     expect(() => assignAccount(all, 'acc2', EXCLUDED_TAXPAYER_ID)).not.toThrow();

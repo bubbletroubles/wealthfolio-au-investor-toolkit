@@ -141,14 +141,14 @@ describe('a new add-on', () => {
     await asks();
     vi.spyOn(store, 'saveSettings').mockRejectedValueOnce(new Error('disk full'));
     await select('Taxpayer for Broker', 'Sam');
-    expect(await screen.findByText(/A change to the list failed to save/)).toBeTruthy();
+    expect(await screen.findByText(/A change below failed to save/)).toBeTruthy();
     expect(confirmButton().disabled).toBe(true);
     // Another change that saves doesn't make up for the one that didn't.
     rename('Alex');
     await waitFor(async () => expect((await saved())?.taxpayers[1]?.name).toBe('Alex'));
     expect(confirmButton().disabled).toBe(true);
     press('The list is right');
-    expect(screen.queryByText(/A change to the list failed to save/)).toBeNull();
+    expect(screen.queryByText(/A change below failed to save/)).toBeNull();
     press('Confirm accounts');
     await waitFor(async () => expect((await saved())?.confirmedAccounts).toEqual(['acc1']));
   });
@@ -164,7 +164,7 @@ describe('a new add-on', () => {
     press('Confirm accounts');
     press('Confirm accounts');
     fail();
-    expect(await screen.findByText(/A change to the list failed to save/)).toBeTruthy();
+    expect(await screen.findByText(/A change below failed to save/)).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(write).toHaveBeenCalledTimes(1);
     expect((await saved())?.confirmedAccounts).toBeUndefined();
@@ -199,7 +199,7 @@ describe('a new add-on', () => {
       throw new Error('timed out');
     });
     await select('Taxpayer for Broker', 'Sam');
-    await screen.findByText(/A change to the list failed to save/);
+    await screen.findByText(/A change below failed to save/);
     await waitFor(() =>
       expect(screen.getByLabelText('Taxpayer for Broker').textContent).toContain('Sam'),
     );
@@ -238,6 +238,36 @@ describe('a new add-on', () => {
     await waitFor(() => expect(confirmButton().matches(':disabled')).toBe(false));
     press('Confirm accounts');
     expect(await screen.findByRole('tab', { name: 'Capital gains' })).toBeTruthy();
+  });
+
+  it('isn’t confirmed with an owner another device changed, until the new list is seen', async () => {
+    const { store, saved } = await open({ accounts: [BROKER], settings: withSam });
+    await asks();
+    await store.saveSettings(assignAccount(withSam, 'acc1', sam));
+    press('Confirm accounts');
+    expect(await screen.findByText(/The list changed meanwhile/)).toBeTruthy();
+    expect((await saved())?.confirmedAccounts).toBeUndefined();
+    await waitFor(() => expect(selected('Taxpayer for Broker')).toBe('Sam'));
+    await waitFor(() => expect(confirmButton().matches(':disabled')).toBe(false));
+    press('Confirm accounts');
+    await waitFor(async () => expect((await saved())?.confirmedAccounts).toEqual(['acc1']));
+  });
+
+  it('isn’t confirmed while an unlock fails to save', async () => {
+    const at = '2026-12-01T00:00:00Z';
+    const { store, saved } = await open({
+      accounts: [BROKER],
+      activities: old,
+      settings: lockMatching(withSam, 'default', '2026-06-30', at, old),
+    });
+    await asks();
+    vi.spyOn(store, 'saveSettings').mockRejectedValueOnce(new Error('disk full'));
+    press('Unlock');
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Unlock/ })).at(-1)!);
+    press('Confirm accounts');
+    expect(await screen.findByText(/A change below failed to save/)).toBeTruthy();
+    expect(confirmButton().disabled).toBe(true);
+    expect((await saved())?.confirmedAccounts).toBeUndefined();
   });
 
   it('isn’t confirmed when a move is asked about while an earlier change is still saving', async () => {

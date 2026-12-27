@@ -5,7 +5,7 @@
 // sold"). Once a year is lodged, a lock keeps its sales on the methods and parcels it was
 // lodged with: method changes and parcel choices up to the lock are refused, and an activity
 // edited or added in the locked period makes the holding's locked sales Needs review.
-import { includedActivities } from './accounts';
+import { includedActivities, isNewAccount } from './accounts';
 import { effectiveDate, orderActivities } from './activity-order';
 import { fyOf as fyOfDate, isCalendarDate } from './dates';
 import { activityFingerprint, fnv1a } from './fingerprint';
@@ -195,6 +195,19 @@ export function lockMatching(
   if (!settings.taxpayers.some((t) => t.id === taxpayerId))
     throw new Error('This taxpayer no longer exists. Choose a taxpayer and try again.');
   if (!isCalendarDate(through)) throw new Error('Enter the date to lock sales up to.');
+  // It isn't held by the lock until the user says whose it is (assignAccount), so a lock with its
+  // sales in it could lose them without being unlocked.
+  if (
+    activities.some(
+      (a) =>
+        a.date <= through &&
+        isNewAccount(settings, a.accountId) &&
+        taxpayerOfAccount(settings, a.accountId) === taxpayerId,
+    )
+  )
+    throw new Error(
+      'A new account has transactions in this period. Say whose tax return it belongs to under Accounts, then lock.',
+    );
   return withLock(settings, {
     taxpayerId,
     through,

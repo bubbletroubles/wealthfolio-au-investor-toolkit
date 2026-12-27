@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { addTaxpayer, assignAccount, defaultSettings, lockMatching } from '../../engine';
 import type { Settings } from '../../engine';
 import { buy, sell } from '../../engine/test-helpers';
-import type { PortfolioData } from '../../sdk/adapter';
+import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import { openView, renderWith, select, selected } from '../shared/test-utils'; // also cleanup after each test
 
 const activities = [
@@ -22,8 +22,12 @@ const accounts = [
 const { settings: two, id: sam } = addTaxpayer(defaultSettings(['acc1', 'acc2']), 'Sam');
 const SALES = '2 in FY 2023/24, 1 in FY 2024/25';
 
-const open = async (settings: Settings = two, acts = activities) => {
-  const r = await renderWith(acts, (s) => s.saveSettings(settings), {}, 'main', { accounts });
+const open = async (
+  settings: Settings = two,
+  acts = activities,
+  extra: Partial<DataAdapter> = {},
+) => {
+  const r = await renderWith(acts, (s) => s.saveSettings(settings), extra, 'main', { accounts });
   await openView('Settings');
   await screen.findByLabelText('Taxpayer for Broker');
   const stored = async () => (await r.store.loadSettings())!;
@@ -129,6 +133,34 @@ describe('changing who an account belongs to', () => {
     await waitFor(async () => expect((await stored()).taxpayers[1]!.name).toBe('Alexis'));
     press('Move account');
     await waitFor(async () => expect(await owner('acc1')).toBe(sam));
+  });
+
+  it('asks again when a past sale arrives while the move is being saved', async () => {
+    const acts = [...activities];
+    let updated = () => {};
+    const { store, owner } = await open(two, acts, {
+      onPortfolioUpdated: async (cb) => {
+        updated = cb;
+        return () => undefined;
+      },
+    });
+    await select('Taxpayer for Broker', 'Sam');
+    await screen.findByText(/^This moves Broker/);
+    const read = store.loadSettings.bind(store);
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    const load = vi.spyOn(store, 'loadSettings').mockImplementationOnce(async () => {
+      await held;
+      return read();
+    });
+    press('Move account');
+    await waitFor(() => expect(load).toHaveBeenCalled());
+    acts.push(sell('2025-04-01', 5, 10, { id: 's9' }));
+    updated();
+    await screen.findByText(/2 in FY 2024\/25/);
+    finish();
+    expect(await screen.findByText(/past sales this changes are different now/)).toBeTruthy();
+    expect(await owner('acc1')).toBe('default');
   });
 
   it('keeps the question about a second move when the first finishes saving', async () => {

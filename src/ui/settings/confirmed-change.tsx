@@ -2,7 +2,7 @@
 // change confirmed first, since they may already be on a return (design spec, "Matching sales to
 // parcels" and "Taxpayers and filters"). Changes that affect none are saved at once.
 import { Alert, AlertDescription, Button } from '@wealthfolio/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fyLabel, type SalesByYear, type Settings } from '../../engine';
 import { useSaveSettings } from '../shared/useSaveSettings';
 import type { Props } from './shared';
@@ -56,11 +56,14 @@ export function useConfirmedChange(
   // Worked out from the settings and transactions as they are now: either can change meanwhile.
   const sales = pending && reach(settings, pending, data);
 
+  // For a save that waits its turn: transactions can arrive meanwhile.
+  const latest = useRef(data);
+  latest.current = data;
   /** Save it, applied to the settings as stored now, if the sales it affects are those shown. */
   const saveIf = async (next: Change, shown: string | null) => {
     let differs = false;
     const saved = await save((s) => {
-      const now = reach(s, next, data);
+      const now = reach(s, next, latest.current);
       differs = now != null && now !== (shown ?? '');
       if (differs)
         throw new Error('The past sales this changes are different now. Check them and try again.');

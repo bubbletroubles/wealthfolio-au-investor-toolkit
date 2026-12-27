@@ -43,17 +43,16 @@ export function withAccounts(settings: Settings, accountIds: string[]): Settings
   };
 }
 
-/** The highest number in an id (`tp2`) so far, removed taxpayers included; the first has none. */
-const highestTaxpayer = (s: Settings) =>
-  Math.max(
-    1,
-    s.lastTaxpayer ?? 1,
-    ...s.taxpayers.map((t) => Number(/^tp(\d+)$/.exec(t.id)?.[1] ?? 1)),
-  );
+/**
+ * An id no other taxpayer has had: not one removed (a question waiting for an answer may still
+ * name them), nor one added on another device or missing from a restored backup.
+ */
+const newTaxpayerId = () =>
+  `tp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 /** Add an individual taxpayer; returns the new settings and the new taxpayer's id. */
 export function addTaxpayer(settings: Settings, name: string): { settings: Settings; id: string } {
-  const id = `tp${highestTaxpayer(settings) + 1}`;
+  const id = newTaxpayerId();
   return {
     settings: {
       ...settings,
@@ -95,8 +94,6 @@ export function removeTaxpayer(settings: Settings, id: string): Settings {
   return {
     ...settings,
     taxpayers: remaining,
-    // A change that waits for an answer may still name them (never reused by addTaxpayer).
-    lastTaxpayer: highestTaxpayer(settings),
     accounts: settings.accounts.map((a) => (a.taxpayerId === id ? { ...a, taxpayerId: to } : a)),
     carriedLosses: settings.carriedLosses.filter((c) => c.taxpayerId !== id),
     ...(settings.relatedPaymentsDeclaration && {

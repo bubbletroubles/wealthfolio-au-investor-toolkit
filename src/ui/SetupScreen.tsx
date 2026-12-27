@@ -54,6 +54,16 @@ export function SetupScreen(props: Props) {
   };
   // While the list agreed to is saved, it can't be changed: the screen closes after.
   const [confirming, setConfirming] = useState(false);
+  // As drawn when the confirmation is saved: what the user has seen.
+  const shown = useRef(settings);
+  shown.current = settings;
+  const owners = (s: typeof settings) =>
+    JSON.stringify(
+      accounts.map((a) => {
+        const id = s.accounts.find((x) => x.accountId === a.id)?.taxpayerId;
+        return [id, s.taxpayers.find((t) => t.id === id)?.entity];
+      }),
+    );
   const confirm = async () => {
     const before = failures.current;
     // Including any started while waiting.
@@ -61,12 +71,16 @@ export function SetupScreen(props: Props) {
     // A failure since the press cancels it, even if the list has been said to be right meanwhile.
     if (failures.current !== before || failedNow.current || asking.current) return;
     setConfirming(true);
-    await save((s) =>
-      confirmAccounts(
+    const saved = await save((s) => {
+      // Changed on another device, or a change here not drawn yet.
+      if (owners(s) !== owners(shown.current))
+        throw new Error('The list changed meanwhile. Check it, then confirm again.');
+      return confirmAccounts(
         s,
         accounts.map((a) => a.id),
-      ),
-    );
+      );
+    });
+    if (!saved) reload.current = onSaved();
     // Usable again if it is still open: the save failed, or another device's settings replaced it.
     await Promise.resolve(reload.current).catch(() => undefined);
     setConfirming(false);
@@ -100,8 +114,8 @@ export function SetupScreen(props: Props) {
           {failed && !waiting && (
             <div className="space-y-2">
               <p className="text-destructive text-sm">
-                A change to the list failed to save. Check the list below, and make the change again
-                if it’s missing.
+                A change below failed to save. Check the list below, and make the change again if
+                it’s missing.
               </p>
               <Button variant="outline" onClick={() => markFailed(false)}>
                 The list is right
@@ -113,7 +127,7 @@ export function SetupScreen(props: Props) {
       </Card>
       {others && <TaxpayersCard {...props} onWaiting={setEditing} onSaving={onSaving} />}
       <AccountsCard {...props} onWaiting={setMoving} onSaving={onSaving} />
-      {showLocks && <LocksCard {...props} />}
+      {showLocks && <LocksCard {...props} onSaving={onSaving} />}
     </fieldset>
   );
 }

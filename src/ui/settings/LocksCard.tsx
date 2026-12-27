@@ -48,8 +48,17 @@ export function LocksCard({
   fyStart,
   today,
   onSaved,
-}: Props) {
-  const { save, error } = useSaveSettings(adapter, settings, onSaved);
+  onSaving,
+}: Props & {
+  /** Given each save as it starts, which resolves to whether it worked (the setup screen). */
+  onSaving?: (saved: Promise<boolean>) => void;
+}) {
+  const { save: saveNow, error } = useSaveSettings(adapter, settings, onSaved);
+  const save: typeof saveNow = (update) => {
+    const saved = saveNow(update);
+    onSaving?.(saved);
+    return saved;
+  };
   const { taxpayerId, picker } = useCardTaxpayer(settings, initialTaxpayer);
   const lock = matchingLockFor(settings, taxpayerId);
   // The end of the last financial year that has ended: the usual point to lock up to.
