@@ -48,7 +48,7 @@ describe('changing who an account belongs to', () => {
     const { owner } = await open();
     await select('Taxpayer for Broker', 'Sam');
     const ask = await screen.findByText(/^This moves Broker, with its whole history, to Sam’s/);
-    expect(ask.textContent).toContain(`Past sales that move: ${SALES}.`);
+    expect(ask.textContent).toContain(`Past sales affected: ${SALES}.`);
     expect(await owner('acc1')).toBe('default');
     press('Move account');
     await waitFor(async () => expect(await owner('acc1')).toBe(sam));
@@ -72,12 +72,12 @@ describe('changing who an account belongs to', () => {
     expect(screen.queryByRole('button', { name: 'Move account' })).toBeNull();
   });
 
-  it('lists the past sales left out when the account is in no tax return', async () => {
+  it('lists the past sales affected when the account is in no tax return', async () => {
     await open();
     await select('Taxpayer for Broker', 'Not included in any tax return');
     expect(await screen.findByText(/^This leaves Broker/)).toHaveProperty(
       'textContent',
-      expect.stringContaining(`Past sales left out: ${SALES}.`),
+      expect.stringContaining(`Past sales affected: ${SALES}.`),
     );
   });
 
@@ -207,15 +207,36 @@ describe('a restore while Accounts is open', () => {
     await screen.findByText(/^This moves Broker/);
     const file = new File([backup], 'backup.json', { type: 'application/json' });
     fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [file] } });
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    const read = store.importBackup.bind(store);
+    vi.spyOn(store, 'importBackup').mockImplementationOnce(async (text) => {
+      await held;
+      return read(text);
+    });
     fireEvent.click(await screen.findByRole('button', { name: 'Replace with backup' }));
+    // Nor can another be started until what was restored is shown.
+    await waitFor(() =>
+      expect(screen.getByLabelText('Taxpayer for Broker').matches(':disabled')).toBe(true),
+    );
+    finish();
     await screen.findByText(/Restored \d+ saved items/);
     expect(screen.queryByText(/^This moves Broker/)).toBeNull();
     expect(await owner('acc1')).toBe('default');
+    await waitFor(() =>
+      expect(screen.getByLabelText('Taxpayer for Broker').matches(':disabled')).toBe(false),
+    );
+    expect((screen.getAllByLabelText('Taxpayer name')[1] as HTMLInputElement).value).toBe('Kim');
   });
 
   it('refuses to confirm one account if setup is no longer done, or its owner isn’t the one shown', async () => {
     const asked = confirmAccounts(two, ['acc1']);
-    for (const stored of [two, assignAccount(asked, 'acc2', sam)]) {
+    // The first taxpayer's id is the same in every backup.
+    const kim = {
+      ...asked,
+      taxpayers: asked.taxpayers.map((t, i) => (i ? t : { ...t, name: 'Kim' })),
+    };
+    for (const stored of [two, assignAccount(asked, 'acc2', sam), kim]) {
       const { store } = await open(asked);
       // Settings replaced without the screen knowing yet.
       const load = vi.spyOn(store, 'loadSettings').mockResolvedValueOnce({

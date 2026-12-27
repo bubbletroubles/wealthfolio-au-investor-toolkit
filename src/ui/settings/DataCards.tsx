@@ -56,8 +56,8 @@ export function BackupCard({
   onSaved,
   onRestoring,
 }: Props & {
-  /** A restore is replacing the settings the other cards are drawn with. */
-  onRestoring?: () => void;
+  /** Whether a restore is replacing the settings the other cards are drawn with. */
+  onRestoring?: (running: boolean) => void;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<{ name: string; text: string } | null>(null);
@@ -84,16 +84,17 @@ export function BackupCard({
 
   const restore = async () => {
     if (!pending) return;
-    onRestoring?.();
+    onRestoring?.(true);
     try {
       // In the settings queue, so a settings save can't interleave with the restore and undo it.
       const { keys } = await inSettingsQueue(() => adapter.store.importBackup(pending.text));
       setMessage({ kind: 'ok', text: `Restored ${keys} saved items from ${pending.name}.` });
-      onSaved();
+      await Promise.resolve(onSaved()).catch(() => undefined);
     } catch (e) {
       setMessage({ kind: 'error', text: e instanceof Error ? e.message : String(e) });
     }
     setPending(null);
+    onRestoring?.(false);
   };
 
   return (

@@ -79,7 +79,7 @@ export function TaxpayersCard({ onWaiting, onSaving, ...props }: CardProps) {
       apply: (s) => removeTaxpayer(s, t.id),
       affects: reassigned,
       ask: (sales) =>
-        `This moves ${t.name}’s accounts, with their whole history, to ${settings.taxpayers.find((x) => x.id !== t.id)?.name}’s tax returns. Past sales that move: ${sales}.${LODGED}`,
+        `This moves ${t.name}’s accounts, with their whole history, to ${settings.taxpayers.find((x) => x.id !== t.id)?.name}’s tax returns. Past sales affected: ${sales}.${LODGED}`,
       confirm: 'Remove taxpayer',
     });
   return (
@@ -210,18 +210,23 @@ export function AccountsCard({ onWaiting, onSaving, ...props }: CardProps) {
       affects: reassigned,
       ask: (sales) =>
         (name
-          ? `This moves ${a.name}, with its whole history, to ${name}’s tax returns, and ${name}’s parcel methods apply to it. Past sales that move: ${sales}.`
-          : `This leaves ${a.name}, with its whole history, out of every tax return. Past sales left out: ${sales}.`) +
+          ? `This moves ${a.name}, with its whole history, to ${name}’s tax returns, and ${name}’s parcel methods apply to it. Past sales affected: ${sales}.`
+          : `This leaves ${a.name}, with its whole history, out of every tax return. Past sales affected: ${sales}.`) +
         LODGED,
       confirm: 'Move account',
     });
   };
   const ownerOf = (s: typeof settings, id: string) =>
     s.accounts.find((x) => x.accountId === id)?.taxpayerId ?? s.taxpayers[0]?.id;
+  /** Who the screen says it is, not the id alone: it can be someone else's in a backup. */
+  const shownOwner = (s: typeof settings, id: string) => {
+    const owner = s.taxpayers.find((t) => t.id === ownerOf(s, id));
+    return JSON.stringify([ownerOf(s, id), owner?.name, owner?.entity]);
+  };
   /** Only as shown: a restore or another device can have replaced the settings meanwhile. */
   const confirm = (id: string) =>
     save((s) => {
-      if (s.confirmedAccounts == null || ownerOf(s, id) !== ownerOf(settings, id))
+      if (s.confirmedAccounts == null || shownOwner(s, id) !== shownOwner(settings, id))
         throw new Error('The accounts changed meanwhile. Check the list, then confirm again.');
       return confirmAccounts(s, [id]);
     }).then((saved) => {
