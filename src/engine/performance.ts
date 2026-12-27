@@ -10,16 +10,13 @@ import {
   unitDelta,
   unitsValue,
 } from './activity-steps';
-import { effectiveDate, orderActivities } from './activity-order';
 import { addDays } from './dates';
 import { conversionText, isUnconverted } from './foreign-currency';
 import type { IncomeLine } from './franking';
 import { isZeroUnits, roundCents, UNIT_EPSILON } from './money';
 import {
   closeLookup,
-  lastPrice,
   missingPriceReason,
-  oldPriceText,
   PRICE_MAX_AGE_DAYS,
   priceText,
   type PriceQuote,
@@ -29,7 +26,7 @@ import type { StatementResult } from './statements';
 import { worstStatus } from './status';
 import { pairTransfers } from './transfers';
 import type { IsoDate, Issue, ReviewReason, Status, TaxActivity } from './types';
-import { type DatedStep, payoutLookup, splitSince } from './unpriced';
+import { type DatedStep, oldPriceLookup, oldPriceText, payoutLookup, stepsOf } from './unpriced';
 
 export interface PerformanceInput {
   /** POSTED activities in the accounts the report covers. */
@@ -216,18 +213,17 @@ export function preparePerformance(input: Omit<PerformanceInput, 'end'>): {
   const pairs = pairTransfers(input.activities);
   // The parcels' order and dates (activity-order.ts), so units agree with the Parcels tab:
   // a paired transfer takes effect on its pair's departure and arrival dates.
-  const steps = orderActivities(input.activities, pairs).map((a) => ({
-    a,
-    date: effectiveDate(a, pairs),
-    paired: pairs.has(a.id),
-  }));
+  const steps = stepsOf(input.activities, pairs);
   const credit = creditsByPayment(input.income, input.statements);
   const close = closeLookup(input.prices);
-  const payout = payoutLookup(steps, input.income, input.prices);
+  const unpriced = {
+    payout: payoutLookup(input, steps),
+    oldPrice: oldPriceLookup(input, steps),
+  };
   let first = steps[0]?.date;
   for (const line of input.income)
     if (line.assetId && (first == null || line.paymentDate < first)) first = line.paymentDate;
-  return { first, reportTo: (end) => reportTo(input, end, steps, credit, close, payout) };
+  return { first, reportTo: (end) => reportTo(input, end, steps, credit, close, unpriced) };
 }
 
 function reportTo(
@@ -236,7 +232,10 @@ function reportTo(
   steps: DatedStep[],
   credit: ReturnType<typeof creditsByPayment>,
   closeAt: ReturnType<typeof closeLookup>,
-  payoutAfter: ReturnType<typeof payoutLookup>,
+  unpriced: {
+    payout: ReturnType<typeof payoutLookup>;
+    oldPrice: ReturnType<typeof oldPriceLookup>;
+  },
 ): PerformanceReport {
   const { start } = input;
   const accs = new Map<string, Acc>();
@@ -401,19 +400,24 @@ function reportTo(
    */
   const valueWithoutPrice = (h: Acc, units: number, date: IsoDate): number | null => {
     const reason = missingPriceReason(input.prices[h.assetId], h.assetId, date);
-    const paid = reason.kind === 'no_rate' ? null : payoutAfter(h.assetId, date);
+    const paid = reason.kind === 'no_rate' ? null : unpriced.payout(h.assetId, date);
     if (paid != null) {
       h.notes.add(
-        `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${date}. The holding has since been sold, so it is valued at what it went on to pay: $${paid.toFixed(2)}.`,
+        `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${date}. The holding has since been sold, so it is valued at what it went on to pay: $${paid.amount.toFixed(2)}.`,
       );
-      return paid;
+      for (const a of paid.doubtful)
+        review(
+          h,
+          `${a.type === 'SELL' ? 'Sale' : 'Purchase'} on ${a.date}: ${conversionText(a.converted!)}`,
+          about(['fx_rate_check'], a),
+        );
+      return paid.amount;
     }
-    const last = lastPrice(input.prices[h.assetId], date);
-    const splits = steps.filter((s) => s.a.type === 'SPLIT' && s.a.assetId === h.assetId);
-    if (last && !splitSince(splits, last.date, date)) {
+    const last = unpriced.oldPrice(h.assetId, date);
+    if (last) {
       h.notes.add(oldPriceText(last, date));
-      if (last.converted) h.notes.add(priceText(last));
-      return units * last.close;
+      if (last.quote.converted) h.notes.add(priceText(last.quote));
+      return units * last.price;
     }
     review(h, `${reason.message} The holding is valued at $0.`, reason);
     return null;

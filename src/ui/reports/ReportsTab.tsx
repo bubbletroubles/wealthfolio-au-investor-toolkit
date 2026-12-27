@@ -156,6 +156,8 @@ export function ReportsTab(p: Props) {
         <UnrealisedReport
           adapter={p.adapter}
           parcels={parcels}
+          activities={activities}
+          income={income}
           taxpayer={p.taxpayer ?? INDIVIDUAL}
           transitionValues={transitionValues}
           issues={p.issues}

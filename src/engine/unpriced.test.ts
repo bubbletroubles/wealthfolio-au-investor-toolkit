@@ -93,13 +93,43 @@ describe('a holding since sold, with no price until then', () => {
     expect(row.totalReturn).toBe(0);
   });
 
-  it('counts what was paid after the sale, but nothing once units are bought again', () => {
+  it('leaves out what was paid after the sale, so no date before it shows a false loss', () => {
     const later = act({ ...returned, id: 'later', date: '2026-04-01', amount: 7 });
-    expect(rowOf([...wound, later], delisted).startValue).toBe(108);
+    expect(rowOf([...wound, later], delisted)).toMatchObject({ startValue: 101, totalReturn: 16 });
+    const { points } = performanceSeries(input([...wound, later], delisted));
+    for (const p of points) expect(p.totalReturn).toBeGreaterThanOrEqual(0);
+  });
+
+  it('stops at the sale when units are bought again', () => {
     const again = [buy('2026-05-01', 10, 1), sell('2026-06-01', 10, 3)];
-    const row = rowOf([...wound, later, ...again], delisted);
-    expect(row.startValue).toBe(108);
-    expect(row.totalReturn).toBe(9 + 20);
+    const row = rowOf([...wound, ...again], delisted);
+    expect([row.startValue, row.totalReturn]).toEqual([101, 9 + 20]);
+  });
+
+  it('that never had a price is Needs review: nothing says it stopped trading', () => {
+    expect(rowOf(wound, [])).toMatchObject({ startValue: 0, status: 'needs_review' });
+  });
+
+  it('paid a dividend in another currency falls back, as its value is not known', () => {
+    const usd = { ...dividend, currency: 'USD' };
+    const row = rowOf([bought, usd, gone], delisted);
+    expect(row.startValue).toBe(500);
+  });
+
+  it('sold at a doubtful exchange rate is Needs review for that rate', () => {
+    const doubtful = {
+      ...sell('2026-03-09', 1000, 0.1),
+      converted: {
+        currency: 'USD',
+        rate: 2,
+        source: 'trade' as const,
+        rateDate: '2026-03-09',
+        status: 'needs_review' as const,
+      },
+    } as TaxActivity;
+    // Up to a day before the sale, so only the value is worked out from it.
+    const row = rowOf([bought, doubtful], delisted, { end: '2026-02-01' });
+    expect([row.startValue, row.status]).toEqual([100, 'needs_review']);
   });
 
   it('priced again before it was sold: the last price, not a gain of years later', () => {
@@ -132,6 +162,32 @@ describe('a holding still held', () => {
     expect(row.notes.join(' ')).toContain('valued at the last price, from 2025-09-19');
   });
 
+  it('takes off what each unit was paid since the last price, so it is not counted twice', () => {
+    const row = rowOf([bought, { ...returned, amount: 450 }, dividend], delisted);
+    expect(row).toMatchObject({ startValue: 500, endValue: 29, capitalGain: -21, totalReturn: 9 });
+    expect(row.notes.join(' ')).toContain('less $0.4710 a unit paid since');
+  });
+
+  it('takes a payment off per unit held then, not per unit held now', () => {
+    const half = sell('2026-03-09', 500, 0.42);
+    expect(rowOf([bought, returned, half], delisted).endValue).toBe(500 * 0.42);
+  });
+
+  it('is never worth less than $0', () => {
+    expect(rowOf([bought, { ...returned, amount: 900 }], delisted).endValue).toBe(0);
+  });
+
+  it('is Needs review once paid in another currency since the last price', () => {
+    const row = rowOf([bought, { ...dividend, currency: 'USD' }], delisted);
+    expect([row.endValue, row.status]).toEqual([0, 'needs_review']);
+    expect(row.notes.join(' ')).toContain('payment came in another currency');
+  });
+
+  it('is worth nothing from the day a $0 price is added in Wealthfolio', () => {
+    const row = rowOf([bought], [...delisted, q('2026-06-01', 0)]);
+    expect(row).toMatchObject({ startValue: 500, endValue: 0, status: 'estimated' });
+  });
+
   it('uses a price added in Wealthfolio from its day on', () => {
     const row = rowOf([bought], [...delisted, q('2025-12-01', 0.1)]);
     expect([row.startValue, row.endValue]).toEqual([100, 100]);
@@ -148,7 +204,7 @@ describe('a holding still held', () => {
     const split = act({ type: 'SPLIT', date: '2026-02-01', amount: 2 });
     const row = rowOf([bought, split], delisted);
     expect([row.startValue, row.endValue, row.status]).toEqual([500, 0, 'needs_review']);
-    expect(row.notes.join(' ')).toContain('split since the last one');
+    expect(row.notes.join(' ')).toContain('the units were split');
   });
 
   it('is Needs review for a rate, not at an older price, when the last price has none', () => {
@@ -172,15 +228,17 @@ describe('a holding still held', () => {
 });
 
 describe('Unrealised CGT with no recent price', () => {
-  const report = (activities: TaxActivity[], prices: PriceQuote[], asOf = END) =>
-    unrealisedReport(
-      computeTax({ activities, annotations: [], assetDefaults: [] }).parcels,
-      { VAS: prices },
-      asOf,
-      {
-        taxpayer: { entity: 'individual' },
-      },
-    ).rows[0]!;
+  const report = (activities: TaxActivity[], prices: PriceQuote[], asOf = END) => {
+    const r = computeTax({
+      activities,
+      annotations: [],
+      assetDefaults: [{ assetId: 'VAS', structure: 'ordinary_share' }],
+    });
+    return unrealisedReport(r.parcels, { VAS: prices }, asOf, {
+      taxpayer: { entity: 'individual' },
+      history: { activities, income: r.years.flatMap((y) => y.income) },
+    }).rows.at(-1)!;
+  };
 
   it('values the parcel at the last price, Estimated and dated', () => {
     const row = report([bought], delisted);
@@ -188,9 +246,20 @@ describe('Unrealised CGT with no recent price', () => {
     expect(row.notes.join(' ')).toContain('valued at the last price, from 2025-09-19');
   });
 
-  it('does not after a split', () => {
+  it('does not after a split, for units bought after it too', () => {
     const split = act({ type: 'SPLIT', date: '2026-02-01', amount: 2 });
+    const after = buy('2026-04-01', 1000, 0.05);
     expect(report([bought, split], delisted).status).toBe('needs_review');
+    expect(report([bought, split, after], delisted)).toMatchObject({
+      acquired: '2026-04-01',
+      marketValue: 0,
+      status: 'needs_review',
+    });
+  });
+
+  it('takes off what each unit was paid since the last price', () => {
+    const row = report([bought, { ...returned, amount: 450 }], delisted);
+    expect(row).toMatchObject({ marketValue: 50, costBase: 150, gain: -100 });
   });
 
   it('never uses an old price for the 30 June 2027 value (s 112-155)', () => {

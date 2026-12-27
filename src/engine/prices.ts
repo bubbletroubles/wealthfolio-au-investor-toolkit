@@ -91,16 +91,13 @@ export function lastPrice(quotes: PriceQuote[] | undefined, date: IsoDate): Pric
 function lastAnyCurrency(quotes: PriceQuote[] | undefined, date: IsoDate): PriceQuote | null {
   let last: PriceQuote | null = null;
   for (const q of quotes ?? []) {
-    if (!(Number.isFinite(q.close) && q.close > 0) || q.date > date) continue;
+    // $0 counts here, unlike in quoteOn: it is how a worthless holding is priced in Wealthfolio.
+    if (!(Number.isFinite(q.close) && q.close >= 0) || q.date > date) continue;
     // Of two on one day, the first listed: an AUD close comes before a converted one.
     if (!last || q.date > last.date) last = q;
   }
   return last;
 }
-
-/** What a report says of a holding valued at an old price. */
-export const oldPriceText = (q: PriceQuote, date: IsoDate): string =>
-  `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${date}, so it is valued at the last price, from ${q.date}. If that is wrong, add a price in Wealthfolio.`;
 
 /** The currencies the prices need rates for. */
 export const priceCurrencies = (prices: Record<string, PriceQuote[]>): string[] => [
@@ -166,7 +163,7 @@ export function missingPriceReason(
     assetId,
     date,
     message: last
-      ? `No price in Wealthfolio on or within ${PRICE_MAX_AGE_DAYS} days before ${date}, and the units were split since the last one, from ${last.date}.`
+      ? `No price in Wealthfolio on or within ${PRICE_MAX_AGE_DAYS} days before ${date}. The last one, from ${last.date}, can't be used: since then the units were split, or a payment came in another currency. Add a newer price there.`
       : `No price in Wealthfolio on or before ${date}. Add one there, with Add Quote in the holding's Price History.`,
   };
 }

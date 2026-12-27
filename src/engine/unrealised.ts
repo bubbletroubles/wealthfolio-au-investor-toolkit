@@ -16,18 +16,12 @@ import {
 } from './cgt-2027';
 import { isPreCgt, NOTE_PRE_CGT_K6 } from './cgt-1985';
 import { indexedCostBase } from './cpi';
+import type { IncomeLine } from './franking';
 import { POST_2027_START } from './dates';
 import { discountToday } from './discount-wording';
 import { discountEligibleFrom, discountTest, requiresPost2027Rules } from './discount';
 import { roundCents, UNIT_EPSILON } from './money';
-import {
-  missingPriceReason,
-  lastPrice,
-  oldPriceText,
-  priceText,
-  quoteOn,
-  type PriceQuote,
-} from './prices';
+import { missingPriceReason, priceText, quoteOn, type PriceQuote } from './prices';
 import { becauseOf, combine, noFix, reasonsOf, uniqueReasons, withReasons } from './review';
 import { worstStatus } from './status';
 import { TRANSITION_DATE } from './transition';
@@ -38,9 +32,10 @@ import type {
   Parcel,
   ReviewReason,
   Status,
+  TaxActivity,
   Taxpayer,
 } from './types';
-import { splitSince } from './unpriced';
+import { type OldPrice, oldPriceLookup, oldPriceText } from './unpriced';
 
 /** Which CGT rules decide a parcel's estimated taxable gain. */
 export type UnrealisedRule =
@@ -115,6 +110,11 @@ export interface UnrealisedOptions {
   issues?: Issue[];
   /** 30 June 2027 values per unit saved in the Parcels tab, by asset id (Subdiv 112-E). */
   transitionValues?: Record<string, { valuePerUnitAud: number; status: Status }>;
+  /**
+   * The holdings' activities and income, which say whether an old price can still be used (design
+   * spec, "Holdings with no recent price"). Without them only a recent price is.
+   */
+  history?: { activities: TaxActivity[]; income: IncomeLine[] };
   /** CPI index numbers by quarter (CPI_INDEX, the bundled table, when left out). */
   cpi?: Readonly<Record<string, number>>;
 }
@@ -156,10 +156,12 @@ export function unrealisedReport(
   options: UnrealisedOptions,
 ): UnrealisedReport {
   const rules = cgtRulesFor(options.taxpayer);
+  const { history } = options;
+  const oldPrice = history ? oldPriceLookup({ ...history, prices }) : () => null;
   const rows = parcels
     .filter((p) => p.units > UNIT_EPSILON && p.acquired <= asOf)
     .map((p) => {
-      const r = row(p, prices, asOf, rules, options);
+      const r = row(p, prices, asOf, rules, options, oldPrice);
       return { ...r, discount: discountCover(r, asOf, rules) };
     })
     .sort(
@@ -206,12 +208,13 @@ function row(
   asOf: IsoDate,
   rules: CgtRules,
   options: UnrealisedOptions,
+  oldPrice: (assetId: string, date: IsoDate) => OldPrice | null,
 ): Omit<UnrealisedRow, 'discount'> {
   // With no recent price, the last one (design spec, "Holdings with no recent price").
   const recent = quoteOn(prices[p.assetId], asOf);
-  const last = recent ? null : lastPrice(prices[p.assetId], asOf);
-  const quote = recent ?? (last && !splitSince(p.splits ?? [], last.date, asOf) ? last : null);
-  const price = quote?.close ?? null;
+  const old = recent ? null : oldPrice(p.assetId, asOf);
+  const quote = recent ?? old?.quote ?? null;
+  const price = recent?.close ?? old?.price ?? null;
   const marketValue = price == null ? 0 : p.units * price;
   const gain = marketValue - p.costBase;
   const from = discountEligibleFrom(p.acquired);
@@ -245,7 +248,7 @@ function row(
     const missing = missingPriceReason(prices[p.assetId], p.assetId, asOf);
     flag(missing.message, [missing]);
   }
-  if (quote && !recent) notes.push(oldPriceText(quote, asOf));
+  if (old) notes.push(oldPriceText(old, asOf));
   if (quote?.converted) notes.push(priceText(quote));
   if (
     isForeignResidentIndividual(options.taxpayer) &&
