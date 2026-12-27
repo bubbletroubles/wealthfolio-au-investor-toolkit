@@ -280,7 +280,7 @@ How discounted gains are shown is not asked: a gross-up amount means they are pr
   - The editor says how far the ticked payments are from the net cash, and that one may be unticked, not in Wealthfolio yet, or another year's. It never picks the payments that would add up: with one missing, that would be a guess.
 - Total foreign income = 20E + 19K (+ 20F when printed apart from 20E).
   - iShares and Betashares print this total, so with an amount at 20E or 20F and the total blank, the statement is Needs review (`statement_foreign_total_missing`; decided 27 Dec 2026). The form says to enter it, and its box is amber.
-  - This follows their latest statements. On an older one with no total line, the total is its "Assessable foreign source income".
+  - This follows their latest statements. On an older one with no total line, the total is its "Assessable foreign source income", as the box's help says.
   - Other funds aren't asked: Vanguard's form has no such box, and the rest may not print it. The fund is the one saved with the holding, so choosing it later asks then, for every year's statement.
 - Optional: Part B Gross Amount, Attribution column = 13U + 13C + 18H + 19K + 20E + NANE + net exempt income (+ 20F when printed apart from 20E).
 - When 20F is entered: 20F is no more than 20E. The credit comes with an NZ dividend, which is in 20E, and is a fraction of it, so this holds however 20E is printed.

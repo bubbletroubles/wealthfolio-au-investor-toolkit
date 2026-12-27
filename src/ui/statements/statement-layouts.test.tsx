@@ -130,6 +130,17 @@ describe('choosing who issued the statement', () => {
     expect(screen.queryByText(/marked in red/)).toBeNull();
   });
 
+  it.each(['ishares', 'betashares'])(
+    '%s says what to enter as the total foreign income when an older statement has no such line',
+    async (issuer) => {
+      await renderApp();
+      await issuedBy(issuer);
+      expect(
+        screen.getByText(/If there is no total line, use “Assessable foreign source income”\.$/),
+      ).toBeTruthy();
+    },
+  );
+
   it('foreign income with no total entered asks for it, until it is entered or isn’t needed', async () => {
     await renderApp();
     await issuedBy('ishares');
