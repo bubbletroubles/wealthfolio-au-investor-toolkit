@@ -43,6 +43,7 @@ export interface NetCapitalGainResult {
   deferredAfterLosses: number;
   currentYearLosses: number;
   currentYearLossesApplied: number;
+  priorYearLosses: number;
   priorYearLossesApplied: number;
   discountableAfterLosses: number;
   nonDiscountableAfterLosses: number;
@@ -167,6 +168,7 @@ export function netCapitalGain(input: NetCapitalGainInput): NetCapitalGainResult
     deferredAfterLosses: roundCents(deferredTotal(gains)),
     currentYearLosses: roundCents(currentYearLosses),
     currentYearLossesApplied: roundCents(currentYearLossesApplied),
+    priorYearLosses: roundCents(input.priorYearLosses),
     priorYearLossesApplied: roundCents(priorYearLossesApplied),
     discountableAfterLosses: roundCents(discountableAfterLosses),
     nonDiscountableAfterLosses: roundCents(nonDiscountableAfterLosses),

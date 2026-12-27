@@ -103,12 +103,14 @@ export function UnrealisedReport(p: Props) {
               {
                 id: 'account',
                 label: 'Account',
+                fold: 'first',
                 sort: (r) => ctx.accountName(r.accountId),
                 cell: (r) => ctx.accountName(r.accountId),
               },
               {
                 id: 'acquired',
                 label: 'Acquired',
+                fold: 'first',
                 nowrap: true,
                 sort: (r) => r.acquired,
                 cell: (r) => r.acquired,
@@ -139,6 +141,7 @@ export function UnrealisedReport(p: Props) {
               {
                 id: 'gain',
                 label: 'Gain',
+                fold: 'never',
                 right: true,
                 sort: (r) => r.gain,
                 cell: (r) => <Gain row={r} />,

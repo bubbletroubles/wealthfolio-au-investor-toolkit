@@ -174,6 +174,7 @@ export function CapitalGains({
             {
               id: 'acquired',
               label: 'Acquired',
+              fold: 'first',
               nowrap: true,
               sort: (d) => d.acquired,
               cell: (d) => d.acquired,
@@ -209,6 +210,7 @@ export function CapitalGains({
             {
               id: 'gain',
               label: 'Gain / loss',
+              fold: 'never',
               right: true,
               sort: (r) => r.gainOrLoss,
               cell: (r) => <Money value={r.gainOrLoss} />,
@@ -241,6 +243,7 @@ export function CapitalGains({
             {
               id: 'parcels',
               label: 'Parcels',
+              fold: 'first',
               sort: (d) => (d.kind === 'sale' && d.matching ? METHOD_TEXT[d.matching] : ''),
               cell: method,
             },

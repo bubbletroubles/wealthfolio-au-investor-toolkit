@@ -1,7 +1,7 @@
 // The add-on's long tables, drawn with Wealthfolio's own DataTable as its Holdings page does
 // (design spec, "Long tables"): column headings that sort, a Columns menu, a Status filter, and
-// a box that scrolls on its own, so a wide table never makes the page scroll sideways. A phone
-// gets a card per row instead, with every column a tap away.
+// columns that fold into the row when they don't fit, so no table scrolls sideways. A phone gets a
+// card per row instead, with every column a tap away.
 import {
   DataTable,
   DataTableColumnHeader,
@@ -10,11 +10,20 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@wealthfolio/ui';
-import { type ComponentProps, type ReactNode, useEffect, useMemo, useRef } from 'react';
+import {
+  type ComponentProps,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { ReviewReason, Status } from '../../engine';
 import { Money, STATUS_LABEL, StatusChip } from './bits';
 import { Details, ListRow, ListRows } from './ListRows';
 import { useNarrow } from './narrow';
+import { COLUMN_ATTR, useFoldedColumns } from './useFoldedColumns';
 
 interface Reviewed {
   status: Status;
@@ -38,11 +47,22 @@ export interface RecordColumn<R, T = never> {
   help?: string;
   /** Off until ticked in the Columns menu. */
   hidden?: boolean;
+  /**
+   * When the table is wider than its box, columns fold into the row from the right. 'first' goes
+   * before those; 'never' stays, for the amount the table is about.
+   */
+  fold?: 'first' | 'never';
   /** Buttons rather than a figure: no heading, and always shown. */
   actions?: boolean;
 }
 
-type Entry<R> = { row: R } | { row: null };
+/** A row, or the total (null); `details` is the line opened under it, with its folded columns. */
+type Entry<R> = { row: R | null; details?: true };
+/** The total row's key; records are keyed by their own ids. */
+const TOTAL = ' total';
+/** Each side of a table cell (p-4). */
+const CELL_PADDING = 16;
+
 type TableProps<R> = ComponentProps<typeof DataTable<Entry<R>, unknown>>;
 
 const STATUS_FILTER = {
@@ -80,18 +100,21 @@ export function RecordTable<R, T extends Reviewed = never>({
   phone?: { amount: string; meta: (r: R) => ReactNode };
 }) {
   const narrow = useNarrow();
-  const data = useMemo<Entry<R>[]>(
-    () => [...(totals ? [{ row: null }] : []), ...rows.map((row) => ({ row }))],
-    // Only whether there is a total row matters here; its figures are worked out as it is drawn.
-    [rows, totals != null],
-  );
   // The table treats a cell's function as a component, so a new one on every draw would throw
   // away what is open or focused in the cell. These stay the same and read the latest props.
   const latest = useRef({ columns, review, totals, rowKey });
   latest.current = { columns, review, totals, rowKey };
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const keyOf = (row: R | null) => (row == null ? TOTAL : latest.current.rowKey(row));
+  const toggle = (key: string) =>
+    setOpened((was) => {
+      const now = new Set(was);
+      if (!now.delete(key)) now.add(key);
+      return now;
+    });
   // The table itself, for showing a column later: it reads the starting columns only once.
   const grid = useRef<{
-    getColumn: (id: string) => { toggleVisibility: (on: boolean) => void } | undefined;
+    setColumnVisibility: (next: (was: Record<string, boolean>) => Record<string, boolean>) => void;
   }>(null);
   const hidden = columns.filter((c) => c.hidden).map((c) => c.id);
   // A column that gains an amount, say from a longer period, must come into view. The rest of
@@ -99,12 +122,42 @@ export function RecordTable<R, T extends Reviewed = never>({
   const wasHidden = useRef(hidden);
   useEffect(() => {
     for (const id of wasHidden.current)
-      if (!hidden.includes(id)) grid.current?.getColumn(id)?.toggleVisibility(true);
+      if (!hidden.includes(id))
+        grid.current?.setColumnVisibility((was) => ({ ...was, [id]: true }));
     wasHidden.current = hidden;
   }, [hidden.join()]);
   const shape = JSON.stringify(
     columns.map((c) => [c.id, c.label, c.right, c.help, c.nowrap, c.actions, c.sort != null]),
   );
+  // What the Columns menu shows and hides, which leaves more or less room.
+  const [visibility, setVisibility] = useState('');
+  const canFold = columns.filter((c, i) => i > 0 && !c.actions && c.fold !== 'never').reverse();
+  const {
+    ref: box,
+    folded,
+    width,
+  } = useFoldedColumns(
+    [...canFold.filter((c) => c.fold === 'first'), ...canFold.filter((c) => !c.fold)].map(
+      (c) => c.id,
+    ),
+    rows,
+    shape,
+    visibility,
+  );
+  const foldedIds = folded.join();
+  const data = useMemo<Entry<R>[]>(
+    () =>
+      [...(totals ? [null] : []), ...rows].flatMap((row) =>
+        folded.length > 0 && opened.has(keyOf(row)) ? [{ row }, { row, details: true }] : [{ row }],
+      ),
+    // Only whether there is a total row matters here; its figures are worked out as it is drawn.
+    [rows, totals != null, opened, foldedIds],
+  );
+  // Read as cells are drawn, so opening a row or a wider window doesn't start the table again.
+  const layout = useRef({ opened, toggle, width });
+  layout.current = { opened, toggle, width };
+  const statusOf = (e: Entry<R>) =>
+    e.row == null ? undefined : latest.current.review(e.row).status;
   const defs = useMemo<TableProps<R>['columns']>(() => {
     const spec = (id: string) => latest.current.columns.find((c) => c.id === id);
     const status: RecordColumn<R, T> = {
@@ -116,46 +169,97 @@ export function RecordTable<R, T extends Reviewed = never>({
     const at = columns.findIndex((c) => c.actions);
     const all =
       at < 0 ? [...columns, status] : [...columns.slice(0, at), status, ...columns.slice(at)];
-    return all.map((c, i) => ({
+    const inTable = all.filter((c) => !folded.includes(c.id));
+    const inRow = all.filter((c) => folded.includes(c.id));
+    return inTable.map((c, i) => ({
       id: c.id,
       meta: { label: c.label },
       accessorFn: (e: Entry<R>) =>
-        e.row == null
+        // Opened details aren't a row of their own in the Status filter's counts.
+        e.row == null || (e.details && c.id === 'status')
           ? undefined
           : c.id === 'status'
             ? latest.current.review(e.row).status
             : (spec(c.id)?.sort?.(e.row) ?? undefined),
-      // Rows with nothing in the column go last, whichever way it is sorted.
-      sortUndefined: 'last',
+      // Rows with nothing in the column go last, whichever way it is sorted. Every row has a status.
+      sortUndefined: c.id === 'status' ? false : 'last',
       enableSorting: c.id === 'status' || c.sort != null,
       // Every figure carries a status (CLAUDE.md), so that column can't be hidden either.
       enableHiding: i > 0 && c.id !== 'status' && !c.actions,
-      sortingFn: (a, b, id) => compare(a.getValue(id), b.getValue(id)),
-      filterFn: (r, id, chosen: string[]) =>
-        r.original.row == null || chosen.includes(r.getValue(id)),
+      // Details sort and filter as their row does, which keeps them under it.
+      sortingFn: (a, b, id) =>
+        c.id === 'status'
+          ? compare(statusOf(a.original), statusOf(b.original))
+          : compare(a.getValue(id), b.getValue(id)),
+      filterFn: (r, _, chosen: string[]) =>
+        r.original.row == null || chosen.includes(statusOf(r.original)!),
       header: ({ column, table }) => {
         grid.current = table;
         const help = c.help && <HeadingHelp label={c.label} help={c.help} />;
-        return c.actions ? null : (
-          <div className={`flex items-center gap-1 ${c.right ? 'justify-end' : ''}`}>
+        const watch = i === 0 && (
+          <Watch
+            value={JSON.stringify(table.getState().columnVisibility)}
+            onChange={setVisibility}
+          />
+        );
+        return c.actions ? (
+          <div {...{ [COLUMN_ATTR]: c.id }} />
+        ) : (
+          <div
+            {...{ [COLUMN_ATTR]: c.id }}
+            className={`-mx-2 flex items-center gap-1 [&_button]:h-auto [&_button]:shrink ${c.right ? 'justify-end' : ''}`}
+          >
+            {watch}
             {/* Before a heading on the right, which has to end where its figures do. Clear of the
                 heading's button, which reaches back over what is before it. */}
             {c.right && help && <span className="me-2 flex">{help}</span>}
-            <DataTableColumnHeader column={column} title={c.label} />
+            <DataTableColumnHeader
+              column={column}
+              className={c.right && c.sort ? '-me-3' : undefined}
+              // On as many lines as its words need, so the figures decide how wide the column is.
+              // The host draws it as given, though it is typed as text.
+              title={
+                (
+                  <span
+                    className={`block whitespace-normal ${c.right ? 'text-end' : 'text-start'}`}
+                  >
+                    {c.label}
+                  </span>
+                ) as unknown as string
+              }
+            />
             {!c.right && help}
           </div>
         );
       },
       cell: ({ row, table }) => {
         const now = latest.current;
+        const { row: r, details } = row.original;
+        const shownRows = () =>
+          table
+            .getFilteredRowModel()
+            .rows.flatMap((x) =>
+              x.original.row == null || x.original.details ? [] : [x.original.row],
+            );
+        if (details)
+          return i > 0 ? null : (
+            // As wide as the table, without making its first column any wider.
+            <div key={`${keyOf(r)}:details`} style={{ width: 0 }}>
+              <div style={{ width: Math.max(0, layout.current.width - 2 * CELL_PADDING) }}>
+                <FoldedFigures
+                  items={inRow.map((f) => [
+                    f.label,
+                    r == null ? spec(f.id)?.total?.(now.totals!(shownRows())) : spec(f.id)?.cell(r),
+                  ])}
+                />
+              </div>
+            </div>
+          );
         let content: ReactNode;
-        if (row.original.row != null) {
-          const r = row.original.row;
+        if (r != null) {
           content = c.id === 'status' ? <StatusChip {...now.review(r)} /> : spec(c.id)?.cell(r);
         } else {
-          const shown = table
-            .getFilteredRowModel()
-            .rows.flatMap((x) => (x.original.row == null ? [] : [x.original.row]));
+          const shown = shownRows();
           const t = now.totals!(shown);
           const filtered = table.getState().columnFilters.length > 0;
           content =
@@ -171,23 +275,41 @@ export function RecordTable<R, T extends Reviewed = never>({
               spec(c.id)?.total?.(t)
             );
         }
-        const total = row.original.row == null ? 'font-medium' : '';
+        if (i === 0 && inRow.length > 0) {
+          const key = keyOf(r);
+          const open = layout.current.opened.has(key);
+          content = (
+            <div className="flex items-center gap-1">
+              <div>{content}</div>
+              <button
+                type="button"
+                className="text-muted-foreground hover:text-foreground p-1"
+                aria-expanded={open}
+                aria-label={`More figures for ${r == null ? 'the total' : (c.sort?.(r) ?? key)}`}
+                onClick={() => layout.current.toggle(key)}
+              >
+                <Icons.ChevronDown className={`h-4 w-4 ${open ? 'rotate-180' : ''}`} />
+              </button>
+            </div>
+          );
+        }
+        const total = r == null ? 'font-medium' : '';
         // Under its heading's text, which the button of a heading that sorts insets.
         const sorts = c.id === 'status' || c.sort != null;
-        const inset = c.actions || !sorts ? '' : c.right ? 'pe-4' : 'ps-1';
+        const inset = c.actions || !sorts ? '' : c.right ? 'pe-1' : 'ps-1';
         return (
           // Keyed by record: the table keys rows by position, so an open Needs review panel would
           // otherwise move to whichever row takes that place.
           <div
-            key={row.original.row == null ? 'total' : now.rowKey(row.original.row)}
-            className={`${inset} ${c.right ? 'text-end' : ''} ${c.right || c.nowrap ? 'whitespace-nowrap' : ''} ${total}`}
+            key={keyOf(r)}
+            className={`-mx-2 ${inset} ${c.right ? 'text-end' : ''} ${c.right || c.nowrap ? 'whitespace-nowrap' : ''} ${total}`}
           >
             {content}
           </div>
         );
       },
     }));
-  }, [shape, statusHelp]);
+  }, [shape, statusHelp, foldedIds]);
 
   if (narrow && phone) {
     const [first, ...others] = columns;
@@ -223,7 +345,7 @@ export function RecordTable<R, T extends Reviewed = never>({
 
   return (
     // Rows as tall as Holdings' own.
-    <div className="[&_td]:py-2.5">
+    <div ref={box} className="[&_td]:py-2.5">
       <DataTable
         data={data}
         columns={defs}
@@ -238,6 +360,26 @@ export function RecordTable<R, T extends Reviewed = never>({
       />
     </div>
   );
+}
+
+/** The columns that didn't fit, under their row: side by side, as there is width for several. */
+function FoldedFigures({ items }: { items: [string, ReactNode][] }) {
+  return (
+    <dl className="flex flex-wrap gap-x-8 gap-y-3">
+      {items.map(([label, value]) => (
+        <div key={label}>
+          <dt className="text-muted-foreground text-xs">{label}</dt>
+          <dd>{value ?? '-'}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Reports a value of the table's own state as it changes. */
+function Watch({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  useLayoutEffect(() => onChange(value), [value, onChange]);
+  return null;
 }
 
 /** An amount, with an optional percentage under it. */

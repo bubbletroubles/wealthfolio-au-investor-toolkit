@@ -1,4 +1,5 @@
 // Summary: the myTax labels for the year (design spec, "UI and screens").
+import { useMemo } from 'react';
 import {
   Badge,
   Card,
@@ -7,7 +8,6 @@ import {
   CardTitle,
   Table,
   TableBody,
-  TableCell,
   TableHead,
   TableHeader,
   TableRow,
@@ -18,6 +18,7 @@ import {
   foreignTaxPaid,
   fyLabel,
   holdingRuleCoversTrusts,
+  labelBreakdown,
   type Settings,
   type TaxYearResult,
   trustCreditsOf,
@@ -26,19 +27,26 @@ import type { DataAdapter } from '../../sdk/adapter';
 import { ForeignTaxClaimQuestion } from '../shared/ForeignTaxClaimQuestion';
 import { RelatedPaymentsQuestion } from '../shared/RelatedPaymentsQuestion';
 import { TrustCreditsQuestion } from '../shared/TrustCreditsQuestion';
-import { Money, StatusChip } from '../shared/bits';
+import { StatusChip } from '../shared/bits';
+import { LabelRows } from './LabelRows';
 
 export function Summary({
   year,
   adapter,
   settings,
   accounts,
+  shown,
+  filter,
   onSaved,
 }: {
   year: TaxYearResult;
   adapter: DataAdapter;
   settings: Settings;
   accounts: { id: string; name: string }[];
+  /** The Account and Holding filters, which narrow what a label lists, never its amount. */
+  shown: (accountId: string, assetId: string | null | undefined) => boolean;
+  /** Those filters in words, or null while nothing is picked. */
+  filter: string | null;
   onSaved: () => void;
 }) {
   // The year's related payments answer is asked wherever it has franking credits (s 207-145).
@@ -54,6 +62,8 @@ export function Summary({
   // Over $1,000 of foreign tax, what is claimed at 20O is the taxpayer's answer (s 770-75(2)).
   const foreignTax = foreignTaxPaid(year.income, year.statements);
   const overFitoLimit = foreignTax > FITO_DE_MINIMIS_AUD;
+  const breakdown = useMemo(() => labelBreakdown(year, shown), [year, shown]);
+  const accountName = (id: string) => accounts.find((a) => a.id === id)?.name ?? 'Account';
   return (
     <Card>
       <CardHeader>
@@ -65,6 +75,11 @@ export function Summary({
         </CardTitle>
       </CardHeader>
       <CardContent>
+        <p className="text-muted-foreground mb-3 text-sm">
+          {filter == null
+            ? 'Select a label to see what makes it up.'
+            : `Each label’s amount is for the whole return. The lists under them show only ${filter}.`}
+        </p>
         <Table>
           <TableHeader>
             <TableRow>
@@ -76,16 +91,13 @@ export function Summary({
           </TableHeader>
           <TableBody>
             {year.labels.map((l) => (
-              <TableRow key={l.label}>
-                <TableCell className="font-medium">{l.label}</TableCell>
-                <TableCell>{l.description}</TableCell>
-                <TableCell className="text-end">
-                  <Money value={l.amountAud} />
-                </TableCell>
-                <TableCell>
-                  <StatusChip status={l.status} reasons={l.reasons} />
-                </TableCell>
-              </TableRow>
+              <LabelRows
+                key={l.label}
+                line={l}
+                breakdown={breakdown.get(l.label)!}
+                filter={filter}
+                accountName={accountName}
+              />
             ))}
           </TableBody>
         </Table>

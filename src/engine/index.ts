@@ -22,6 +22,7 @@ export * from './franking';
 export * from './drp-pairs';
 export * from './income';
 export * from './compute';
+export * from './label-breakdown';
 export * from './labels';
 export * from './year-in-doubt';
 export * from './year-issues';

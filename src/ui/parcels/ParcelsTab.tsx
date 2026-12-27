@@ -286,6 +286,7 @@ export function OpenParcels({
             {
               id: 'costBase',
               label: 'Cost base',
+              fold: 'never',
               right: true,
               sort: (p) => p.costBase,
               cell: (p) => <Money value={p.costBase} />,
@@ -293,6 +294,7 @@ export function OpenParcels({
             {
               id: 'perUnit',
               label: 'Per unit',
+              fold: 'first',
               right: true,
               sort: perUnit,
               cell: (p) => <Money value={perUnit(p)} />,

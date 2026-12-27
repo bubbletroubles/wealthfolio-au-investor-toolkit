@@ -79,6 +79,31 @@ if (trusts === 2)
     activity('div4', 'DIVIDEND', 'FUND', '2026-10-16', { amount: '23456.78' }),
   );
 
+// Many holdings with large amounts (`?many`), for every column of the reports.
+const many = new URLSearchParams(location.search).has('many');
+const MANY = Array.from({ length: 16 }, (_, i) => `H${String(i + 1).padStart(2, '0')}`);
+if (many)
+  MANY.forEach((s, i) => {
+    const units = 20_000 + i * 1111;
+    activities.push(
+      activity(`${s}-buy`, 'BUY', s, '2023-08-01', {
+        quantity: String(units),
+        unitPrice: '10',
+        amount: String(units * 10),
+      }),
+      activity(`${s}-sell`, 'SELL', s, '2025-09-10', {
+        quantity: '5000',
+        unitPrice: i % 3 ? '27.35' : '7.35',
+        amount: String(5000 * (i % 3 ? 27.35 : 7.35)),
+      }),
+      activity(`${s}-div`, 'DIVIDEND', s, '2025-10-15', { amount: '18765.43' }),
+      {
+        ...activity(`${s}-roc`, 'DIVIDEND', s, '2025-11-11', { amount: '1234.56' }),
+        subtype: 'RETURN_OF_CAPITAL',
+      } as (typeof activities)[number],
+    );
+  });
+
 /**
  * Settings and holding types, saved already so the add-on opens as it does after its first run and
  * has figures to show. The notice is still to be accepted.
@@ -91,6 +116,9 @@ const saved = new Map<string, string>([
       CO: { assetId: 'CO', structure: 'ordinary_share' },
       ETF: { assetId: 'ETF', structure: 'etf_amit' },
       FUND: { assetId: 'FUND', structure: 'etf_amit' },
+      ...Object.fromEntries(
+        MANY.map((assetId) => [assetId, { assetId, structure: 'ordinary_share' }]),
+      ),
     }),
   ],
 ]);

@@ -3,7 +3,7 @@
 // Synthetic data only.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ReviewReason, Status } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import { Figure, RecordTable } from './RecordTable';
@@ -172,6 +172,87 @@ describe('long tables (design spec, "Long tables")', () => {
     fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Purchases' }));
     await save(2);
     expect(saved[1]!.content).toBe(saved[0]!.content);
+  });
+});
+
+describe('columns that don’t fit (design spec, "Long tables")', () => {
+  // jsdom lays nothing out: every column is 100 wide, in a box as wide as the test says. The real
+  // widths are checked in a browser (e2e/folding.spec.ts).
+  let box = 0;
+  const widths = {
+    offsetWidth(this: HTMLElement) {
+      const heads = this.querySelectorAll('th').length * 100;
+      return this.tagName === 'TABLE' ? Math.max(heads, box) : this.tagName === 'TH' ? 100 : box;
+    },
+    clientWidth: () => box,
+  };
+  const offsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!;
+  beforeEach(() => {
+    for (const [k, get] of Object.entries(widths))
+      Object.defineProperty(HTMLElement.prototype, k, { configurable: true, get });
+  });
+  afterEach(() => {
+    delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', offsetWidth);
+  });
+  const withForeign = ROWS.map((r, i) => ({ ...r, foreign: i + 1 }));
+  const more = (name: string) => screen.getByRole('button', { name: `More figures for ${name}` });
+  const heads = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
+
+  it('stay in the table while there is room', () => {
+    box = 400;
+    render(table(withForeign));
+    expect(heads()).toEqual(['Holding', 'Cash', 'Foreign', 'Status']);
+    expect(screen.queryByRole('button', { name: /^More figures/ })).toBeNull();
+  });
+
+  it('fold into the row from the right, never the name or status, and open under it', () => {
+    box = 300;
+    render(table(withForeign));
+    expect(heads()).toEqual(['Holding', 'Cash', 'Status']);
+    fireEvent.click(more('AAA'));
+    expect(more('AAA').getAttribute('aria-expanded')).toBe('true');
+    expect(cells().map((r) => r[0])).toEqual(['Total', 'BBB', 'AAA', 'Foreign$2.00', 'CCC']);
+    fireEvent.click(more('AAA'));
+    expect(cells()).toHaveLength(4);
+  });
+
+  it('stay under their row when it is sorted, and count for neither the filter nor the total', async () => {
+    box = 300;
+    render(table(withForeign));
+    for (const name of ['AAA', 'BBB', 'the total']) fireEvent.click(more(name));
+    expect(cells()[1]![0]).toBe('Foreign$6.00');
+    for (const [way, order] of [
+      ['Desc', ['Total', 'Foreign$6.00', 'AAA', 'Foreign$2.00', 'BBB', 'Foreign$1.00', 'CCC']],
+      ['Asc', ['Total', 'Foreign$6.00', 'CCC', 'BBB', 'Foreign$1.00', 'AAA', 'Foreign$2.00']],
+    ] as const) {
+      await sortBy('Cash', way);
+      expect(cells().map((r) => r[0])).toEqual(order);
+    }
+    // The Status filter has the same name as the heading.
+    const heading = screen.getByRole('columnheader', { name: 'Status' });
+    fireEvent.click(within(heading).getByRole('button', { name: 'Status' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Desc' }));
+    const names = cells().map((r) => r[0]);
+    expect(names[names.indexOf('AAA') + 1]).toBe('Foreign$2.00');
+    expect(names[names.indexOf('BBB') + 1]).toBe('Foreign$1.00');
+    expect(await pickFilter('Status', 'Confirmed')).toEqual([
+      'Confirmed2',
+      'Estimated1',
+      'Needs review',
+    ]);
+    expect(cells().map((r) => r[0])).toEqual(
+      expect.arrayContaining(['Total of 2 shown', 'Foreign$4.00', 'BBB', 'Foreign$1.00', 'CCC']),
+    );
+    expect(cells()).toHaveLength(5);
+  });
+
+  it('come back when another is unticked in the Columns menu', async () => {
+    box = 300;
+    render(table(withForeign));
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }));
+    fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Cash' }));
+    await waitFor(() => expect(heads()).toEqual(['Holding', 'Foreign', 'Status']));
   });
 });
 

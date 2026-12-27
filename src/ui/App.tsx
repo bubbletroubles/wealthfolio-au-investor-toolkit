@@ -434,6 +434,8 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                         adapter={adapter}
                         settings={data.settings}
                         accounts={data.portfolio.accounts}
+                        shown={shown}
+                        filter={reportFilter}
                         onSaved={refresh}
                       />
                     ))

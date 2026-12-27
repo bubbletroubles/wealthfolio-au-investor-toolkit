@@ -78,7 +78,7 @@ Laid out so it fits a phone without hiding anything, following common practice f
     - Needs data's ticks never change another tab's year. Reset filters and a change of taxpayer go back to the defaults, as does a tab whose ticked years are all gone from the data. "Go to Tax statements" on a payment opens the payment's year.
     - A Needs data item with no year shows whatever is ticked, and a year that only an item is in can be ticked too.
   - **Controls:** Taxpayer and a single Year are Wealthfolio's `Select`; Account and Holding its `FacetedFilter`, as on its Activity page.
-  - **Account and Holding** show on the list tabs (Capital gains, Income, Tax statements, Parcels, Needs data).
+  - **Account and Holding** show on the list tabs (Capital gains, Income, Tax statements, Parcels, Needs data) and on Summary, where they narrow what each label opens to, never its amount.
     - Any number can be picked, and none picked is all of them (decided 20 Dec 2026). Report headings and file names list up to three of each, then "and 2 more".
     - Holding lists what any of the chosen accounts has activity in, holdings since sold included, as Gains and Income still list them. The list is the same on Parcels, so moving there keeps the chosen holdings; ones that have been sold say they have no open parcels.
     - Changing the accounts leaves out holdings none of them has. They come back if an account that has them is picked while the holdings are left alone, so ticking accounts one at a time loses nothing. The choice is also checked wherever it is used (`possibleFilter`), so an impossible one is never applied on another tab or on AU Reports.
@@ -86,8 +86,11 @@ Laid out so it fits a phone without hiding anything, following common practice f
   - **Kept for the session** (decided 13 Dec 2026): the taxpayer, year, Account and Holding filters and the Performance period are held outside the screens (`src/ui/shared/selection.ts`), because each sidebar entry mounts its own app. Moving between AU Investor and AU Reports keeps them, so a file saved in AU Reports is for the taxpayer and year just checked. They are not saved: restarting Wealthfolio or turning the add-on off goes back to the defaults. Changing taxpayer clears the Account and Holding filters.
   - **No toolbar:** Settings and Diagnostics. Settings covers the whole profile, and its per-taxpayer card (carried-forward losses) has its own taxpayer picker when there is more than one taxpayer.
 - **Long tables** (decided 20 Dec 2026): Capital gains, Income, Parcels, Performance, Taxable income, Sold securities and Unrealised CGT all use Wealthfolio's `DataTable`, as its Holdings page does, through one wrapper (`src/ui/shared/RecordTable.tsx`).
-  - **The page never scrolls sideways.** The table sits in a box no taller than the window; what doesn't fit scrolls inside the box, with the headings staying at its top.
-  - **Columns** menu: every figure can be shown or hidden, except the name and the status. Performance starts with Capital returns and Foreign tax credits hidden while every amount in them is $0, so a hidden column never hides an amount by default. One that gains an amount, say over a longer period, comes into view; the filter, sorting and other columns stay as set.
+  - **Nothing scrolls sideways, the page or the table** (decided 27 Dec 2026). It is the phone cards' approach, for any width where a table doesn't fit.
+    - **Columns that don't fit fold into the row.** An arrow after the name opens them in place, under the row; the total row has its own. The name, the amount the table is about, the status and the row's button never fold. The rest fold from the right, after those marked to go first (`fold` on a column), such as Units and Purchases.
+    - **Worked out from the widths the browser gives the columns** (`src/ui/shared/useFoldedColumns.ts`), not from set breakpoints, so it holds for any font, amount, window or sidebar. Columns come back when there is room, including room made by unticking others in the Columns menu.
+    - **Headings wrap,** so the figures decide how wide a column is, and cells have half the usual side padding.
+  - **Columns** menu: every figure can be shown or hidden, except the name and the status. In the reports, a column where every amount is $0 starts hidden, such as Purchases and Sales over a quiet month, so a hidden column never hides an amount by default. One that gains an amount, say over a longer period, comes into view; the filter, sorting and other columns stay as set.
   - **Status** filter, and headings that sort. The total is the first row and stays there. While the filter is on it adds up the rows shown and says so ("Total of 3 shown"); its status is theirs too.
   - **Row buttons** (Parcels sold on Capital gains, Edit on Income) are outlined, so they read as buttons in a column with no heading. A ticker that opens something is a link: a parcel's sheet on Parcels, a sale's parcels on Capital gains.
   - Neither changes the CSV, which always has every row and column, nor the toolbar's filters, which also decide what the chart and the CSV cover.
@@ -154,6 +157,18 @@ Built in 1.2.0 (planned 19 Dec 2026). Add-ons can't add checks to Wealthfolio's 
 - **Nothing to list:** "Nothing needs data" only when there are no items at all, without calling the figures right. When the toolbar hides some, it says how many, also under a list it only shortens.
 - **No dismissing** (decided 21 Dec 2026), unlike Data Health: a dismissed item would still keep its figures Needs review, so hiding it would mislead.
 - **Code:** `src/ui/inbox/` has the list, row and sheet, and `items.ts` the filtering and grouping. `ISSUE_KINDS` in `src/ui/shared/fixes.ts` gives every item code its category and the status it leaves a figure with, and `INBOX_TITLES` its title; the type check fails for a code left out of either.
+
+### What makes up a label
+
+Decided 27 Dec 2026, for checking the Summary against past tax returns. Selecting a label opens it in place. Code: `src/engine/label-breakdown.ts` and `src/ui/summary/LabelRows.tsx`.
+
+- **The amount never changes.** A label is always the whole return's, whatever is filtered (see "Filters narrow lists, never totals"), and the lines under it add up to it to the cent.
+- **By holding,** largest first, one line for a holding in several accounts. Interest (10L, 10M) is by account, as it has no holding.
+- **Each line is what the label would be with that holding alone,** worked out by the same code (`buildLabels`), so the two can't follow different rules. It has its own status and reasons. A holding at $0 is listed while it needs review, such as a trust with no statement.
+- **18H** lists gains only, as the label does: a holding sold at a loss is in 18A's working.
+- **18A and 18V can't be split,** since losses and the discount apply to the year's gains together (ITAA 1997 s 102-5(1), s 102-15). They open to their working instead, and each step has the label's status.
+- **20O** lists the foreign tax paid. Over $1,000 (s 770-75(2)) it then shows what was not claimed.
+- **With Account or Holding picked,** labels they have a part of start open, showing only those lines and their total. A line above the table says the amounts are still the whole return's.
 
 ### Narrow screens
 
