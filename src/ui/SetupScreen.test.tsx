@@ -128,20 +128,53 @@ describe('a new add-on', () => {
     expect((await saved())?.confirmedAccounts).toBeUndefined();
   });
 
-  it('isn’t confirmed by the press after a change failed, which says to check the list', async () => {
+  const confirmButton = () =>
+    screen.getByRole('button', { name: 'Confirm accounts' }) as HTMLButtonElement;
+  const rename = (to: string) => {
+    const name = screen.getAllByLabelText('Taxpayer name')[1]!;
+    fireEvent.change(name, { target: { value: to } });
+    fireEvent.blur(name);
+  };
+
+  it('can’t be confirmed after a change failed, until it is made again', async () => {
     const { store, saved } = await open({ accounts: [BROKER], settings: withSam });
     await asks();
     vi.spyOn(store, 'saveSettings').mockRejectedValueOnce(new Error('disk full'));
-    const name = screen.getAllByLabelText('Taxpayer name')[1]!;
-    fireEvent.change(name, { target: { value: 'Alex' } });
-    fireEvent.blur(name);
-    // Failed before the click that follows.
-    await screen.findByText(/disk full/);
-    press('Confirm accounts');
+    rename('Alex');
     expect(await screen.findByText(/A change below wasn’t saved/)).toBeTruthy();
-    expect((await saved())?.confirmedAccounts).toBeUndefined();
+    expect(confirmButton().disabled).toBe(true);
+    rename('Alexis');
+    await waitFor(() => expect(screen.queryByText(/A change below wasn’t saved/)).toBeNull());
     press('Confirm accounts');
     await waitFor(async () => expect((await saved())?.confirmedAccounts).toEqual(['acc1']));
+    expect((await saved())?.taxpayers[1]?.name).toBe('Alexis');
+  });
+
+  it('can be confirmed after a change failed by keeping the list as it is', async () => {
+    const { store, saved } = await open({ accounts: [BROKER], settings: withSam });
+    await asks();
+    vi.spyOn(store, 'saveSettings').mockRejectedValueOnce(new Error('disk full'));
+    rename('Alex');
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep the list as it is' }));
+    press('Confirm accounts');
+    await waitFor(async () => expect((await saved())?.confirmedAccounts).toEqual(['acc1']));
+  });
+
+  it('isn’t confirmed by a double press when the change being saved then fails', async () => {
+    const { store, saved } = await open({ accounts: [BROKER], settings: withSam });
+    await asks();
+    let fail = () => {};
+    const held = new Promise<void>((_, reject) => (fail = () => reject(new Error('disk full'))));
+    const write = vi.spyOn(store, 'saveSettings').mockImplementationOnce(() => held);
+    await select('Taxpayer for Broker', 'Sam');
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    press('Confirm accounts');
+    press('Confirm accounts');
+    fail();
+    expect(await screen.findByText(/A change below wasn’t saved/)).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(write).toHaveBeenCalledTimes(1);
+    expect((await saved())?.confirmedAccounts).toBeUndefined();
   });
 
   it('isn’t confirmed when a move is asked about while an earlier change is still saving', async () => {
@@ -226,7 +259,7 @@ describe('an add-on already in use', () => {
 
   it('from before it asked, with a locked year, can unlock it there to correct the list', async () => {
     const at = '2026-12-01T00:00:00Z';
-    const { owner } = await open({
+    const { owner, saved } = await open({
       accounts: [BROKER],
       activities: old,
       settings: lockMatching(withSam, 'default', '2026-06-30', at, old),
@@ -241,6 +274,10 @@ describe('an add-on already in use', () => {
     await select('Taxpayer for Broker', 'Sam');
     fireEvent.click(await screen.findByRole('button', { name: 'Move account' }));
     await waitFor(async () => expect(await owner('acc1')).toBe(sam));
+    // The refusal is made up for, so one press confirms.
+    await waitFor(() => expect(screen.queryByText(/A change below wasn’t saved/)).toBeNull());
+    press('Confirm accounts');
+    await waitFor(async () => expect((await saved())?.confirmedAccounts).toEqual(['acc1']));
   });
 
   it('asks about an account added later in Needs data, and confirming it in Settings settles it', async () => {

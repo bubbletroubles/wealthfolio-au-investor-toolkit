@@ -8,6 +8,9 @@ import { AccountsCard, TaxpayersCard } from './settings/TaxpayersCard';
 import type { Props } from './settings/shared';
 import { useSaveSettings } from './shared/useSaveSettings';
 
+/** The cards whose changes the list depends on. */
+type ListCard = 'taxpayers' | 'accounts';
+
 export function SetupScreen(props: Props) {
   const { adapter, settings, accounts, onSaved } = props;
   const { save, error } = useSaveSettings(adapter, settings, onSaved);
@@ -25,29 +28,32 @@ export function SetupScreen(props: Props) {
   // Changes still being saved. The button stays usable meanwhile (leaving a name's box to press it
   // starts a save), but the list is confirmed only once they are all in it.
   const [saves] = useState(() => new Set<Promise<boolean>>());
-  // One failed since the last press: the list isn't what was meant, so it is shown again first.
-  const failed = useRef(false);
-  const [checkAgain, setCheckAgain] = useState(false);
-  // Read after waiting for saves, when a question may have been asked since the press.
+  // The cards with a change that failed to save: the list isn't what was meant, so it can't be
+  // confirmed until the change is made again or the list is kept as it is.
+  const [failed, setFailed] = useState<ListCard[]>([]);
+  // Read after waiting for saves: what has happened since the press, drawn or not.
   const asking = useRef(waiting);
   asking.current = waiting;
-  const onSaving = (saved: Promise<boolean>) => {
+  const failedNow = useRef<ListCard[]>([]);
+  const markFailed = (cards: ListCard[]) => {
+    failedNow.current = cards;
+    setFailed(cards);
+  };
+  const onSaving = (card: ListCard) => (saved: Promise<boolean>) => {
+    // Only a save started after the failure makes up for it, not one already on its way.
+    const retry = failedNow.current.includes(card);
     saves.add(saved);
     void saved.then((worked) => {
       saves.delete(saved);
-      if (!worked) failed.current = true;
+      const others = failedNow.current.filter((c) => c !== card);
+      if (!worked) markFailed([...others, card]);
+      else if (retry) markFailed(others);
     });
   };
   const confirm = async () => {
-    setCheckAgain(false);
     // Including any started while waiting.
     while (saves.size > 0) await Promise.all(saves);
-    if (failed.current) {
-      failed.current = false;
-      setCheckAgain(true);
-      return;
-    }
-    if (asking.current) return;
+    if (failedNow.current.length > 0 || asking.current) return;
     await save((s) =>
       confirmAccounts(
         s,
@@ -67,7 +73,7 @@ export function SetupScreen(props: Props) {
         </CardHeader>
         <CardContent className="space-y-2">
           <div className="flex flex-wrap gap-2">
-            <Button disabled={waiting} onClick={confirm}>
+            <Button disabled={waiting || failed.length > 0} onClick={confirm}>
               Confirm accounts
             </Button>
             {!others && (
@@ -81,16 +87,23 @@ export function SetupScreen(props: Props) {
               Finish or cancel the change below first.
             </p>
           )}
-          {checkAgain && (
-            <p className="text-destructive text-sm">
-              A change below wasn’t saved. Check the list, then confirm again.
-            </p>
+          {failed.length > 0 && !waiting && (
+            <div className="space-y-2">
+              <p className="text-destructive text-sm">
+                A change below wasn’t saved. Make it again, or keep the list as it is.
+              </p>
+              <Button variant="outline" onClick={() => markFailed([])}>
+                Keep the list as it is
+              </Button>
+            </div>
           )}
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
         </CardContent>
       </Card>
-      {others && <TaxpayersCard {...props} onWaiting={setEditing} onSaving={onSaving} />}
-      <AccountsCard {...props} onWaiting={setMoving} onSaving={onSaving} />
+      {others && (
+        <TaxpayersCard {...props} onWaiting={setEditing} onSaving={onSaving('taxpayers')} />
+      )}
+      <AccountsCard {...props} onWaiting={setMoving} onSaving={onSaving('accounts')} />
       {showLocks && <LocksCard {...props} />}
     </div>
   );
