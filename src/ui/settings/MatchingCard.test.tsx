@@ -5,7 +5,15 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { activityFingerprint, defaultSettings, lockMatching } from '../../engine';
 import { buy, sell } from '../../engine/test-helpers';
-import { dateBox, openView, renderWith, select, setDate } from '../shared/test-utils'; // also cleanup after each test
+import {
+  dateBox,
+  openView,
+  renderWith,
+  select,
+  selected,
+  setDate,
+  underRow,
+} from '../shared/test-utils'; // also cleanup after each test
 
 const activities = [
   buy('2020-01-10', 100, 4, { id: 'b1' }),
@@ -66,6 +74,31 @@ describe('default method from a past date (TD 33 para 4)', () => {
     await addChange('2023-07-01', 'Last in, first out');
     expect(await screen.findByText(/1 in FY 2023\/24/)).toBeTruthy();
     expect((await store.loadSettings())?.matchingDefaults ?? []).toEqual([]);
+  });
+
+  it('a change to one of the rows asks under it, whose box shows the new method until cancelled', async () => {
+    const { store } = await renderWith(activities, (s) =>
+      s.saveSettings({
+        ...defaultSettings(['acc1']),
+        matchingDefaults: [
+          { taxpayerId: 'default', method: 'lifo', from: '2023-07-01' },
+          { taxpayerId: 'default', method: 'fifo', from: '2025-07-01' },
+        ],
+      }),
+    );
+    await openView('Settings');
+    const box = await screen.findByLabelText('Method from 2023-07-01');
+    await select('Method from 2023-07-01', 'First in, first out');
+    await screen.findByRole('button', { name: 'Change them' });
+    expect(underRow(box)).toMatch(/^This changes the parcels used by past sales/);
+    expect(selected('Method from 2023-07-01')).toBe('First in, first out');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(selected('Method from 2023-07-01')).toBe('Last in, first out');
+    // Removing it asks there too.
+    fireEvent.click(within(box.closest('tr')!).getByRole('button', { name: 'Remove' }));
+    await screen.findByRole('button', { name: 'Change them' });
+    expect(underRow(box)).toMatch(/^This changes the parcels/);
+    expect((await store.loadSettings())?.matchingDefaults).toHaveLength(2);
   });
 
   it('a change waiting for confirmation is dropped when another taxpayer is chosen', async () => {

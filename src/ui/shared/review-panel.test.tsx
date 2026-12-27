@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Why a figure needs review (design spec, "Why a figure needs review"): Needs review opens a panel
 // of the figure's reasons, each with a way to its fix. Synthetic data only.
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { useState } from 'react';
 import { defaultSettings, issueKey, type Issue, type ReviewReason } from '../../engine';
@@ -63,9 +63,9 @@ describe('Needs review opens why', () => {
       [activity({ type: 'BUY', date: '2024-01-10', quantity: 10, unitPrice: 10, amount: 100 })],
       undefined,
       { quoteHistory: async () => [], openPriceHistory },
-      'reports',
+      'performance',
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Unrealised CGT' }));
     const chips = await screen.findAllByRole('button', { name: 'Needs review' });
     fireEvent.click(chips[0]!);
     expect(await screen.findByText('Needs a price in Wealthfolio')).toBeTruthy();
@@ -86,10 +86,9 @@ describe('Needs review opens why', () => {
         quoteHistory: async () => [{ date: '2024-06-03', close: 10, currency: 'AUD' }] as never,
         openPriceHistory,
       },
-      'reports',
+      'performance',
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
-    // The page's own chip, first, is for its setup items; the parcel's row is last.
+    fireEvent.click(await screen.findByRole('tab', { name: 'Unrealised CGT' }));
     fireEvent.click((await screen.findAllByRole('button', { name: 'Needs review' })).at(-1)!);
     const add = await screen.findByRole('button', { name: 'Add a price in Wealthfolio' });
     expect(screen.getAllByText(/This has paid you since the last price/)).not.toHaveLength(0);
@@ -103,44 +102,37 @@ describe('Needs review opens why', () => {
       [activity({ type: 'BUY', date: '2024-01-10', quantity: 10, unitPrice: 10, amount: 100 })],
       undefined,
       { quoteHistory: async () => [], openDataHealth },
-      'reports',
+      'performance',
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Unrealised CGT' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Unrealised CGT' }));
     fireEvent.click((await screen.findAllByRole('button', { name: 'Needs review' }))[0]!);
     fireEvent.click(await screen.findByRole('button', { name: 'See all in Data Health' }));
     expect(openDataHealth).toHaveBeenCalledTimes(1);
   });
 
-  it('on AU Reports, a fix opens AU Investor on it', async () => {
-    const openInvestor = vi.fn(async () => undefined);
-    await renderWith([dividend], shares, { openInvestor }, 'reports');
-    fireEvent.click(await screen.findByRole('button', { name: 'Taxable income' }));
+  it('on a report, a fix opens over it, and the report is still there after', async () => {
+    await renderWith([dividend], shares, {}, 'taxable');
     const row = (await screen.findAllByRole('row')).find((r) => within(r).queryByText('CO'))!;
     fireEvent.click(within(row).getByRole('button', { name: 'Needs review' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Fix' }));
-    expect(openInvestor).toHaveBeenCalledTimes(1);
-    cleanup();
-    await renderWith([dividend], shares);
-    expect(await screen.findByRole('dialog', { name: /^CO · paid/ })).toBeTruthy();
+    const sheet = await screen.findByRole('dialog', { name: /^CO · paid/ });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('tab', { name: 'Taxable income' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
   });
 });
 
 describe('Needs review in a sentence opens why, when a figure is behind it', () => {
   const within_ = (text: RegExp) => within(screen.getByText(text).closest('p')!);
 
-  it('the count of items on AU Reports opens the items', async () => {
-    await renderWith([dividend], shares, {}, 'reports');
-    await screen.findByText(/item to\s+fix/);
-    fireEvent.click(within_(/item to\s+fix/).getByRole('button', { name: 'Needs review' }));
-    expect(await screen.findByText('Dividends without franking details')).toBeTruthy();
-  });
-
   it('the chart’s note on a holding left out opens its missing price', async () => {
     await renderWith(
       [activity({ type: 'BUY', date: '2024-01-10', quantity: 10, unitPrice: 10, amount: 100 })],
       undefined,
       { quoteHistory: async () => [] },
-      'reports',
+      'performance',
     );
     await screen.findByText(/The chart can't be drawn/);
     fireEvent.click(

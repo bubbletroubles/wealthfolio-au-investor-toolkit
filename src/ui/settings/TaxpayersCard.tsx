@@ -14,7 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from '@wealthfolio/ui';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import {
   addTaxpayer,
   assignAccount,
@@ -29,6 +29,7 @@ import {
   updateTaxpayer,
 } from '../../engine';
 import { OptionSelect } from '../shared/forms';
+import { NOTICE_AREA, RowNotice } from '../shared/RowNotice';
 import type { Props } from './shared';
 import { type Change, useConfirmedChange } from './confirmed-change';
 
@@ -56,7 +57,11 @@ type CardProps = Props & {
 /** Taxpayers: one tax return each (design spec, "Taxpayers and filters"). */
 export function TaxpayersCard({ onWaiting, onSaving, ...props }: CardProps) {
   const { settings, onSelectTaxpayer } = props;
-  const { change, notice, save, waiting } = useConfirmedChange(props, '', onSaving);
+  const { change, noticeAt, noticeElsewhere, valueAt, save, waiting } = useConfirmedChange(
+    props,
+    '',
+    onSaving,
+  );
   useEffect(() => onWaiting?.(waiting), [onWaiting, waiting]);
   // One added but not given an account: their income would stay in someone else's return.
   const unassigned =
@@ -64,9 +69,12 @@ export function TaxpayersCard({ onWaiting, onSaving, ...props }: CardProps) {
       ? settings.taxpayers.filter((t) => !settings.accounts.some((a) => a.taxpayerId === t.id))
       : [];
   const edit = (t: Taxpayer, patch: Partial<Omit<Taxpayer, 'id'>>) => {
-    if (patch.entity == null) return void save((s) => updateTaxpayer(s, t.id, patch));
+    if (patch.entity == null) return void save((s) => updateTaxpayer(s, t.id, patch), t.id);
     const type = ENTITY_OPTIONS.find((o) => o.value === patch.entity)!.label;
     change({
+      at: t.id,
+      value: patch.entity,
+      saved: t.entity,
       apply: (s) => updateTaxpayer(s, t.id, patch),
       affects: reassigned,
       ask: (sales) =>
@@ -76,6 +84,7 @@ export function TaxpayersCard({ onWaiting, onSaving, ...props }: CardProps) {
   };
   const remove = (t: Taxpayer) =>
     change({
+      at: t.id,
       apply: (s) => removeTaxpayer(s, t.id),
       affects: reassigned,
       ask: (sales) =>
@@ -93,26 +102,31 @@ export function TaxpayersCard({ onWaiting, onSaving, ...props }: CardProps) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Entity type</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {settings.taxpayers.map((t) => (
-              <TaxpayerRow
-                key={t.id}
-                taxpayer={t}
-                canRemove={settings.taxpayers.length > 1}
-                onChange={(patch) => edit(t, patch)}
-                onRemove={() => remove(t)}
-              />
-            ))}
-          </TableBody>
-        </Table>
+        <div style={NOTICE_AREA}>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Entity type</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {settings.taxpayers.map((t) => (
+                <Fragment key={t.id}>
+                  <TaxpayerRow
+                    taxpayer={t}
+                    entity={valueAt(t.id, t.entity)}
+                    canRemove={settings.taxpayers.length > 1}
+                    onChange={(patch) => edit(t, patch)}
+                    onRemove={() => remove(t)}
+                  />
+                  <RowNotice columns={3}>{noticeAt(t.id)}</RowNotice>
+                </Fragment>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
         <Button
           variant="outline"
           size="sm"
@@ -128,6 +142,7 @@ export function TaxpayersCard({ onWaiting, onSaving, ...props }: CardProps) {
         >
           Add taxpayer
         </Button>
+        {noticeElsewhere(settings.taxpayers.map((t) => t.id))}
         {unassigned.length > 0 && (
           <p className="text-muted-foreground text-sm">
             No accounts yet for {unassigned.map((t) => t.name).join(', ')}. Choose theirs under
@@ -139,7 +154,6 @@ export function TaxpayersCard({ onWaiting, onSaving, ...props }: CardProps) {
           child under 18 is taxed at special rates on most investment income; the add-on shows their
           labels but doesn’t apply those rates.
         </p>
-        {notice}
       </CardContent>
     </Card>
   );
@@ -147,11 +161,14 @@ export function TaxpayersCard({ onWaiting, onSaving, ...props }: CardProps) {
 
 export function TaxpayerRow({
   taxpayer,
+  entity,
   canRemove,
   onChange,
   onRemove,
 }: {
   taxpayer: Taxpayer;
+  /** The type to show: one just chosen, while it waits to be confirmed. */
+  entity: EntityType;
   canRemove: boolean;
   onChange: (patch: Partial<Omit<Taxpayer, 'id'>>) => void;
   onRemove: () => void;
@@ -182,7 +199,7 @@ export function TaxpayerRow({
       <TableCell>
         <OptionSelect
           aria-label="Entity type"
-          value={taxpayer.entity}
+          value={entity}
           onChange={(v) => v && onChange({ entity: v })}
           options={ENTITY_OPTIONS}
         />
@@ -201,11 +218,18 @@ export function TaxpayerRow({
 /** Which taxpayer's return each Wealthfolio account belongs to, or none. */
 export function AccountsCard({ onWaiting, onSaving, ...props }: CardProps) {
   const { settings, accounts } = props;
-  const { change, notice, save, waiting, saving } = useConfirmedChange(props, '', onSaving);
+  const { change, noticeAt, noticeElsewhere, valueAt, save, waiting, saving } = useConfirmedChange(
+    props,
+    '',
+    onSaving,
+  );
   useEffect(() => onWaiting?.(waiting), [onWaiting, waiting]);
   const move = (a: Props['accounts'][number], to: string) => {
     const name = settings.taxpayers.find((t) => t.id === to)?.name;
     change({
+      at: a.id,
+      value: to,
+      saved: ownerOf(settings, a.id),
       apply: (s) => assignAccount(s, a.id, to),
       affects: reassigned,
       ask: (sales) =>
@@ -224,7 +248,7 @@ export function AccountsCard({ onWaiting, onSaving, ...props }: CardProps) {
       if (s.confirmedAccounts == null || ownerOf(s, id) !== ownerOf(settings, id))
         throw new Error('The accounts changed meanwhile. Check the list, then confirm again.');
       return confirmAccounts(s, [id]);
-    }).then((saved) => {
+    }, id).then((saved) => {
       if (!saved) props.onSaved();
     });
   if (accounts.length === 0) return null;
@@ -244,40 +268,45 @@ export function AccountsCard({ onWaiting, onSaving, ...props }: CardProps) {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <Table>
-          <TableBody>
-            {accounts.map((a) => (
-              <TableRow key={a.id}>
-                <TableCell className="font-medium">
-                  {a.name}
-                  {isNewAccount(settings, a.id) && (
-                    <div className="flex items-center gap-2 text-xs font-normal">
-                      <span className="text-muted-foreground">New account: is this right?</span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        aria-label={`Confirm ${a.name}`}
-                        disabled={waiting || saving}
-                        onClick={() => confirm(a.id)}
-                      >
-                        Confirm
-                      </Button>
-                    </div>
-                  )}
-                </TableCell>
-                <TableCell className="w-72">
-                  <OptionSelect
-                    aria-label={`Taxpayer for ${a.name}`}
-                    value={ownerOf(settings, a.id) ?? ''}
-                    onChange={(v) => v && move(a, v)}
-                    options={options}
-                  />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        {notice}
+        <div style={NOTICE_AREA}>
+          <Table>
+            <TableBody>
+              {accounts.map((a) => (
+                <Fragment key={a.id}>
+                  <TableRow>
+                    <TableCell className="font-medium">
+                      {a.name}
+                      {isNewAccount(settings, a.id) && (
+                        <div className="flex items-center gap-2 text-xs font-normal">
+                          <span className="text-muted-foreground">New account: is this right?</span>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            aria-label={`Confirm ${a.name}`}
+                            disabled={waiting || saving}
+                            onClick={() => confirm(a.id)}
+                          >
+                            Confirm
+                          </Button>
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell className="w-72">
+                      <OptionSelect
+                        aria-label={`Taxpayer for ${a.name}`}
+                        value={valueAt(a.id, ownerOf(settings, a.id) ?? '')}
+                        onChange={(v) => v && move(a, v)}
+                        options={options}
+                      />
+                    </TableCell>
+                  </TableRow>
+                  <RowNotice columns={2}>{noticeAt(a.id)}</RowNotice>
+                </Fragment>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+        {noticeElsewhere(accounts.map((a) => a.id))}
       </CardContent>
     </Card>
   );

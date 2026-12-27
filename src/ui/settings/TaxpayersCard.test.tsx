@@ -13,7 +13,7 @@ import {
 import type { Settings } from '../../engine';
 import { buy, sell } from '../../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
-import { openView, renderWith, select, selected } from '../shared/test-utils'; // also cleanup after each test
+import { openView, renderWith, select, selected, underRow } from '../shared/test-utils'; // also cleanup after each test
 
 const activities = [
   buy('2020-01-10', 100, 4, { id: 'b1' }),
@@ -33,7 +33,7 @@ const open = async (
   acts = activities,
   extra: Partial<DataAdapter> = {},
 ) => {
-  const r = await renderWith(acts, (s) => s.saveSettings(settings), extra, 'main', { accounts });
+  const r = await renderWith(acts, (s) => s.saveSettings(settings), extra, 'summary', { accounts });
   await openView('Settings');
   await screen.findByLabelText('Taxpayer for Broker');
   const stored = async () => (await r.store.loadSettings())!;
@@ -85,8 +85,66 @@ describe('changing who an account belongs to', () => {
     const lock = lockMatching(two, 'default', '2024-06-30', '2026-12-27T00:00:00Z', activities);
     const { owner } = await open(lock);
     await select('Taxpayer for Broker', 'Sam');
-    expect(await screen.findByText(/are locked\. Unlock them/)).toBeTruthy();
+    await screen.findByText(/are locked\. Unlock them/);
+    expect(underRow(screen.getByLabelText('Taxpayer for Broker'))).toMatch(
+      /^Could not save: .*lock/,
+    );
+    await waitFor(() => expect(selected('Taxpayer for Broker')).toBe('Me'));
     expect(await owner('acc1')).toBe('default');
+  });
+
+  it('asks under the account’s row, whose box shows the new choice until cancelled', async () => {
+    const { owner } = await open();
+    await select('Taxpayer for Broker', 'Sam');
+    await screen.findByText(/^This moves Broker/);
+    expect(underRow(screen.getByLabelText('Taxpayer for Broker'))).toMatch(/^This moves Broker/);
+    expect(underRow(screen.getByLabelText('Taxpayer for New broker'))).toBe('');
+    expect(selected('Taxpayer for Broker')).toBe('Sam');
+    press('Cancel');
+    expect(selected('Taxpayer for Broker')).toBe('Me');
+    // Choosing the saved one again is the same as Cancel, and saves nothing.
+    await select('Taxpayer for Broker', 'Sam');
+    await screen.findByText(/^This moves Broker/);
+    await select('Taxpayer for Broker', 'Me');
+    expect(screen.queryByText(/^This moves Broker/)).toBeNull();
+    expect(selected('Taxpayer for Broker')).toBe('Me');
+    expect(await owner('acc1')).toBe('default');
+  });
+
+  it('moves the question to the row changed last, and the first shows what is saved', async () => {
+    const more = [...activities, sell('2025-04-01', 5, 10, { id: 's4', accountId: 'acc2' })];
+    await open(two, more);
+    await select('Taxpayer for Broker', 'Sam');
+    await screen.findByText(/^This moves Broker/);
+    await select('Taxpayer for New broker', 'Sam');
+    await screen.findByText(/^This moves New broker/);
+    expect(screen.getAllByRole('button', { name: 'Move account' })).toHaveLength(1);
+    expect(underRow(screen.getByLabelText('Taxpayer for New broker'))).toMatch(/^This moves New/);
+    expect(selected('Taxpayer for Broker')).toBe('Me');
+  });
+
+  it('shows the new choice until the screen has the saved one', async () => {
+    const { store } = await open();
+    await select('Taxpayer for Broker', 'Sam');
+    await screen.findByText(/^This moves Broker/);
+    const write = store.saveSettings.bind(store);
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    vi.spyOn(store, 'saveSettings').mockImplementationOnce(async (s) => {
+      await held;
+      await write(s);
+    });
+    const seen = new Set<string | null>();
+    const watch = new MutationObserver(() => seen.add(selected('Taxpayer for Broker')));
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    press('Move account');
+    finish();
+    await waitFor(() => expect(screen.queryByText(/^This moves Broker/)).toBeNull());
+    await waitFor(async () =>
+      expect((await store.loadSettings())!.accounts[0]!.taxpayerId).toBe(sam),
+    );
+    watch.disconnect();
+    expect([...seen]).toEqual(['Sam']);
   });
 
   it('is refused if the new taxpayer was removed before it was confirmed', async () => {
@@ -185,6 +243,8 @@ describe('changing who an account belongs to', () => {
     await waitFor(() => expect(save).toHaveBeenCalled());
     await select('Taxpayer for New broker', 'Sam');
     await screen.findByText(/^This moves New broker/);
+    // Still being saved, so its box keeps the new choice.
+    expect(selected('Taxpayer for Broker')).toBe('Sam');
     finish();
     await waitFor(() => expect(selected('Taxpayer for Broker')).toBe('Sam'));
     expect(screen.getByText(/^This moves New broker/)).toBeTruthy();
@@ -267,6 +327,8 @@ describe('changing or removing a taxpayer', () => {
     await select('Entity type', 'Company (not yet supported)');
     const ask = await screen.findByText(/for every year, not from today/);
     expect(ask.textContent).toContain(SALES);
+    expect(underRow(screen.getByLabelText('Entity type'))).toMatch(/^This changes Me/);
+    expect(selected('Entity type')).toBe('Company (not yet supported)');
     expect((await stored()).taxpayers[0]!.entity).toBe('individual');
     press('Change type');
     await waitFor(async () => expect((await stored()).taxpayers[0]!.entity).toBe('company'));
@@ -277,6 +339,7 @@ describe('changing or removing a taxpayer', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[1]!);
     const ask = await screen.findByText(/^This moves Sam’s accounts.* to Me’s tax returns/);
     expect(ask.textContent).toContain(SALES);
+    expect(underRow(screen.getAllByLabelText('Taxpayer name')[1]!)).toMatch(/^This moves Sam/);
     expect((await stored()).taxpayers).toHaveLength(2);
     press('Remove taxpayer');
     await waitFor(async () => expect((await stored()).taxpayers).toHaveLength(1));

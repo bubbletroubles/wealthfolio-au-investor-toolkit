@@ -100,7 +100,14 @@ const ISHARES: StatementLayout = [
   gains(),
   {
     title: 'Part B: foreign income',
-    lines: [{ field: 'foreignTotal', text: 'Total Foreign income - Tax Attribution column' }],
+    lines: [
+      {
+        field: 'foreignTotal',
+        text: 'Total Foreign income - Tax Attribution column',
+        help: 'If there is no total line, add up the lines under “Foreign income” in Part B.',
+        adds: true,
+      },
+    ],
   },
   {
     title: 'Part B: cash and cost base',
@@ -176,7 +183,8 @@ const BETASHARES: StatementLayout = [
       {
         field: 'foreignTotal',
         text: 'Total foreign income - Attributable amount column',
-        help: 'The “Total foreign income” line, which includes the New Zealand franking credit, not “Assessable foreign source income”.',
+        help: 'The “Total foreign income” line, which includes the New Zealand franking credit, not “Assessable foreign source income”. If there is no total line, add up the lines under “Foreign income” in Part B.',
+        adds: true,
       },
     ],
   },

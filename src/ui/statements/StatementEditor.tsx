@@ -4,6 +4,7 @@ import {
   activityFingerprint,
   attributeFy,
   checkStatement,
+  foreignTotalMissing,
   discountStyleFrom,
   distributionDatesProblem,
   fyOf,
@@ -106,6 +107,7 @@ export function StatementEditor(props: Props) {
   const key = statementKey(accountId, assetId, fy);
 
   const [issuer, setIssuer] = useState(defaults?.issuer ?? '');
+  const [issuerChosen, setIssuerChosen] = useState(false);
   const [statementDate, setStatementDate] = useState(s?.statementDate ?? '');
   const [notes, setNotes] = useState(s?.notes ?? '');
   const [amounts, setAmounts] = useState<Amounts>(() => ({
@@ -136,6 +138,7 @@ export function StatementEditor(props: Props) {
   const [others, setOthers] = useState<FieldLine[]>(() => othersFor(issuer));
   const chooseIssuer = (id: string) => {
     setIssuer(id);
+    setIssuerChosen(true);
     setOthers(othersFor(id));
   };
   const order = useMemo(
@@ -300,7 +303,15 @@ export function StatementEditor(props: Props) {
   // a field further down the form has a value. Fields not reached yet stay plain, so
   // nothing nags mid-entry. A saved statement being reopened has been finished.
   const lastFilled = order.reduce((last, k, i) => (amounts[k].trim() !== '' ? i : last), -1);
-  const neededBlank = useMemo(() => new Set(unchecked.flatMap((u) => u.fields)), [unchecked]);
+  const noForeignTotal = foreignTotalMissing(draft, issuer);
+  const neededBlank = useMemo(
+    () =>
+      new Set([
+        ...unchecked.flatMap((u) => u.fields),
+        ...(noForeignTotal ? (['foreignTotal'] as const) : []),
+      ]),
+    [unchecked, noForeignTotal],
+  );
   const missing = (k: FormField) =>
     hasFigures &&
     !suspect(k) &&
@@ -317,7 +328,8 @@ export function StatementEditor(props: Props) {
     try {
       await adapter.store.updateAssetDefaults(assetId, {
         structure: defaults?.structure ?? 'etf_amit',
-        ...(issuer && { issuer }),
+        // Only a choice made here, clearing it included: it may have changed elsewhere since.
+        ...(issuerChosen && { issuer: issuer || undefined }),
       });
       // Dates first: if a write fails, the form stays open and Save tries again.
       for (const a of datesNeeded ? editedPayments : []) {
@@ -523,6 +535,7 @@ export function StatementEditor(props: Props) {
             unchecked={unchecked}
             hasFigures={hasFigures}
             anySuspect={order.some(suspect)}
+            noForeignTotal={noForeignTotal}
           />
 
           {invalid.length > 0 && (

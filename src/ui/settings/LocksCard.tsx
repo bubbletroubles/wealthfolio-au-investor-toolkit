@@ -23,6 +23,7 @@ import {
 } from '../../engine';
 import { DateField, isDate } from '../shared/DateField';
 import { type Props, useCardTaxpayer } from './shared';
+import { InView, SaveError } from '../shared/RowNotice';
 import { useSaveSettings } from '../shared/useSaveSettings';
 
 /** The settings that decide which parcels a sale uses (Settings → matching and taxpayers). */
@@ -174,34 +175,36 @@ export function LocksCard({
           )}
         </div>
         {confirm && lock && (
-          <Alert variant="warning">
-            <AlertDescription className="space-y-2">
-              <p>
-                {confirm.kind === 'unlock'
-                  ? `Unlock ${name}'s sales up to ${lock.through}?`
-                  : `Unlock ${name}'s sales from ${confirm.through} to ${lock.through}?`}{' '}
-                Their parcels can then change, so the capital gains may no longer match a lodged
-                return. Do this to amend a return, and lock again once it’s done.
-              </p>
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  onClick={() =>
-                    confirm.kind === 'unlock'
-                      ? doUnlock(confirm.taxpayerId, confirm.lockAt)
-                      : doLock(confirm.through, confirm.taxpayerId, confirm.lockAt)
-                  }
-                >
-                  Unlock
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => setConfirm(null)}>
-                  Cancel
-                </Button>
-              </div>
-            </AlertDescription>
-          </Alert>
+          <InView on={confirm}>
+            <Alert variant="warning">
+              <AlertDescription className="space-y-2">
+                <p>
+                  {confirm.kind === 'unlock'
+                    ? `Unlock ${name}'s sales up to ${lock.through}?`
+                    : `Unlock ${name}'s sales from ${confirm.through} to ${lock.through}?`}{' '}
+                  Their parcels can then change, so the capital gains may no longer match a lodged
+                  return. Do this to amend a return, and lock again once it’s done.
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      confirm.kind === 'unlock'
+                        ? doUnlock(confirm.taxpayerId, confirm.lockAt)
+                        : doLock(confirm.through, confirm.taxpayerId, confirm.lockAt)
+                    }
+                  >
+                    Unlock
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setConfirm(null)}>
+                    Cancel
+                  </Button>
+                </div>
+              </AlertDescription>
+            </Alert>
+          </InView>
         )}
-        {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
+        {error && <SaveError error={error} />}
       </CardContent>
     </Card>
   );

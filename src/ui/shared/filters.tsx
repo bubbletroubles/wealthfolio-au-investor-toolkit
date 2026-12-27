@@ -78,16 +78,13 @@ export type YearMode = 'required' | 'ticks' | 'now' | 'none';
  * The one toolbar above the tabs (design spec, "Taxpayers and filters"). Every
  * control that decides what a tab shows sits here, broad to narrow: Taxpayer,
  * Year, Account, Holding. Controls keep their order; one that doesn't apply on
- * a tab is dropped from the right end, so nothing to its left moves. Account
- * and Holding narrow lists only; label totals always cover the whole taxpayer.
+ * a tab is dropped from the right end, so nothing to its left moves. The taxpayer shows only
+ * when there is more than one to choose. Account and Holding narrow lists only; label totals
+ * always cover the whole taxpayer.
  *
  * `compact` (a phone; design spec, "Narrow screens"): the year stays in view and Account,
- * Holding move into a sheet behind a Filters button that counts what is set. The taxpayer
- * shows only when there is more than one to choose. `leading` (a tab's own toggle) goes
- * first on the same row.
- *
- * `dense` (AU Reports): narrower controls, and the taxpayer only when there is more than one,
- * so the reports and their filters fit one row at the top of the page.
+ * Holding move into a sheet behind a Filters button that counts what is set. `leading` (a
+ * tab's own toggle) goes first on the same row.
  */
 export function ScopeBar({
   taxpayers,
@@ -109,7 +106,6 @@ export function ScopeBar({
   canReset,
   onReset,
   compact = false,
-  dense = false,
   leading,
 }: {
   taxpayers: Taxpayer[];
@@ -134,11 +130,9 @@ export function ScopeBar({
   canReset: boolean;
   onReset: () => void;
   compact?: boolean;
-  dense?: boolean;
   leading?: ReactNode;
 }) {
-  const tight = compact || dense;
-  const yearWidth = tight ? 'w-32' : 'w-40';
+  const yearWidth = 'w-32';
   const accountOptions = accounts.map((a) => ({ value: a.id, label: a.name }));
   const holdingOptions = holdings.map((h) => ({ value: h.assetId, label: h.symbol }));
   const setAccounts = (ids: string[]) => onFilter({ ...filter, accountIds: ids });
@@ -146,10 +140,10 @@ export function ScopeBar({
   return (
     <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="What to show">
       {leading}
-      {(!tight || taxpayers.length > 1) && (
+      {taxpayers.length > 1 && (
         <ToolbarSelect
           label="Taxpayer"
-          className={tight ? 'w-32' : 'w-44'}
+          className="w-32"
           value={taxpayerId}
           onValue={onTaxpayer}
           options={taxpayers.map((t) => ({ value: t.id, label: t.name }))}

@@ -2,11 +2,11 @@
 // Settings → Holdings leaves out accounts not in any tax return (design spec, "Taxpayers and
 // filters"). Synthetic fixtures only.
 import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { defaultSettings, EXCLUDED_TAXPAYER_ID } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import type { PortfolioData } from '../../sdk/adapter';
-import { openView, renderWith, select, selected } from '../shared/test-utils';
+import { openView, renderWith, select, selected, underRow } from '../shared/test-utils';
 
 const HIDDEN = 'Holdings only in accounts not included in any tax return aren’t shown.';
 const ACCOUNTS = [
@@ -40,7 +40,7 @@ const render = async (excluded: string[], activities = ACTIVITIES) => {
         await s.saveAssetDefaults({ assetId, structure: 'ordinary_share', registry: 'automic' });
     },
     {},
-    'main',
+    'summary',
     { accounts: ACCOUNTS },
   );
   await openView('Settings');
@@ -113,5 +113,16 @@ describe('changing an account’s tax return', () => {
     await waitFor(() => expect(listed()).toHaveLength(3));
     expect(selected('THEIRS share registry')).toBe('Automic');
     expect(screen.queryByText(HIDDEN)).toBeNull();
+  });
+});
+
+describe('a holding’s defaults that can’t be saved', () => {
+  it('say so under the holding’s row', async () => {
+    const { store } = await render([]);
+    vi.spyOn(store, 'updateAssetDefaults').mockRejectedValueOnce(new Error('disk full'));
+    await select('BOTH type', 'ETF or AMIT trust');
+    await screen.findByText('Could not save: disk full');
+    expect(underRow(screen.getByLabelText('BOTH type'))).toBe('Could not save: disk full');
+    expect(underRow(screen.getByLabelText('MINE type'))).not.toMatch(/Could not save/);
   });
 });

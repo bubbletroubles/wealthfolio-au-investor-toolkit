@@ -3,7 +3,7 @@
 // Made-up figures in each fund's layout (CLAUDE.md, "Data privacy").
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { STATEMENT_LABELS } from '../../engine';
+import { foreignTotalMissing, STATEMENT_LABELS } from '../../engine';
 import { ISSUER_OPTIONS, nameOf } from '../shared/options';
 import { renderApp, select, selected } from '../shared/test-utils';
 import { parseSum, sumOk } from './statement-form';
@@ -28,6 +28,16 @@ describe('the layouts', () => {
       for (const label of STATEMENT_LABELS) expect(fieldsOf(layoutFor(issuer))).toContain(label);
     },
   );
+
+  it('the total foreign income is needed for just the funds whose own layout has its box', () => {
+    for (const { value: issuer } of ISSUER_OPTIONS) {
+      const own = layoutFor(issuer) !== layoutFor('');
+      expect([issuer, foreignTotalMissing({ labels: { '20E': 5 } }, issuer)]).toEqual([
+        issuer,
+        own && fieldsOf(layoutFor(issuer)).includes('foreignTotal'),
+      ]);
+    }
+  });
 
   it('the general layout has every box, and is used for a fund with none of its own', () => {
     expect(layoutFor('')).toBe(layoutFor('vaneck'));
@@ -118,6 +128,102 @@ describe('choosing who issued the statement', () => {
     expect(marked()).toEqual([]);
     expect(screen.queryByText(/looks like it leaves out 20F/)).toBeNull();
     expect(screen.queryByText(/marked in red/)).toBeNull();
+  });
+
+  it.each(['ishares', 'betashares'])(
+    'an amount at any of 19K, 20E, 20M, 20O and 20F asks for the total foreign income (%s)',
+    async (issuer) => {
+      await renderApp();
+      await issuedBy(issuer);
+      const asked = () =>
+        screen.queryByRole('button', { name: /^✗ Enter the Total foreign income/ });
+      for (const label of [/^19K/, /^20E/, /^20M/, /^20O/, /^20F/]) {
+        expect(asked()).toBeNull();
+        type(label, '2');
+        expect(asked()).toBeTruthy();
+        type(/^Total foreign income/i, '2');
+        expect(asked()).toBeNull();
+        type(/^Total foreign income/i, '');
+        type(label, '');
+      }
+    },
+  );
+
+  it.each(['ishares', 'betashares'])(
+    '%s says what to enter as the total foreign income when an older statement has no such line',
+    async (issuer) => {
+      await renderApp();
+      await issuedBy(issuer);
+      expect(
+        screen.getByText(
+          /If there is no total line, add up the lines under “Foreign income” in Part B\.$/,
+        ),
+      ).toBeTruthy();
+    },
+  );
+
+  it('foreign income with no total entered asks for it, until it is entered or isn’t needed', async () => {
+    await renderApp();
+    await issuedBy('ishares');
+    const asked = () => screen.queryByRole('button', { name: /^✗ Enter the Total foreign income/ });
+    type(/^20O/, '0');
+    expect(asked()).toBeNull();
+    type(/^20E/, '40');
+    expect(asked()).toBeTruthy();
+    expect(screen.getByText('A figure is missing')).toBeTruthy();
+    expect(screen.getByText(/You can still save/).textContent).toContain('Needs review');
+    // Amber once a box further down is filled in, like any other blank one that is needed.
+    type(/^Gross amount - Cash/, '40');
+    const total = box(/^Total Foreign income/);
+    expect(total.className).toContain('border-warning');
+    fireEvent.click(asked()!);
+    expect(document.activeElement).toBe(total);
+    type(/^Total Foreign income/, '40');
+    expect(asked()).toBeNull();
+    type(/^Total Foreign income/, '');
+    expect(asked()).toBeTruthy();
+    await issuedBy('vanguard');
+    expect(asked()).toBeNull();
+  });
+
+  it('a fund that is cleared stays cleared once saved, so its total is no longer asked for', async () => {
+    const store = await renderApp();
+    const saveAndReopen = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+      await screen.findByText(/annual tax statement · year ended 30 June 2026/);
+    };
+    await issuedBy('ishares');
+    type(/^20E/, '12');
+    type(/^Net cash distribution/i, '12');
+    await saveAndReopen();
+    expect(selected(/^Issued by/)).toBe(nameOf(ISSUER_OPTIONS, 'ishares'));
+    await select(/^Issued by/, 'Choose…');
+    await saveAndReopen();
+    expect(selected(/^Issued by/)).toBe('Choose…');
+    expect(screen.queryByRole('button', { name: /^✗ Enter the Total foreign/ })).toBeNull();
+    expect((await store.loadAssetDefaults()).find((d) => d.assetId === 'ETF')).toEqual({
+      assetId: 'ETF',
+      structure: 'etf_amit',
+    });
+  });
+
+  it('a fund chosen elsewhere while the form is open is kept, unless one is chosen on the form', async () => {
+    const store = await renderApp();
+    const saved = async () =>
+      (await store.loadAssetDefaults()).find((d) => d.assetId === 'ETF')?.issuer;
+    type(/^13U/, '12');
+    await store.updateAssetDefaults('ETF', { issuer: 'ishares' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    await screen.findByText(/annual tax statement · year ended 30 June 2026/);
+    expect(await saved()).toBe('ishares');
+
+    await store.updateAssetDefaults('ETF', { issuer: 'vanguard' });
+    await issuedBy('betashares');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('button', { name: 'Open' });
+    expect(await saved()).toBe('betashares');
   });
 
   it('never loses or hides a figure the new layout has no box for', async () => {

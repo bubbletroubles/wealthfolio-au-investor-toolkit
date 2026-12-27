@@ -15,6 +15,7 @@ import type { ReviewReason, Status } from '../../engine';
 import type { Acknowledgement } from '../../store/annotations';
 import { useNarrow } from './narrow';
 import { ReviewChip } from './ReviewPanel';
+import { TextLink } from './TextLink';
 
 export const STATUS_LABEL: Record<Status, string> = {
   confirmed: 'Confirmed',
@@ -64,15 +65,7 @@ export function DisclaimerBanner({
       {narrow
         ? 'Not tax or financial advice'
         : 'Not tax or financial advice. Check every figure against your statements and a registered tax agent before you lodge.'}{' '}
-      ·{' '}
-      <Button
-        variant="link"
-        size="xs"
-        className={plain ? 'h-auto p-0 text-xs' : 'h-auto p-0'}
-        onClick={() => setOpen(true)}
-      >
-        Full notice
-      </Button>
+      · <TextLink onClick={() => setOpen(true)}>Full notice</TextLink>
     </>
   );
   return (

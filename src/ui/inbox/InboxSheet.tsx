@@ -9,6 +9,7 @@ import {
   type IssueCode,
   type Settings,
   type TaxActivity,
+  taxpayerOfAccount,
 } from '../../engine';
 import { Money, StatusChip } from '../shared/bits';
 import { FixProvider, IssueActions, IssueQuestion, useFixes } from '../shared/FixActions';
@@ -111,6 +112,12 @@ export function InboxSheet({
   );
 }
 
+/** The taxpayer an item is for; none for one about a holding in anyone's accounts. */
+function whoseItem(i: Issue, a: TaxActivity | undefined, settings: Settings) {
+  const accountId = i.accountId ?? a?.accountId;
+  return i.taxpayerId ?? (accountId && taxpayerOfAccount(settings, accountId));
+}
+
 function Item({
   issue: i,
   activity: a,
@@ -129,10 +136,11 @@ function Item({
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView?.({ block: 'center' });
   }, [focused]);
-  // A year's item belongs to one taxpayer: name them when there are several.
+  // Whose it is, when there are several taxpayers: the list has everyone's. An account still to be
+  // given to someone is named instead.
   const taxpayer =
-    !a && i.taxpayerId && settings.taxpayers.length > 1
-      ? settings.taxpayers.find((t) => t.id === i.taxpayerId)?.name
+    settings.taxpayers.length > 1 && ISSUE_KINDS[i.code].category !== 'accounts'
+      ? settings.taxpayers.find((t) => t.id === whoseItem(i, a, settings))?.name
       : undefined;
   const account =
     ISSUE_KINDS[i.code].category === 'accounts'

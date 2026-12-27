@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The toolbar's choices, shared by both sidebar entries (design spec, "Taxpayers and filters").
+// The toolbar's choices, shared by every tab and kept for the session (design spec, "Taxpayers and filters").
 // Synthetic data only.
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -7,7 +7,7 @@ import { addTaxpayer, assignAccount, defaultSettings } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import type { PortfolioData } from '../../sdk/adapter';
 import type { AnnotationStore } from '../../store/annotations';
-import type { AddonPage } from './sections';
+import type { View } from './sections';
 import {
   openView,
   pickedIn,
@@ -31,8 +31,8 @@ const ACTIVITIES = [
 
 const { settings, id: kid } = addTaxpayer(defaultSettings(['acc1', 'acc2']), 'Kid');
 
-/** Open a sidebar entry; Wealthfolio mounts each on its own, with the other gone. */
-async function open(page: AddonPage) {
+/** Open the add-on on a view; Wealthfolio mounts it afresh each time. */
+async function open(view: View) {
   cleanup();
   const portfolio = {
     accounts: ['acc1', 'acc2'].map((id) => ({ id, name: id })),
@@ -50,19 +50,18 @@ async function open(page: AddonPage) {
         await s.saveAssetDefaults({ assetId, structure: 'ordinary_share' });
     },
     { load: async () => portfolio },
-    page,
+    view,
   );
   await screen.findByLabelText('Taxpayer');
   return result;
 }
 
 describe('the toolbar selection', () => {
-  it('carries the taxpayer and year from AU Investor to the files saved in AU Reports', async () => {
-    await open('main');
+  it('carries the taxpayer and year from the Summary to the files saved for a tax agent', async () => {
+    await open('summary');
     await select('Taxpayer', 'Kid');
     await select('Financial year', 'FY 2023/24');
-    const { saved } = await open('reports');
-    fireEvent.click(screen.getByRole('button', { name: 'Tax agent files' }));
+    const { saved } = await open('files');
     expect(selected('Taxpayer')).toBe('Kid');
     expect(selected('Financial year')).toBe('FY 2023/24');
     fireEvent.click(screen.getByRole('button', { name: 'CGT schedule' }));
@@ -71,26 +70,27 @@ describe('the toolbar selection', () => {
   });
 
   it('carries the Account and Holding filters, and clears them for another taxpayer', async () => {
-    await open('main');
+    await open('summary');
     fireEvent.click(screen.getByRole('tab', { name: 'Income' }));
     await pickFilter('Holding', 'CO');
     await pickFilter('Account', 'acc1');
-    await open('reports');
-    fireEvent.click(screen.getByRole('button', { name: 'Taxable income' }));
+    await open('performance');
+    fireEvent.click(screen.getByRole('tab', { name: 'Taxable income' }));
     expect([pickedIn('Account'), pickedIn('Holding')]).toEqual([['acc1'], ['CO']]);
     await select('Taxpayer', 'Kid');
     expect([pickedIn('Account'), pickedIn('Holding')]).toEqual([[], []]);
   });
 
   it('forgets the years ticked when the taxpayer changes, so they don’t come back', async () => {
-    await open('main');
+    await open('summary');
     const first = selected('Taxpayer')!;
-    await openView('Needs data');
+    await openView('Income');
+    const usual = yearTicks().textContent;
     await tickYears('FY 2024/25');
-    expect(yearTicks().textContent).not.toBe('All years');
+    expect(yearTicks().textContent).not.toBe(usual);
     await select('Taxpayer', 'Kid');
-    expect(yearTicks().textContent).toBe('All years');
+    expect(yearTicks().textContent).toBe(usual);
     await select('Taxpayer', first);
-    expect(yearTicks().textContent).toBe('All years');
+    expect(yearTicks().textContent).toBe(usual);
   });
 });

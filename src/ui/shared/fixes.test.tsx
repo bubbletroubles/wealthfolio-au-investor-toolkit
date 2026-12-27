@@ -1,16 +1,14 @@
 // @vitest-environment jsdom
 // Opening a fix (design spec, "Why a figure needs review"): the same buttons in Needs data and in
-// a figure's panel, and AU Investor opening on a fix asked for from AU Reports. Synthetic data only.
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+// a figure's panel, over the screen it was opened from. Synthetic data only.
+import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { defaultSettings, issueKey, type Issue } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
-import type { AnnotationStore } from '../../store/annotations';
 import { Inbox } from '../inbox/InboxTab';
 import { IssueActions } from './FixActions';
 import { fixesFor, ISSUE_KINDS, severityOf } from './fixes';
-import { openInvestorOn } from './sections';
-import { renderWith, withFixes } from './test-utils';
+import { withFixes } from './test-utils';
 
 const dividend = activity({
   type: 'DIVIDEND',
@@ -38,12 +36,6 @@ describe('the buttons that open a fix', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Fix' }));
     expect(opened).toEqual([{ kind: 'dividend', activityId: dividend.id }]);
-  });
-
-  it('on AU Reports, which has no data entry, a question answered in place opens Needs data', () => {
-    const opened = withFixes(<IssueActions issue={relatedPayments} />, { reporting: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Open in Needs data' }));
-    expect(opened).toEqual([{ kind: 'inbox', key: issueKey(relatedPayments) }]);
   });
 
   it('Needs data marks the item a figure opened it on', () => {
@@ -92,21 +84,5 @@ describe('a cost base change with no distributions to share it by', () => {
     expect(fixesFor({ ...item, activityId: 'a' }, undefined)).toEqual([
       { label: 'Open in Wealthfolio', fix: { kind: 'activity', activityId: 'a' } },
     ]);
-  });
-});
-
-describe('a fix asked for from AU Reports', () => {
-  it('AU Investor opens on it once its data has loaded, and only that once', async () => {
-    const shares = async (s: AnnotationStore) =>
-      s.saveAssetDefaults({ assetId: 'CO', structure: 'ordinary_share' });
-    openInvestorOn({ view: 'income', fix: { kind: 'dividend', activityId: dividend.id } });
-    await renderWith([dividend], shares);
-    expect(await screen.findByRole('dialog', { name: /^CO · paid/ })).toBeTruthy();
-    // Under the sheet, which hides the page from assistive technology while it is open.
-    expect(screen.getByRole('tabpanel', { name: 'Income', hidden: true })).toBeTruthy();
-    cleanup();
-    await renderWith([dividend], shares);
-    expect(await screen.findByRole('tabpanel', { name: 'Summary' })).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

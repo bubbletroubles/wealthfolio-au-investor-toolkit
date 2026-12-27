@@ -44,6 +44,7 @@ const EXAMPLES: Record<IssueCode, [TaxActivity | null, Partial<Issue>?]> = {
   tax_field_inferred: [dividend],
   trust_statement_missing: [dividend, statement],
   statement_net_cash_missing: [null, statement],
+  statement_foreign_total_missing: [null, statement],
   statement_does_not_add_up: [null, statement],
   statement_payments_changed: [null, statement],
   statement_20f_unconfirmed: [null, statement],
@@ -276,7 +277,7 @@ describe('trust franking credits over $5,000 (s 207-150)', () => {
     await waitFor(() =>
       expect(screen.queryByText(INBOX_TITLES.trust_credits_over_threshold)).toBeNull(),
     );
-    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+    await openView('Summary');
     expect(await screen.findByText(/Claimed:/)).toBeTruthy();
     const row = () => screen.getByText('13Q').closest('tr')!.textContent;
     expect(row()).toContain('$1,500.00');
@@ -292,24 +293,12 @@ describe('trust franking credits over $5,000 (s 207-150)', () => {
 });
 
 describe('an item put right in Wealthfolio', () => {
-  it.each(['main', 'reports'] as const)('opens the transaction there, from %s', async (page) => {
+  it('opens the transaction there', async () => {
     const openActivity = vi.fn(async () => undefined);
     const noPrice = activity({ id: 'np', type: 'BUY', date: '2024-01-10', quantity: 10 });
-    if (page === 'main') {
-      await renderWith([noPrice], undefined, { openActivity });
-      const items = await openItems(INBOX_TITLES.cost_base_unknown);
-      fireEvent.click(within(items).getByRole('button', { name: 'Open in Wealthfolio' }));
-      expect(openActivity).toHaveBeenCalledWith('np');
-    } else {
-      const opened = withFixes(
-        <IssueActions
-          issue={{ code: 'cost_base_unknown', activityId: 'np', message: '' }}
-          activity={noPrice}
-        />,
-        { reporting: true, activities: [noPrice] },
-      );
-      fireEvent.click(screen.getByRole('button', { name: 'Open in Wealthfolio' }));
-      expect(opened).toEqual([{ kind: 'activity', activityId: 'np' }]);
-    }
+    await renderWith([noPrice], undefined, { openActivity });
+    const items = await openItems(INBOX_TITLES.cost_base_unknown);
+    fireEvent.click(within(items).getByRole('button', { name: 'Open in Wealthfolio' }));
+    expect(openActivity).toHaveBeenCalledWith('np');
   });
 });

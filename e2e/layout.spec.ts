@@ -212,3 +212,13 @@ for (const [size, width, height] of [
     await expect(kind).toHaveCount(0);
   });
 }
+
+for (const width of [1280, 900, 390])
+  test(`a link in a sentence is no taller than its text (${width} wide)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'I agree' }).click();
+    // Wealthfolio's buttons are at least 44px tall in a window under 1024px.
+    const link = await boxOf(page.getByRole('button', { name: 'Full notice' }));
+    expect(link.height).toBeLessThan(24);
+  });

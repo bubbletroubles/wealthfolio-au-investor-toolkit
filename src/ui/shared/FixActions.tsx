@@ -4,7 +4,6 @@
 import { Button } from '@wealthfolio/ui';
 import { createContext, useContext } from 'react';
 import {
-  issueKey,
   taxpayerOfAccount,
   type Issue,
   type Settings,
@@ -14,7 +13,7 @@ import {
 import type { DataAdapter } from '../../sdk/adapter';
 import { AmitDraftButton } from './AmitDraftButton';
 import { ForeignTaxClaimQuestion } from './ForeignTaxClaimQuestion';
-import { canDelete, fixesFor, INLINE_CODES, type Fix } from './fixes';
+import { canDelete, fixesFor, type Fix } from './fixes';
 import { RelatedPaymentsQuestion } from './RelatedPaymentsQuestion';
 import { TrustCreditsQuestion } from './TrustCreditsQuestion';
 
@@ -27,11 +26,9 @@ export interface FixContextValue {
   activities: Map<string, TaxActivity>;
   postDirectly: boolean;
   onRefresh: () => void;
-  /** Opens a fix: on AU Reports, in AU Investor, where data is entered. */
+  /** Opens a fix: a sheet, the statement editor, Settings or Needs data. */
   open: (fix: Fix) => void;
   deleteAnnotation: (key: string) => void;
-  /** On AU Reports, which has no data entry: a fix made in place opens Needs data instead. */
-  reporting: boolean;
   /**
    * Set in a sheet with unsaved changes: the panel shows this instead of a way to a fix, since
    * going there closes the sheet and its changes would be lost.
@@ -57,10 +54,10 @@ const statementsOf = (f: FixContextValue, taxpayerId: string, fy: number) =>
     ({ statement: s }) => s.fy === fy && taxpayerOfAccount(f.settings, s.accountId) === taxpayerId,
   );
 
-/** The question an item asks, answered in place (AU Investor only). */
+/** The question an item asks, answered in place. */
 export function IssueQuestion({ issue: i }: { issue: Issue }) {
   const f = useFixes();
-  if (f.reporting || !i.taxpayerId || i.fy == null) return null;
+  if (!i.taxpayerId || i.fy == null) return null;
   if (i.code === 'related_payments_undeclared')
     return (
       <div className="pt-2">
@@ -114,16 +111,7 @@ export function IssueActions({ issue: i, activity: a }: { issue: Issue; activity
   const deletable = canDelete(i, a);
   return (
     <>
-      {f.reporting && (INLINE_CODES.has(i.code) || deletable) && (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => f.open({ kind: 'inbox', key: issueKey(i) })}
-        >
-          Open in Needs data
-        </Button>
-      )}
-      {!f.reporting && st && (
+      {st && (
         <AmitDraftButton
           adapter={f.adapter}
           statement={st}
@@ -138,7 +126,7 @@ export function IssueActions({ issue: i, activity: a }: { issue: Issue; activity
           {b.label}
         </Button>
       ))}
-      {!f.reporting && deletable && (
+      {deletable && (
         <Button variant="ghost" size="sm" onClick={() => f.deleteAnnotation(i.annotationKey!)}>
           {i.code === 'annotation_orphaned' ? 'Delete' : 'Delete saved details'}
         </Button>

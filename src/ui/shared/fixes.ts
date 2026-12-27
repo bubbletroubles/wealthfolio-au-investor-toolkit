@@ -28,6 +28,7 @@ export const INBOX_TITLES: Record<IssueCode, string> = {
   tax_field_inferred: 'Payments with tax taken out: confirm what it was',
   trust_statement_missing: 'Annual tax statements (AMMA) not entered',
   statement_net_cash_missing: 'Annual tax statements with no net cash entered',
+  statement_foreign_total_missing: 'Annual tax statements with no total foreign income entered',
   statement_does_not_add_up: 'Annual tax statements whose figures don’t add up',
   statement_payments_changed: 'Annual tax statements whose payments changed in Wealthfolio',
   amit_adjustment_not_posted: 'AMIT cost base changes not yet in Wealthfolio',
@@ -103,6 +104,7 @@ export const ISSUE_KINDS: Record<
   amit_ex_date_estimated: { category: 'payments', leaves: 'estimated' },
   trust_statement_missing: { category: 'statements', leaves: 'needs_review' },
   statement_net_cash_missing: { category: 'statements', leaves: 'needs_review' },
+  statement_foreign_total_missing: { category: 'statements', leaves: 'needs_review' },
   statement_does_not_add_up: { category: 'statements', leaves: 'needs_review' },
   statement_payments_changed: { category: 'statements', leaves: 'needs_review' },
   statement_20f_unconfirmed: { category: 'statements', leaves: 'needs_review' },
@@ -164,6 +166,7 @@ export const STATEMENT_CODES = new Set<IssueCode>([
   'trust_statement_missing',
   'statement_does_not_add_up',
   'statement_net_cash_missing',
+  'statement_foreign_total_missing',
   'statement_payments_changed',
   'statement_20f_unconfirmed',
   'amit_record_dates_missing',
@@ -200,8 +203,10 @@ export type Fix =
   | { kind: 'activity'; activityId: string }
   | { kind: 'parcels'; saleId: string }
   | { kind: 'statement'; target: StatementTarget }
-  | { kind: 'settings' }
-  | { kind: 'transition' }
+  /** On this taxpayer's cards. */
+  | { kind: 'settings'; taxpayerId?: string }
+  /** The holding whose 30 June 2027 value is needed. */
+  | { kind: 'transition'; assetId?: string | null }
   | { kind: 'inbox'; key?: string };
 
 /** A button that opens a fix: what it says, and what it opens. */
@@ -285,7 +290,10 @@ export function fixesFor(i: Issue, a: TaxActivity | undefined): FixButton[] {
     buttons.push({ label: 'Choose parcels', fix: { kind: 'parcels', saleId: a.id } });
   // Recorded on the Parcels page, in its 30 June 2027 card.
   if (code === 'transition_value_missing')
-    buttons.push({ label: 'Open Parcels', fix: { kind: 'transition' } });
+    buttons.push({ label: 'Open Parcels', fix: { kind: 'transition', assetId: i.assetId } });
+  // On each item, not the group: a lock is one taxpayer's, and the list has everyone's.
+  if (code === 'locked_sales_changed')
+    buttons.push({ label: 'Open Settings', fix: { kind: 'settings', taxpayerId: i.taxpayerId } });
   if (i.activityId && WEALTHFOLIO_CODES.has(code))
     buttons.push({
       label: 'Open in Wealthfolio',
@@ -307,9 +315,7 @@ export const canDelete = (i: Issue, a: TaxActivity | undefined): boolean =>
 export function groupFix(code: IssueCode): FixButton | undefined {
   return code === 'asset_structure_unknown' || code === 'cost_adjustment_by_units'
     ? { label: 'Set holding types in Settings', fix: { kind: 'settings' } }
-    : code === 'locked_sales_changed'
-      ? { label: 'Open Settings', fix: { kind: 'settings' } }
-      : ISSUE_KINDS[code].category === 'accounts'
-        ? { label: 'Choose in Settings', fix: { kind: 'settings' } }
-        : undefined;
+    : ISSUE_KINDS[code].category === 'accounts'
+      ? { label: 'Choose in Settings', fix: { kind: 'settings' } }
+      : undefined;
 }

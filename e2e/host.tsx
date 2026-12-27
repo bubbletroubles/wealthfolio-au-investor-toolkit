@@ -1,6 +1,6 @@
 // Stands in for Wealthfolio: starts the packaged add-on with made-up transactions (CLAUDE.md, "Data
-// privacy") and shows one of its pages (`?page=reports` for AU Reports). Anything the add-on asks
-// for that isn't here throws, so a new use of the SDK has to be added.
+// privacy") and shows its page. Anything the add-on asks for that isn't here throws, so a new use of
+// the SDK has to be added.
 import { QueryClient } from '@tanstack/react-query';
 import type { AddonContext } from '@wealthfolio/addon-sdk';
 import enable from 'built-addon';
@@ -9,7 +9,12 @@ import type { ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { initReactI18next } from 'react-i18next';
 import manifest from '../manifest.json';
-import { confirmAccounts, defaultSettings, type DistributionAnnotation } from '../src/engine';
+import {
+  addTaxpayer,
+  confirmAccounts,
+  defaultSettings,
+  type DistributionAnnotation,
+} from '../src/engine';
 import { annotationKey, KEYS } from '../src/store/annotations';
 import './host.css';
 
@@ -115,12 +120,37 @@ if (new URLSearchParams(location.search).has('parcels'))
       }),
     );
 
+// A second taxpayer (`?taxpayers`), so there is one to choose in the toolbar.
+const settings = new URLSearchParams(location.search).has('taxpayers')
+  ? addTaxpayer(defaultSettings(['acc1']), 'Kid').settings
+  : defaultSettings(['acc1']);
+
+// Many accounts (`?accounts`), the first of them the one sold from.
+const accounts = [
+  { id: 'acc1', name: 'Broker', currency: 'AUD' },
+  ...(new URLSearchParams(location.search).has('accounts')
+    ? Array.from({ length: 14 }, (_, i) => ({
+        id: `more${i + 1}`,
+        name: `Another account ${i + 1}`,
+        currency: 'AUD',
+      }))
+    : []),
+];
+
 /**
  * Settings and holding types, saved already so the add-on opens as it does after its first run and
  * has figures to show. The notice is still to be accepted.
  */
 const saved = new Map<string, string>([
-  ['au:v1:settings', JSON.stringify(confirmAccounts(defaultSettings(['acc1']), ['acc1']))],
+  [
+    'au:v1:settings',
+    JSON.stringify(
+      confirmAccounts(
+        settings,
+        accounts.map((a) => a.id),
+      ),
+    ),
+  ],
   [
     'au:v1:assetdefaults',
     JSON.stringify({
@@ -168,7 +198,7 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false 
 
 const api = strict('api', {
   accounts: strict('accounts', {
-    getAll: async () => [{ id: 'acc1', name: 'Broker', currency: 'AUD' }],
+    getAll: async () => accounts,
   }),
   activities: strict('activities', { getAll: async () => activities }),
   settings: strict('settings', { get: async () => ({ timezone: 'Australia/Sydney' }) }),
@@ -208,9 +238,22 @@ void i18next.use(initReactI18next).init({ lng: 'en', resources: {}, initAsync: f
 
 enable(ctx as unknown as AddonContext);
 
-const path = new URLSearchParams(location.search).get('page') ?? 'investor';
-// Found through the manifest, as Wealthfolio does, so an ID that differs there shows nothing.
-const id = manifest.contributes.routes.find((r) => r.path === path)?.id;
-const Page = id == null ? undefined : routes.get(id);
-if (!Page) throw new Error(`The add-on registered no page for "${path}" in manifest.json`);
-createRoot(document.getElementById('root')!).render(<Page />);
+// Found through the manifest's sidebar link, as Wealthfolio does, so an ID that differs there shows
+// nothing.
+const Page = routes.get(manifest.contributes.links.sidebar[0]!.route);
+if (!Page) throw new Error('The add-on registered no page for its sidebar link in manifest.json');
+// As in Wealthfolio (`?framed`): the page scrolls in a box of its own, inside one that hides what
+// doesn't fit and has no scrollbar, so nothing may ever scroll that one.
+const framed = new URLSearchParams(location.search).has('framed');
+createRoot(document.getElementById('root')!).render(
+  framed ? (
+    <div id="frame" style={{ height: '100vh', overflow: 'hidden' }}>
+      <div data-page-scroll-container style={{ height: '100vh', overflow: 'hidden auto' }}>
+        <Page />
+      </div>
+      <div style={{ height: 300 }} />
+    </div>
+  ) : (
+    <Page />
+  ),
+);

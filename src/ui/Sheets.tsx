@@ -88,8 +88,8 @@ export function Sheets(p: {
   fyStart: string;
   onSaved: () => void;
   onOpenStatement: (target: StatementTarget) => void;
-  /** Tax statements, for the financial year a payment belongs to. */
-  onOpenStatements: (fy: number | undefined) => void;
+  /** Tax statements, for a payment and the financial year it belongs to. */
+  onOpenStatements: (payment: TaxActivity, fy: number | undefined) => void;
 }) {
   const { adapter, data, byActivity, fyStart } = p;
   const {
@@ -235,6 +235,7 @@ export function Sheets(p: {
           onOpenStatements={() => {
             setEditing(null);
             p.onOpenStatements(
+              editingActivity,
               data.result.years
                 .flatMap((y) => y.income)
                 .find((i) => i.activityId === editingActivity.id)?.fy,

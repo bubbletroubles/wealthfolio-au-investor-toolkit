@@ -1,13 +1,12 @@
 // How the app opens a fix (design spec, "Why a figure needs review"): the sheets, the statement
-// editor, Settings, or Needs data on the item. AU Reports has no data entry, so there AU
-// Investor opens on the fix instead, once its data has loaded.
+// editor, Settings, or Needs data on the item.
 import { useEffect, useState } from 'react';
 import { issueKey, type IssueCode, type TaxActivity } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import type { FixContextValue } from './FixActions';
 import type { Fix, Severity } from './fixes';
 import type { StatementTarget } from './navigation';
-import { type AddonPage, FIX_VIEW, requestedFix, type View } from './sections';
+import type { View } from './sections';
 import type { TaxData } from './useTaxData';
 
 /**
@@ -33,12 +32,15 @@ export function useFixOpener(p: {
   adapter: DataAdapter;
   /** The loaded data, or null while it loads, has failed, or waits for the notice to be accepted. */
   data: TaxData | null;
-  page: AddonPage;
   tab: View;
   setTab: (v: View) => void;
   refresh: () => unknown;
-  resetFilters: () => void;
-  openInvestorAt: (view: View, fix?: Fix) => unknown;
+  /** Clear Needs data's filters, so an item opened there is in the list. */
+  resetInbox: () => void;
+  /** Another taxpayer for the other tabs, when none of these is the one chosen. */
+  showTaxpayer: (taxpayerIds: string[]) => void;
+  /** Make sure a holding in one of these accounts is listed on the other tabs. */
+  showHolding: (accountIds: string[], assetId: string) => void;
   sheets: {
     setEditing: (activityId: string | null) => void;
     setOpeningFor: (activityId: string | null) => void;
@@ -54,9 +56,6 @@ export function useFixOpener(p: {
   setInbox: (v: InboxView) => void;
 } {
   const { data, tab } = p;
-  const reporting = p.page === 'reports';
-  // Read on the first render, before the request is cleared (App, openInvestorOn(null)).
-  const [pendingFix, setPendingFix] = useState(() => (reporting ? null : requestedFix()));
   // Starts afresh each time Needs data is opened.
   const [inbox, setInbox] = useState<InboxView>({});
   useEffect(() => {
@@ -64,13 +63,9 @@ export function useFixOpener(p: {
   }, [tab]);
 
   const open = (fix: Fix) => {
-    // Wealthfolio's own page, the same from either sidebar entry.
+    // Wealthfolio's own page.
     if (fix.kind === 'activity') {
       void p.adapter.openActivity(fix.activityId);
-      return;
-    }
-    if (reporting) {
-      void p.openInvestorAt(FIX_VIEW[fix.kind], fix);
       return;
     }
     // A fix opened from a sheet (the dividend editor's panel, say) closes that sheet first, so
@@ -98,14 +93,17 @@ export function useFixOpener(p: {
         p.setStatementTarget(fix.target);
         break;
       case 'settings':
+        if (fix.taxpayerId) p.showTaxpayer([fix.taxpayerId]);
         p.setTab('settings');
         break;
-      case 'transition':
+      case 'transition': {
+        const held = data?.result.transition.find((h) => h.assetId === fix.assetId);
+        if (held) p.showHolding(held.accountIds, held.assetId);
         p.setTab('parcels');
         break;
+      }
       case 'inbox':
-        // Every filter cleared, so the item is in the list.
-        p.resetFilters();
+        p.resetInbox();
         setInbox({
           code: data?.result.issues.find((i) => issueKey(i) === fix.key)?.code,
           focus: fix.key,
@@ -114,13 +112,6 @@ export function useFixOpener(p: {
         break;
     }
   };
-
-  // A fix asked for from AU Reports, opened once the data it needs has loaded.
-  useEffect(() => {
-    if (!pendingFix || !data) return;
-    setPendingFix(null);
-    open(pendingFix);
-  });
 
   const fixes: FixContextValue | null = data
     ? {
@@ -136,7 +127,6 @@ export function useFixOpener(p: {
           await p.adapter.store.removeByKey(key);
           p.refresh();
         },
-        reporting,
       }
     : null;
   return { fixes, inbox, setInbox };

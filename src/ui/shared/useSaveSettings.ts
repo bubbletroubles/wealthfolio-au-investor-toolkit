@@ -18,9 +18,9 @@ export function inSettingsQueue<T>(write: () => Promise<T>): Promise<T> {
  * not to the copy this screen was drawn with, which may be a save behind.
  */
 export function useSaveSettings(adapter: DataAdapter, settings: Settings, onSaved: () => void) {
-  const [error, setError] = useState<string | null>(null);
-  /** Resolves true when saved, false (with the error shown) when not. */
-  const save = (update: (latest: Settings) => Settings): Promise<boolean> => {
+  const [error, setError] = useState<{ text: string; at: string } | null>(null);
+  /** Resolves true when saved, false (with the error shown) when not. `at`: where it was asked for. */
+  const save = (update: (latest: Settings) => Settings, at = ''): Promise<boolean> => {
     setError(null);
     const run = inSettingsQueue(async () => {
       const saved = await adapter.store.loadSettings();
@@ -38,10 +38,15 @@ export function useSaveSettings(adapter: DataAdapter, settings: Settings, onSave
         return true;
       },
       (e: unknown) => {
-        setError(e instanceof Error ? e.message : String(e));
+        setError({ text: e instanceof Error ? e.message : String(e), at });
         return false;
       },
     );
   };
-  return { save, error };
+  return {
+    save,
+    error: error?.text ?? null,
+    errorAt: error?.at,
+    clearError: () => setError(null),
+  };
 }

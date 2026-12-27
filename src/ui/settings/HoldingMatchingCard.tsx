@@ -10,7 +10,7 @@ import {
   TableHead,
   TableRow,
 } from '@wealthfolio/ui';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import {
   type HoldingMethod,
   lockedThrough,
@@ -21,6 +21,7 @@ import {
 } from '../../engine';
 import { DateField, isDate } from '../shared/DateField';
 import { Field, FieldRow, OptionSelect } from '../shared/forms';
+import { RowNotice } from '../shared/RowNotice';
 import { StickyTable } from '../shared/StickyTable';
 import { METHOD_OPTIONS, useMatchingChange } from './matching-change';
 import { type Props, useCardTaxpayer } from './shared';
@@ -36,7 +37,7 @@ const OPTIONS = [...METHOD_OPTIONS, { value: 'default' as const, label: 'Back to
 export function HoldingMatchingCard(props: Props) {
   const { settings, accounts, activities, today } = props;
   const { taxpayerId, picker } = useCardTaxpayer(settings, props.taxpayerId);
-  const { change, notice } = useMatchingChange(props, taxpayerId);
+  const { change, noticeAt, noticeElsewhere, valueAt } = useMatchingChange(props, taxpayerId);
   const [holding, setHolding] = useState('');
   const [account, setAccount] = useState(ALL);
   const [from, setFrom] = useState(today);
@@ -61,6 +62,8 @@ export function HoldingMatchingCard(props: Props) {
     .filter((m) => m.taxpayerId === taxpayerId)
     .map((m) => ({ ...m, symbol: symbols.get(m.assetId) ?? m.assetId }))
     .sort((a, b) => a.symbol.localeCompare(b.symbol) || a.from.localeCompare(b.from));
+  const rowOf = (m: { assetId: string; accountId?: string; from: string }) =>
+    `${taxpayerId}|${m.assetId}|${m.accountId ?? ''}|${m.from}`;
   const through = lockedThrough(settings, taxpayerId);
 
   return (
@@ -92,36 +95,49 @@ export function HoldingMatchingCard(props: Props) {
               const locked = through != null && m.from <= through;
               const where = `${symbol}, ${accountName(m.accountId)}, from ${m.from}`;
               return (
-                <TableRow key={`${m.assetId}|${m.accountId ?? ''}|${m.from}`}>
-                  <TableCell>
-                    <div className="font-medium">{symbol}</div>
-                    <div className="text-muted-foreground text-xs">{accountName(m.accountId)}</div>
-                  </TableCell>
-                  <TableCell>{m.from}</TableCell>
-                  <TableCell className="min-w-48">
-                    <OptionSelect
-                      aria-label={`Method: ${where}`}
-                      value={m.method}
-                      onChange={(v) => v && change((s) => setHoldingMethod(s, { ...m, method: v }))}
-                      options={OPTIONS}
-                      disabled={locked}
-                    />
-                  </TableCell>
-                  <TableCell className="w-24 text-end">
-                    {locked ? (
-                      <span className="text-muted-foreground text-xs">Locked</span>
-                    ) : (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Remove: ${where}`}
-                        onClick={() => change((s) => removeHoldingMethod(s, m))}
-                      >
-                        Remove
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
+                <Fragment key={rowOf(m)}>
+                  <TableRow>
+                    <TableCell>
+                      <div className="font-medium">{symbol}</div>
+                      <div className="text-muted-foreground text-xs">
+                        {accountName(m.accountId)}
+                      </div>
+                    </TableCell>
+                    <TableCell>{m.from}</TableCell>
+                    <TableCell className="min-w-48">
+                      <OptionSelect
+                        aria-label={`Method: ${where}`}
+                        value={valueAt(rowOf(m), m.method)}
+                        onChange={(v) =>
+                          v &&
+                          change(
+                            (s) => setHoldingMethod(s, { ...m, method: v }),
+                            rowOf(m),
+                            v,
+                            m.method,
+                          )
+                        }
+                        options={OPTIONS}
+                        disabled={locked}
+                      />
+                    </TableCell>
+                    <TableCell className="w-24 text-end">
+                      {locked ? (
+                        <span className="text-muted-foreground text-xs">Locked</span>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Remove: ${where}`}
+                          onClick={() => change((s) => removeHoldingMethod(s, m), rowOf(m))}
+                        >
+                          Remove
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                  <RowNotice columns={4}>{noticeAt(rowOf(m))}</RowNotice>
+                </Fragment>
               );
             })}
           </StickyTable>
@@ -179,7 +195,7 @@ export function HoldingMatchingCard(props: Props) {
             </Button>
           </>
         )}
-        {notice}
+        {noticeElsewhere(saved.map(rowOf))}
       </CardContent>
     </Card>
   );

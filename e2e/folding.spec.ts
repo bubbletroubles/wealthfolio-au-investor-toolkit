@@ -4,12 +4,12 @@ import { expect, test, type Page } from '@playwright/test';
 
 async function openReport(page: Page, name: string) {
   await page.clock.setFixedTime(new Date('2026-12-21T01:00:00Z'));
-  await page.goto('/?page=reports&many');
+  await page.goto('/?many');
   await page.getByRole('button', { name: 'I agree' }).click();
   await showReport(page, name);
 }
 async function showReport(page: Page, name: string) {
-  await page.getByRole('button', { name, exact: true }).click();
+  await page.getByRole('tab', { name, exact: true }).click();
   await expect(page.getByRole('cell', { name: /^(Total|H01)/ }).first()).toBeVisible();
 }
 /** How far the table, its box and the page reach past what can be seen. */

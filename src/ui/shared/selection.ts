@@ -1,17 +1,23 @@
-// What the toolbar has chosen (design spec, "Taxpayers and filters"). Kept outside App because
-// each sidebar entry (AU Investor, AU Reports) mounts its own App: the figures checked on one
-// and the files saved from the other must be for the same taxpayer, year and holdings.
+// The screen open and what the toolbar has chosen (design spec, "Navigation" and "Taxpayers and
+// filters"). Kept outside App because Wealthfolio mounts it afresh each time its page is opened:
+// going to a transaction or a price there and back must not lose the user's place.
 import { useSyncExternalStore } from 'react';
 import type { ChartRange } from '../../engine';
 import { NO_FILTER, type RegisterFilter } from './filters';
+import type { Section, View } from './sections';
 
 interface Selection {
+  /** The screen open, and the one last open in each section. */
+  view: View;
+  lastViews: Partial<Record<Section, View>>;
   /** Null until one is chosen: App then picks the default. */
   taxpayerId: string | null;
   fy: number | null;
   /** The Account and Holding filters, and the taxpayer they were set for. */
   filter: RegisterFilter;
   filterTaxpayerId: string | null;
+  /** Needs data's own, as it lists everyone's items. */
+  inboxFilter: RegisterFilter;
   /** The Performance report's period. */
   range: ChartRange;
   /** Whether the Summary is laid out by label or by holding. */
@@ -21,10 +27,13 @@ interface Selection {
 export type SummaryBy = 'label' | 'holding';
 
 const INITIAL: Selection = {
+  view: 'performance',
+  lastViews: {},
   taxpayerId: null,
   fy: null,
   filter: NO_FILTER,
   filterTaxpayerId: null,
+  inboxFilter: NO_FILTER,
   range: '1Y',
   summaryBy: 'label',
 };
@@ -45,6 +54,8 @@ const subscribe = (listener: () => void) => {
 /** Go back to the defaults: when the add-on is turned off, and between tests. */
 export const forgetSelection = () => update(INITIAL);
 
+export const selectView = (view: View, section: Section) =>
+  update({ view, lastViews: { ...current.lastViews, [section]: view } });
 const selectFy = (fy: number) => update({ fy });
 const selectSummaryBy = (summaryBy: SummaryBy) => update({ summaryBy });
 const selectRange = (range: ChartRange) => update({ range });
@@ -57,8 +68,9 @@ const selectTaxpayer = (taxpayerId: string) =>
   );
 const selectFilter = (filterTaxpayerId: string, filter: RegisterFilter) =>
   update({ filter, filterTaxpayerId });
+const selectInboxFilter = (inboxFilter: RegisterFilter) => update({ inboxFilter });
 
-/** The selection both sidebar entries share, for this session only (it is not saved). */
+/** The selection, for this session only (it is not saved). */
 export function useSelection() {
   const selection = useSyncExternalStore(subscribe, () => current);
   return {
@@ -66,10 +78,12 @@ export function useSelection() {
     /** The filters, if they were set for this taxpayer (the default one can change in Settings). */
     filterFor: (taxpayerId: string) =>
       selection.filterTaxpayerId === taxpayerId ? selection.filter : NO_FILTER,
+    selectView,
     selectFy,
     selectRange,
     selectSummaryBy,
     selectTaxpayer,
     selectFilter,
+    selectInboxFilter,
   };
 }

@@ -305,8 +305,9 @@ describe('toolbar: taxpayer, year, account, holding', () => {
       </QueryClientProvider>,
     );
     await openView('Tax statements');
-    // One toolbar: taxpayer, year, account and holding together, even with one of each.
-    expect(screen.getByRole('combobox', { name: 'Taxpayer' })).toBeTruthy();
+    // One toolbar: year, account and holding together. A single taxpayer is not a choice, so it
+    // takes no room.
+    expect(screen.queryByRole('combobox', { name: 'Taxpayer' })).toBeNull();
     for (const name of ['Account', 'Holding']) expect(filterPicker(name)).toBeTruthy();
     expect(yearTicks().textContent).toBe('FY 2025/26');
     expect(await screen.findAllByRole('button', { name: 'Enter statement' })).toHaveLength(1); // FY 2025/26 only
@@ -316,7 +317,7 @@ describe('toolbar: taxpayer, year, account, holding', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
     expect(await screen.findAllByRole('button', { name: 'Enter statement' })).toHaveLength(1);
     // Summary has the filters, for what its labels list, and no All years.
-    fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+    await openView('Summary');
     for (const name of ['Account', 'Holding']) expect(filterPicker(name)).toBeTruthy();
     expect(await select('Financial year')).not.toContain('All years');
     // Parcels: what is held now.
@@ -354,9 +355,9 @@ describe('Reports (design spec, "Reports and exports")', () => {
       ],
       undefined,
       {},
-      'reports',
+      'performance',
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Tax agent files' }));
+    await openView('Tax agent files');
     fireEvent.click(await screen.findByRole('button', { name: 'CGT schedule' }));
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]!.fileName).toBe('au-tax-me-fy2025-cgt-schedule.csv');

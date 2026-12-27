@@ -21,7 +21,7 @@ import { fingerprintMatches } from './fingerprint';
 import { statementKey } from './keys';
 import { type AmitDraft, amitDraftsNeeded, amitPosted } from './amit-adjustments';
 import { agrees, costBaseAttributed, nzCreditInE, nzCreditLayout } from './nz-credit';
-import { nzCreditConfirmed } from './statement-fields';
+import { foreignTotalMissing, nzCreditConfirmed } from './statement-fields';
 
 /** First income year under the CGT rules that start on 1 July 2027 (FY 2027/28). */
 export const FIRST_POST_2027_FY = 2028;
@@ -330,13 +330,23 @@ export function statement20fIssue(
 export const netCashMissing = (s: DistributionAnnotation): boolean =>
   s.payments.length > 0 && s.cash.net == null;
 
-/** Saved status, downgraded to Needs review when any check fails or its payments can't be checked. */
+/**
+ * Saved status, downgraded to Needs review when any check fails, its payments can't be checked, or
+ * the total foreign income was left out. `issuer`: whose statement it is, where known.
+ */
 export function statementStatus(
   s: DistributionAnnotation,
   checks: StatementCheck[],
   paymentsChanged: boolean,
+  issuer?: string,
 ): Status {
-  if (paymentsChanged || netCashMissing(s) || checks.some((c) => !c.ok)) return 'needs_review';
+  if (
+    paymentsChanged ||
+    netCashMissing(s) ||
+    foreignTotalMissing(s, issuer) ||
+    checks.some((c) => !c.ok)
+  )
+    return 'needs_review';
   return s.status;
 }
 
@@ -415,6 +425,8 @@ export function evaluateStatements(
   fyStart: string,
   fingerprint: ((a: TaxActivity) => string) | undefined,
   drafts: TaxActivity[],
+  /** Whose statement a holding's is, where known. */
+  issuerOf: (assetId: string) => string | undefined,
 ): { statements: StatementResult[]; issues: Issue[] } {
   const issues: Issue[] = [];
   // Earliest year first, so an adjustment is matched to the oldest statement it fits.
@@ -456,6 +468,14 @@ export function evaluateStatements(
             'enter its net cash, which shows whether the payments ticked are the ones it covers.',
         });
       }
+      if (foreignTotalMissing(s, issuerOf(s.assetId))) {
+        issues.push({
+          code: 'statement_foreign_total_missing',
+          ...ref,
+          message:
+            title + 'enter its total foreign income (0 if none), which checks the 20E entered.',
+        });
+      }
       const nz = statement20fIssue(s, key, checks);
       if (nz) issues.push(nz);
       if (paymentsChanged) {
@@ -480,12 +500,13 @@ export function evaluateStatements(
                 : 'its AMIT cost base change is not in Wealthfolio yet, so later sales use the wrong cost base.'),
         });
       }
-      const status = statementStatus(s, checks, paymentsChanged);
+      const status = statementStatus(s, checks, paymentsChanged, issuerOf(s.assetId));
       const own = issues.filter(
         (i) =>
           i.annotationKey === key &&
           (i.code === 'statement_does_not_add_up' ||
             i.code === 'statement_net_cash_missing' ||
+            i.code === 'statement_foreign_total_missing' ||
             i.code === 'statement_payments_changed'),
       );
       return {

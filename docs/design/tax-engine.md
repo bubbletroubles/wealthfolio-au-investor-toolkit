@@ -251,7 +251,7 @@ Entered on the **Tax statements** tab: one card per trust holding per account, o
   - Betashares' capital gains come from its item 18 table under Part A, which has the totals (discounted gains grossed up), not the 12 lines in Part B.
   - Lines that look as if they belong but have no box get a "Not needed" note, such as "Other non-attributable amounts" and "Return of capital": they are cash that isn't income, which the AMIT cost base net amount is worked out from already.
   - **Changing the fund never loses or hides a figure:** one the new layout has no box for stays under "Other figures entered", and still counts.
-  - The fund is saved with the holding, not the statement, and changes no saved figure.
+  - The fund is saved with the holding, not the statement, and changes no saved figure. Saving a statement writes it only if it was chosen or cleared on that form, so one chosen elsewhere meanwhile is kept.
 - **Adding up:** a box takes amounts joined with + ("1.50 + 2.25"), shows the total and saves only that.
 - The figures, whatever the layout:
   - Part A's labels, with 20F (Australian franking credits from a New Zealand franking company, from any issuer) and 19K (CFC income) left blank when the statement has no such line
@@ -278,7 +278,11 @@ How discounted gains are shown is not asked: a gross-up amount means they are pr
 - Net cash = the linked Wealthfolio payments. An annual tax statement names its year but doesn't list its payments, so this is what shows the right ones are ticked, whatever their dates suggested (decided 21 Dec 2026).
   - With payments ticked and no net cash entered, the statement is Needs review (`statement_net_cash_missing`).
   - The editor says how far the ticked payments are from the net cash, and that one may be unticked, not in Wealthfolio yet, or another year's. It never picks the payments that would add up: with one missing, that would be a guess.
-- Optional: total foreign income = 20E + 19K (+ 20F when printed apart from 20E).
+- Total foreign income = 20E + 19K (+ 20F when printed apart from 20E).
+  - iShares and Betashares print this total, so with an amount at 19K, 20E, 20M, 20O or 20F and the total blank, the statement is Needs review (`statement_foreign_total_missing`; decided 27 Dec 2026). The form says to enter it, and its box is amber.
+  - This follows their latest statements. On an older one with no total line, the total is its Part B foreign income lines added up, as the box's help says. Not Part A's 20E and 20F, where 20E can already include the credit.
+  - 19K, 20M or 20O alone counts too, since 20E may be what was missed: the total then doesn't match it. Where there is no foreign income (20O can be foreign tax on a capital gain), the total is 0.
+  - Other funds aren't asked: Vanguard's form has no such box, and the rest may not print it. The fund is the one saved with the holding, so choosing it later asks then, for every year's statement.
 - Optional: Part B Gross Amount, Attribution column = 13U + 13C + 18H + 19K + 20E + NANE + net exempt income (+ 20F when printed apart from 20E).
 - When 20F is entered: 20F is no more than 20E. The credit comes with an NZ dividend, which is in 20E, and is a fraction of it, so this holds however 20E is printed.
 
@@ -301,7 +305,7 @@ When a check fails, the figures it uses that no passing check confirms are marke
   - the attribution total, if the statement shows one (never asked for when the fund's layout has none)
   - the gross cash, or the AMIT excess or shortfall (0 if neither)
   - and, when 20F is entered but no check confirms it, whatever the check that would confirm it still needs (the AMIT balance's figures when 20E includes 20F, the total foreign income or the attribution total when 20F is printed apart, any of them while that can't be told).
-- **Status:** blank is often right, so these are notes, not failures, and they don't make the statement Needs review, with two exceptions: payments ticked with no net cash to check them against (above), and a 20F that no passing check confirms makes 20E, 20M and 20F Needs review in the year's results, since a wrong 20F changes 20E on the return. (A failing check never counts as confirming 20F.)
+- **Status:** blank is often right, so these are notes, not failures, and they don't make the statement Needs review, with three exceptions: payments ticked with no net cash to check them against (above), foreign income with no total entered where the fund prints one (above), and a 20F that no passing check confirms makes 20E, 20M and 20F Needs review in the year's results, since a wrong 20F changes 20E on the return. (A failing check never counts as confirming 20F.)
 - **Heading:** while any check is skipped it reads "The figures that could be checked add up", never "The figures add up".
 - **When it shows:** as soon as any figure is entered, in Part A or Part B, even before a check can run, so every amber field has its line. Clicking a line goes to the first field it needs.
 - **Saving:** Save needs only one figure, in either part: a statement can be all Part B (a distribution that is entirely a return of capital), and the user decides when it is complete.
