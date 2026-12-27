@@ -136,26 +136,19 @@ describe('a new add-on', () => {
     fireEvent.blur(name);
   };
 
-  it('can’t be confirmed after a change failed, until it is made again', async () => {
+  it('can’t be confirmed after a change failed until the user says the list is right, whatever is saved next', async () => {
     const { store, saved } = await open({ accounts: [BROKER], settings: withSam });
     await asks();
     vi.spyOn(store, 'saveSettings').mockRejectedValueOnce(new Error('disk full'));
-    rename('Alex');
-    expect(await screen.findByText(/A change below wasn’t saved/)).toBeTruthy();
+    await select('Taxpayer for Broker', 'Sam');
+    expect(await screen.findByText(/A change to the list failed to save/)).toBeTruthy();
     expect(confirmButton().disabled).toBe(true);
-    rename('Alexis');
-    await waitFor(() => expect(screen.queryByText(/A change below wasn’t saved/)).toBeNull());
-    press('Confirm accounts');
-    await waitFor(async () => expect((await saved())?.confirmedAccounts).toEqual(['acc1']));
-    expect((await saved())?.taxpayers[1]?.name).toBe('Alexis');
-  });
-
-  it('can be confirmed after a change failed by keeping the list as it is', async () => {
-    const { store, saved } = await open({ accounts: [BROKER], settings: withSam });
-    await asks();
-    vi.spyOn(store, 'saveSettings').mockRejectedValueOnce(new Error('disk full'));
+    // Another change that saves doesn't make up for the one that didn't.
     rename('Alex');
-    fireEvent.click(await screen.findByRole('button', { name: 'Keep the list as it is' }));
+    await waitFor(async () => expect((await saved())?.taxpayers[1]?.name).toBe('Alex'));
+    expect(confirmButton().disabled).toBe(true);
+    press('The list is right');
+    expect(screen.queryByText(/A change to the list failed to save/)).toBeNull();
     press('Confirm accounts');
     await waitFor(async () => expect((await saved())?.confirmedAccounts).toEqual(['acc1']));
   });
@@ -171,7 +164,7 @@ describe('a new add-on', () => {
     press('Confirm accounts');
     press('Confirm accounts');
     fail();
-    expect(await screen.findByText(/A change below wasn’t saved/)).toBeTruthy();
+    expect(await screen.findByText(/A change to the list failed to save/)).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(write).toHaveBeenCalledTimes(1);
     expect((await saved())?.confirmedAccounts).toBeUndefined();
@@ -274,8 +267,8 @@ describe('an add-on already in use', () => {
     await select('Taxpayer for Broker', 'Sam');
     fireEvent.click(await screen.findByRole('button', { name: 'Move account' }));
     await waitFor(async () => expect(await owner('acc1')).toBe(sam));
-    // The refusal is made up for, so one press confirms.
-    await waitFor(() => expect(screen.queryByText(/A change below wasn’t saved/)).toBeNull());
+    // The refused move is a change that failed, so the list is checked first.
+    press('The list is right');
     press('Confirm accounts');
     await waitFor(async () => expect((await saved())?.confirmedAccounts).toEqual(['acc1']));
   });
