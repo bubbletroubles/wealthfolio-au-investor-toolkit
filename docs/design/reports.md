@@ -43,6 +43,7 @@ The summary shows one column per holding plus a total. ETF distributions are ent
 
 ### Other reports
 
+- **Nothing left out:** the tests list every field each file is made from, with its column or why it is left out (`reports-test-helpers.ts`), so a new field can't be missed: the type check fails until its column is decided.
 - **CGT schedule:** one row per parcel consumed — asset, acquired, disposed, units, cost base, proceeds, gain, discount method, matching method and where it was set.
 - **Income schedule:** one row per payment — date, asset, cash, franked, unfranked, credit, withholding, 45-day result, status.
 - **Unrealised gains:** open parcels with cost base, market value, gain, the date each becomes discount-eligible, and from 30 June 2027 the locked-in pre-2027 gain. Built as the Unrealised CGT portfolio report (below), with the deferred pre-2027 gain from 1 July 2027 and, since Phase 2, CPI indexation of the gain after it where the CPI quarters are published.
@@ -153,7 +154,7 @@ Each AMMA statement is checked by adding its attributed components back to the n
 
 ```csv
 fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,reduced_cost_base_aud,proceeds_aud,gain_aud,held_days,discount_eligible,matching,matching_from,event,status,notes
-2026,CommSec,VAS.AX,p_0193,2023-08-14,2025-11-03,120,10876.40,10876.40,12455.20,1578.80,812,true,FIFO,A1 sale,Confirmed,
+2026,CommSec,VAS.AX,p_0193,2023-08-14,2025-11-03,120,10876.40,10876.40,12455.20,1578.80,812,true,FIFO,Portfolio default,A1 sale,Confirmed,
 ```
 
 From FY 2027/28, in a year with sales from 1 July 2027, six columns follow `gain_aud` ("CGT changes from 1 July 2027"): `deferred_gain_aud`, `deferred_discountable`, `value_30_june_2027_aud`, `gain_from_1_july_2027_aud`, `cost_base_from_1_july_2027_aud` (indexed) and `indexation_factor`. Earlier years keep the columns above.
