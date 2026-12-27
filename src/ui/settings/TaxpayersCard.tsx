@@ -23,14 +23,12 @@ import {
   fyOf,
   removeTaxpayer,
   salesReassigned,
-  type Settings,
-  type TaxActivity,
   type Taxpayer,
   updateTaxpayer,
 } from '../../engine';
 import { OptionSelect } from '../shared/forms';
 import type { Props } from './shared';
-import { useConfirmedChange } from './confirmed-change';
+import { type Change, useConfirmedChange } from './confirmed-change';
 
 export const ENTITY_OPTIONS = [
   { value: 'individual', label: 'Individual' },
@@ -44,20 +42,19 @@ const LODGED =
   ' If a return with these sales is already lodged, its figures would no longer match it.';
 
 /** The past sales a change of owner or entity type affects. */
-const reassigned = (activities: TaxActivity[]) => (before: Settings, after: Settings) =>
+const reassigned: Change['affects'] = (before, after, { activities }) =>
   salesReassigned(before, after, activities, (d) => fyOf(d));
 
 /** Taxpayers: one tax return each (design spec, "Taxpayers and filters"). */
 export function TaxpayersCard(props: Props) {
-  const { settings, activities, onSelectTaxpayer } = props;
+  const { settings, onSelectTaxpayer } = props;
   const { change, notice, save } = useConfirmedChange(props);
-  const affects = reassigned(activities);
   const edit = (t: Taxpayer, patch: Partial<Omit<Taxpayer, 'id'>>) => {
     if (patch.entity == null) return void save((s) => updateTaxpayer(s, t.id, patch));
     const type = ENTITY_OPTIONS.find((o) => o.value === patch.entity)!.label;
     change({
       apply: (s) => updateTaxpayer(s, t.id, patch),
-      affects,
+      affects: reassigned,
       ask: (sales) =>
         `This changes ${t.name} to ${type} for every year, not from today. The CGT discount and parcels can change for past sales: ${sales}.${LODGED}`,
       confirm: 'Change type',
@@ -66,7 +63,7 @@ export function TaxpayersCard(props: Props) {
   const remove = (t: Taxpayer) =>
     change({
       apply: (s) => removeTaxpayer(s, t.id),
-      affects,
+      affects: reassigned,
       ask: (sales) =>
         `This moves ${t.name}’s accounts, with their whole history, to ${settings.taxpayers.find((x) => x.id !== t.id)?.name}’s tax returns. Past sales that move: ${sales}.${LODGED}`,
       confirm: 'Remove taxpayer',
@@ -183,13 +180,13 @@ export function TaxpayerRow({
 
 /** Which taxpayer's return each Wealthfolio account belongs to, or none. */
 export function AccountsCard(props: Props) {
-  const { settings, accounts, activities } = props;
+  const { settings, accounts } = props;
   const { change, notice } = useConfirmedChange(props);
   const move = (a: Props['accounts'][number], to: string) => {
     const name = settings.taxpayers.find((t) => t.id === to)?.name;
     change({
       apply: (s) => assignAccount(s, a.id, to),
-      affects: reassigned(activities),
+      affects: reassigned,
       ask: (sales) =>
         (name
           ? `This moves ${a.name}, with its whole history, to ${name}’s tax returns, and ${name}’s parcel methods apply to it. Past sales that move: ${sales}.`

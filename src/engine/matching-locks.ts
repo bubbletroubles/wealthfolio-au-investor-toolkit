@@ -5,6 +5,7 @@
 // sold"). Once a year is lodged, a lock keeps its sales on the methods and parcels it was
 // lodged with: method changes and parcel choices up to the lock are refused, and an activity
 // edited or added in the locked period makes the holding's locked sales Needs review.
+import { includedActivities } from './accounts';
 import { effectiveDate, orderActivities } from './activity-order';
 import { fyOf as fyOfDate, isCalendarDate } from './dates';
 import { activityFingerprint, fnv1a } from './fingerprint';
@@ -20,13 +21,6 @@ import type {
   Settings,
   TaxActivity,
 } from './types';
-
-/**
- * Account assignment meaning "not part of any tax return" (e.g. a test or
- * someone else's account in the same Wealthfolio profile). Its activities are
- * left out of every calculation.
- */
-export const EXCLUDED_TAXPAYER_ID = 'excluded';
 
 /** Locks kept per taxpayer, newest last: enough to show when the lock was last changed. */
 const LOCK_HISTORY = 20;
@@ -266,8 +260,36 @@ const byYear = (sales: TaxActivity[], fyOf: (date: IsoDate) => number): SalesByY
 };
 
 /**
- * Sales in accounts whose taxpayer, or whose taxpayer's entity, is different after a change: they
- * move to another return, or their discount changes (s 115-100), whatever parcels they use.
+ * Sales a change reaches, in the order the parcels replay them: from the first activity it
+ * `starts` at, every later sale of that holding in that account, and in any account its units
+ * were transferred to after that. `activities` are those the calculation uses, so transfers
+ * pair as they do there.
+ */
+function salesReached(
+  activities: TaxActivity[],
+  starts: (a: TaxActivity) => boolean,
+): TaxActivity[] {
+  const pairs = pairTransfers(activities);
+  /** Account and holding. */
+  const reached = new Set<string>();
+  /** Transfers out made since: the parcels they move differ too. */
+  const departed = new Set<string>();
+  const sales: TaxActivity[] = [];
+  for (const a of orderActivities(activities, pairs)) {
+    const holding = `${a.accountId}|${a.assetId}`;
+    const arrived = a.type === 'TRANSFER_IN' && departed.has(pairs.get(a.id)?.outId ?? '');
+    if (arrived || starts(a)) reached.add(holding);
+    if (!reached.has(holding)) continue;
+    if (a.type === 'TRANSFER_OUT') departed.add(a.id);
+    if (a.type === 'SELL') sales.push(a);
+  }
+  return sales;
+}
+
+/**
+ * Sales affected when an account's taxpayer, or that taxpayer's entity, changes: those in the
+ * account, which move to another return or change discount (s 115-100), and those of units it
+ * transferred to another account, whose parcels came from it.
  */
 export function salesReassigned(
   before: Settings,
@@ -279,19 +301,19 @@ export function salesReassigned(
     const id = taxpayerOfAccount(s, accountId);
     return `${id}|${s.taxpayers.find((t) => t.id === id)?.entity ?? ''}`;
   };
-  return byYear(
-    activities.filter(
-      (a) => a.type === 'SELL' && owner(before, a.accountId) !== owner(after, a.accountId),
-    ),
-    fyOf,
+  const starts = (a: TaxActivity) => owner(before, a.accountId) !== owner(after, a.accountId);
+  // An account can be left out before or after, so its sales and transfers count in one only.
+  const sales = [before, after].flatMap((s) =>
+    salesReached(includedActivities(activities, s), starts),
   );
+  return byYear([...new Set(sales)], fyOf);
 }
 
 /**
  * Sales that may use other parcels after a change of default method, counted by financial
- * year: each sale on a default (no choice of its own) whose method changes, and
- * every later sale of that holding in that account, which draws from what the earlier ones
- * left, or in an account that units were transferred to after one. Shown before the change is saved, since past sales may already be on a return.
+ * year: each sale on a default (no choice of its own) whose method changes, and the later ones
+ * that draw from what it left (salesReached). Shown before the change is saved, since past sales
+ * may already be on a return.
  */
 export function salesRematched(
   before: Settings,
@@ -301,34 +323,14 @@ export function salesRematched(
   chosen: Set<string>,
   fyOf: (date: IsoDate) => number,
 ): SalesByYear {
-  const pairs = pairTransfers(activities);
-  // Per account and holding, the first sale the change reaches: it and every later one count.
-  const reached = new Set<string>();
-  /** Transfers out made after such a sale: the parcels they move differ too. */
-  const departed = new Set<string>();
-  const changed: TaxActivity[] = [];
-  // In the order the parcels replay them.
-  for (const a of orderActivities(activities, pairs)) {
-    const assetId = a.assetId ?? '';
-    const holding = `${a.accountId}|${assetId}`;
-    if (a.type === 'TRANSFER_IN') {
-      // Other parcels left the sending account, so other ones arrive in this one.
-      if (departed.has(pairs.get(a.id)?.outId ?? '')) reached.add(holding);
-      continue;
-    }
-    if (a.type === 'TRANSFER_OUT' && reached.has(holding)) departed.add(a.id);
-    if (a.type !== 'SELL') continue;
-    const owner = taxpayerOfAccount(before, a.accountId);
-    if (!reached.has(holding)) {
-      if (owner !== taxpayerId || chosen.has(a.id)) continue;
-      const was = defaultMethodFor(before, a.accountId, a.date, assetId);
-      if (was === defaultMethodFor(after, a.accountId, a.date, assetId)) continue;
-      reached.add(holding);
-    }
-    if (owner === EXCLUDED_TAXPAYER_ID) continue;
-    changed.push(a);
-  }
-  return byYear(changed, fyOf);
+  const method = (s: Settings, a: TaxActivity) =>
+    defaultMethodFor(s, a.accountId, a.date, a.assetId ?? undefined);
+  const starts = (a: TaxActivity) =>
+    a.type === 'SELL' &&
+    !chosen.has(a.id) &&
+    taxpayerOfAccount(before, a.accountId) === taxpayerId &&
+    method(before, a) !== method(after, a);
+  return byYear(salesReached(includedActivities(activities, before), starts), fyOf);
 }
 
 /**

@@ -13,6 +13,7 @@ export * from './unpriced';
 export * from './trust-credits';
 export * from './transfers';
 export * from './matching';
+export * from './accounts';
 export * from './matching-locks';
 export * from './holding-matching';
 export * from './cgt';

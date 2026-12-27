@@ -6,7 +6,8 @@ import { fyOf } from './dates';
 import { activityFingerprint } from './fingerprint';
 import { removeHoldingMethod, setHoldingMethod } from './holding-matching';
 import { defaultFor, defaultMethodFor, methodOriginText } from './matching';
-import { EXCLUDED_TAXPAYER_ID, lockMatching, salesRematched } from './matching-locks';
+import { EXCLUDED_TAXPAYER_ID } from './accounts';
+import { lockMatching, salesReassigned, salesRematched } from './matching-locks';
 import {
   addTaxpayer,
   assignAccount,
@@ -263,6 +264,42 @@ describe('past sales counted across a transfer (the parcels move with it)', () =
     const settings = assignAccount(base(), 'acc2', EXCLUDED_TAXPAYER_ID);
     const activities = [...bought, sold, ...moved('2024-08-01'), later];
     expect(count(activities, settings)).toEqual([{ fy: 2024, sales: 1 }]);
+  });
+
+  it('pairs transfers as the calculation does, without accounts that aren’t included', () => {
+    // An unlinked transfer in to acc3 on the day is a closer match, but acc3 isn't included.
+    const settings = assignAccount(base(), 'acc3', EXCLUDED_TAXPAYER_ID);
+    const apart = { ...move, sourceGroupId: null };
+    const into = (date: string, id: string, accountId: string) =>
+      act({ type: 'TRANSFER_IN', date, id, accountId, ...apart });
+    const activities = [
+      ...bought,
+      sold,
+      act({ type: 'TRANSFER_OUT', date: '2024-08-01', id: 'out', ...apart }),
+      into('2024-08-01', 'decoy', 'acc3'),
+      into('2024-08-02', 'in', 'acc2'),
+      later,
+    ];
+    expect(count(activities, settings)).toEqual([
+      { fy: 2024, sales: 1 },
+      { fy: 2025, sales: 1 },
+    ]);
+  });
+
+  it('counts them when the sending account, with no sales of its own, changes hands or is left out', () => {
+    const activities = [...bought, ...moved('2024-08-01'), later];
+    const { settings, id: sam } = addTaxpayer(base(), 'Sam');
+    for (const to of [sam, EXCLUDED_TAXPAYER_ID]) {
+      const moving = assignAccount(settings, 'acc1', to);
+      const both = [
+        [settings, moving],
+        [moving, settings],
+      ] as const;
+      for (const [from, after] of both)
+        expect(salesReassigned(from, after, activities, (d) => fyOf(d))).toEqual([
+          { fy: 2025, sales: 1 },
+        ]);
+    }
   });
 });
 

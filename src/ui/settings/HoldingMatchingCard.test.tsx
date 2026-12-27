@@ -5,6 +5,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { defaultSettings, lockMatching, type Settings } from '../../engine';
 import { buy, sell } from '../../engine/test-helpers';
+import type { DataAdapter } from '../../sdk/adapter';
 import { dateBox, openView, renderWith, select, setDate } from '../shared/test-utils'; // also cleanup after each test
 
 const activities = [
@@ -25,8 +26,12 @@ const saved: Settings = {
     },
   ],
 };
-const open = async (settings: Settings = defaultSettings(['acc1']), held = activities) => {
-  const r = await renderWith(held, (s) => s.saveSettings(settings));
+const open = async (
+  settings: Settings = defaultSettings(['acc1']),
+  held = activities,
+  extra: Partial<DataAdapter> = {},
+) => {
+  const r = await renderWith(held, (s) => s.saveSettings(settings), extra);
   await openView('Settings');
   const card = (await screen.findByText('Different method for a holding')).closest<HTMLElement>(
     '[data-slot="card"]',
@@ -124,5 +129,43 @@ describe('a method for one holding (TD 33 para 4)', () => {
     press('Change them');
     expect(await screen.findByText(/different now/)).toBeTruthy();
     expect(await methods()).toEqual([]);
+  });
+
+  it('asks when the past sales it changes only show in the settings saved on another device', async () => {
+    // On screen LIFO is already the default, so LIFO for VAS changes nothing.
+    const lifo = { taxpayerId: 'default', method: 'lifo' as const, from: '2020-01-01' };
+    const { store, methods } = await open({
+      ...defaultSettings(['acc1']),
+      matchingDefaults: [lifo],
+    });
+    await store.saveSettings(defaultSettings(['acc1']));
+    await select('Holding', 'VAS');
+    await setDate(dateBox('Applies from'), '2023-07-01');
+    await select('Holding’s method', 'Last in, first out');
+    press('Add method');
+    expect(await screen.findByText(/past sales: 1 in FY 2023\/24\./)).toBeTruthy();
+    expect(await methods()).toEqual([]);
+    press('Change them');
+    await waitFor(async () => expect(await methods()).toHaveLength(1));
+  });
+
+  it('lists a sale that arrives from Wealthfolio while the change waits', async () => {
+    let updated = () => {};
+    const { portfolio } = await open(undefined, activities, {
+      onPortfolioUpdated: async (cb) => {
+        updated = cb;
+        return () => undefined;
+      },
+    });
+    await select('Holding', 'VAS');
+    await setDate(dateBox('Applies from'), '2023-07-01');
+    await select('Holding’s method', 'Last in, first out');
+    press('Add method');
+    await screen.findByText(/past sales: 1 in FY 2023\/24\./);
+    portfolio.activities = [...activities, sell('2025-03-01', 10, 10, { id: 's2' })];
+    updated();
+    expect(
+      await screen.findByText(/past sales: 1 in FY 2023\/24, 1 in FY 2024\/25\./),
+    ).toBeTruthy();
   });
 });

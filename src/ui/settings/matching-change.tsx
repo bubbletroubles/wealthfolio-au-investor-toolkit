@@ -20,7 +20,6 @@ export function useMatchingChange(
   props: Pick<Props, 'adapter' | 'settings' | 'activities' | 'chosenSaleIds' | 'onSaved'>,
   taxpayerId: string,
 ) {
-  const { activities, chosenSaleIds } = props;
   const { change, notice } = useConfirmedChange(props, taxpayerId);
   return {
     notice,
@@ -31,7 +30,7 @@ export function useMatchingChange(
             throw new Error('This taxpayer no longer exists. Choose a taxpayer and try again.');
           return edit(s);
         },
-        affects: (before, after) =>
+        affects: (before, after, { activities, chosenSaleIds }) =>
           salesRematched(before, after, taxpayerId, activities, chosenSaleIds, (d) => fyOf(d)),
         ask: (sales) =>
           `This changes the parcels used by past sales: ${sales}. If a return with these sales is already lodged, its capital gains would no longer match it. Lock lodged years below so they can’t change.`,

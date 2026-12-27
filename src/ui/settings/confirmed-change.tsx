@@ -7,10 +7,12 @@ import { fyLabel, type SalesByYear, type Settings } from '../../engine';
 import { useSaveSettings } from '../shared/useSaveSettings';
 import type { Props } from './shared';
 
+type Data = Pick<Props, 'activities' | 'chosenSaleIds'>;
+
 export interface Change {
   apply: (s: Settings) => Settings;
-  /** The past sales it affects, in the settings given and those it makes. */
-  affects: (before: Settings, after: Settings) => SalesByYear;
+  /** The past sales it affects, from the settings given to those it makes, in the data as it is now. */
+  affects: (before: Settings, after: Settings, data: Data) => SalesByYear;
   /** What is asked, given the sales listed: "3 in FY 2023/24, 1 in FY 2024/25". */
   ask: (sales: string) => string;
   /** On the button that goes ahead. */
@@ -20,47 +22,55 @@ export interface Change {
 const listed = (r: SalesByYear) => r.map((x) => `${x.sales} in ${fyLabel(x.fy)}`).join(', ');
 
 /** The sales a change affects, listed; null when it is refused (locked). */
-function reach(s: Settings, { apply, affects }: Change): string | null {
+function reach(s: Settings, { apply, affects }: Change, data: Data): string | null {
   let after: Settings;
   try {
     after = apply(s);
   } catch {
     return null;
   }
-  return listed(affects(s, after));
+  return listed(affects(s, after, data));
 }
 
 /** `scope`: what the card is about (its taxpayer); choosing another drops a change that waits. */
 export function useConfirmedChange(
-  { adapter, settings, onSaved }: Pick<Props, 'adapter' | 'settings' | 'onSaved'>,
+  data: Pick<Props, 'adapter' | 'settings' | 'onSaved'> & Data,
   scope = '',
 ) {
+  const { adapter, settings, onSaved } = data;
   const { save, error } = useSaveSettings(adapter, settings, onSaved);
   const [asked, setPending] = useState<{ change: Change; scope: string } | null>(null);
   // Dropped when another taxpayer is chosen, not kept for coming back to.
   useEffect(() => setPending(null), [scope]);
   const pending = asked?.scope === scope ? asked.change : null;
-  // Worked out from the settings as they are now, as another card can change them meanwhile.
-  const sales = pending && reach(settings, pending);
+  // Worked out from the settings and transactions as they are now: either can change meanwhile.
+  const sales = pending && reach(settings, pending, data);
 
-  const change = (next: Change) => {
-    if (reach(settings, next)) setPending({ change: next, scope });
-    else {
-      setPending(null);
-      // Refused (a locked date): save shows the message the same way as any other error.
-      void save(next.apply);
-    }
-  };
-  const confirm = async () => {
-    if (!pending) return;
+  /** Save it, applied to the settings as stored now, if the sales it affects are those shown. */
+  const saveIf = async (next: Change, shown: string | null) => {
+    let differs = false;
     const saved = await save((s) => {
-      // Applied to the settings as saved now: only the sales listed may change.
-      if ((reach(s, pending) ?? sales) !== sales)
+      const now = reach(s, next, data);
+      differs = now != null && now !== (shown ?? '');
+      if (differs)
         throw new Error('The past sales this changes are different now. Check them and try again.');
-      return pending.apply(s);
+      return next.apply(s);
     });
     if (saved) setPending(null);
+    else if (differs) {
+      // Ask about the sales it affects now: reload the settings this screen is behind on.
+      setPending({ change: next, scope });
+      onSaved();
+    }
   };
+  const change = (next: Change) => {
+    const shown = reach(settings, next, data);
+    if (shown) return setPending({ change: next, scope });
+    setPending(null);
+    // Refused (a locked date): save shows the message the same way as any other error.
+    void saveIf(next, shown);
+  };
+  const confirm = () => pending && void saveIf(pending, sales);
 
   const notice = (
     <>

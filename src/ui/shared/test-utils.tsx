@@ -125,7 +125,8 @@ export async function renderWith(
   };
   const adapter = {
     store,
-    load: async () => portfolio,
+    // A copy, so a test can change `portfolio` and have it reloaded.
+    load: async () => ({ ...portfolio }),
     onPortfolioUpdated: async () => () => undefined,
     saveFile: async (content: string, fileName: string) => {
       saved.push({ content, fileName });
@@ -140,7 +141,7 @@ export async function renderWith(
       <App adapter={adapter} page={page} />
     </QueryClientProvider>,
   );
-  return { store, saved };
+  return { store, saved, portfolio };
 }
 
 /**
