@@ -7,6 +7,7 @@ import {
   feeOutsideValue,
   SUBTYPE_DRIP,
   SUBTYPE_RETURN_OF_CAPITAL,
+  unitDelta,
   unitsValue,
 } from './activity-steps';
 import { effectiveDate, orderActivities } from './activity-order';
@@ -16,7 +17,9 @@ import type { IncomeLine } from './franking';
 import { isZeroUnits, roundCents, UNIT_EPSILON } from './money';
 import {
   closeLookup,
+  lastPrice,
   missingPriceReason,
+  oldPriceText,
   PRICE_MAX_AGE_DAYS,
   priceText,
   type PriceQuote,
@@ -26,6 +29,7 @@ import type { StatementResult } from './statements';
 import { worstStatus } from './status';
 import { pairTransfers } from './transfers';
 import type { IsoDate, Issue, ReviewReason, Status, TaxActivity } from './types';
+import { type DatedStep, payoutLookup, splitSince } from './unpriced';
 
 export interface PerformanceInput {
   /** POSTED activities in the accounts the report covers. */
@@ -129,28 +133,6 @@ const percentOf = (f: PerformanceFigures): PerformanceRow['percent'] => {
   };
 };
 
-/** The unit change an activity makes, given the units held just before it. */
-function unitDelta(a: TaxActivity, held: number): number | null {
-  const q = Math.abs(a.quantity ?? 0);
-  switch (a.type) {
-    case 'BUY':
-    case 'TRANSFER_IN':
-      return q;
-    case 'DIVIDEND':
-      return a.subtype === SUBTYPE_DRIP ? q : 0;
-    case 'SELL':
-    case 'TRANSFER_OUT':
-      return -q;
-    case 'SPLIT': {
-      // SPLIT carries the ratio in amount (Wealthfolio R1.5), as in parcels.ts.
-      const ratio = a.amount ?? a.quantity;
-      return ratio != null && ratio > 0 ? held * ratio - held : null;
-    }
-    default:
-      return 0;
-  }
-}
-
 /**
  * Tax credits per income line: tax paid for the investor that comes back as a tax offset, so
  * it is part of the return.
@@ -241,18 +223,20 @@ export function preparePerformance(input: Omit<PerformanceInput, 'end'>): {
   }));
   const credit = creditsByPayment(input.income, input.statements);
   const close = closeLookup(input.prices);
+  const payout = payoutLookup(steps, input.income, input.prices);
   let first = steps[0]?.date;
   for (const line of input.income)
     if (line.assetId && (first == null || line.paymentDate < first)) first = line.paymentDate;
-  return { first, reportTo: (end) => reportTo(input, end, steps, credit, close) };
+  return { first, reportTo: (end) => reportTo(input, end, steps, credit, close, payout) };
 }
 
 function reportTo(
   input: Omit<PerformanceInput, 'end'>,
   end: IsoDate,
-  steps: { a: TaxActivity; date: IsoDate; paired: boolean }[],
+  steps: DatedStep[],
   credit: ReturnType<typeof creditsByPayment>,
   closeAt: ReturnType<typeof closeLookup>,
+  payoutAfter: ReturnType<typeof payoutLookup>,
 ): PerformanceReport {
   const { start } = input;
   const accs = new Map<string, Acc>();
@@ -411,17 +395,38 @@ function reportTo(
     if (c.note) h.notes.add(c.note);
   }
 
-  /** The units' value, or null (Needs review) when there is no price for the date. */
+  /**
+   * The units' value with no recent price (design spec, "Holdings with no recent price"): what they
+   * went on to pay if since sold, else the last price. Null when neither is known.
+   */
+  const valueWithoutPrice = (h: Acc, units: number, date: IsoDate): number | null => {
+    const reason = missingPriceReason(input.prices[h.assetId], h.assetId, date);
+    const paid = reason.kind === 'no_rate' ? null : payoutAfter(h.assetId, date);
+    if (paid != null) {
+      h.notes.add(
+        `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${date}. The holding has since been sold, so it is valued at what it went on to pay: $${paid.toFixed(2)}.`,
+      );
+      return paid;
+    }
+    const last = lastPrice(input.prices[h.assetId], date);
+    const splits = steps.filter((s) => s.a.type === 'SPLIT' && s.a.assetId === h.assetId);
+    if (last && !splitSince(splits, last.date, date)) {
+      h.notes.add(oldPriceText(last, date));
+      if (last.converted) h.notes.add(priceText(last));
+      return units * last.close;
+    }
+    review(h, `${reason.message} The holding is valued at $0.`, reason);
+    return null;
+  };
+
+  /** The units' value, or null (Needs review) when there is nothing to value them by. */
   const valueOn = (h: Acc, units: number, date: IsoDate): number | null => {
     if (isZeroUnits(units)) return 0;
     const close = closeAt(h.assetId, date);
     if (close == null) {
-      review(
-        h,
-        `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${date}, so the holding is valued at $0.`,
-        missingPriceReason(input.prices[h.assetId], h.assetId, date),
-      );
-      return null;
+      const value = valueWithoutPrice(h, units, date);
+      if (value != null) h.status = worstStatus(h.status, 'estimated');
+      return value;
     }
     // At a daily market rate: never better than Estimated.
     if (close.converted) {

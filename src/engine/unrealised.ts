@@ -22,7 +22,8 @@ import { discountEligibleFrom, discountTest, requiresPost2027Rules } from './dis
 import { roundCents, UNIT_EPSILON } from './money';
 import {
   missingPriceReason,
-  PRICE_MAX_AGE_DAYS,
+  lastPrice,
+  oldPriceText,
   priceText,
   quoteOn,
   type PriceQuote,
@@ -39,6 +40,7 @@ import type {
   Status,
   Taxpayer,
 } from './types';
+import { splitSince } from './unpriced';
 
 /** Which CGT rules decide a parcel's estimated taxable gain. */
 export type UnrealisedRule =
@@ -117,8 +119,6 @@ export interface UnrealisedOptions {
   cpi?: Readonly<Record<string, number>>;
 }
 
-const NOTE_NO_PRICE = (asOf: IsoDate) =>
-  `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${asOf}.`;
 const NOTE_NO_TRANSITION =
   'No 30 June 2027 value, so the deemed sale (Subdiv 112-E) cannot be worked out; no discount is applied.';
 const NOTE_NO_TRANSITION_PRE_CGT =
@@ -207,7 +207,10 @@ function row(
   rules: CgtRules,
   options: UnrealisedOptions,
 ): Omit<UnrealisedRow, 'discount'> {
-  const quote = quoteOn(prices[p.assetId], asOf);
+  // With no recent price, the last one (design spec, "Holdings with no recent price").
+  const recent = quoteOn(prices[p.assetId], asOf);
+  const last = recent ? null : lastPrice(prices[p.assetId], asOf);
+  const quote = recent ?? (last && !splitSince(p.splits ?? [], last.date, asOf) ? last : null);
   const price = quote?.close ?? null;
   const marketValue = price == null ? 0 : p.units * price;
   const gain = marketValue - p.costBase;
@@ -238,8 +241,11 @@ function row(
         noFix('The saved 30 June 2027 value needs checking.', p.assetId),
       );
   };
-  if (price == null)
-    flag(NOTE_NO_PRICE(asOf), [missingPriceReason(prices[p.assetId], p.assetId, asOf)]);
+  if (price == null) {
+    const missing = missingPriceReason(prices[p.assetId], p.assetId, asOf);
+    flag(missing.message, [missing]);
+  }
+  if (quote && !recent) notes.push(oldPriceText(quote, asOf));
   if (quote?.converted) notes.push(priceText(quote));
   if (
     isForeignResidentIndividual(options.taxpayer) &&

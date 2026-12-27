@@ -79,6 +79,29 @@ export function closeLookup(prices: Record<string, PriceQuote[]>) {
   };
 }
 
+/**
+ * The last close before a date, however old, for a day with no recent one (design spec, "Holdings
+ * with no recent price"). Null when there is none, or it is in another currency with no rate.
+ */
+export function lastPrice(quotes: PriceQuote[] | undefined, date: IsoDate): PriceQuote | null {
+  const last = lastAnyCurrency(quotes, date);
+  return last && isAud(last) ? last : null;
+}
+
+function lastAnyCurrency(quotes: PriceQuote[] | undefined, date: IsoDate): PriceQuote | null {
+  let last: PriceQuote | null = null;
+  for (const q of quotes ?? []) {
+    if (!(Number.isFinite(q.close) && q.close > 0) || q.date > date) continue;
+    // Of two on one day, the first listed: an AUD close comes before a converted one.
+    if (!last || q.date > last.date) last = q;
+  }
+  return last;
+}
+
+/** What a report says of a holding valued at an old price. */
+export const oldPriceText = (q: PriceQuote, date: IsoDate): string =>
+  `No price on or within ${PRICE_MAX_AGE_DAYS} days before ${date}, so it is valued at the last price, from ${q.date}. If that is wrong, add a price in Wealthfolio.`;
+
 /** The currencies the prices need rates for. */
 export const priceCurrencies = (prices: Record<string, PriceQuote[]>): string[] => [
   ...new Set(
@@ -126,26 +149,25 @@ export function missingPriceReason(
   quotes: PriceQuote[] | undefined,
   assetId: string,
   date: IsoDate,
-): ReviewReason {
-  const earliest = addDays(date, -PRICE_MAX_AGE_DAYS);
-  const foreign = (quotes ?? []).find(
-    (q) => !isAudCode(q.currency) && q.date <= date && q.date >= earliest && q.close > 0,
-  );
-  if (foreign) {
-    const { currency } = majorCurrency(foreign.currency);
+): Extract<ReviewReason, { kind: 'no_price' | 'no_rate' }> {
+  const last = lastAnyCurrency(quotes, date);
+  if (last && !isAud(last)) {
+    const { currency } = majorCurrency(last.currency);
     return {
       kind: 'no_rate',
       assetId,
       currency,
-      date: foreign.date,
-      message: `No ${currency} exchange rate in Wealthfolio on or within ${RATE_MAX_AGE_DAYS} days before ${foreign.date}, so the price can't be converted to Australian dollars.`,
+      date: last.date,
+      message: `No ${currency} exchange rate in Wealthfolio on or within ${RATE_MAX_AGE_DAYS} days before ${last.date}, so the price can't be converted to Australian dollars.`,
     };
   }
   return {
     kind: 'no_price',
     assetId,
     date,
-    message: `No price in Wealthfolio on or within ${PRICE_MAX_AGE_DAYS} days before ${date}.`,
+    message: last
+      ? `No price in Wealthfolio on or within ${PRICE_MAX_AGE_DAYS} days before ${date}, and the units were split since the last one, from ${last.date}.`
+      : `No price in Wealthfolio on or before ${date}. Add one there, with Add Quote in the holding's Price History.`,
   };
 }
 

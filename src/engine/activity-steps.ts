@@ -68,3 +68,25 @@ export function feeOutsideValue(a: TaxActivity): number {
 export function holdingKey(accountId: string, assetId: string): string {
   return `${accountId}|${assetId}`;
 }
+
+/** The unit change an activity makes, given the units held just before it. */
+export function unitDelta(a: TaxActivity, held: number): number | null {
+  const q = Math.abs(a.quantity ?? 0);
+  switch (a.type) {
+    case 'BUY':
+    case 'TRANSFER_IN':
+      return q;
+    case 'DIVIDEND':
+      return a.subtype === SUBTYPE_DRIP ? q : 0;
+    case 'SELL':
+    case 'TRANSFER_OUT':
+      return -q;
+    case 'SPLIT': {
+      // SPLIT carries the ratio in amount (Wealthfolio R1.5), as in parcels.ts.
+      const ratio = a.amount ?? a.quantity;
+      return ratio != null && ratio > 0 ? held * ratio - held : null;
+    }
+    default:
+      return 0;
+  }
+}
