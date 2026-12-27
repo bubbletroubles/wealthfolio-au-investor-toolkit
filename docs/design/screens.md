@@ -41,7 +41,7 @@ Decided 27 Dec 2026: a card used to show its question or error once, at its end.
 - **Where the change was made:** the question ("This moves Broker ... Past sales affected"), "Could not save" and a refusal by a lock open directly under the row they are about, as wide as what is seen of the table. For something added with a button, they open under the button. If the row has gone meanwhile, they show there too, so a question can always be answered.
 - **The row's box shows the new choice** while the question waits and until the save is on screen. It goes back when cancelled or refused. Choosing the saved one again is the same as Cancel.
 - **One question at a time in a card:** changing another row asks there instead.
-- **Always in sight:** the page scrolls just enough to show it, clear of Wealthfolio's bar on a phone. The questions about unlocking and restoring a backup do the same.
+- **Always in sight:** the page scrolls just enough to show it, clear of Wealthfolio's bar on a phone. The questions about unlocking and restoring a backup do the same. Never with `scrollIntoView`, which also shifts Wealthfolio's own hidden-overflow boxes and leaves a blank screen: `src/ui/shared/scroll.ts` scrolls the page and nothing outside it.
 - Code: `src/ui/shared/RowNotice.tsx` and `src/ui/settings/confirmed-change.tsx`. `e2e/questions.spec.ts` checks it in a browser.
 
 ### Columns

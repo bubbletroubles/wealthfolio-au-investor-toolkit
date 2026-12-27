@@ -3,6 +3,7 @@
 import { Badge, Button, Icons, Tabs, TabsContent, TabsList, TabsTrigger } from '@wealthfolio/ui';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useNarrow } from './narrow';
+import { showInRow } from './scroll';
 import { useSelection } from './selection';
 
 /** Every screen. TAB_YEAR_MODE, LIST_TABS and NO_TOOLBAR_TABS are keyed by these. */
@@ -92,9 +93,8 @@ export function useNavigation() {
 function TabRow({ selected, children }: { selected: View; children: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    row.current
-      ?.querySelector('[aria-selected="true"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const tab = row.current?.querySelector('[aria-selected="true"]');
+    if (tab) showInRow(row.current!, tab);
   }, [selected]);
   return (
     <div ref={row} className="scrollbar-hide max-w-full min-w-0 overflow-x-auto">

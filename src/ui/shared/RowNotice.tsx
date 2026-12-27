@@ -2,6 +2,7 @@
 // off the screen (design spec, "Questions and errors in Settings").
 import { TableCell, TableRow } from '@wealthfolio/ui';
 import { type ReactNode, useEffect, useRef } from 'react';
+import { showInPage } from './scroll';
 
 /** Clear of the edge, and of the bar Wealthfolio keeps at the bottom of a phone's screen. */
 const CLEAR = '1rem calc(var(--mobile-nav-total-offset, 0px) + 1rem)';
@@ -9,7 +10,9 @@ const CLEAR = '1rem calc(var(--mobile-nav-total-offset, 0px) + 1rem)';
 /** Scrolls just enough to show itself when it appears, and again whenever `on` changes. */
 export function InView({ on, children }: { on?: unknown; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => ref.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }), [on]);
+  useEffect(() => {
+    if (ref.current) showInPage(ref.current);
+  }, [on]);
   return (
     <div ref={ref} style={{ scrollMarginBlock: CLEAR }}>
       {children}

@@ -242,4 +242,18 @@ enable(ctx as unknown as AddonContext);
 // nothing.
 const Page = routes.get(manifest.contributes.links.sidebar[0]!.route);
 if (!Page) throw new Error('The add-on registered no page for its sidebar link in manifest.json');
-createRoot(document.getElementById('root')!).render(<Page />);
+// As in Wealthfolio (`?framed`): the page scrolls in a box of its own, inside one that hides what
+// doesn't fit and has no scrollbar, so nothing may ever scroll that one.
+const framed = new URLSearchParams(location.search).has('framed');
+createRoot(document.getElementById('root')!).render(
+  framed ? (
+    <div id="frame" style={{ height: '100vh', overflow: 'hidden' }}>
+      <div data-page-scroll-container style={{ height: '100vh', overflow: 'hidden auto' }}>
+        <Page />
+      </div>
+      <div style={{ height: 300 }} />
+    </div>
+  ) : (
+    <Page />
+  ),
+);
