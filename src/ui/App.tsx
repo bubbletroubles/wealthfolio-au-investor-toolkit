@@ -538,6 +538,7 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                     statements={data.result.statements}
                     exDates={data.result.exDates}
                     issues={issues}
+                    ownersOf={data.result.ownersOf}
                     accounts={data.portfolio.accounts}
                     shown={shown}
                     fy={fy}

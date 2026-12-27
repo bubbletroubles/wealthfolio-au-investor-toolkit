@@ -14,6 +14,7 @@ export * from './trust-credits';
 export * from './transfers';
 export * from './matching';
 export * from './accounts';
+export type { UnknownOwners } from './new-accounts';
 export * from './matching-locks';
 export * from './holding-matching';
 export * from './cgt';

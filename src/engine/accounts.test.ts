@@ -179,7 +179,7 @@ describe('figures in other accounts that depend on a new account, with several t
       act({ type: 'TRANSFER_OUT', ...move, ...inAcc2 }),
       act({ type: 'TRANSFER_IN', ...move }),
     ];
-    const { issues } = run(two, acts);
+    const { ownersOf } = run(two, acts);
     const statuses = (start: string | null, end: string, accountId?: string) => {
       const covered = acts.filter((a) => !accountId || a.accountId === accountId);
       const quote = [start, end].flatMap((date) => (date ? [{ date, close: 12 }] : []));
@@ -190,8 +190,7 @@ describe('figures in other accounts that depend on a new account, with several t
         prices: { VAS: quote, CBA: quote } as never,
         start,
         end,
-        issues,
-        history: { activities: acts, income: [], statements: [] } as never,
+        ownersOf,
       });
       return Object.fromEntries(r.rows.map((x) => [x.assetId, unknown(x)]));
     };

@@ -18,7 +18,28 @@ export function SetupScreen(props: Props) {
   const waiting = moving || editing;
   // A lock refuses a change to its taxpayer's accounts, and Settings, where it is unlocked, isn't
   // open yet.
-  const [locks] = useState(() => settings.taxpayers.some((t) => matchingLockFor(settings, t.id)));
+  const locked = settings.taxpayers.some((t) => matchingLockFor(settings, t.id));
+  // Kept once shown, so unlocking doesn't take it away.
+  const [showLocks, setShowLocks] = useState(locked);
+  if (locked && !showLocks) setShowLocks(true);
+  // Changes still being saved. The button stays usable meanwhile (leaving a name's box to press it
+  // starts a save), but the list is confirmed only once they are all in it.
+  const [saves] = useState(() => new Set<Promise<boolean>>());
+  const onSaving = (saved: Promise<boolean>) => {
+    saves.add(saved);
+    void saved.finally(() => saves.delete(saved));
+  };
+  const confirm = async () => {
+    const worked = await Promise.all(saves);
+    // One failed: its card says why, and the list isn't what was meant.
+    if (worked.includes(false)) return;
+    await save((s) =>
+      confirmAccounts(
+        s,
+        accounts.map((a) => a.id),
+      ),
+    );
+  };
   return (
     <div className="space-y-4">
       <Card>
@@ -31,17 +52,7 @@ export function SetupScreen(props: Props) {
         </CardHeader>
         <CardContent className="space-y-2">
           <div className="flex flex-wrap gap-2">
-            <Button
-              disabled={waiting}
-              onClick={() =>
-                save((s) =>
-                  confirmAccounts(
-                    s,
-                    accounts.map((a) => a.id),
-                  ),
-                )
-              }
-            >
+            <Button disabled={waiting} onClick={confirm}>
               Confirm accounts
             </Button>
             {!others && (
@@ -58,9 +69,9 @@ export function SetupScreen(props: Props) {
           {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
         </CardContent>
       </Card>
-      {others && <TaxpayersCard {...props} onWaiting={setEditing} />}
-      <AccountsCard {...props} onWaiting={setMoving} />
-      {locks && <LocksCard {...props} />}
+      {others && <TaxpayersCard {...props} onWaiting={setEditing} onSaving={onSaving} />}
+      <AccountsCard {...props} onWaiting={setMoving} onSaving={onSaving} />
+      {showLocks && <LocksCard {...props} />}
     </div>
   );
 }

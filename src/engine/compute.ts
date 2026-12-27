@@ -588,5 +588,6 @@ export function computeTax(input: ComputeInput): ComputeResult {
     exDates: paymentExDates(dividendAnn.values()),
     parcelInput,
     post2027,
+    ownersOf: owners.ofHolding,
   };
 }

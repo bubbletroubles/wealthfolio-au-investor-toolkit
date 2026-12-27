@@ -47,13 +47,16 @@ const LODGED =
 const reassigned: Change['affects'] = (before, after, { activities }) =>
   salesReassigned(before, after, activities, (d) => fyOf(d));
 
-/** `onWaiting`: told whether a change waits to be confirmed or saved (the setup screen). */
-type CardProps = Props & { onWaiting?: (waiting: boolean) => void };
+/** For the setup screen: whether a change waits to be confirmed, and each save as it starts. */
+type CardProps = Props & {
+  onWaiting?: (waiting: boolean) => void;
+  onSaving?: (saved: Promise<boolean>) => void;
+};
 
 /** Taxpayers: one tax return each (design spec, "Taxpayers and filters"). */
-export function TaxpayersCard({ onWaiting, ...props }: CardProps) {
+export function TaxpayersCard({ onWaiting, onSaving, ...props }: CardProps) {
   const { settings, onSelectTaxpayer } = props;
-  const { change, notice, save, waiting } = useConfirmedChange(props);
+  const { change, notice, save, waiting } = useConfirmedChange(props, '', onSaving);
   useEffect(() => onWaiting?.(waiting), [onWaiting, waiting]);
   // One added but not given an account: their income would stay in someone else's return.
   const unassigned =
@@ -196,9 +199,9 @@ export function TaxpayerRow({
 }
 
 /** Which taxpayer's return each Wealthfolio account belongs to, or none. */
-export function AccountsCard({ onWaiting, ...props }: CardProps) {
+export function AccountsCard({ onWaiting, onSaving, ...props }: CardProps) {
   const { settings, accounts } = props;
-  const { change, notice, save, waiting } = useConfirmedChange(props);
+  const { change, notice, save, waiting, saving } = useConfirmedChange(props, '', onSaving);
   useEffect(() => onWaiting?.(waiting), [onWaiting, waiting]);
   const move = (a: Props['accounts'][number], to: string) => {
     const name = settings.taxpayers.find((t) => t.id === to)?.name;
@@ -243,7 +246,7 @@ export function AccountsCard({ onWaiting, ...props }: CardProps) {
                         size="sm"
                         variant="outline"
                         aria-label={`Confirm ${a.name}`}
-                        disabled={waiting}
+                        disabled={waiting || saving}
                         onClick={() => save((s) => confirmAccounts(s, [a.id]))}
                       >
                         Confirm

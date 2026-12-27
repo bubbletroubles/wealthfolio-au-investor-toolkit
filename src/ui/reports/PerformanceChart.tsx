@@ -15,6 +15,7 @@ import {
   type StatementResult,
   type TaxActivity,
   type Issue,
+  type UnknownOwners,
   type ReviewReason,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
@@ -37,6 +38,8 @@ interface Props {
   history: HoldingHistory;
   /** Needs data items, so a row in review links to its own. */
   issues?: Issue[];
+  /** New accounts a holding's figures wait on. */
+  ownersOf?: UnknownOwners;
   fyStart: string;
   today: string;
   /** The report's period, shared with its table. */
@@ -74,6 +77,7 @@ export function PerformanceChart(p: Props) {
               statements: p.statements,
               history: p.history,
               issues: p.issues,
+              ownersOf: p.ownersOf,
               prices: prices.data,
               start,
               end: p.today,
@@ -89,6 +93,7 @@ export function PerformanceChart(p: Props) {
       p.statements,
       p.history,
       p.issues,
+      p.ownersOf,
       start,
       p.today,
       p.fyStart,

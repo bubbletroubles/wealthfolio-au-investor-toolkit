@@ -12,7 +12,7 @@ import {
 } from '../engine';
 import type { Settings } from '../engine';
 import { buy, sell } from '../engine/test-helpers';
-import type { PortfolioData } from '../sdk/adapter';
+import type { DataAdapter, PortfolioData } from '../sdk/adapter';
 import { AnnotationStore, MemoryStore } from '../store/annotations';
 import { DISCLAIMER_VERSION } from './shared/bits';
 import { openView, renderWith, select, selected } from './shared/test-utils'; // also cleanup after each test
@@ -29,12 +29,13 @@ const open = async (o: {
   activities?: typeof old;
   settings?: Settings;
   accepted?: boolean;
+  extra?: Partial<DataAdapter>;
 }) => {
   const store = new AnnotationStore(new MemoryStore());
   if (o.accepted !== false)
     await store.saveAck({ acceptedAt: '2026-01-01T00:00:00Z', textVersion: DISCLAIMER_VERSION });
   if (o.settings) await store.saveSettings(o.settings);
-  await renderWith(o.activities ?? [], undefined, { store }, 'main', {
+  await renderWith(o.activities ?? [], undefined, { store, ...o.extra }, 'main', {
     accounts: o.accounts as PortfolioData['accounts'],
   });
   const saved = () => store.loadSettings();
@@ -110,22 +111,56 @@ describe('a new add-on', () => {
     await waitFor(() => expect(confirm().disabled).toBe(false));
   });
 
-  it('can’t be confirmed until a move is saved, and one that fails stays on screen', async () => {
+  it('isn’t confirmed when a move still being saved then fails, which stays on screen', async () => {
     const { store, saved, owner } = await open({ accounts: [BROKER], settings: withSam });
     await asks();
     let fail = () => {};
     const held = new Promise<void>((_, reject) => (fail = () => reject(new Error('disk full'))));
     const write = vi.spyOn(store, 'saveSettings').mockImplementationOnce(() => held);
     await select('Taxpayer for Broker', 'Sam');
-    const confirm = () =>
-      screen.getByRole('button', { name: 'Confirm accounts' }) as HTMLButtonElement;
     await waitFor(() => expect(write).toHaveBeenCalled());
-    expect(confirm().disabled).toBe(true);
+    press('Confirm accounts');
     fail();
     expect(await screen.findByText(/disk full/)).toBeTruthy();
-    expect(confirm().disabled).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(write).toHaveBeenCalledTimes(1);
     expect(await owner('acc1')).toBe('default');
     expect((await saved())?.confirmedAccounts).toBeUndefined();
+  });
+
+  it('is confirmed in one press straight after typing a name, which is saved first', async () => {
+    const { saved } = await open({ accounts: [BROKER], settings: withSam });
+    await asks();
+    const name = screen.getAllByLabelText('Taxpayer name')[1]!;
+    fireEvent.change(name, { target: { value: 'Alex' } });
+    // Pressing the button leaves the box first, which saves the name.
+    fireEvent.blur(name);
+    const confirm = screen.getByRole('button', { name: 'Confirm accounts' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(async () => expect((await saved())?.confirmedAccounts).toEqual(['acc1']));
+    expect((await saved())?.taxpayers[1]?.name).toBe('Alex');
+  });
+
+  it('shows Locking past sales when a lock arrives from another device', async () => {
+    let updated = () => {};
+    const { store } = await open({
+      accounts: [BROKER],
+      activities: old,
+      settings: withSam,
+      extra: {
+        onPortfolioUpdated: async (cb) => {
+          updated = cb;
+          return () => undefined;
+        },
+      },
+    });
+    await asks();
+    expect(screen.queryByText('Locking past sales')).toBeNull();
+    const at = '2026-12-01T00:00:00Z';
+    await store.saveSettings(lockMatching(withSam, 'default', '2026-06-30', at, old));
+    updated();
+    expect(await screen.findByText('Locking past sales')).toBeTruthy();
   });
 });
 

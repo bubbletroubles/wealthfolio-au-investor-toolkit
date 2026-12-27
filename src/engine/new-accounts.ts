@@ -12,18 +12,21 @@ import { becauseOf, combine, type Reviewed, uniqueReasons } from './review';
 import type { StatementResult } from './statements';
 import type { Disposal, IsoDate, Issue, Parcel, Settings, TaxActivity, Taxpayer } from './types';
 
+/** The unanswered new accounts a holding in an account depends on, on a day (null: now). */
+export type UnknownOwners = (accountId: string, assetId: string, on: IsoDate | null) => Issue[];
+
 /**
  * Which of these items (`account_owner_unknown`) a holding in an account depends on, on a day
  * (null: now): the new account's own, and those its units were transferred to, from that day.
  */
-export function unknownOwners(items: Issue[], activities: TaxActivity[]) {
+export function unknownOwners(items: Issue[], activities: TaxActivity[]): UnknownOwners {
   const owners = items
     .filter((i) => i.code === 'account_owner_unknown')
     .map((issue) => ({
       issue,
       from: salesReached(activities, (a) => a.accountId === issue.accountId).holdings,
     }));
-  return (accountId: string, assetId: string, on: IsoDate | null): Issue[] =>
+  return (accountId, assetId, on) =>
     owners
       .filter(({ issue, from }) => {
         const since = from.get(`${accountId}|${assetId}`);
@@ -59,6 +62,7 @@ export function newAccounts(settings: Settings | undefined, activities: TaxActiv
     found.length ? { ...figure, ...combine([figure], becauseOf(...found)) } : figure;
   return {
     issues: [...issues.values()],
+    ofHolding,
     /** A figure of the account's own: a statement, or interest. */
     reviewed: <T extends Reviewed>(accountId: string, figure: T): T =>
       mark(

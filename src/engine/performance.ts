@@ -23,7 +23,7 @@ import {
 } from './prices';
 import { becauseOf, combine, noFix, uniqueReasons, withReasons } from './review';
 import type { StatementResult } from './statements';
-import { unknownOwners } from './new-accounts';
+import type { UnknownOwners } from './new-accounts';
 import { worstStatus } from './status';
 import { pairTransfers } from './transfers';
 import type { IsoDate, Issue, ReviewReason, Status, TaxActivity } from './types';
@@ -53,6 +53,8 @@ export interface PerformanceInput {
   history?: HoldingHistory;
   /** Needs data items, so a row in review links to the ones for its activities. */
   issues?: Issue[];
+  /** New accounts a holding's figures wait on: the units may have come from another taxpayer's. */
+  ownersOf?: UnknownOwners;
 }
 
 export interface PerformanceFigures {
@@ -230,14 +232,12 @@ export function preparePerformance(input: Omit<PerformanceInput, 'end'>): {
     payout: payoutLookup(input, steps, input.history?.activities),
     oldPrice: oldPriceLookup({ ...(input.history ?? input), prices: input.prices }),
   };
-  // Over all the taxpayer's accounts, as a transfer from the new one may be from outside these.
-  const ownersOf = unknownOwners(input.issues ?? [], (input.history ?? input).activities);
   let first = steps[0]?.date;
   for (const line of input.income)
     if (line.assetId && (first == null || line.paymentDate < first)) first = line.paymentDate;
   return {
     first,
-    reportTo: (end) => reportTo(input, end, steps, credit, close, unpriced, ownersOf),
+    reportTo: (end) => reportTo(input, end, steps, credit, close, unpriced),
   };
 }
 
@@ -251,7 +251,6 @@ function reportTo(
     payout: ReturnType<typeof payoutLookup>;
     oldPrice: ReturnType<typeof oldPriceLookup>;
   },
-  ownersOf: ReturnType<typeof unknownOwners>,
 ): PerformanceReport {
   const { start } = input;
   const accs = new Map<string, Acc>();
@@ -306,7 +305,7 @@ function reportTo(
   const about = (codes: Issue['code'][], a: TaxActivity) => ({ codes, activityId: a.id });
   /** Units or trades of an account that may be someone else's (new-accounts.ts). */
   const reviewOwner = (h: Acc, accountId: string, on: IsoDate) => {
-    for (const issue of ownersOf(accountId, h.assetId, on))
+    for (const issue of input.ownersOf?.(accountId, h.assetId, on) ?? [])
       review(h, 'Includes a new account: say whose tax return it belongs to.', {
         kind: 'issue',
         issue,

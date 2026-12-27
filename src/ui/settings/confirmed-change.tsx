@@ -32,10 +32,12 @@ function reach(s: Settings, { apply, affects }: Change, data: Data): string | nu
   return listed(affects(s, after, data));
 }
 
-/** `scope`: what the card is about (its taxpayer); choosing another drops a change that waits. */
+/** `scope`: what the card is about (its taxpayer); choosing another drops a change that waits.
+ * `onSaving`: given each save as it starts, which resolves to whether it worked. */
 export function useConfirmedChange(
   data: Pick<Props, 'adapter' | 'settings' | 'onSaved'> & Data,
   scope = '',
+  onSaving?: (saved: Promise<boolean>) => void,
 ) {
   const { adapter, settings, onSaved } = data;
   const { save: saveNow, error } = useSaveSettings(adapter, settings, onSaved);
@@ -43,7 +45,9 @@ export function useConfirmedChange(
   const [saving, setSaving] = useState(0);
   const save: typeof saveNow = (update) => {
     setSaving((n) => n + 1);
-    return saveNow(update).finally(() => setSaving((n) => n - 1));
+    const saved = saveNow(update).finally(() => setSaving((n) => n - 1));
+    onSaving?.(saved);
+    return saved;
   };
   const [asked, setPending] = useState<{ change: Change; scope: string } | null>(null);
   // Dropped when another taxpayer is chosen, not kept for coming back to.
@@ -104,5 +108,5 @@ export function useConfirmedChange(
       {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
     </>
   );
-  return { change, notice, save, waiting: pending != null || saving > 0 };
+  return { change, notice, save, waiting: pending != null, saving: saving > 0 };
 }
