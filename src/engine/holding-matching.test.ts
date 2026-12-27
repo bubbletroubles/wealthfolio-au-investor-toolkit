@@ -3,8 +3,9 @@
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { fyOf } from './dates';
+import { activityFingerprint } from './fingerprint';
 import { removeHoldingMethod, setHoldingMethod } from './holding-matching';
-import { defaultFor, defaultMethodFor } from './matching';
+import { defaultFor, defaultMethodFor, methodOriginText } from './matching';
 import { lockMatching, salesRematched } from './matching-locks';
 import {
   addTaxpayer,
@@ -62,7 +63,10 @@ describe('the method for a sale with no choice of its own', () => {
       entry({ accountId: 'acc2', method: 'default', from: '2026-03-01' }),
       entry({ method: 'default', from: '2026-05-01' }),
     );
-    expect(defaultFor(s, 'acc2', '2026-02-28', 'VAS')).toEqual({ method: 'fifo', from: 'holding' });
+    expect(defaultFor(s, 'acc2', '2026-02-28', 'VAS')).toEqual({
+      method: 'fifo',
+      from: 'holding_account',
+    });
     expect(defaultFor(s, 'acc2', '2026-03-01', 'VAS')).toEqual({ method: 'lifo', from: 'holding' });
     expect(defaultFor(s, 'acc2', '2026-05-01', 'VAS')).toEqual({
       method: 'minimise_cgt',
@@ -102,10 +106,12 @@ describe('sales of two holdings', () => {
         ['CBA', '2020-01-10', 'FIFO'],
       ]),
     );
-    expect([r.salePools.VASs!.defaultFrom, r.salePools.CBAs!.defaultFrom]).toEqual([
-      'holding',
-      'portfolio',
-    ]);
+    expect(sold.map((d) => [d.assetId, methodOriginText(d.matchingFrom!)])).toEqual(
+      expect.arrayContaining([
+        ['VAS', 'This holding, all accounts'],
+        ['CBA', 'No default set'],
+      ]),
+    );
   });
 
   it('are the only ones counted when a holding’s method would re-match them', () => {
@@ -129,6 +135,65 @@ describe('sales of two holdings', () => {
     const settings = setHoldingMethod(base(), entry({ accountId: 'acc2' }));
     const r = computeTax({ activities: moved, annotations: [], assetDefaults: [], settings });
     expect(r.years.flatMap((y) => y.disposals)).toMatchObject([{ acquired: '2025-01-10' }]);
+  });
+});
+
+describe('where a sale’s method was set, on its lines', () => {
+  const activities = [
+    buy('2020-01-10', 100, 4, { id: 'b1' }),
+    buy('2025-01-10', 100, 12, { id: 'b2' }),
+    sell('2026-03-01', 50, 10, { id: 's' }),
+  ];
+  const text = (settings: Settings, more: Partial<Parameters<typeof computeTax>[0]> = {}) => {
+    const input = { activities, annotations: [], assetDefaults: [], settings, ...more };
+    const [d] = computeTax(input).years.flatMap((y) => y.disposals);
+    return [d!.matching, methodOriginText(d!.matchingFrom!)];
+  };
+  const chosen = (over: object) => ({
+    annotations: [
+      {
+        kind: 'parcel_selection' as const,
+        activityId: 's',
+        fingerprint: activityFingerprint(activities[2]!),
+        picks: [{ parcelId: 'b2', units: 50 }],
+        status: 'confirmed' as const,
+        updatedAt: '',
+        ...over,
+      },
+    ],
+  });
+
+  it('names each level, the most specific in force', () => {
+    const portfolio = setMatchingDefault(base(), 'default', 'fifo', '2025-01-01');
+    const all = setHoldingMethod(portfolio, entry());
+    const one = setHoldingMethod(all, entry({ accountId: 'acc1', method: 'minimise_gain' }));
+    expect(text(base())).toEqual(['FIFO', 'No default set']);
+    expect(text(portfolio)).toEqual(['FIFO', 'Portfolio default']);
+    expect(text(all)).toEqual(['LIFO', 'This holding, all accounts']);
+    expect(text(one)).toEqual(['MINIMISE_GAIN', 'This holding, this account']);
+    expect(text(one, chosen({ method: 'fifo', picks: [] }))).toEqual(['FIFO', 'This sale']);
+  });
+
+  it('is the default when parcels chosen for the sale no longer fit', () => {
+    const gone = chosen({ picks: [{ parcelId: 'gone', units: 50 }] });
+    expect(text(withMethods(entry()), gone)).toEqual(['LIFO', 'This holding, all accounts']);
+  });
+
+  it('says a method was kept from before the account moved', () => {
+    const { settings, id } = addTaxpayer(withMethods(entry()), 'Sam');
+    expect(text(assignAccount(settings, 'acc1', id, TODAY))).toEqual([
+      'LIFO',
+      'Kept from before the account or taxpayer changed',
+    ]);
+  });
+
+  it('names the method set when the unknown proceeds mean oldest first is used', () => {
+    const unpriced = { ...activities[2]!, unitPrice: null, amount: null };
+    const more = { activities: [...activities.slice(0, 2), unpriced] };
+    expect(text(withMethods(entry({ method: 'minimise_gain' })), more)).toEqual([
+      'FIFO',
+      'This holding, all accounts (minimise gain once the proceeds are entered)',
+    ]);
   });
 });
 

@@ -1,7 +1,7 @@
 // Capital gains: the CGT register for the year (design spec, "UI and screens").
 import { Button, Card, CardContent, CardHeader, CardTitle } from '@wealthfolio/ui';
 import type { ReactNode } from 'react';
-import { type Disposal, METHOD_TEXT, type TaxYearResult } from '../../engine';
+import { type Disposal, METHOD_TEXT, methodOriginText, type TaxYearResult } from '../../engine';
 import { Empty, formatUnits, Money } from '../shared/bits';
 import { Details, ListRow, ListRows } from '../shared/ListRows';
 import { useNarrow } from '../shared/narrow';
@@ -20,8 +20,6 @@ export function CapitalGains({
   disposals,
   filtered,
   choosable,
-  chosenForSale,
-  holdingDefault,
   onChooseParcels,
   returns,
   onEditReturn,
@@ -31,10 +29,6 @@ export function CapitalGains({
   filtered: boolean;
   /** Sales whose parcels can be chosen. */
   choosable: Set<string>;
-  /** Sales with their own choice, not the portfolio default. */
-  chosenForSale: Set<string>;
-  /** Sales on their holding's own default method. */
-  holdingDefault?: Set<string>;
   onChooseParcels: (saleId: string) => void;
   /** Returns of capital shared by a record date, which can be changed here. */
   returns: Set<string>;
@@ -84,11 +78,8 @@ export function CapitalGains({
   const method = (d: Disposal) => (
     <>
       {d.kind === 'sale' && d.matching ? METHOD_TEXT[d.matching] : '-'}
-      {d.kind === 'sale' && chosenForSale.has(d.activityId) && (
-        <div className="text-muted-foreground text-xs">This sale</div>
-      )}
-      {d.kind === 'sale' && holdingDefault?.has(d.activityId) && (
-        <div className="text-muted-foreground text-xs">This holding</div>
+      {d.kind === 'sale' && d.matchingFrom && (
+        <div className="text-muted-foreground text-xs">{methodOriginText(d.matchingFrom)}</div>
       )}
     </>
   );

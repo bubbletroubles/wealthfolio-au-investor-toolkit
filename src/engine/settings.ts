@@ -2,7 +2,14 @@
 import { discountPercentage } from './cgt';
 import { defaultFor, keptDiscountRate } from './matching';
 import { assertNotLocked, lockedThrough } from './matching-locks';
-import type { ForeignTaxClaim, IsoDate, MatchingMethod, Settings, Taxpayer } from './types';
+import type {
+  ForeignTaxClaim,
+  IsoDate,
+  MatchingMethod,
+  MethodSource,
+  Settings,
+  Taxpayer,
+} from './types';
 
 export const DEFAULT_TAXPAYER_ID = 'default';
 
@@ -267,7 +274,7 @@ export function keepAccountMatching(
       const until = days[i + 1] ?? today;
       const { method, from: source } = defaultFor(settings, accountId, from, assetId);
       // Without a method of its own then, the holding used the account's.
-      if (assetId != null && source !== 'holding') return;
+      if (assetId != null && !OWN_METHOD.has(source)) return;
       // The discount Minimise CGT ranked with: kept from an earlier move, else the taxpayer's now.
       const discountRate =
         keptDiscountRate(settings, accountId, from) ?? discountPercentage(entity);
@@ -294,6 +301,9 @@ export function keepAccountMatching(
     ],
   };
 }
+
+/** A holding's own method, not its account's. */
+const OWN_METHOD = new Set<MethodSource>(['holding', 'holding_account', 'kept_holding']);
 
 /** Before any sale: the start of every kept range. */
 const FIRST_DAY = '0001-01-01';

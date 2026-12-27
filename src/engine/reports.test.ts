@@ -49,7 +49,7 @@ describe('year exports (design spec, "Reports and exports")', () => {
     expect(fileName).toBe('au-tax-me-fy2025-cgt-schedule.csv');
     const lines = csv.split('\r\n');
     expect(lines).toContain(
-      'fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,reduced_cost_base_aud,proceeds_aud,gain_aud,held_days,discount_eligible,matching,event,status,notes',
+      'fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,reduced_cost_base_aud,proceeds_aud,gain_aud,held_days,discount_eligible,matching,matching_from,event,status,notes',
     );
     expect(
       lines.some(

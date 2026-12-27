@@ -2,6 +2,7 @@
 // taxable income and sold securities, as CSV. Performance and unrealised are estimates for
 // comparison and planning, not tax-return figures, so their header says so.
 import type { TaxYearResult } from './compute';
+import { methodOriginText } from './matching';
 import type { PerformanceReport } from './performance';
 import {
   csv,
@@ -269,6 +270,7 @@ export function soldSecuritiesCsv(
       'loss',
       ...(deferred ? ['deferred_gain'] : []),
       'matching',
+      'matching_from',
       'status',
     ],
     ...report.rows.map((r) => [
@@ -285,6 +287,7 @@ export function soldSecuritiesCsv(
       money(r.loss),
       ...ofWhich(r),
       r.matching,
+      r.matchingFrom ? methodOriginText(r.matchingFrom) : '',
       STATUS_TEXT[r.status],
     ]),
     [
@@ -300,6 +303,7 @@ export function soldSecuritiesCsv(
       money(t.otherGain),
       money(t.loss),
       ...ofWhich(t),
+      null,
       null,
       STATUS_TEXT[t.status],
     ],

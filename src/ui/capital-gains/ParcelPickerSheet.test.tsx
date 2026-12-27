@@ -53,12 +53,21 @@ const selections = async (store: AnnotationStore) =>
   (await store.loadAll()).filter((a): a is ParcelSelection => a.kind === 'parcel_selection');
 
 describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
+  it('says what a sale with its own choice would use without it, and where that was set', async () => {
+    setup();
+    expect(screen.queryByText(/Without its own choice/)).toBeNull();
+    await choose('Last in, first out');
+    expect(screen.getByText(/Without its own choice/).textContent).toBe(
+      'Without its own choice, this sale would use first in, first out (no default set).',
+    );
+  });
+
   it('names the holding’s own method as the default, and starts from it', () => {
     const holdingMatching = [
       { taxpayerId: 'me', assetId: 'VAS', method: 'lifo' as const, from: '2026-01-01' },
     ];
     setup(undefined, { ...input, settings: settings({ holdingMatching }) });
-    expect(selected(METHOD)).toBe('Holding default: Last in, first out');
+    expect(selected(METHOD)).toBe('This holding, all accounts: Last in, first out');
     const row = screen.getByText('2026-01-10').closest('tr')!;
     expect(row.textContent).toContain('100');
     expect(screen.getByText('2020-01-10').closest('tr')!.textContent).not.toMatch(/100$/);
@@ -67,7 +76,7 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
   it('offers the portfolio default, the five methods and choosing parcels by hand', async () => {
     setup();
     expect(await select(METHOD)).toEqual([
-      'Portfolio default: First in, first out',
+      'No default set: First in, first out',
       'First in, first out',
       'Last in, first out',
       'Maximise gain',
@@ -79,7 +88,7 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
 
   it('starts on the portfolio default, showing the parcels it takes', () => {
     setup();
-    expect(selected(METHOD)).toBe('Portfolio default: First in, first out');
+    expect(selected(METHOD)).toBe('No default set: First in, first out');
     expect(unitsBox('2020-01-10').textContent).toBe('100');
     expect(unitsBox('2026-01-10').textContent).toBe('-');
   });
@@ -154,7 +163,7 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     await store.save(existing, 2026);
     expect(selected(METHOD)).toBe('Last in, first out');
     expect(screen.getByText(/saved 2026-06-01/)).toBeTruthy();
-    await choose('Portfolio default: First in, first out');
+    await choose('No default set: First in, first out');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(async () => expect(await selections(store)).toEqual([]));
   });
@@ -279,7 +288,7 @@ describe('parcels sold (ATO, "Identifying shares or units sold")', () => {
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
     // The portfolio default saves nothing, so it stays available.
-    await choose('Portfolio default: First in, first out');
+    await choose('No default set: First in, first out');
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false);
   });
 

@@ -297,6 +297,27 @@ export interface MatchingLock {
   sales?: { assetId: string; hash: string; fys: number[] }[];
 }
 
+/**
+ * Where the method a sale used was set: the sale itself, its holding (in the sale's account or in
+ * all), the portfolio default, or nowhere (FIFO). 'kept': in force before the account moved to
+ * another taxpayer or the taxpayer changed (`accountMatching`), as the holding's own or not.
+ */
+export type MethodSource =
+  | 'sale'
+  | 'holding_account'
+  | 'holding'
+  | 'portfolio'
+  | 'none'
+  | 'kept_holding'
+  | 'kept';
+
+/** Where a sale's method came from; `insteadOf`: the method set, when it couldn't be used. */
+export interface MethodOrigin {
+  source: MethodSource;
+  /** A gain-based method, while the sale's proceeds are unknown: FIFO was used (effectiveMethod). */
+  insteadOf?: MatchingMethod;
+}
+
 /** A holding's own default method (design spec, "Matching sales to parcels"). */
 export interface HoldingMethod {
   taxpayerId: string;
@@ -512,6 +533,8 @@ export interface Disposal {
   discountEligible: boolean;
   /** How the sale's parcels were chosen; null for an E10 line not made at a sale (no parcels were matched). */
   matching: MatchingLabel | null;
+  /** Where that method was set; missing when `matching` is null. */
+  matchingFrom?: MethodOrigin;
   /** An E10 line made just before a sale (its activityId is the adjustment's): that sale's activity. */
   atSale?: string;
   /**
@@ -570,6 +593,6 @@ export interface SalePool {
   savedPicksFit?: boolean;
   /** Used when the sale has no selection (defaultFor: the holding's, the portfolio's, else FIFO). */
   defaultMethod: MatchingMethod;
-  /** Whether that is the holding's own method or the portfolio default. */
-  defaultFrom: 'holding' | 'portfolio';
+  /** Where that default was set. */
+  defaultFrom: MethodOrigin;
 }

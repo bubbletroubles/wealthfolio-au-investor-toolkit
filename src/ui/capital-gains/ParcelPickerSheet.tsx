@@ -29,6 +29,7 @@ import {
   METHOD_HELP,
   METHOD_LABEL,
   METHOD_TEXT,
+  methodOriginText,
   parcelOutcome,
   previewSale,
   applyPost2027Rules,
@@ -203,7 +204,7 @@ export function ParcelPickerSheet({
   const options = [
     {
       value: 'default' as const,
-      label: `${pool.defaultFrom === 'holding' ? 'Holding default' : 'Portfolio default'}: ${METHOD_TEXT[METHOD_LABEL[pool.defaultMethod]]}`,
+      label: `${methodOriginText({ source: pool.defaultFrom.source })}: ${METHOD_TEXT[METHOD_LABEL[pool.defaultMethod]]}`,
     },
     ...MATCHING_METHODS.map((m) => ({ value: m, label: METHOD_TEXT[METHOD_LABEL[m]] })),
     { value: 'specific' as const, label: 'Choose parcels myself' },
@@ -325,6 +326,13 @@ export function ParcelPickerSheet({
                 options={options}
               />
             </Field>
+            {choice !== 'default' && (
+              <p className="text-muted-foreground mt-2 text-xs">
+                Without its own choice, this sale would use{' '}
+                {METHOD_TEXT[METHOD_LABEL[pool.defaultMethod]].toLowerCase()} (
+                {methodOriginText(pool.defaultFrom).toLowerCase()}).
+              </p>
+            )}
           </div>
 
           {requiresPost2027Rules(pool.date) && (

@@ -161,8 +161,10 @@ describe('soldSecuritiesCsv', () => {
   it('shows one row per sale with the discountable gain (s 115-25)', () => {
     const csv = soldSecuritiesCsv(soldSecuritiesReport(year), year, ctx);
     const out = lines(csv.csv);
-    expect(out).toContain('2025-03-01,VAS,"Broker, main",Sale,40,1,800,400,400,0,0,FIFO,Confirmed');
-    expect(out).toContain('Total,,,,,,800,400,400,0,0,,Confirmed');
+    expect(out).toContain(
+      '2025-03-01,VAS,"Broker, main",Sale,40,1,800,400,400,0,0,FIFO,No default set,Confirmed',
+    );
+    expect(out).toContain('Total,,,,,,800,400,400,0,0,,,Confirmed');
     expect(csv.fileName).toBe('au-tax-me-fy2025-sold-securities.csv');
   });
 });

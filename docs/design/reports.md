@@ -43,7 +43,7 @@ The summary shows one column per holding plus a total. ETF distributions are ent
 
 ### Other reports
 
-- **CGT schedule:** one row per parcel consumed — asset, acquired, disposed, units, cost base, proceeds, gain, discount method, matching method.
+- **CGT schedule:** one row per parcel consumed — asset, acquired, disposed, units, cost base, proceeds, gain, discount method, matching method and where it was set.
 - **Income schedule:** one row per payment — date, asset, cash, franked, unfranked, credit, withholding, 45-day result, status.
 - **Unrealised gains:** open parcels with cost base, market value, gain, the date each becomes discount-eligible, and from 30 June 2027 the locked-in pre-2027 gain. Built as the Unrealised CGT portfolio report (below), with the deferred pre-2027 gain from 1 July 2027 and, since Phase 2, CPI indexation of the gain after it where the CPI quarters are published.
 - **Cost base register:** per asset, parcels with every AMIT and return-of-capital adjustment applied, and the first day a sale of each passes the 12-month test (`discount_eligible_from`) and what the discount covers (`cgt_discount`).
@@ -152,7 +152,7 @@ Each AMMA statement is checked by adding its attributed components back to the n
 ### CGT schedule CSV columns
 
 ```csv
-fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,reduced_cost_base_aud,proceeds_aud,gain_aud,held_days,discount_eligible,matching,event,status,notes
+fy,account,symbol,parcel_id,acquired,disposed,units,cost_base_aud,reduced_cost_base_aud,proceeds_aud,gain_aud,held_days,discount_eligible,matching,matching_from,event,status,notes
 2026,CommSec,VAS.AX,p_0193,2023-08-14,2025-11-03,120,10876.40,10876.40,12455.20,1578.80,812,true,FIFO,A1 sale,Confirmed,
 ```
 

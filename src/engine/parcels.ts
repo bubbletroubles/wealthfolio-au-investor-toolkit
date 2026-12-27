@@ -16,6 +16,7 @@ import { conversionText, isUnconverted, RATE_MAX_AGE_DAYS } from './foreign-curr
 import {
   defaultFor,
   effectiveMethod,
+  methodOrigin,
   keptDiscountRate,
   METHOD_LABEL,
   orderParcels,
@@ -51,6 +52,7 @@ import type {
   SalePool,
   Status,
   TaxActivity,
+  MethodOrigin,
 } from './types';
 
 export interface ParcelInput {
@@ -1003,7 +1005,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       excess,
       chosenForSale: false,
       defaultMethod: method,
-      defaultFrom: byDefault.from,
+      defaultFrom: methodOrigin(byDefault.from, byDefault.method, method),
     };
     salePools[a.id] = pool;
 
@@ -1085,6 +1087,9 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     }
 
     pool.matching = matching;
+    const matchingFrom: MethodOrigin = pool.chosenForSale
+      ? methodOrigin('sale', sel!.method ?? 'fifo', selMethod ?? 'fifo')
+      : pool.defaultFrom;
     // From 1 July 2027 Minimise CGT ranks on the gain from the purchase cost with no discount,
     // not the deferred gain (discounted) and the indexed gain after it, so the parcels it picks
     // may not give the least CGT (design spec, "Parcel management").
@@ -1145,6 +1150,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           discountEligible: dt.eligible,
           // Part of this sale, so its parcels were chosen the same way.
           matching,
+          matchingFrom,
           atSale: a.id,
           ...withReasons(combine([sh.x.review, p], datingReasons(dt, assetId))),
           notes: ['AMIT excess exceeded the cost base of the units sold'],
@@ -1175,6 +1181,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         heldDays: dt.heldDays,
         discountEligible: dt.eligible,
         matching,
+        matchingFrom,
         ...(post2027 && {
           adjustments: [
             ...p.adjustments.map((adj) => scaleAdjustment(adj, fraction)),
@@ -1224,6 +1231,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         heldDays: 0,
         discountEligible: false,
         matching,
+        matchingFrom,
         ...withReasons(combine([base], oversold)),
         notes: ['No parcel found for these units'],
       });

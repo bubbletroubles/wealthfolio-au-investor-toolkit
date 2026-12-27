@@ -421,20 +421,6 @@ export function App({ adapter, page = 'main' }: { adapter: DataAdapter; page?: A
                         disposals={y.disposals.filter((d) => shown(d.accountId, d.assetId))}
                         filtered={isFiltered(filter)}
                         choosable={new Set(Object.keys(data.result.salePools))}
-                        chosenForSale={
-                          new Set(
-                            Object.values(data.result.salePools)
-                              .filter((p) => p.chosenForSale)
-                              .map((p) => p.activityId),
-                          )
-                        }
-                        holdingDefault={
-                          new Set(
-                            Object.values(data.result.salePools)
-                              .filter((p) => !p.chosenForSale && p.defaultFrom === 'holding')
-                              .map((p) => p.activityId),
-                          )
-                        }
                         onChooseParcels={openPicker}
                         returns={new Set(data.result.parcelInput.capitalReturns?.keys())}
                         onEditReturn={setReturnFor}

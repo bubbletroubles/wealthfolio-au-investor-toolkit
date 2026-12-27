@@ -50,7 +50,7 @@ describe('a method for one holding (TD 33 para 4)', () => {
     await waitFor(async () => expect(await methods()).toEqual([saved.holdingMatching![0]]));
     // Capital gains then says the sale's method is the holding's.
     await openView('Capital gains');
-    expect(await screen.findByText('This holding')).toBeTruthy();
+    expect(await screen.findByText('This holding, all accounts')).toBeTruthy();
   });
 
   it('can be for one account, and end by going back to the default', async () => {

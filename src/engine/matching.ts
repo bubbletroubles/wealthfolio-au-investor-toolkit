@@ -7,7 +7,15 @@
 import { isPreCgt } from './cgt-1985';
 import { discountTest, requiresPost2027Rules } from './discount';
 import { isZeroUnits } from './money';
-import type { IsoDate, MatchingLabel, MatchingMethod, Parcel, Settings } from './types';
+import type {
+  IsoDate,
+  MatchingLabel,
+  MatchingMethod,
+  MethodOrigin,
+  MethodSource,
+  Parcel,
+  Settings,
+} from './types';
 
 /** Every method, in the order the UI lists them. */
 export const MATCHING_METHODS = [
@@ -184,6 +192,31 @@ export function effectiveMethod(
   return sale.proceedsPerUnit == null && GAIN_METHODS.has(method) ? 'fifo' : method;
 }
 
+/** Where a method was set, noting the method it stands in for (effectiveMethod). */
+export const methodOrigin = (
+  source: MethodSource,
+  set: MatchingMethod,
+  used: MatchingMethod,
+): MethodOrigin => ({ source, ...(used !== set && { insteadOf: set }) });
+
+const SOURCE_TEXT: Record<MethodSource, string> = {
+  sale: 'This sale',
+  holding_account: 'This holding, this account',
+  holding: 'This holding, all accounts',
+  portfolio: 'Portfolio default',
+  none: 'No default set',
+  kept_holding: 'Kept from before the account or taxpayer changed',
+  kept: 'Kept from before the account or taxpayer changed',
+};
+
+/** Where a sale's method was set, in words: Capital gains, its sheet and the CSV files share it. */
+export function methodOriginText(origin: MethodOrigin): string {
+  const instead = origin.insteadOf && METHOD_TEXT[METHOD_LABEL[origin.insteadOf]].toLowerCase();
+  return (
+    SOURCE_TEXT[origin.source] + (instead ? ` (${instead} once the proceeds are entered)` : '')
+  );
+}
+
 /** Whether two sets of picks take the same units from the same parcels. */
 export function samePicks(
   a: { parcelId: string; units: number }[],
@@ -235,7 +268,7 @@ function inForce<T extends { from: IsoDate }>(entries: T[], date: IsoDate): T | 
 }
 
 /**
- * The method for a sale with no parcel selection, and whether it is the holding's own. In order:
+ * The method for a sale with no parcel selection, and where it was set. In order:
  * the holding's method in the sale's account, the holding's in every account, the taxpayer's
  * portfolio default, else FIFO, each being the latest chosen from the sale date or earlier. So a
  * change applies from its own day, and sales already reported keep the method they were matched
@@ -247,15 +280,15 @@ export function defaultFor(
   accountId: string,
   saleDate: IsoDate,
   assetId?: string,
-): { method: MatchingMethod; from: 'holding' | 'portfolio' } {
+): { method: MatchingMethod; from: MethodSource } {
   // Kept from before the account moved to this taxpayer: the holding's own first.
   const kept = (settings?.accountMatching ?? []).filter(
     (m) => m.accountId === accountId && m.from <= saleDate && saleDate < m.until,
   );
   const keptHolding = assetId != null && kept.find((m) => m.assetId === assetId);
-  if (keptHolding) return { method: keptHolding.method, from: 'holding' };
+  if (keptHolding) return { method: keptHolding.method, from: 'kept_holding' };
   const keptAccount = kept.find((m) => m.assetId == null);
-  if (keptAccount) return { method: keptAccount.method, from: 'portfolio' };
+  if (keptAccount) return { method: keptAccount.method, from: 'kept' };
   const taxpayerId =
     settings?.accounts?.find((a) => a.accountId === accountId)?.taxpayerId ??
     settings?.taxpayers?.[0]?.id;
@@ -267,13 +300,16 @@ export function defaultFor(
       holding.filter((m) => m.accountId === scope),
       saleDate,
     );
-    if (own && own.method !== 'default') return { method: own.method, from: 'holding' };
+    if (own && own.method !== 'default')
+      return { method: own.method, from: scope == null ? 'holding' : 'holding_account' };
   }
   const portfolio = inForce(
     (settings?.matchingDefaults ?? []).filter((m) => m.taxpayerId === taxpayerId),
     saleDate,
   );
-  return { method: portfolio?.method ?? 'fifo', from: 'portfolio' };
+  return portfolio
+    ? { method: portfolio.method, from: 'portfolio' }
+    : { method: 'fifo', from: 'none' };
 }
 
 /** The method alone (defaultFor). */
