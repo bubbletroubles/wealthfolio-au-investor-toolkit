@@ -52,6 +52,7 @@ import {
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { formatUnits, Money, StatusChip } from '../shared/bits';
+import { FixProvider, useOptionalFixes } from '../shared/FixActions';
 import { Field, OptionSelect, parseAmount } from '../shared/forms';
 import { inSettingsQueue } from '../shared/useSaveSettings';
 import {
@@ -146,6 +147,18 @@ export function ParcelPickerSheet({
         : suggestPicks(existing?.method ?? pool.defaultMethod, pool.parcels, pool.units, context),
     ),
   );
+  // As opened: going to a fix closes the sheet, and would lose what has changed since.
+  const [opened] = useState({ choice, units });
+  const fixes = useOptionalFixes();
+  const unsaved =
+    choice !== opened.choice ||
+    (choice === 'specific' && JSON.stringify(units) !== JSON.stringify(opened.units));
+  const previewFixes = fixes && {
+    ...fixes,
+    ...(unsaved && {
+      unsaved: 'Save the parcels first: going to the fix would close this without your changes.',
+    }),
+  };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -446,7 +459,9 @@ export function ParcelPickerSheet({
               <>
                 <p className="font-medium">
                   Gain or loss on this sale: <Money value={total} />{' '}
-                  <StatusChip {...combine(lines)} />
+                  <FixProvider value={previewFixes}>
+                    <StatusChip {...combine(lines)} />
+                  </FixProvider>
                 </p>
                 <p className="text-muted-foreground">
                   Discount-eligible gains <Money value={discountGains} /> · other gains{' '}

@@ -10,7 +10,11 @@ import { useSaveSettings } from './shared/useSaveSettings';
 
 export function SetupScreen(props: Props) {
   const { adapter, settings, accounts, onSaved } = props;
-  const { save, error } = useSaveSettings(adapter, settings, onSaved);
+  // The reload after the list is confirmed, which closes this screen.
+  const reload = useRef<unknown>(null);
+  const { save, error } = useSaveSettings(adapter, settings, () => {
+    reload.current = onSaved();
+  });
   const [others, setOthers] = useState(settings.taxpayers.length > 1);
   // A change not confirmed yet, in either card, isn't in the list being agreed to.
   const [moving, setMoving] = useState(false);
@@ -57,13 +61,15 @@ export function SetupScreen(props: Props) {
     // A failure since the press cancels it, even if the list has been said to be right meanwhile.
     if (failures.current !== before || failedNow.current || asking.current) return;
     setConfirming(true);
-    const saved = await save((s) =>
+    await save((s) =>
       confirmAccounts(
         s,
         accounts.map((a) => a.id),
       ),
     );
-    if (!saved) setConfirming(false);
+    // Usable again if it is still open: the save failed, or another device's settings replaced it.
+    await Promise.resolve(reload.current).catch(() => undefined);
+    setConfirming(false);
   };
   return (
     <fieldset disabled={confirming} className="min-w-0 space-y-4">

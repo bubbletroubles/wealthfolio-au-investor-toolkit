@@ -43,6 +43,13 @@ describe('settings helpers', () => {
     expect(s2.accounts.find((a) => a.accountId === 'b')?.taxpayerId).toBe(id);
   });
 
+  it('a removed taxpayer’s id is never given to another', () => {
+    const one = addTaxpayer(defaultSettings(['a']), 'Sam');
+    const two = addTaxpayer(removeTaxpayer(one.settings, one.id), 'Alex');
+    const three = addTaxpayer(removeTaxpayer(two.settings, two.id), 'Kim');
+    expect(new Set([one.id, two.id, three.id]).size).toBe(3);
+  });
+
   it('removing a taxpayer moves their accounts to the first one and drops their losses', () => {
     const { settings: s1, id } = addTaxpayer(defaultSettings(['a', 'b']), 'Child');
     const s2 = setCarriedLoss(assignAccount(s1, 'b', id), id, 2025, 100);

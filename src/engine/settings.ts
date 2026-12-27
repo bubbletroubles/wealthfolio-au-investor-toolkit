@@ -43,12 +43,17 @@ export function withAccounts(settings: Settings, accountIds: string[]): Settings
   };
 }
 
+/** The highest number in an id (`tp2`) so far, removed taxpayers included; the first has none. */
+const highestTaxpayer = (s: Settings) =>
+  Math.max(
+    1,
+    s.lastTaxpayer ?? 1,
+    ...s.taxpayers.map((t) => Number(/^tp(\d+)$/.exec(t.id)?.[1] ?? 1)),
+  );
+
 /** Add an individual taxpayer; returns the new settings and the new taxpayer's id. */
 export function addTaxpayer(settings: Settings, name: string): { settings: Settings; id: string } {
-  const used = new Set(settings.taxpayers.map((t) => t.id));
-  let n = settings.taxpayers.length + 1;
-  while (used.has(`tp${n}`)) n += 1;
-  const id = `tp${n}`;
+  const id = `tp${highestTaxpayer(settings) + 1}`;
   return {
     settings: {
       ...settings,
@@ -90,6 +95,8 @@ export function removeTaxpayer(settings: Settings, id: string): Settings {
   return {
     ...settings,
     taxpayers: remaining,
+    // A change that waits for an answer may still name them (never reused by addTaxpayer).
+    lastTaxpayer: highestTaxpayer(settings),
     accounts: settings.accounts.map((a) => (a.taxpayerId === id ? { ...a, taxpayerId: to } : a)),
     carriedLosses: settings.carriedLosses.filter((c) => c.taxpayerId !== id),
     ...(settings.relatedPaymentsDeclaration && {

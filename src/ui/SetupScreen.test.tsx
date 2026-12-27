@@ -225,6 +225,21 @@ describe('a new add-on', () => {
     expect(owner.matches(':disabled')).toBe(false);
   });
 
+  it('can be used again if another device’s settings replace it as it is confirmed', async () => {
+    const { store } = await open({ accounts: [BROKER], activities: old, settings: withSam });
+    await asks();
+    const write = store.saveSettings.bind(store);
+    const save = vi.spyOn(store, 'saveSettings').mockImplementationOnce(async (s) => {
+      await write(s);
+      await write(withSam);
+    });
+    press('Confirm accounts');
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    await waitFor(() => expect(confirmButton().matches(':disabled')).toBe(false));
+    press('Confirm accounts');
+    expect(await screen.findByRole('tab', { name: 'Capital gains' })).toBeTruthy();
+  });
+
   it('isn’t confirmed when a move is asked about while an earlier change is still saving', async () => {
     const { store, saved } = await open({
       accounts: [BROKER],
@@ -375,10 +390,18 @@ describe('a sale of an account added later, with several taxpayers', () => {
       fireEvent.click(await screen.findByRole('tab', { name: 'Capital gains' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Parcels sold' }));
       await screen.findByLabelText('Parcels for this sale');
-      return within(screen.getByRole('dialog')).queryAllByText('Needs review').length;
+      return within(screen.getByRole('dialog')).queryAllByText('Needs review');
     };
-    expect(await preview(['acc1'])).toBeGreaterThan(0);
+    const [chip] = await preview(['acc1']);
+    // Going to the fix closes the sheet, so not while a choice in it isn't saved.
+    fireEvent.click(chip!);
+    expect(await screen.findByRole('button', { name: 'Choose in Settings' })).toBeTruthy();
+    fireEvent.click(chip!);
+    await select('Parcels for this sale', 'Last in, first out');
+    fireEvent.click(within(screen.getByRole('dialog')).getAllByText('Needs review')[0]!);
+    expect(await screen.findByText(/Save the parcels first/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Choose in Settings' })).toBeNull();
     cleanup();
-    expect(await preview(['acc1', 'acc2'])).toBe(0);
+    expect(await preview(['acc1', 'acc2'])).toHaveLength(0);
   });
 });

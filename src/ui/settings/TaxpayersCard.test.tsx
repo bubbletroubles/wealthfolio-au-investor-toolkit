@@ -92,19 +92,43 @@ describe('changing who an account belongs to', () => {
     expect(await owner('acc1')).toBe('default');
   });
 
-  it('is refused if another taxpayer has taken the place of the one named', async () => {
+  it('is refused if the new taxpayer was removed and another added before it was confirmed', async () => {
     const { owner, stored } = await open();
     await select('Taxpayer for Broker', 'Sam');
     await screen.findByText(/^This moves Broker/);
     fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[1]!);
     await waitFor(async () => expect((await stored()).taxpayers).toHaveLength(1));
     press('Add taxpayer');
-    // The same id as Sam had.
-    await waitFor(async () => expect((await stored()).taxpayers[1]?.id).toBe(sam));
-    await screen.findByText('This change can no longer be saved.');
+    await waitFor(async () => expect((await stored()).taxpayers).toHaveLength(2));
     press('Move account');
-    expect(await screen.findByText(/taxpayers changed meanwhile/)).toBeTruthy();
+    expect(await screen.findByText(/taxpayer no longer exists/)).toBeTruthy();
     expect(await owner('acc1')).toBe('default');
+  });
+
+  it('works for someone being renamed, whether the name is still saving or the move waits', async () => {
+    const { store, owner, stored } = await open();
+    const rename = (to: string) => {
+      const name = screen.getAllByLabelText('Taxpayer name')[1]!;
+      fireEvent.change(name, { target: { value: to } });
+      fireEvent.blur(name);
+    };
+    const write = store.saveSettings.bind(store);
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    vi.spyOn(store, 'saveSettings').mockImplementationOnce(async (s) => {
+      await held;
+      await write(s);
+    });
+    rename('Alex');
+    await select('Taxpayer for New broker', 'Sam');
+    finish();
+    await waitFor(async () => expect(await owner('acc2')).toBe(sam));
+    await select('Taxpayer for Broker', 'Alex');
+    await screen.findByText(/^This moves Broker/);
+    rename('Alexis');
+    await waitFor(async () => expect((await stored()).taxpayers[1]!.name).toBe('Alexis'));
+    press('Move account');
+    await waitFor(async () => expect(await owner('acc1')).toBe(sam));
   });
 
   it('keeps the question about a second move when the first finishes saving', async () => {
