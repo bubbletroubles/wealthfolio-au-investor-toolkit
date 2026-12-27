@@ -25,7 +25,7 @@ Every event that adds units creates a parcel; every event that removes units con
 
 - **Source:** shares or units bought at different times can be told apart when the records show which were sold; where they can't, the ATO accepts the taxpayer's selection, such as first in, first out (ATO Guide to capital gains tax, "Identifying shares or units sold").
   - Every method below is only a way of picking identifiable parcels, so the parcels used are recorded per sale, and the CGT schedule's `matching` column says what chose them (`FIFO`, `LIFO`, `MAXIMISE_GAIN`, `MINIMISE_GAIN`, `MINIMISE_CGT` or `SPECIFIC`).
-- **Within the account:** parcels never pool across accounts. Shares bought through different brokers sit on different HINs, and a sale through one broker can only deliver that account's shares. This also matches core and broker statements. Neither the Act nor the ATO guidance found says whether a parcel bought through one broker can be chosen for a sale through another, so it isn't offered (checked 27 Dec 2026).
+- **Within the account:** parcels never pool across accounts. Shares bought through different brokers sit on different HINs, and a sale through one broker can only deliver that account's shares. This also matches core and broker statements. Neither the Act nor the ATO guidance found says whether a parcel bought through one broker can be chosen for a sale through another, so it isn't offered (checked 27 Dec 2026: TD 33, TR 96/4, the CGT guide and "Keeping records of shares and units").
 - **Methods:**
   - first in, first out (oldest first)
   - last in, first out (newest first) (the UI spells these out, never FIFO or LIFO; the CSV keeps the codes, which accountants know)
