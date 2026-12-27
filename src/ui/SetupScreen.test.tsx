@@ -170,6 +170,41 @@ describe('a new add-on', () => {
     expect((await saved())?.confirmedAccounts).toBeUndefined();
   });
 
+  it('isn’t confirmed by saying the list is right while an earlier press still waits', async () => {
+    const { store, saved } = await open({ accounts: [BROKER], settings: withSam });
+    await asks();
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    const write = vi
+      .spyOn(store, 'saveSettings')
+      .mockRejectedValueOnce(new Error('disk full'))
+      .mockImplementationOnce(() => held);
+    await select('Taxpayer for Broker', 'Sam');
+    rename('Alex');
+    press('Confirm accounts');
+    fireEvent.click(await screen.findByRole('button', { name: 'The list is right' }));
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(write).toHaveBeenCalledTimes(2);
+    expect((await saved())?.confirmedAccounts).toBeUndefined();
+  });
+
+  it('shows the list as stored after a change fails, when it was written all the same', async () => {
+    const { store } = await open({ accounts: [BROKER], settings: withSam });
+    await asks();
+    const write = store.saveSettings.bind(store);
+    vi.spyOn(store, 'saveSettings').mockImplementationOnce(async (s) => {
+      await write(s);
+      throw new Error('timed out');
+    });
+    await select('Taxpayer for Broker', 'Sam');
+    await screen.findByText(/A change to the list failed to save/);
+    await waitFor(() =>
+      expect(screen.getByLabelText('Taxpayer for Broker').textContent).toContain('Sam'),
+    );
+  });
+
   it('isn’t confirmed when a move is asked about while an earlier change is still saving', async () => {
     const { store, saved } = await open({
       accounts: [BROKER],

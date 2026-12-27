@@ -32,6 +32,7 @@ export function SetupScreen(props: Props) {
   const asking = useRef(waiting);
   asking.current = waiting;
   const failedNow = useRef(false);
+  const failures = useRef(0);
   const markFailed = (value: boolean) => {
     failedNow.current = value;
     setFailed(value);
@@ -40,13 +41,19 @@ export function SetupScreen(props: Props) {
     saves.add(saved);
     void saved.then((worked) => {
       saves.delete(saved);
-      if (!worked) markFailed(true);
+      if (worked) return;
+      failures.current += 1;
+      markFailed(true);
+      // Read again, so the list checked is the one stored.
+      onSaved();
     });
   };
   const confirm = async () => {
+    const before = failures.current;
     // Including any started while waiting.
     while (saves.size > 0) await Promise.all(saves);
-    if (failedNow.current || asking.current) return;
+    // A failure since the press cancels it, even if the list has been said to be right meanwhile.
+    if (failures.current !== before || failedNow.current || asking.current) return;
     await save((s) =>
       confirmAccounts(
         s,
