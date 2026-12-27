@@ -144,9 +144,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     return tp != null && tp.entity !== 'individual' && tp.entity !== 'trust';
   };
   /** A sale from 1 July 2027 makes a deferred gain on units held on 30 June 2027 (s 112-155(1)(d)). */
-  const deemedSaleFor = (accountId: string, date: IsoDate) =>
-    !keepsDiscountOn(accountId, date) &&
-    taxpayerOfAccount(accountId)?.residency !== 'foreign_resident';
+  const deemedSaleFor = (accountId: string, date: IsoDate) => !keepsDiscountOn(accountId, date);
   const salePools: Record<string, SalePool> = {};
   const pairs = pairTransfers(activities);
 

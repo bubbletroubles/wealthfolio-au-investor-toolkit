@@ -233,7 +233,7 @@ describe('a reason about one holding says which', () => {
     expect(uniqueReasons([a], [b])).toHaveLength(2);
   });
 
-  it('Unrealised CGT’s foreign resident note names its holding on the total (s 115-115)', () => {
+  it('Unrealised CGT’s note about a missing 30 June 2027 value names its holding on the total (Subdiv 112-E)', () => {
     const bought = (assetId: string) => buy('2010-01-10', 10, 10, { assetId, symbol: assetId });
     const { parcels } = compute([bought('A'), bought('B')], {
       assetDefaults: [
@@ -241,9 +241,9 @@ describe('a reason about one holding says which', () => {
         { assetId: 'B', structure: 'ordinary_share' },
       ],
     });
-    const price = [{ date: '2026-06-30', close: 50, currency: 'AUD' }];
-    const total = unrealisedReport(parcels, { A: price, B: price }, '2026-06-30', {
-      taxpayer: { entity: 'individual', residency: 'foreign_resident' },
+    const price = [{ date: '2027-12-01', close: 50, currency: 'AUD' }];
+    const total = unrealisedReport(parcels, { A: price, B: price }, '2027-12-01', {
+      taxpayer: { entity: 'individual' },
     }).totals;
     const notes = (total.reasons ?? []).filter((x) => x.kind === 'no_fix');
     expect(notes.map((x) => x.kind === 'no_fix' && x.assetId)).toEqual(['A', 'B']);

@@ -168,7 +168,6 @@ export function computeTax(input: ComputeInput): ComputeResult {
     const st = statementByPayment.get(a.id);
     const opts: IncomeOptions = {
       fyStart,
-      resident: taxpayerFor(a.accountId).residency !== 'foreign_resident',
       ...(input.asOf && { today: input.asOf }),
       ...(st && {
         statementFy: st.statement.fy,

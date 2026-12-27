@@ -71,8 +71,8 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
   const preCgt = isPreCgt(d.acquired);
   const heldAtTransition = d.acquired <= TRANSITION_DATE;
   // The deemed sale: pre-CGT assets for everyone (s 112-175); others for individuals and
-  // trusts, except a foreign resident (s 112-155(1)(d), s 112-165(1)(d)).
-  const deemed = heldAtTransition && (preCgt || (rules.post2027Regime && rules.indexation));
+  // trusts (s 112-155, s 112-165).
+  const deemed = heldAtTransition && (preCgt || rules.post2027Regime);
   const plain: Post2027Parts = {
     deferred: null,
     deferredDiscountable: false,
@@ -112,7 +112,11 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
 
   if (!deemed) {
     // Bought from 1 July 2027: indexed after 12 months from each amount's quarter (s 114-10).
-    if (!heldAtTransition && rules.indexation && discountTest(d.acquired, d.disposed).eligible) {
+    if (
+      !heldAtTransition &&
+      rules.post2027Regime &&
+      discountTest(d.acquired, d.disposed).eligible
+    ) {
       const laterSum = (d.adjustments ?? []).reduce((t, a) => t + a.amountAud, 0);
       const ix = indexedCostBase(
         d.costBase - laterSum,
@@ -155,7 +159,7 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
   const resetBase = resetCostBase({ adjustments }, transitionValue);
   // Indexation needs 12 months' ownership, counted over the whole period: the deemed sale
   // and reacquisition are disregarded (s 114-10(9)).
-  const indexed = rules.indexation && discountTest(d.acquired, d.disposed).eligible;
+  const indexed = rules.post2027Regime && discountTest(d.acquired, d.disposed).eligible;
   const ix = indexed
     ? indexedCostBase(transitionValue, POST_2027_START, after, d.disposed, true, cpi)
     : { costBase: resetBase, factor: null, known: true };

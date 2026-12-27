@@ -14,9 +14,9 @@ import type { Disposal, EntityType, TaxActivity, TransitionSnapshot } from './ty
 function lines(
   activities: TaxActivity[],
   valuePerUnit: number | null,
-  extra: Partial<Post2027Context> & { entity?: EntityType; residency?: 'foreign_resident' } = {},
+  extra: Partial<Post2027Context> & { entity?: EntityType } = {},
 ): Disposal[] {
-  const rules = cgtRulesFor({ entity: extra.entity ?? 'individual', residency: extra.residency });
+  const rules = cgtRulesFor({ entity: extra.entity ?? 'individual' });
   return applyPost2027Rules(buildParcels({ activities }).disposals, {
     rulesFor: () => rules,
     transitionValues: new Map(
@@ -136,14 +136,6 @@ describe('who the deemed sale reaches', () => {
     expect(d!.post2027).toMatchObject({ deferred: null, gain: 300 });
     expect(d!.discountEligible).toBe(true);
     expect(d!.status).toBe('confirmed');
-  });
-
-  it('a foreign resident: no deemed sale (s 112-155(1)(d)) and no discount', () => {
-    const [d] = lines([buy('2020-01-15', 100, 10), sell('2028-01-10', 100, 13)], 12, {
-      residency: 'foreign_resident',
-    });
-    expect(d!.post2027).toMatchObject({ deferred: null, gain: 300 });
-    expect(d!.discountEligible).toBe(false);
   });
 
   it('a pre-CGT parcel: the gain to 30 June 2027 is disregarded, the cost base reset to that value (s 112-175)', () => {

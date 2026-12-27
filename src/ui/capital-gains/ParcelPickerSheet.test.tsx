@@ -443,12 +443,11 @@ describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
   const renderFor = (
     entity: 'smsf' | 'individual' | 'company' | 'trust',
     activities = fundActivities,
-    residency?: 'foreign_resident',
     more: Partial<Settings> = {},
   ) => {
     const parcelInput: ParcelInput = {
       activities,
-      settings: settings({ taxpayers: [{ id: 'me', name: 'Me', entity, residency }], ...more }),
+      settings: settings({ taxpayers: [{ id: 'me', name: 'Me', entity }], ...more }),
     };
     const pool = buildParcels(parcelInput).salePools['s3']!;
     render(
@@ -512,32 +511,20 @@ describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
     expect(screen.getAllByText('No')).toHaveLength(5);
   });
 
-  it.each([
-    ['a super fund', 'smsf', undefined],
-    ['a foreign-resident individual', 'individual', 'foreign_resident'],
-  ] as const)(
-    "a sale made before the account became %s's keeps an individual's wording, as it keeps the 50%% discount (s 115-100)",
-    (_who, entity, residency) => {
-      renderFor(entity, beforeChange, residency, {
-        accountMatching: [
-          {
-            accountId: beforeChange[0]!.accountId,
-            method: 'fifo',
-            from: '1900-01-01',
-            until: '2027-01-01',
-            discountRate: 0.5,
-          },
-        ],
-      });
-      expect(screen.getByText('From 2027-06-30')).toBeTruthy();
-      expect(screen.getByText('Gain to 30 June 2027, from 2027-07-02')).toBeTruthy();
-    },
-  );
-
-  it('a foreign-resident trust has no discount to come from 1 July 2027 (s 115-100(ab))', () => {
-    renderFor('trust', beforeChange, 'foreign_resident');
+  it("a sale made before the account became a super fund's keeps an individual's wording, as it keeps the 50% discount (s 115-100)", () => {
+    renderFor('smsf', beforeChange, {
+      accountMatching: [
+        {
+          accountId: beforeChange[0]!.accountId,
+          method: 'fifo',
+          from: '1900-01-01',
+          until: '2027-01-01',
+          discountRate: 0.5,
+        },
+      ],
+    });
     expect(screen.getByText('From 2027-06-30')).toBeTruthy();
-    expect(screen.getAllByText('None from 1 July 2027')).toHaveLength(3);
+    expect(screen.getByText('Gain to 30 June 2027, from 2027-07-02')).toBeTruthy();
   });
 
   it('a super fund on Minimise CGT ranks with its discount, as the saved sale does', async () => {

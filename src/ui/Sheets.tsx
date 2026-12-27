@@ -229,16 +229,6 @@ export function Sheets(p: {
             )
           }
           activities={data.result.parcelInput.activities}
-          resident={
-            (
-              data.settings.taxpayers.find(
-                (t) =>
-                  t.id ===
-                  data.settings.accounts.find((a) => a.accountId === editingActivity.accountId)
-                    ?.taxpayerId,
-              ) ?? data.settings.taxpayers[0]
-            )?.residency !== 'foreign_resident'
-          }
           today={localToday(data.portfolio.timeZone)}
           fyStart={fyStart}
           onOpenStatements={() => {

@@ -27,27 +27,18 @@ describe('cgtRulesFor: who the 2027 changes reach', () => {
     expect(cgtRulesFor({ entity: 'individual' })).toEqual({
       discountRate: 0.5,
       post2027Regime: true,
-      indexation: true,
     });
     expect(cgtRulesFor({ entity: 'trust' }).post2027Regime).toBe(true);
-  });
-
-  it('foreign residents get no indexation (s 110-36(1A); Bills Digest No. 67, 2025-26) and an individual no discount (s 115-105)', () => {
-    const rules = cgtRulesFor({ entity: 'individual', residency: 'foreign_resident' });
-    expect(rules.indexation).toBe(false);
-    expect(rules.discountRate).toBe(0);
   });
 
   it('super funds keep 33 1/3% and companies stay at none, both outside the new rules (s 115-100(b))', () => {
     expect(cgtRulesFor({ entity: 'smsf' })).toEqual({
       discountRate: 1 / 3,
       post2027Regime: false,
-      indexation: false,
     });
     expect(cgtRulesFor({ entity: 'company' })).toEqual({
       discountRate: 0,
       post2027Regime: false,
-      indexation: false,
     });
   });
 });

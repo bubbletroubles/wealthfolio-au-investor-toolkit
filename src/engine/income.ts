@@ -105,8 +105,6 @@ export const paymentReview = (i: IncomeItem & { creditStatus?: Status }): Review
 
 export interface IncomeOptions {
   fyStart?: string;
-  /** The taxpayer is an Australian resident for tax (default true). */
-  resident?: boolean;
   /** Income year of the AMMA statement this trust payment is linked to. */
   statementFy?: number;
   /** Status of that statement; trust amounts take it once linked. */
@@ -205,13 +203,12 @@ export function attributeFy(
 
 /**
  * What kind of tax a company dividend's tax field most likely holds (design spec,
- * "Franking credits and dividends"): paid in a foreign currency, foreign tax; to a
- * foreign resident, non-resident withholding (ITAA 1936 s 128B); otherwise TFN
+ * "Franking credits and dividends"): paid in a foreign currency, foreign tax; otherwise TFN
  * withholding, because no TFN or ABN was quoted (TAA 1953 Sch 1 s 12-140).
  */
-export function inferTaxField(a: TaxActivity, resident: boolean): TaxFieldMeans {
+export function inferTaxField(a: TaxActivity): TaxFieldMeans {
   if (!isAudCode(a.currency)) return 'foreign';
-  return resident ? 'tfn' : 'non_resident';
+  return 'tfn';
 }
 
 /**
@@ -224,12 +221,11 @@ function withholding(
   annotation: DividendAnnotation | undefined,
   defaults: AssetDefaults | undefined,
   structure: AssetStructure | 'unknown',
-  resident: boolean,
 ) {
   const taxField = Math.abs(a.tax ?? 0);
   const stated = annotation?.taxFieldMeans ?? defaults?.taxFieldMeans ?? null;
   const inferred = taxField > 0 && stated == null && !isTrust(structure);
-  const means = stated ?? (inferred ? inferTaxField(a, resident) : null);
+  const means = stated ?? (inferred ? inferTaxField(a) : null);
   const fromField = (kind: TaxFieldMeans) => (means === kind ? taxField : 0);
   const label = {
     tfn: 'TFN withholding',
@@ -315,7 +311,7 @@ function incomeItemAud(
     });
   }
   const fy = attributeFy(a, structure, annotation, opts);
-  const wh = withholding(a, annotation, defaults, structure, opts.resident ?? true);
+  const wh = withholding(a, annotation, defaults, structure);
   if (wh.issue) issues.push(wh.issue);
   const withholdingStatus: Status | undefined = wh.inferred ? 'estimated' : undefined;
 

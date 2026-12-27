@@ -259,8 +259,6 @@ export interface Taxpayer {
   id: string;
   name: string;
   entity: EntityType;
-  /** Australian resident for tax purposes. Missing = resident. */
-  residency?: 'resident' | 'foreign_resident';
 }
 
 /**

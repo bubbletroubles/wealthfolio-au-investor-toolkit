@@ -7,10 +7,9 @@ import { buy } from './test-helpers';
 import type { EntityType, IsoDate, Taxpayer } from './types';
 import { unrealisedReport } from './unrealised';
 
-type Who = Pick<Taxpayer, 'entity' | 'residency'>;
+type Who = Pick<Taxpayer, 'entity'>;
 const individual: Who = { entity: 'individual' };
 const as = (entity: EntityType): Who => ({ entity });
-const foreign = (entity: EntityType): Who => ({ entity, residency: 'foreign_resident' });
 
 const q = (date: IsoDate, close: number): PriceQuote => ({ date, close, currency: 'AUD' });
 /**
@@ -197,38 +196,16 @@ describe('taxpayers with no discount are never given a date for one', () => {
       estimatedTaxableGain: taxable,
     });
   });
-
-  it.each(dates)(
-    'a foreign-resident individual, bought %s, reported %s: no deemed sale or indexation either (s 115-105, s 112-155(1)(d))',
-    (bought, asOf, taxable) => {
-      expect(rowOn(bought, asOf, foreign('individual'))).toMatchObject({
-        discount: 'None',
-        discountEligibleNow: false,
-        deferredGain: null,
-        estimatedTaxableGain: taxable,
-      });
-    },
-  );
 });
 
 describe('trusts', () => {
-  it('a resident trust is worded and taxed as an individual (s 112-165)', () => {
+  it('a trust is worded and taxed as an individual (s 112-165)', () => {
     for (const [bought, asOf] of [
       ['2026-07-01', '2026-12-26'],
       ['2026-07-01', '2027-07-02'],
       ['2027-07-02', '2028-07-03'],
     ] as const)
       expect(rowOn(bought, asOf, as('trust'))).toEqual(rowOn(bought, asOf));
-  });
-
-  it('a foreign-resident trust loses the discount from 1 July 2027 (s 115-100(ab))', () => {
-    const trust = foreign('trust');
-    expect(rowOn('2026-06-29', '2027-06-30', trust).discount).toBe('Eligible');
-    expect(rowOn('2026-06-30', '2027-06-30', trust).discount).toBe('None from 1 July 2027');
-    expect(rowOn('2026-06-29', '2027-07-01', trust)).toMatchObject({
-      discount: 'None from 1 July 2027',
-      estimatedTaxableGain: 800,
-    });
   });
 });
 

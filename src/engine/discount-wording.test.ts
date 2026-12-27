@@ -45,26 +45,6 @@ describe('the discount guidance follows the taxpayer (cgtRulesFor; s 115-100, s 
     ).toBe('None');
   });
 
-  it('a foreign-resident trust gets no discount and no indexation from 1 July 2027 (s 115-100, s 112-155(1)(d))', () => {
-    const rules = cgtRulesFor({ entity: 'trust', residency: 'foreign_resident' });
-    expect(discountToday('2020-01-10', '2026-12-03', rules).short).toBe('Eligible');
-    expect(discountToday('2020-01-10', '2028-01-01', rules).short).toBe('None from 1 July 2027');
-  });
-
-  it('a foreign-resident individual: none, except that part can survive on a parcel bought by 8 May 2012, before and after 1 July 2027 (s 115-100(c), s 115-115)', () => {
-    const rules = cgtRulesFor({ entity: 'individual', residency: 'foreign_resident' });
-    for (const today of ['2026-12-26', '2027-07-01']) {
-      expect(discountToday('2012-05-08', today, rules).short).toBe(
-        'May be partial (bought by 8 May 2012)',
-      );
-      expect(discountToday('2012-05-09', today, rules).short).toBe('None');
-    }
-    // A company bought it that early too, but has no discount to keep (s 115-10).
-    expect(
-      discountToday('2012-05-08', '2026-12-26', cgtRulesFor({ entity: 'company' })).short,
-    ).toBe('None');
-  });
-
   it('a pre-CGT parcel: no discount needed before 1 July 2027, then reset, its gain to then disregarded (s 112-175)', () => {
     expect(discountToday('1980-03-01', '2026-12-03').short).toBe('Not needed (pre-CGT)');
     const d = discountToday('1980-03-01', '2027-09-01');

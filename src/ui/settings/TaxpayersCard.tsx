@@ -28,11 +28,6 @@ import { OptionSelect } from '../shared/forms';
 import type { Props } from './shared';
 import { useSaveSettings } from '../shared/useSaveSettings';
 
-export const RESIDENCY_OPTIONS = [
-  { value: 'resident', label: 'Australian resident' },
-  { value: 'foreign_resident', label: 'Foreign resident' },
-] as const;
-
 export const ENTITY_OPTIONS = [
   { value: 'individual', label: 'Individual' },
   { value: 'super_member_direct', label: 'Super fund member direct (not yet supported)' },
@@ -60,7 +55,6 @@ export function TaxpayersCard({ adapter, settings, onSelectTaxpayer, today, onSa
             <TableRow>
               <TableHead>Name</TableHead>
               <TableHead>Entity type</TableHead>
-              <TableHead>Residency for tax</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
@@ -92,8 +86,9 @@ export function TaxpayersCard({ adapter, settings, onSelectTaxpayer, today, onSa
           Add taxpayer
         </Button>
         <p className="text-muted-foreground text-xs">
-          Only individual returns are calculated so far. A child under 18 is taxed at special rates
-          on most investment income; the add-on shows their labels but doesn’t apply those rates.
+          Only individual returns for Australian tax residents are calculated so far. A child under
+          18 is taxed at special rates on most investment income; the add-on shows their labels but
+          doesn’t apply those rates.
         </p>
         {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
       </CardContent>
@@ -141,14 +136,6 @@ export function TaxpayerRow({
           value={taxpayer.entity}
           onChange={(v) => v && onChange({ entity: v })}
           options={ENTITY_OPTIONS}
-        />
-      </TableCell>
-      <TableCell>
-        <OptionSelect
-          aria-label="Residency for tax"
-          value={taxpayer.residency ?? 'resident'}
-          onChange={(v) => v && onChange({ residency: v })}
-          options={RESIDENCY_OPTIONS}
         />
       </TableCell>
       <TableCell className="w-24 text-end">
