@@ -70,6 +70,22 @@ const MISSING_TEXT: Record<NonNullable<ReturnEntry['missing']>, string> = {
   foreign_tax_claim: 'Foreign income tax offset (20O): how much to claim is not answered yet',
 };
 
+/**
+ * What the screen says beside the capital gains, for whoever has only the file: the whole return's
+ * totals already have every holding's gains in them, the funds' included (ITAA 1997 s 102-5(1),
+ * s 115-215(3)), so adding a fund's to them would count it twice.
+ */
+function capitalGainsNote(e: ReturnEntry, label: string): string {
+  if (e.section === 'capital_gains') {
+    if (e.accountId != null)
+      return 'For checking only: already counted in the whole return figures';
+    return label === '18H' || label === '18A' ? "The whole return's total, funds included" : '';
+  }
+  if (e.section !== 'funds' || (label !== '18H' && label !== '18A')) return '';
+  const own = label === '18A' ? "The fund's own, before the taxpayer's losses" : "The fund's own";
+  return `${own}. Already counted in the whole return's ${label}: do not add it`;
+}
+
 /** What myTax asks for, holding by holding (design spec, "By holding"). */
 export function returnByHoldingReport(year: TaxYearResult, ctx: ReportContext): CsvReport {
   const entries = returnEntries(year);
@@ -81,13 +97,14 @@ export function returnByHoldingReport(year: TaxYearResult, ctx: ReportContext): 
       e.accountId == null ? '' : ctx.accountName(e.accountId),
     ];
     return e.lines.length === 0
-      ? [[...who, '', MISSING_TEXT[e.missing!], '', STATUS_TEXT[e.status]]]
+      ? [[...who, '', MISSING_TEXT[e.missing!], '', STATUS_TEXT[e.status], '']]
       : e.lines.map((l) => [
           ...who,
           l.label,
           l.description,
           money(l.amountAud),
           STATUS_TEXT[l.status],
+          capitalGainsNote(e, l.label),
         ]);
   });
   const unconfirmed = entries
@@ -97,7 +114,7 @@ export function returnByHoldingReport(year: TaxYearResult, ctx: ReportContext): 
     fileName: fileName(year, 'return-by-holding'),
     csv: csv([
       ...header('Tax return by holding', year, unconfirmed),
-      ['section', 'holding', 'account', 'label', 'description', 'amount_aud', 'status'],
+      ['section', 'holding', 'account', 'label', 'description', 'amount_aud', 'status', 'note'],
       ...rows,
       ...(year.fy >= FIRST_UNPUBLISHED_RETURN_FY ? [[], [NOTE_RETURN_NOT_PUBLISHED]] : []),
       ...footer(ctx, year),

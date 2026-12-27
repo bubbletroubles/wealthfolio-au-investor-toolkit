@@ -184,14 +184,14 @@ Decided 27 Dec 2026. The Summary has a switch: **By label** (above) and **By hol
 | Other foreign income | foreign or New Zealand company in an account | 20E, 20M, 20O, 20F |
 | Capital gains or losses | the whole return | 18H, 18A, 18V, after each holding's own gains and losses |
 
-- **A fund's 18A and 18H are its own,** as its annual tax statement prints them, else worked out from the gains entered: 18A after the fund's discount, before any of the taxpayer's losses (no discount from FY 2027/28, as in the return's own). So the funds' 18A don't add up to the return's 18A, and the screen says so. Every other label adds up to its total.
+- **A fund's 18A and 18H are its own,** as its annual tax statement prints them, else worked out from the gains entered: 18A after the fund's discount, before any of the taxpayer's losses (no discount from FY 2027/28, as in the return's own). So the funds' 18A don't add up to the return's 18A, and the screen says so. Every other label adds up to its total, give or take a cent or two of rounding: a record keeps the amount its own statement or dividends give, and is never moved by a cent to fit the total (By label is, as its lines are shown adding up).
 - **Each record comes from its own source only:** a fund's from its statement, a company's from its dividends. A sale that needs review doesn't make a statement's figures less sure.
 - **Capital gains are entered as totals.** myTax asks for Total current year capital gains and Net capital gain for the whole return, funds included, not for each holding. Each holding's gains and losses are listed above them for checking, with a return of capital over the cost base on its own line, as nothing was sold.
 - **Dividends are the year's total** for a company. myTax may pre-fill each payment by itself; Income lists the payments.
 - **20O over $1,000** (s 770-75(2)): what can be claimed is worked out for the whole return, so each record's line says it is the foreign tax paid, not the amount to claim, and the claim is a record of its own, Foreign income tax offset, on screen and in the CSV. Until the taxpayer says what they claim, that record has no amount, only where to answer.
 - **A fund with no annual tax statement** is listed with no amounts, only where to add one: a $0 to copy would be wrong.
 - **The filters** leave out records, never the return's capital gains totals. The switch, like the filters, is kept between tabs for the session and not saved.
-- **CSV:** "Tax return by holding", with a row for every line.
+- **CSV:** "Tax return by holding", with a row for every line. Its `note` column says what the screen does about capital gains, for a tax agent who has only the file: a fund's 18A and 18H, and each holding's own gains and losses, are already counted in the whole return's figures.
 - **Order of use:** it is worked out from the same data as the labels and saves nothing, so a new, updated or restored add-on needs no step. With nothing entered it shows what is missing (a fund's statement, a dividend that needs review); a change to old transactions shows at once.
 - **Not covered:** a joint account's full amounts and number of holders (accounts aren't split yet), credit for tax paid by a trustee (13S), and lowering 20O for foreign tax on discounted capital gains, which the ATO's page asks for.
 
