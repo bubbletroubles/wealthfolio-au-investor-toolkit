@@ -194,6 +194,14 @@ describe('a holding still held', () => {
     }
   });
 
+  it('keeps the last price after a payment of $0, or with no amount', () => {
+    for (const paid of [returned, dividend, { ...returned, currency: 'USD' }])
+      for (const amount of [0, null]) {
+        const activities = [bought, { ...paid, id: 'nothing', amount }];
+        expect(rowOf(activities, delisted).endValue).toBe(500);
+      }
+  });
+
   it('is settled by a price from the day of the latest payment, not an earlier one', () => {
     const later = { ...returned, id: 'later', date: '2026-04-01' };
     const activities = [bought, returned, later];

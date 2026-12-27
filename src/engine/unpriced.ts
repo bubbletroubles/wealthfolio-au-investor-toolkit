@@ -151,7 +151,7 @@ export interface HoldingHistory {
  * used: the units were split since, or have paid something that was still in the price. How much of
  * a payment to take off can't be told from Wealthfolio, which doesn't say which units it was for, so
  * a newer price is asked for instead. A price falls for a payment on its ex-date, so one that went
- * ex by the day of the price doesn't count.
+ * ex by the day of the price doesn't count, nor does one with no amount: nothing is counted twice.
  */
 export function oldPriceLookup({
   activities,
@@ -177,11 +177,13 @@ export function oldPriceLookup({
     const split = latest(own.filter((s) => s.a.type === 'SPLIT').map((s) => s.date));
     const paid = latest(
       [
-        ...own.filter((s) => isReturn(s.a)).map((s) => ({ id: s.a.id, date: s.date })),
+        ...own
+          .filter((s) => isReturn(s.a) && s.a.amount)
+          .map((s) => ({ id: s.a.id, date: s.date })),
         ...income
-          .filter((l) => l.assetId === assetId)
+          .filter((l) => l.assetId === assetId && l.cashAud !== 0)
           .map((l) => ({ id: l.activityId, date: l.paymentDate })),
-        ...foreign(assetId),
+        ...foreign(assetId).filter((a) => a.amount),
       ]
         .filter((p) => !((exDates?.get(p.id) ?? p.date) <= quote.date))
         .map((p) => p.date),
