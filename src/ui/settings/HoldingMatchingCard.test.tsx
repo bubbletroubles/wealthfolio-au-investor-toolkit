@@ -6,7 +6,15 @@ import { describe, expect, it } from 'vitest';
 import { confirmAccounts, defaultSettings, lockMatching, type Settings } from '../../engine';
 import { buy, sell } from '../../engine/test-helpers';
 import type { DataAdapter } from '../../sdk/adapter';
-import { dateBox, openView, renderWith, select, setDate } from '../shared/test-utils'; // also cleanup after each test
+import {
+  dateBox,
+  openView,
+  renderWith,
+  select,
+  selected,
+  setDate,
+  underRow,
+} from '../shared/test-utils'; // also cleanup after each test
 
 const activities = [
   buy('2020-01-10', 100, 4, { id: 'b1' }),
@@ -41,6 +49,18 @@ const open = async (
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
 describe('a method for one holding (TD 33 para 4)', () => {
+  it('a change to a saved one asks under its row, whose box shows it until cancelled', async () => {
+    const { methods, card } = await open(saved);
+    const name = /^Method: VAS, .*from 2023-07-01$/;
+    await select(name, 'First in, first out', card);
+    await screen.findByRole('button', { name: 'Change them' });
+    expect(underRow(screen.getByLabelText(name))).toMatch(/^This changes the parcels used by/);
+    expect(selected(name)).toBe('First in, first out');
+    press('Cancel');
+    expect(selected(name)).toBe('Last in, first out');
+    expect(await methods()).toEqual(saved.holdingMatching);
+  });
+
   it('is saved for all accounts, after confirming the past sales it re-matches', async () => {
     const { methods } = await open();
     const add = screen.getByRole('button', { name: 'Add method' }) as HTMLButtonElement;

@@ -10,7 +10,7 @@ import {
   TableHead,
   TableRow,
 } from '@wealthfolio/ui';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import {
   lockedThrough,
   type MatchingMethod,
@@ -22,6 +22,7 @@ import {
 import { DateField, isDate } from '../shared/DateField';
 import { Field, OptionSelect } from '../shared/forms';
 import { StickyTable } from '../shared/StickyTable';
+import { RowNotice } from '../shared/RowNotice';
 import { METHOD_OPTIONS, useMatchingChange } from './matching-change';
 import { type Props, useCardTaxpayer } from './shared';
 
@@ -35,10 +36,11 @@ import { type Props, useCardTaxpayer } from './shared';
 export function MatchingCard(props: Props) {
   const { settings, today } = props;
   const { taxpayerId, picker } = useCardTaxpayer(settings, props.taxpayerId);
-  const { change, notice } = useMatchingChange(props, taxpayerId);
+  const { change, noticeAt, noticeElsewhere, valueAt } = useMatchingChange(props, taxpayerId);
   const [from, setFrom] = useState(today);
   const [method, setMethod] = useState<MatchingMethod>('fifo');
   const history = (settings.matchingDefaults ?? []).filter((m) => m.taxpayerId === taxpayerId);
+  const rowOf = (m: { from: string }) => `${taxpayerId}|${m.from}`;
   const through = lockedThrough(settings, taxpayerId);
   const locked = (date: string) => through != null && date <= through;
 
@@ -74,34 +76,44 @@ export function MatchingCard(props: Props) {
             <TableCell />
           </TableRow>
           {history.map((m) => (
-            <TableRow key={m.from}>
-              <TableCell>{m.from}</TableCell>
-              <TableCell className="min-w-48">
-                <OptionSelect
-                  aria-label={`Method from ${m.from}`}
-                  value={m.method}
-                  onChange={(v) =>
-                    v &&
-                    change((s) => setMatchingDefault(s, taxpayerId, v as MatchingMethod, m.from))
-                  }
-                  options={METHOD_OPTIONS}
-                  disabled={locked(m.from)}
-                />
-              </TableCell>
-              <TableCell className="w-24 text-end">
-                {locked(m.from) ? (
-                  <span className="text-muted-foreground text-xs">Locked</span>
-                ) : (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => change((s) => removeMatchingDefault(s, taxpayerId, m.from))}
-                  >
-                    Remove
-                  </Button>
-                )}
-              </TableCell>
-            </TableRow>
+            <Fragment key={m.from}>
+              <TableRow>
+                <TableCell>{m.from}</TableCell>
+                <TableCell className="min-w-48">
+                  <OptionSelect
+                    aria-label={`Method from ${m.from}`}
+                    value={valueAt(rowOf(m), m.method)}
+                    onChange={(v) =>
+                      v &&
+                      change(
+                        (s) => setMatchingDefault(s, taxpayerId, v as MatchingMethod, m.from),
+                        rowOf(m),
+                        v,
+                        m.method,
+                      )
+                    }
+                    options={METHOD_OPTIONS}
+                    disabled={locked(m.from)}
+                  />
+                </TableCell>
+                <TableCell className="w-24 text-end">
+                  {locked(m.from) ? (
+                    <span className="text-muted-foreground text-xs">Locked</span>
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        change((s) => removeMatchingDefault(s, taxpayerId, m.from), rowOf(m))
+                      }
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </TableCell>
+              </TableRow>
+              <RowNotice columns={3}>{noticeAt(rowOf(m))}</RowNotice>
+            </Fragment>
           ))}
         </StickyTable>
         <div className="flex flex-wrap items-end gap-2">
@@ -126,8 +138,8 @@ export function MatchingCard(props: Props) {
             Add change
           </Button>
         </div>
+        {noticeElsewhere(history.map(rowOf))}
         <p className="text-muted-foreground text-xs">{METHOD_HELP[method]}</p>
-        {notice}
       </CardContent>
     </Card>
   );

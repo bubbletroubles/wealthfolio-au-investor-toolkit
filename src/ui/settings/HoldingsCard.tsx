@@ -10,11 +10,12 @@ import {
   TableHead,
   TableRow,
 } from '@wealthfolio/ui';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { includedActivities, type AssetDefaults, type AssetStructure } from '../../engine';
 import { StatusChip } from '../shared/bits';
 import { OptionSelect, parseAmount } from '../shared/forms';
 import { ISSUER_OPTIONS, REGISTRY_OPTIONS, STRUCTURE_OPTIONS } from '../shared/options';
+import { RowNotice, SaveError } from '../shared/RowNotice';
 import { StickyTable } from '../shared/StickyTable';
 import type { Props } from './shared';
 
@@ -26,7 +27,7 @@ const HIDDEN_HOLDINGS = 'Holdings only in accounts not included in any tax retur
  * one of its accounts is included again.
  */
 export function HoldingsCard({ adapter, settings, activities, assetDefaults, onSaved }: Props) {
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ assetId: string; text: string } | null>(null);
   const assets = useMemo(() => {
     const map = new Map<string, { symbol: string; dividends: number }>();
     for (const a of includedActivities(activities, settings)) {
@@ -46,7 +47,7 @@ export function HoldingsCard({ adapter, settings, activities, assetDefaults, onS
     try {
       if (await adapter.store.updateAssetDefaults(assetId, patch)) onSaved();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError({ assetId, text: e instanceof Error ? e.message : String(e) });
     }
   };
 
@@ -85,70 +86,75 @@ export function HoldingsCard({ adapter, settings, activities, assetDefaults, onS
               const company = d?.structure === 'ordinary_share';
               const trust = d?.structure === 'etf_amit' || d?.structure === 'managed_fund';
               return (
-                <TableRow key={assetId}>
-                  <TableCell>
-                    <div className="font-medium">{info.symbol}</div>
-                    <div className="text-muted-foreground text-xs">
-                      {info.dividends} {info.dividends === 1 ? 'payment' : 'payments'}
-                    </div>
-                  </TableCell>
-                  <TableCell className="min-w-48">
-                    <OptionSelect
-                      aria-label={`${info.symbol} type`}
-                      value={d?.structure ?? ''}
-                      onChange={(v) =>
-                        v ? saveDefaults(assetId, { structure: v as AssetStructure }) : undefined
-                      }
-                      options={STRUCTURE_OPTIONS}
-                      placeholder="Not set"
-                    />
-                  </TableCell>
-                  <TableCell className="min-w-40">
-                    {d ? (
+                <Fragment key={assetId}>
+                  <TableRow>
+                    <TableCell>
+                      <div className="font-medium">{info.symbol}</div>
+                      <div className="text-muted-foreground text-xs">
+                        {info.dividends} {info.dividends === 1 ? 'payment' : 'payments'}
+                      </div>
+                    </TableCell>
+                    <TableCell className="min-w-48">
                       <OptionSelect
-                        aria-label={`${info.symbol} share registry`}
-                        value={d.registry ?? ''}
-                        onChange={(v) => saveDefaults(assetId, { registry: v || undefined })}
-                        options={REGISTRY_OPTIONS}
+                        aria-label={`${info.symbol} type`}
+                        value={d?.structure ?? ''}
+                        onChange={(v) =>
+                          v ? saveDefaults(assetId, { structure: v as AssetStructure }) : undefined
+                        }
+                        options={STRUCTURE_OPTIONS}
                         placeholder="Not set"
                       />
-                    ) : (
-                      <span className="text-muted-foreground text-xs">Set the type first</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="min-w-40">
-                    {trust ? (
-                      <OptionSelect
-                        aria-label={`${info.symbol} statement issuer`}
-                        value={d.issuer ?? ''}
-                        onChange={(v) => saveDefaults(assetId, { issuer: v || undefined })}
-                        options={ISSUER_OPTIONS}
-                        placeholder="Not set"
-                      />
-                    ) : (
-                      <span className="text-muted-foreground text-xs">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="w-28">
-                    {company ? (
-                      <FrankingInput
-                        key={`${assetId}-${d?.frankingPct ?? ''}`}
-                        label={`${info.symbol} franking percentage`}
-                        value={d?.frankingPct}
-                        onSave={(pct) => saveDefaults(assetId, { frankingPct: pct })}
-                      />
-                    ) : (
-                      <span className="text-muted-foreground text-xs">
-                        {trust ? 'From the annual statement' : '—'}
-                      </span>
-                    )}
-                  </TableCell>
-                </TableRow>
+                    </TableCell>
+                    <TableCell className="min-w-40">
+                      {d ? (
+                        <OptionSelect
+                          aria-label={`${info.symbol} share registry`}
+                          value={d.registry ?? ''}
+                          onChange={(v) => saveDefaults(assetId, { registry: v || undefined })}
+                          options={REGISTRY_OPTIONS}
+                          placeholder="Not set"
+                        />
+                      ) : (
+                        <span className="text-muted-foreground text-xs">Set the type first</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="min-w-40">
+                      {trust ? (
+                        <OptionSelect
+                          aria-label={`${info.symbol} statement issuer`}
+                          value={d.issuer ?? ''}
+                          onChange={(v) => saveDefaults(assetId, { issuer: v || undefined })}
+                          options={ISSUER_OPTIONS}
+                          placeholder="Not set"
+                        />
+                      ) : (
+                        <span className="text-muted-foreground text-xs">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="w-28">
+                      {company ? (
+                        <FrankingInput
+                          key={`${assetId}-${d?.frankingPct ?? ''}`}
+                          label={`${info.symbol} franking percentage`}
+                          value={d?.frankingPct}
+                          onSave={(pct) => saveDefaults(assetId, { frankingPct: pct })}
+                        />
+                      ) : (
+                        <span className="text-muted-foreground text-xs">
+                          {trust ? 'From the annual statement' : '—'}
+                        </span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                  <RowNotice columns={5}>
+                    {error?.assetId === assetId && <SaveError error={error.text} />}
+                  </RowNotice>
+                </Fragment>
               );
             })}
           </StickyTable>
         )}
-        {error && <p className="text-destructive mt-2 text-sm">Could not save: {error}</p>}
+        {error && !listed.has(error.assetId) && <SaveError error={error.text} />}
       </CardContent>
     </Card>
   );

@@ -242,6 +242,10 @@ Element.prototype.scrollIntoView ??= () => undefined;
 export const selected = (label: string | RegExp) =>
   screen.getByRole('combobox', { name: label }).textContent;
 
+/** What the table row directly under this control's row says. */
+export const underRow = (control: HTMLElement) =>
+  control.closest('tr')!.nextElementSibling?.textContent ?? '';
+
 /** Open a one-choice control (in one card, when given), list its options, and choose one when named. */
 export async function select(label: string | RegExp, option?: string, card?: HTMLElement) {
   fireEvent.click((card ? within(card) : screen).getByRole('combobox', { name: label }));

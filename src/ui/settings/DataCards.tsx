@@ -14,6 +14,7 @@ import type { Acknowledgement } from '../../store/annotations';
 import { DisclaimerParagraphs } from '../shared/bits';
 import { Field, OptionSelect } from '../shared/forms';
 import type { Props } from './shared';
+import { InView } from '../shared/RowNotice';
 import { inSettingsQueue, useSaveSettings } from '../shared/useSaveSettings';
 
 export const CORE_STATUS_OPTIONS = [
@@ -134,22 +135,24 @@ export function BackupCard({
           />
         </div>
         {pending && (
-          <Alert variant="warning">
-            <AlertDescription className="space-y-2">
-              <p>
-                Replace all saved settings and dividend details with the backup in {pending.name}?
-                This cannot be undone.
-              </p>
-              <div className="flex gap-2">
-                <Button size="sm" onClick={restore}>
-                  Replace with backup
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => setPending(null)}>
-                  Cancel
-                </Button>
-              </div>
-            </AlertDescription>
-          </Alert>
+          <InView on={pending}>
+            <Alert variant="warning">
+              <AlertDescription className="space-y-2">
+                <p>
+                  Replace all saved settings and dividend details with the backup in {pending.name}?
+                  This cannot be undone.
+                </p>
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={restore}>
+                    Replace with backup
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setPending(null)}>
+                    Cancel
+                  </Button>
+                </div>
+              </AlertDescription>
+            </Alert>
+          </InView>
         )}
         {message && (
           <p className={message.kind === 'ok' ? 'text-sm' : 'text-destructive text-sm'}>

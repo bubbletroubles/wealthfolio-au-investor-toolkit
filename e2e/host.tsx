@@ -125,12 +125,32 @@ const settings = new URLSearchParams(location.search).has('taxpayers')
   ? addTaxpayer(defaultSettings(['acc1']), 'Kid').settings
   : defaultSettings(['acc1']);
 
+// Many accounts (`?accounts`), the first of them the one sold from.
+const accounts = [
+  { id: 'acc1', name: 'Broker', currency: 'AUD' },
+  ...(new URLSearchParams(location.search).has('accounts')
+    ? Array.from({ length: 14 }, (_, i) => ({
+        id: `more${i + 1}`,
+        name: `Another account ${i + 1}`,
+        currency: 'AUD',
+      }))
+    : []),
+];
+
 /**
  * Settings and holding types, saved already so the add-on opens as it does after its first run and
  * has figures to show. The notice is still to be accepted.
  */
 const saved = new Map<string, string>([
-  ['au:v1:settings', JSON.stringify(confirmAccounts(settings, ['acc1']))],
+  [
+    'au:v1:settings',
+    JSON.stringify(
+      confirmAccounts(
+        settings,
+        accounts.map((a) => a.id),
+      ),
+    ),
+  ],
   [
     'au:v1:assetdefaults',
     JSON.stringify({
@@ -178,7 +198,7 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false 
 
 const api = strict('api', {
   accounts: strict('accounts', {
-    getAll: async () => [{ id: 'acc1', name: 'Broker', currency: 'AUD' }],
+    getAll: async () => accounts,
   }),
   activities: strict('activities', { getAll: async () => activities }),
   settings: strict('settings', { get: async () => ({ timezone: 'Australia/Sydney' }) }),

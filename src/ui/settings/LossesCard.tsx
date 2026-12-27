@@ -12,10 +12,11 @@ import {
   TableCell,
   TableRow,
 } from '@wealthfolio/ui';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { fyLabel, setCarriedLoss } from '../../engine';
 import { Money } from '../shared/bits';
 import { Field, OptionSelect, parseAmount } from '../shared/forms';
+import { NOTICE_AREA, RowNotice, SaveError } from '../shared/RowNotice';
 import { type Props, useCardTaxpayer } from './shared';
 import { useSaveSettings } from '../shared/useSaveSettings';
 
@@ -36,9 +37,10 @@ export function LossesCard({
   years,
   onSaved,
 }: Props) {
-  const { save, error } = useSaveSettings(adapter, settings, onSaved);
+  const { save, error, errorAt } = useSaveSettings(adapter, settings, onSaved);
   const { taxpayerId, picker } = useCardTaxpayer(settings, initialTaxpayer);
   const losses = settings.carriedLosses.filter((c) => c.taxpayerId === taxpayerId);
+  const rowOf = (l: { fy: number }) => `${taxpayerId}|${l.fy}`;
   const choices = fyChoices(years).map((fy) => ({ value: String(fy), label: fyLabel(fy) }));
   const [fy, setFy] = useState('');
   const [amount, setAmount] = useState('');
@@ -59,27 +61,36 @@ export function LossesCard({
       </CardHeader>
       <CardContent className="space-y-3">
         {losses.length > 0 && (
-          <Table>
-            <TableBody>
-              {losses.map((l) => (
-                <TableRow key={l.fy}>
-                  <TableCell>Into {fyLabel(l.fy)}</TableCell>
-                  <TableCell className="text-end">
-                    <Money value={l.amountAud} />
-                  </TableCell>
-                  <TableCell className="w-24 text-end">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => save((s) => setCarriedLoss(s, taxpayerId, l.fy, null))}
-                    >
-                      Remove
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <div style={NOTICE_AREA}>
+            <Table>
+              <TableBody>
+                {losses.map((l) => (
+                  <Fragment key={l.fy}>
+                    <TableRow>
+                      <TableCell>Into {fyLabel(l.fy)}</TableCell>
+                      <TableCell className="text-end">
+                        <Money value={l.amountAud} />
+                      </TableCell>
+                      <TableCell className="w-24 text-end">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() =>
+                            save((s) => setCarriedLoss(s, taxpayerId, l.fy, null), rowOf(l))
+                          }
+                        >
+                          Remove
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                    <RowNotice columns={3}>
+                      {error && errorAt === rowOf(l) && <SaveError error={error} />}
+                    </RowNotice>
+                  </Fragment>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         )}
         <div className="flex flex-wrap items-end gap-2">
           <div className="w-44">
@@ -124,7 +135,7 @@ export function LossesCard({
             Save
           </Button>
         </div>
-        {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
+        {error && !losses.some((l) => rowOf(l) === errorAt) && <SaveError error={error} />}
       </CardContent>
     </Card>
   );

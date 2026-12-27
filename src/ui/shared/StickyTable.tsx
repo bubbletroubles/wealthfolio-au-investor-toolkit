@@ -2,6 +2,7 @@
 // scrolls in a box no taller than the window, as Wealthfolio's DataTable does, with its styles.
 import { Table, TableBody, TableHeader, TableRow } from '@wealthfolio/ui';
 import type { ReactNode } from 'react';
+import { NOTICE_AREA } from './RowNotice';
 
 export function StickyTable({
   head,
@@ -15,7 +16,7 @@ export function StickyTable({
 }) {
   return (
     <div
-      style={inSheet ? { maxHeight: '100cqh' } : undefined}
+      style={inSheet ? { maxHeight: '100cqh' } : NOTICE_AREA}
       className="isolate max-h-[calc(100dvh-9rem)] scroll-pt-13 overflow-auto rounded-md border"
     >
       <Table containerClassName="overflow-visible">

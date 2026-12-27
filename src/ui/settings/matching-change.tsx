@@ -20,11 +20,17 @@ export function useMatchingChange(
   props: Pick<Props, 'adapter' | 'settings' | 'activities' | 'chosenSaleIds' | 'onSaved'>,
   taxpayerId: string,
 ) {
-  const { change, notice } = useConfirmedChange(props, taxpayerId);
+  const { change, noticeAt, noticeElsewhere, valueAt } = useConfirmedChange(props, taxpayerId);
   return {
-    notice,
-    change: (edit: (s: Settings) => Settings) =>
+    noticeAt,
+    noticeElsewhere,
+    valueAt,
+    /** `at`: the row it was made in, `value` the method chosen there and `saved` the one it has. */
+    change: (edit: (s: Settings) => Settings, at = '', value?: string, saved?: string) =>
       change({
+        at,
+        value,
+        saved,
         apply: (s) => {
           if (!s.taxpayers.some((t) => t.id === taxpayerId))
             throw new Error('This taxpayer no longer exists. Choose a taxpayer and try again.');

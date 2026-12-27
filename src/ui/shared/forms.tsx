@@ -122,6 +122,9 @@ export function OptionSelect<T extends string>({
   ];
   return (
     <Select
+      // Started afresh when the choices change: when the chosen one leaves the list (a taxpayer just
+      // removed), the control otherwise reports a choice of another that nobody made.
+      key={options.map((o) => o.value).join('|')}
       items={items}
       value={value || null}
       onValueChange={(v) => onChange((v as T | null) ?? '')}
