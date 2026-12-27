@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { confirmAccounts, EXCLUDED_TAXPAYER_ID } from './accounts';
 import { computeTax } from './compute';
 import { lockMatching } from './matching-locks';
+import { performanceReport } from './performance';
 import { addTaxpayer, assignAccount, defaultSettings, withAccounts } from './settings';
 import { act, amma, buy, divAnn, sell } from './test-helpers';
 import type { ReviewReason, Settings } from './types';
@@ -69,6 +70,15 @@ describe('an account added after the first setup (design spec, "Taxpayers and fi
       otherAccount: false,
     });
     expect(labels).toEqual(expect.arrayContaining(['10L', '18H', '18A', '11S']));
+  });
+
+  it('is asked about for each account, when several are added', () => {
+    const third = [...activities, buy('2025-01-10', 5, 10, { accountId: 'acc3' })];
+    expect(asked(two, third)).toEqual([
+      ['account_owner_unknown', 'acc2'],
+      ['account_owner_unknown', 'acc3'],
+    ]);
+    expect(asked(one, third).map(([, id]) => id)).toEqual(['acc2', 'acc3']);
   });
 
   it('is settled by choosing its owner, confirming the one shown, or leaving it out', () => {
@@ -158,6 +168,39 @@ describe('figures in other accounts that depend on a new account, with several t
     // Its cash amounts don't depend on the test, and the new account never held CBA.
     expect(line('VAS').amountsStatus).toBe('confirmed');
     expect(line('CBA').creditStatus).toBe('confirmed');
+  });
+
+  it('rows of the Performance report are Needs review while they count its units or trades', () => {
+    const move = { date: '2025-09-01', quantity: 50, unitPrice: 10, sourceGroupId: 'g' };
+    const acts = [
+      buy('2024-01-10', 100, 10),
+      buy('2024-01-10', 100, 10, { assetId: 'CBA', symbol: 'CBA' }),
+      buy('2024-01-10', 50, 10, inAcc2),
+      act({ type: 'TRANSFER_OUT', ...move, ...inAcc2 }),
+      act({ type: 'TRANSFER_IN', ...move }),
+    ];
+    const { issues } = run(two, acts);
+    const statuses = (start: string | null, end: string, accountId?: string) => {
+      const covered = acts.filter((a) => !accountId || a.accountId === accountId);
+      const quote = [start, end].flatMap((date) => (date ? [{ date, close: 12 }] : []));
+      const r = performanceReport({
+        activities: covered,
+        income: [],
+        statements: [],
+        prices: { VAS: quote, CBA: quote } as never,
+        start,
+        end,
+        issues,
+        history: { activities: acts, income: [], statements: [] } as never,
+      });
+      return Object.fromEntries(r.rows.map((x) => [x.assetId, unknown(x)]));
+    };
+    // Bought in the period, held all through it, and moved to the other account.
+    expect(statuses(null, '2025-06-30')).toEqual({ VAS: true, CBA: false });
+    expect(statuses('2024-07-01', '2025-06-30')).toEqual({ VAS: true, CBA: false });
+    expect(statuses('2025-10-01', '2025-12-31', 'acc1')).toEqual({ VAS: true, CBA: false });
+    // The confirmed account alone, before the units came.
+    expect(statuses(null, '2025-06-30', 'acc1')).toEqual({ VAS: false, CBA: false });
   });
 
   describe('the $5,000 small shareholder exemption (former s 160APHT(1)(b))', () => {

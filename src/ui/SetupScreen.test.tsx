@@ -3,7 +3,13 @@
 // fixtures only (CLAUDE.md, "Data privacy").
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { addTaxpayer, assignAccount, confirmAccounts, defaultSettings } from '../engine';
+import {
+  addTaxpayer,
+  assignAccount,
+  confirmAccounts,
+  defaultSettings,
+  lockMatching,
+} from '../engine';
 import type { Settings } from '../engine';
 import { buy, sell } from '../engine/test-helpers';
 import type { PortfolioData } from '../sdk/adapter';
@@ -141,6 +147,25 @@ describe('an add-on already in use', () => {
     await renderWith(old, undefined, { store });
     await screen.findByRole('tab', { name: 'Income' });
     expect(screen.queryByText('Whose accounts are these?')).toBeNull();
+  });
+
+  it('from before it asked, with a locked year, can unlock it there to correct the list', async () => {
+    const at = '2026-12-01T00:00:00Z';
+    const { owner } = await open({
+      accounts: [BROKER],
+      activities: old,
+      settings: lockMatching(withSam, 'default', '2026-06-30', at, old),
+    });
+    await asks();
+    await select('Taxpayer for Broker', 'Sam');
+    expect(await screen.findByText(/are locked\. Unlock them in Locking past sales/)).toBeTruthy();
+    press('Unlock');
+    // Confirmed first, as in Settings.
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Unlock/ })).at(-1)!);
+    await screen.findByText('Nothing is locked.');
+    await select('Taxpayer for Broker', 'Sam');
+    fireEvent.click(await screen.findByRole('button', { name: 'Move account' }));
+    await waitFor(async () => expect(await owner('acc1')).toBe(sam));
   });
 
   it('asks about an account added later in Needs data, and confirming it in Settings settles it', async () => {

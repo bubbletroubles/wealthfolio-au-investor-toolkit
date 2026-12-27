@@ -2,7 +2,8 @@
 // Shown once, before any figure, whether the add-on is new or was used before it asked.
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@wealthfolio/ui';
 import { useState } from 'react';
-import { confirmAccounts } from '../engine';
+import { confirmAccounts, matchingLockFor } from '../engine';
+import { LocksCard } from './settings/LocksCard';
 import { AccountsCard, TaxpayersCard } from './settings/TaxpayersCard';
 import type { Props } from './settings/shared';
 import { useSaveSettings } from './shared/useSaveSettings';
@@ -15,6 +16,9 @@ export function SetupScreen(props: Props) {
   const [moving, setMoving] = useState(false);
   const [editing, setEditing] = useState(false);
   const waiting = moving || editing;
+  // A lock refuses a change to its taxpayer's accounts, and Settings, where it is unlocked, isn't
+  // open yet.
+  const [locks] = useState(() => settings.taxpayers.some((t) => matchingLockFor(settings, t.id)));
   return (
     <div className="space-y-4">
       <Card>
@@ -56,6 +60,7 @@ export function SetupScreen(props: Props) {
       </Card>
       {others && <TaxpayersCard {...props} onWaiting={setEditing} />}
       <AccountsCard {...props} onWaiting={setMoving} />
+      {locks && <LocksCard {...props} />}
     </div>
   );
 }

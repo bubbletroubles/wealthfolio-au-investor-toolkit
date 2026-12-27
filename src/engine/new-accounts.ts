@@ -13,6 +13,26 @@ import type { StatementResult } from './statements';
 import type { Disposal, IsoDate, Issue, Parcel, Settings, TaxActivity, Taxpayer } from './types';
 
 /**
+ * Which of these items (`account_owner_unknown`) a holding in an account depends on, on a day
+ * (null: now): the new account's own, and those its units were transferred to, from that day.
+ */
+export function unknownOwners(items: Issue[], activities: TaxActivity[]) {
+  const owners = items
+    .filter((i) => i.code === 'account_owner_unknown')
+    .map((issue) => ({
+      issue,
+      from: salesReached(activities, (a) => a.accountId === issue.accountId).holdings,
+    }));
+  return (accountId: string, assetId: string, on: IsoDate | null): Issue[] =>
+    owners
+      .filter(({ issue, from }) => {
+        const since = from.get(`${accountId}|${assetId}`);
+        return issue.accountId === accountId || (since != null && (on == null || since <= on));
+      })
+      .map((o) => o.issue);
+}
+
+/**
  * New accounts with transactions. They count under the first taxpayer until the user says whose
  * they are: with one taxpayer that is only a reminder; with several the figures could be in the
  * wrong person's return, so every figure that reads the account's transactions is Needs review.
@@ -29,11 +49,7 @@ export function newAccounts(settings: Settings | undefined, activities: TaxActiv
         message: `Say whose tax return this account belongs to, or that it isn’t included in any. Until then it counts under ${settings!.taxpayers[0]!.name}.`,
       });
   const marking = several ? [...issues.values()] : [];
-  // Each new account's holdings, and those its units were transferred to, from that day.
-  const holdings = marking.map((issue) => ({
-    issue,
-    from: salesReached(activities, (a) => a.accountId === issue.accountId).holdings,
-  }));
+  const ofHolding = unknownOwners(marking, activities);
   /** Holdings the new accounts have traded: the 45-day test counts units across accounts. */
   const traded = (assetId: string | null) =>
     marking.filter((issue) =>
@@ -41,14 +57,6 @@ export function newAccounts(settings: Settings | undefined, activities: TaxActiv
     );
   const mark = <T extends Reviewed>(figure: T, found: Issue[]): T =>
     found.length ? { ...figure, ...combine([figure], becauseOf(...found)) } : figure;
-  /** From an account's holding, on a day (null: now). */
-  const ofHolding = (accountId: string, assetId: string, on: IsoDate | null) =>
-    holdings
-      .filter(({ issue, from }) => {
-        const since = from.get(`${accountId}|${assetId}`);
-        return issue.accountId === accountId || (since != null && (on == null || since <= on));
-      })
-      .map((h) => h.issue);
   return {
     issues: [...issues.values()],
     /** A figure of the account's own: a statement, or interest. */
