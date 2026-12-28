@@ -434,3 +434,44 @@ describe('AMIT weighting from saved details whose activity changed (CLAUDE.md: f
     expect(run(false).parcels[0]!.adjustments[0]!.status).toBe('confirmed');
   });
 });
+
+describe('a split during the fund year (s 104-107B; ATO, "Share splits and consolidations")', () => {
+  // 100 units, split 2:1 after the second record date, then 200 more bought. In the same units
+  // throughout: the first parcel held 200 at all four (800), the second 200 at two (400).
+  const recordDates = ['2025-10-01', '2026-01-02', '2026-04-01', '2026-07-01'];
+  const pays = recordDates.map((r, i) =>
+    act({
+      type: 'DIVIDEND',
+      date: ['2025-10-15', '2026-01-16', '2026-04-16', '2026-07-16'][i]!,
+      amount: 5,
+    }),
+  );
+  for (const [name, ratio, later] of [
+    ['split', 2, 200],
+    ['consolidation', 0.5, 50],
+  ] as const)
+    it(`weighs units before and after a ${name} on one scale`, () => {
+      const r = computeTax({
+        activities: [
+          buy('2025-07-01', 100, 10),
+          act({ type: 'SPLIT', date: '2026-02-01', amount: ratio }),
+          buy('2026-02-10', later, 5),
+          ...pays,
+          act({
+            type: 'ADJUSTMENT',
+            subtype: 'NOTIONAL_DISTRIBUTION',
+            date: '2026-06-30',
+            amount: 30,
+          }),
+        ],
+        annotations: [
+          amma(pays, { amit: { shortfall: 30 } }),
+          ...pays.map((p, i) => divAnn(p.id, { recordDate: recordDates[i] })),
+        ],
+        assetDefaults: [etf],
+      });
+      const share = r.parcels.map((p) => p.adjustments.reduce((t, a) => t + a.amountAud, 0));
+      expect(share[0]).toBeCloseTo(20, 6);
+      expect(share[1]).toBeCloseTo(10, 6);
+    });
+});

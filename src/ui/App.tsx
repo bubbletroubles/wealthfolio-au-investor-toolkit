@@ -11,6 +11,7 @@ import {
 import { useCallback, useMemo, useState } from 'react';
 import { fyOf, includedActivities, type DividendAnnotation, taxpayerOfAccount } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
+import { DEFAULT_TIMEZONE } from '../sdk/normalise';
 import { DISCLAIMER_VERSION, DisclaimerBanner, Empty } from './shared/bits';
 import { FirstRunDialog } from './FirstRunDialog';
 import {
@@ -156,7 +157,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   );
   const fyStart = data?.portfolio.fyStart ?? '07-01';
   // Default to the latest completed year that has data (design spec, "UI and screens").
-  const currentFy = fyOf(new Date().toISOString().slice(0, 10), fyStart);
+  const currentFy = fyOf(localToday(data?.portfolio.timeZone ?? DEFAULT_TIMEZONE), fyStart);
   const fy =
     (selectedFy != null && years.includes(selectedFy) ? selectedFy : null) ??
     years.find((y) => y < currentFy) ??

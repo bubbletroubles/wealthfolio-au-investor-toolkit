@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { computeTax } from './compute';
+import { activityFingerprint } from './fingerprint';
 import { creditMismatch, frankingCreditFor } from './franking';
 import { attributeFy, incomeItem, paymentReview } from './income';
-import { act, divAnn } from './test-helpers';
+import { act, buy, divAnn } from './test-helpers';
 import type { AssetDefaults, DividendAnnotation } from './types';
 
 const etf: AssetDefaults = { assetId: 'VAS', structure: 'etf_amit' };
@@ -351,4 +353,30 @@ describe('saved franking credit on changed details', () => {
     const ann = { ...divAnn(a.id), frankingCreditAud: 29.99, status: 'needs_review' as const };
     expect(incomeItem(a, ann, { ...share, frankingPct: 1 }).amountsStatus).toBe('needs_review');
   });
+});
+
+describe('saved details on a payment using the usual franking % (CLAUDE.md, fingerprints)', () => {
+  const pay = act({ type: 'DIVIDEND', date: '2025-09-15', amount: 70 });
+  const share: AssetDefaults = { assetId: 'VAS', structure: 'ordinary_share', frankingPct: 1 };
+  for (const [name, saved] of [
+    ['an ex-date', { exDate: '2025-09-01' }],
+    ['a related-payment answer', { relatedPayments: 'none' }],
+    ['a tax type', { taxTreatment: 'tfn' }],
+  ] as const)
+    it(`only ${name} saved, then the activity changed: Needs review`, () => {
+      const annotation = divAnn(pay.id, {
+        ...saved,
+        frankingCreditAud: undefined,
+        fingerprint: 'old',
+      });
+      const r = computeTax({
+        activities: [buy('2025-01-10', 10, 5), pay],
+        annotations: [annotation],
+        assetDefaults: [share],
+        fingerprint: activityFingerprint,
+      });
+      const income = r.years.find((y) => y.fy === 2026)!.income[0]!;
+      expect(income.amountsStatus).toBe('needs_review');
+      expect(income.reasons?.length).toBeGreaterThan(0);
+    });
 });

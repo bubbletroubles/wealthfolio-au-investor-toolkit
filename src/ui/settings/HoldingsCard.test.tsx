@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 // Settings → Holdings leaves out accounts not in any tax return (design spec, "Taxpayers and
 // filters"). Synthetic fixtures only.
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render as renderPlain, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultSettings, EXCLUDED_TAXPAYER_ID } from '../../engine';
 import { act as activity } from '../../engine/test-helpers';
 import type { PortfolioData } from '../../sdk/adapter';
+import { FrankingInput } from './HoldingsCard';
 import { openView, renderWith, select, selected, underRow } from '../shared/test-utils';
 
 const HIDDEN = 'Holdings only in accounts not included in any tax return aren’t shown.';
@@ -124,5 +125,29 @@ describe('a holding’s defaults that can’t be saved', () => {
     await screen.findByText('Could not save: disk full');
     expect(underRow(screen.getByLabelText('BOTH type'))).toBe('Could not save: disk full');
     expect(underRow(screen.getByLabelText('MINE type'))).not.toMatch(/Could not save/);
+  });
+});
+
+describe('the usual franking % box', () => {
+  const type = (text: string) => {
+    const saved: (number | undefined)[] = [];
+    renderPlain(<FrankingInput label="Franking" value={1} onSave={(pct) => saved.push(pct)} />);
+    const box = screen.getByLabelText('Franking');
+    fireEvent.change(box, { target: { value: text } });
+    fireEvent.blur(box);
+    return saved;
+  };
+
+  it('accepts a percentage typed with its sign', () => {
+    expect(type('50%')).toEqual([0.5]);
+  });
+
+  it('says text that isn’t a percentage, and keeps the saved one', () => {
+    expect(type('all')).toEqual([]);
+    expect(screen.getByText('Enter a percentage from 0 to 100.')).toBeTruthy();
+  });
+
+  it('a blank box clears it', () => {
+    expect(type('')).toEqual([undefined]);
   });
 });

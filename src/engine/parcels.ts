@@ -144,6 +144,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
   const disposals: Disposal[] = [];
   const issues: Issue[] = [];
   const inTransit = new Map<string, Parcel[]>(); // TRANSFER_OUT id → parcels removed
+  const completeOut = new Set<string>(); // TRANSFER_OUT ids that found all their units
   const createdSeq = new Map<string, number>();
 
   const holding = (accountId: string, assetId: string): Parcel[] => {
@@ -216,6 +217,26 @@ export function buildParcels(input: ParcelInput): ParcelResult {
   };
 
   const sortKey = (a: TaxActivity) => effectiveDate(a, pairs);
+
+  /**
+   * A split dated between a transfer's two legs, in either account: the units on their way
+   * arrive in the new count. Only when the out leg found all its units, so none are invented.
+   */
+  const splitOnTheWay = (tin: TaxActivity, outId: string, moved: Parcel[]) => {
+    const out = activities.find((x) => x.id === outId);
+    const sent = moved.reduce((t, p) => t + p.units, 0);
+    const arrived = Math.abs(tin.quantity ?? 0);
+    if (!out || !completeOut.has(outId) || !(sent > 0) || isZeroUnits(arrived - sent)) return;
+    const split = activities.find(
+      (x) =>
+        stepOf(x) === 'split' &&
+        x.assetId === tin.assetId &&
+        (x.accountId === tin.accountId || x.accountId === out.accountId) &&
+        x.date >= out.date &&
+        x.date <= tin.date,
+    );
+    return split && { date: split.date, ratio: arrived / sent };
+  };
   const ordered = orderActivities(activities, pairs);
 
   // AMIT adjustments spread by record dates (design spec, "AMIT apportionment across
@@ -236,6 +257,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     /** Weight still on each parcel's open units. */
     weights: Map<string, number>;
     totalWeight: number;
+    /** Splits so far: units are weighed as they were before any of them, so all weigh alike. */
+    splitSoFar: number;
     reached: boolean;
     applied: boolean;
     review: Reviewed;
@@ -287,6 +310,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       taken: 0,
       weights: new Map(),
       totalWeight: totals.reduce((t, u) => t + u, 0),
+      splitSoFar: 1,
       reached: false,
       applied: false,
       review: paid
@@ -315,7 +339,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     for (const x of weighted) {
       while (x.taken < x.snapshots.length && (before == null || x.snapshots[x.taken]! <= before)) {
         for (const p of holding(x.accountId, x.assetId))
-          x.weights.set(p.id, (x.weights.get(p.id) ?? 0) + p.units);
+          x.weights.set(p.id, (x.weights.get(p.id) ?? 0) + p.units / x.splitSoFar);
         x.taken++;
       }
       if (x.reached && !x.applied && x.taken === x.snapshots.length) applyWeighted(x);
@@ -405,12 +429,9 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         });
         continue;
       }
-      for (const p of holding(a.accountId, assetId)) {
-        p.units *= ratio;
-        p.originalUnits *= ratio;
-        // A new array: copies of a parcel (transfers, sales) must not share one.
-        p.splits = [...(p.splits ?? []), { date: a.date, ratio }];
-      }
+      for (const p of holding(a.accountId, assetId)) splitParcel(p, a.date, ratio);
+      for (const x of weighted)
+        if (x.accountId === a.accountId && x.assetId === assetId) x.splitSoFar *= ratio;
       continue;
     }
 
@@ -439,6 +460,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
         continue;
       }
       inTransit.set(a.id, moved.taken);
+      if (moved.shortfall === 0) completeOut.add(a.id);
       if (moved.shortfall > 0) {
         issues.push({
           code: 'oversold',
@@ -469,7 +491,9 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           });
         // Same owner: no CGT event; parcels keep their dates and cost (Wealthfolio R2.4).
         const movedWeights = weightsInTransit.get(pair.outId) ?? [];
+        const onTheWay = splitOnTheWay(a, pair.outId, moved);
         for (const p of moved) {
+          if (onTheWay) splitParcel(p, onTheWay.date, onTheWay.ratio);
           const id = `${p.id}@${a.id}`;
           addParcel({
             ...p,
@@ -1241,9 +1265,17 @@ function takeInOrder(parcels: Parcel[], units: number): { parcel: Parcel; units:
   return picks;
 }
 
+/** Units scale; cost base and acquisition date are kept (s 112-25). */
+function splitParcel(p: Parcel, date: IsoDate, ratio: number) {
+  p.units *= ratio;
+  p.originalUnits *= ratio;
+  // A new array: copies of a parcel (transfers, sales) must not share one.
+  p.splits = [...(p.splits ?? []), { date, ratio }];
+}
+
 /**
  * Units held in one holding before each of `dates` (sorted): additions less
- * disposals, scaled by splits. Used for the AMIT weighting's total, which doesn't depend
+ * disposals, counted as before any split (as the parcels' weights are). Used for the AMIT weighting's total, which doesn't depend
  * on which parcels a sale takes.
  */
 function unitsHeldBefore(
@@ -1255,6 +1287,7 @@ function unitsHeldBefore(
 ): number[] {
   const out: number[] = [];
   let total = 0;
+  let split = 1;
   let i = 0;
   for (const d of dates) {
     while (i < activities.length && dateOf(activities[i]!) < d) {
@@ -1273,13 +1306,16 @@ function unitsHeldBefore(
           break;
         case 'split': {
           const ratio = a.amount ?? a.quantity;
-          if (ratio != null && ratio > 0) total *= ratio;
+          if (ratio != null && ratio > 0) {
+            total *= ratio;
+            split *= ratio;
+          }
           break;
         }
       }
       i++;
     }
-    out.push(total);
+    out.push(total / split);
   }
   return out;
 }

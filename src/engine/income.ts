@@ -468,12 +468,15 @@ function incomeItemAud(
         annotation?.frankingCreditAud != null
           ? roundCents(annotation.frankingCreditAud)
           : frankingCreditFor(franked, rate),
-      // A saved credit on details whose activity changed needs checking again.
+      // A saved credit keeps its status. So does anything else saved for an activity that changed
+      // since (an ex-date, say): the 45-day rule reads it.
       ...explained(
         worstStatus(
           'estimated',
           withholdingStatus,
-          annotation?.frankingCreditAud != null ? annotation.status : undefined,
+          annotation?.frankingCreditAud != null || annotation?.status === 'needs_review'
+            ? annotation.status
+            : undefined,
         ),
         annotation?.reasons,
       ),
