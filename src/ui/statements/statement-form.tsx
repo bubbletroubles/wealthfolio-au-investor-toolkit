@@ -1,6 +1,18 @@
 // The statement form: its lines, field order and scrolling (design spec, "AMMA statements").
 import type { ReactNode } from 'react';
-import { amountOk, parseAmount } from '../shared/forms';
+import {
+  activityFingerprint,
+  discountStyleFrom,
+  type DistributionAnnotation,
+  STATEMENT_LABELS,
+  type StatementLabel,
+  type TaxActivity,
+} from '../../engine';
+import { isDate } from '../shared/DateField';
+import { amountOk, amountText, parseAmount } from '../shared/forms';
+import type { FormField } from './statement-layouts';
+
+export type Amounts = Record<FormField, string>;
 
 /** Scroll the nearest scrolling ancestor (overflow auto/scroll only) back to the top. */
 export function scrollToTop(el: HTMLElement | null) {
@@ -94,4 +106,70 @@ export function Line({
       <div className="w-36 shrink-0">{children}</div>
     </div>
   );
+}
+
+/** The boxes as a saved statement fills them; blank for a new one. */
+export function amountsFrom(s: DistributionAnnotation | undefined): Amounts {
+  return {
+    ...(Object.fromEntries(
+      STATEMENT_LABELS.map((label) => [label, amountText(s?.labels[label])]),
+    ) as Record<StatementLabel, string>),
+    discounted: amountText(s?.capitalGains.discounted),
+    otherMethod: amountText(s?.capitalGains.otherMethod),
+    amitGrossUp: amountText(s?.capitalGains.amitGrossUp),
+    gross: amountText(s?.cash.gross),
+    tfnWithheld: amountText(s?.cash.tfnWithheld),
+    nonResidentWithheld: amountText(s?.cash.nonResidentWithheld),
+    net: amountText(s?.cash.net),
+    nane: amountText(s?.nane),
+    exemptIncome: amountText(s?.exemptIncome),
+    foreignTotal: amountText(s?.foreignTotal),
+    attributionTotal: amountText(s?.attributionTotal),
+    excess: amountText(s?.amit.excess),
+    shortfall: amountText(s?.amit.shortfall),
+  };
+}
+
+/** The statement the form holds, covering `payments`. */
+export function statementFrom(
+  head: {
+    accountId: string;
+    assetId: string;
+    fy: number;
+    statementDate: string;
+    notes: string;
+  },
+  n: (k: FormField) => number | undefined,
+  payments: TaxActivity[],
+): DistributionAnnotation {
+  const { accountId, assetId, fy, statementDate, notes } = head;
+  const labels: Partial<Record<StatementLabel, number>> = {};
+  for (const label of STATEMENT_LABELS) {
+    const v = n(label);
+    if (v != null) labels[label] = v;
+  }
+  const pick = <K extends FormField>(...ks: K[]) =>
+    Object.fromEntries(ks.map((k) => [k, n(k)]).filter(([, v]) => v != null)) as Partial<
+      Record<K, number>
+    >;
+  return {
+    kind: 'distribution',
+    accountId,
+    assetId,
+    fy,
+    status: 'confirmed',
+    sourceDoc: 'annual_statement',
+    ...(isDate(statementDate) && { statementDate }),
+    ...(notes.trim() && { notes: notes.trim() }),
+    updatedAt: new Date().toISOString(),
+    labels,
+    capitalGains: {
+      discountedShownAs: discountStyleFrom(n('amitGrossUp')),
+      ...pick('discounted', 'otherMethod', 'amitGrossUp'),
+    },
+    cash: pick('gross', 'tfnWithheld', 'nonResidentWithheld', 'net'),
+    ...pick('nane', 'exemptIncome', 'foreignTotal', 'attributionTotal'),
+    amit: pick('excess', 'shortfall'),
+    payments: payments.map((a) => ({ activityId: a.id, fingerprint: activityFingerprint(a) })),
+  };
 }

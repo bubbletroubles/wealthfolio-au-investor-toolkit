@@ -314,6 +314,13 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   data.portfolio.accounts.find((a) => a.id === statementTarget.accountId)?.name ??
                   'Account'
                 }
+                accountNameOf={(id) =>
+                  data.portfolio.accounts.find((a) => a.id === id)?.name ?? 'another account'
+                }
+                returnOf={(id) =>
+                  data.settings?.accounts.find((a) => a.accountId === id)?.taxpayerId
+                }
+                drafts={data.portfolio.drafts}
                 assetId={statementTarget.assetId}
                 symbol={
                   data.portfolio.activities.find((a) => a.assetId === statementTarget.assetId)

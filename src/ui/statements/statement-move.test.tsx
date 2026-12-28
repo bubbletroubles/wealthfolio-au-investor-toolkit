@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+// A statement whose payments moved to another account, and moving it after them (design spec,
+// "A statement whose payments moved"). Synthetic fixtures only.
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { addTaxpayer, assignAccount, defaultSettings, statementKey } from '../../engine';
+import { act as activity, amma } from '../../engine/test-helpers';
+import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
+import { renderWith, select } from '../shared/test-utils';
+
+const dividend = (date: string, amount: number) =>
+  activity({ type: 'DIVIDEND', date, amount, assetId: 'ETF', symbol: 'ETF' });
+const first = dividend('2026-01-16', 120);
+const second = dividend('2026-07-16', 80);
+const statement = amma([first, second], { assetId: 'ETF', amit: { excess: 10 } });
+const buyIn = (accountId: string) =>
+  activity({
+    type: 'BUY',
+    date: '2025-07-01',
+    quantity: 10,
+    unitPrice: 50,
+    amount: 500,
+    assetId: 'ETF',
+    symbol: 'ETF',
+    accountId,
+  });
+const movedActivities = [
+  buyIn('acc2'),
+  { ...first, accountId: 'acc2' },
+  { ...second, accountId: 'acc2' },
+];
+const ACCOUNTS = [
+  { id: 'acc1', name: 'Old broker' },
+  { id: 'acc2', name: 'New broker' },
+] as PortfolioData['accounts'];
+
+const open = async (
+  activities = movedActivities,
+  extra: Partial<DataAdapter> = {},
+  settings = defaultSettings(['acc1', 'acc2']),
+  taxpayer?: string,
+) => {
+  const result = await renderWith(
+    activities,
+    async (s) => {
+      await s.saveSettings(settings);
+      await s.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
+      await s.save(statement, 2026);
+    },
+    extra,
+    'statements',
+    { accounts: ACCOUNTS },
+  );
+  if (taxpayer) {
+    await screen.findByRole('button', { name: /^Financial years:/ });
+    await select('Taxpayer', taxpayer);
+  }
+  await screen.findByText('Saved under Old broker');
+  const rows = screen.getAllByRole('button', { name: 'Open' });
+  return { ...result, rows };
+};
+/** Open the statement from the row of the account its payments are now in. */
+const openFromNewAccount = async (...args: Parameters<typeof open>) => {
+  const result = await open(...args);
+  const row = screen.getByText('Saved under Old broker').closest('tr')!;
+  fireEvent.click(row.querySelector('button')!);
+  await screen.findByText('Payments changed in Wealthfolio');
+  return result;
+};
+
+describe('a statement whose payments moved to another account', () => {
+  it('moves there with its figures, covering the same payments', async () => {
+    const { store } = await openFromNewAccount();
+    expect(screen.queryByText(/No payments from ETF/)).toBeNull();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Move statement to New broker' }));
+    await waitFor(async () => {
+      const saved = (await store.loadAll()).filter((a) => a.kind === 'distribution');
+      expect(saved.map((a) => a.accountId)).toEqual(['acc2']);
+    });
+    const [moved] = (await store.loadAll()).filter((a) => a.kind === 'distribution');
+    expect(moved).toMatchObject({ labels: statement.labels, amit: { excess: 10 } });
+    expect(moved!.payments.map((p) => p.activityId)).toEqual([first.id, second.id]);
+  });
+
+  it('waits for the adjustment left in the old account to be moved', async () => {
+    const left = activity({
+      type: 'ADJUSTMENT',
+      subtype: 'RETURN_OF_CAPITAL',
+      date: '2026-06-30',
+      amount: 10,
+      assetId: 'ETF',
+      symbol: 'ETF',
+    });
+    const openActivity = vi.fn(async () => undefined);
+    const { store } = await openFromNewAccount([...movedActivities, left], { openActivity });
+    const move = screen.getByRole('button', { name: 'Move statement to New broker' });
+    expect((move as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Wealthfolio' }));
+    expect(openActivity).toHaveBeenCalledWith(left.id);
+    expect((await store.loadAll()).map((a) => a.kind)).toEqual(['distribution']);
+  });
+
+  it('says the figures move to another tax return, when the accounts differ', async () => {
+    const two = addTaxpayer(defaultSettings(['acc1', 'acc2']), 'Partner');
+    const settings = assignAccount(two.settings, 'acc2', two.id);
+    await openFromNewAccount(movedActivities, {}, settings, 'Partner');
+    expect(screen.getByText(/New broker isn’t in the same tax return as Old broker/)).toBeTruthy();
+  });
+
+  it('refuses to move onto a statement saved there since', async () => {
+    const { store } = await openFromNewAccount();
+    await store.save({ ...statement, accountId: 'acc2' }, 2026);
+    fireEvent.click(screen.getByRole('button', { name: 'Move statement to New broker' }));
+    expect(
+      await screen.findByText(/already has a statement for this holding and year/),
+    ).toBeTruthy();
+    const keys = (await store.loadAll()).map((a) =>
+      a.kind === 'distribution' ? statementKey(a.accountId, a.assetId, a.fy) : a.kind,
+    );
+    expect(keys).toHaveLength(2);
+  });
+});

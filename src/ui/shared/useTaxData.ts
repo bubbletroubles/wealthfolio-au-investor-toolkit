@@ -73,6 +73,7 @@ export function useTaxData(adapter: DataAdapter) {
         fyStart: portfolio.fyStart,
         fingerprint: activityFingerprint,
         draftActivities: portfolio.drafts,
+        accountNames: Object.fromEntries(portfolio.accounts.map((a) => [a.id, a.name])),
         ...(portfolio.fx && { fx: portfolio.fx }),
         asOf: localToday(portfolio.timeZone),
       };

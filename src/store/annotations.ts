@@ -165,6 +165,24 @@ export class AnnotationStore {
     });
   }
 
+  /**
+   * Move an annual tax statement to another account: written under its new key before the old
+   * one is removed, and refused if either changed since the screen showed them.
+   */
+  async moveStatement(was: Annotation, to: Annotation, fy: number): Promise<void> {
+    return this.serial(async () => {
+      const stored = await this.loadAll();
+      const from = annotationKey(was);
+      const now = stored.find((a) => annotationKey(a) === from);
+      if (!now || JSON.stringify(now) !== JSON.stringify(was))
+        throw new Error('This statement changed elsewhere. Close it and open it again.');
+      if (stored.some((a) => annotationKey(a) === annotationKey(to)))
+        throw new Error('That account already has a statement for this holding and year.');
+      await this.saveNow(to, fy);
+      await this.removeKey(from);
+    });
+  }
+
   private async saveNow(
     annotation: Annotation,
     fy: number,

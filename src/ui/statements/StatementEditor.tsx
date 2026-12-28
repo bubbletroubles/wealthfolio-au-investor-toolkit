@@ -5,7 +5,6 @@ import {
   attributeFy,
   checkStatement,
   foreignTotalMissing,
-  discountStyleFrom,
   distributionDatesProblem,
   fyOf,
   hasAmitChange,
@@ -18,19 +17,24 @@ import {
   SUBTYPE_RETURN_OF_CAPITAL,
   suggestPayments,
   type AssetDefaults,
-  type DistributionAnnotation,
   type DividendAnnotation,
-  STATEMENT_LABELS,
-  type StatementLabel,
   type StatementResult,
   type TaxActivity,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { Money } from '../shared/bits';
 import { DateField, dateOk, isDate } from '../shared/DateField';
-import { amountText, Field, OptionSelect } from '../shared/forms';
+import { Field, OptionSelect } from '../shared/forms';
 import { ISSUER_OPTIONS, nameOf } from '../shared/options';
-import { Line, parseSum, scrollToTop, sumOk } from './statement-form';
+import {
+  type Amounts,
+  amountsFrom,
+  Line,
+  parseSum,
+  scrollToTop,
+  statementFrom,
+  sumOk,
+} from './statement-form';
 import {
   ALL_FIELDS,
   codeOf,
@@ -41,12 +45,18 @@ import {
   layoutFor,
 } from './statement-layouts';
 import { StatementChecks } from './StatementChecks';
+import { StatementMove } from './StatementMove';
 import { type PaymentDates, StatementPayments } from './StatementPayments';
 
 interface Props {
   adapter: DataAdapter;
   accountId: string;
   accountName: string;
+  accountNameOf: (id: string) => string;
+  /** Whose tax return an account is in. */
+  returnOf: (accountId: string) => string | undefined;
+  /** DRAFT activities, for an adjustment still waiting in the account. */
+  drafts: TaxActivity[];
   assetId: string;
   symbol: string;
   fy: number;
@@ -62,8 +72,6 @@ interface Props {
   onClose: () => void;
   onSaved: () => void;
 }
-
-type Amounts = Record<FormField, string>;
 
 /**
  * A payment's details as stored now, with the dates typed here. Another screen or device can have
@@ -91,6 +99,9 @@ export function StatementEditor(props: Props) {
     adapter,
     accountId,
     accountName,
+    accountNameOf,
+    returnOf,
+    drafts,
     assetId,
     symbol,
     fy,
@@ -110,24 +121,7 @@ export function StatementEditor(props: Props) {
   const [issuerChosen, setIssuerChosen] = useState(false);
   const [statementDate, setStatementDate] = useState(s?.statementDate ?? '');
   const [notes, setNotes] = useState(s?.notes ?? '');
-  const [amounts, setAmounts] = useState<Amounts>(() => ({
-    ...(Object.fromEntries(
-      STATEMENT_LABELS.map((label) => [label, amountText(s?.labels[label])]),
-    ) as Record<StatementLabel, string>),
-    discounted: amountText(s?.capitalGains.discounted),
-    otherMethod: amountText(s?.capitalGains.otherMethod),
-    amitGrossUp: amountText(s?.capitalGains.amitGrossUp),
-    gross: amountText(s?.cash.gross),
-    tfnWithheld: amountText(s?.cash.tfnWithheld),
-    nonResidentWithheld: amountText(s?.cash.nonResidentWithheld),
-    net: amountText(s?.cash.net),
-    nane: amountText(s?.nane),
-    exemptIncome: amountText(s?.exemptIncome),
-    foreignTotal: amountText(s?.foreignTotal),
-    attributionTotal: amountText(s?.attributionTotal),
-    excess: amountText(s?.amit.excess),
-    shortfall: amountText(s?.amit.shortfall),
-  }));
+  const [amounts, setAmounts] = useState<Amounts>(() => amountsFrom(s));
   // The boxes, as this fund's statement has them. A figure it has no line for stays in sight, as
   // it still counts; chosen when the fund is, so clearing one doesn't take its box away.
   const layout = layoutFor(issuer);
@@ -202,6 +196,9 @@ export function StatementEditor(props: Props) {
       ),
   );
   const selectedPayments = candidates.filter((a) => selected.has(a.id));
+  // The payments moved to another account: the figures are checked against them there.
+  const changes = existing?.changes;
+  const moving = changes?.move && !changes.move.taken ? changes.move : undefined;
 
   // The payments' record dates, saved with each payment (design spec, "AMIT apportionment across
   // parcels"): asked for here once the statement's cost base change needs them.
@@ -220,44 +217,19 @@ export function StatementEditor(props: Props) {
     [taxActivities, accountId, assetId, fy, fyStart],
   );
 
-  const draft = useMemo((): DistributionAnnotation => {
-    const labels: Partial<Record<StatementLabel, number>> = {};
-    for (const label of STATEMENT_LABELS) {
-      const v = n(label);
-      if (v != null) labels[label] = v;
-    }
-    const pick = <K extends FormField>(...ks: K[]) =>
-      Object.fromEntries(ks.map((k) => [k, n(k)]).filter(([, v]) => v != null)) as Partial<
-        Record<K, number>
-      >;
-    return {
-      kind: 'distribution',
-      accountId,
-      assetId,
-      fy,
-      status: 'confirmed',
-      sourceDoc: 'annual_statement',
-      ...(isDate(statementDate) && { statementDate }),
-      ...(notes.trim() && { notes: notes.trim() }),
-      updatedAt: new Date().toISOString(),
-      labels,
-      capitalGains: {
-        discountedShownAs: discountStyleFrom(n('amitGrossUp')),
-        ...pick('discounted', 'otherMethod', 'amitGrossUp'),
-      },
-      cash: pick('gross', 'tfnWithheld', 'nonResidentWithheld', 'net'),
-      ...pick('nane', 'exemptIncome', 'foreignTotal', 'attributionTotal'),
-      amit: pick('excess', 'shortfall'),
-      payments: selectedPayments.map((a) => ({
-        activityId: a.id,
-        fingerprint: activityFingerprint(a),
-      })),
-    };
+  const draft = useMemo(
+    () =>
+      statementFrom(
+        { accountId, assetId, fy, statementDate, notes },
+        n,
+        moving ? moving.payments : selectedPayments,
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [amounts, statementDate, notes, selectedPayments, accountId, assetId, fy]);
+    [amounts, statementDate, notes, selectedPayments, moving, accountId, assetId, fy],
+  );
 
   const amitChange = hasAmitChange(draft.amit);
-  const datesNeeded = amitChange && unitsChanged;
+  const datesNeeded = !moving && amitChange && unitsChanged;
   const datesProblem = (a: TaxActivity) => {
     const d = datesFor(a.id);
     return distributionDatesProblem(a.date, {
@@ -286,7 +258,10 @@ export function StatementEditor(props: Props) {
       return dateOk(recordDate) && dateOk(exDate) && !datesProblem(a);
     });
 
-  const checks = useMemo(() => checkStatement(draft, selectedPayments), [draft, selectedPayments]);
+  const checks = useMemo(
+    () => checkStatement(draft, moving ? moving.payments : selectedPayments),
+    [draft, moving, selectedPayments],
+  );
   const suspects = useMemo(() => suspectFields(checks), [checks]);
   const unchecked = useMemo(
     () => uncheckedStatement(draft, checks, new Set(order)),
@@ -347,6 +322,21 @@ export function StatementEditor(props: Props) {
       setError(e instanceof Error ? e.message : String(e));
       setSaving(false);
       // Some of it may be stored: the screens behind the form show what is.
+      onSaved();
+    }
+  };
+
+  const move = async (to: string) => {
+    if (!existing) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await adapter.store.moveStatement(existing.statement, { ...draft, accountId: to }, fy);
+      onSaved();
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setSaving(false);
       onSaved();
     }
   };
@@ -495,34 +485,53 @@ export function StatementEditor(props: Props) {
         </div>
 
         <div className="space-y-4 lg:sticky lg:top-4">
-          <StatementPayments
-            symbol={symbol}
-            fy={fy}
-            candidates={candidates}
-            selected={selected}
-            onSelect={setSelected}
-            netCash={hasFigures ? checks.find((c) => c.id === 'payments') : null}
-            dates={
-              amitChange
-                ? {
-                    needed: datesNeeded,
-                    payments: datedPayments,
-                    shown: editedPayments,
-                    yearOf: ownFy,
-                    activities: taxActivities,
-                    of: datesFor,
-                    // Added to the dates as they are now: both boxes can report at once.
-                    set: (id, d) =>
-                      setTypedDates((cur) => ({
-                        ...cur,
-                        [id]: { ...(cur[id] ?? savedDates(id)), ...d },
-                      })),
-                    problem: datesProblem,
-                    annotations: dividendAnn,
-                  }
-                : undefined
-            }
-          />
+          {changes && (
+            <StatementMove
+              changes={changes}
+              accountName={accountNameOf}
+              from={accountName}
+              otherReturn={moving != null && returnOf(moving.accountId) !== returnOf(accountId)}
+              leftBehind={[...activities, ...drafts].filter((a) =>
+                [...(existing.amitPosted.ids ?? []), ...(existing.amitDrafted.ids ?? [])].includes(
+                  a.id,
+                ),
+              )}
+              onOpenActivity={(id) => void adapter.openActivity(id)}
+              onMove={() => moving && void move(moving.accountId)}
+              disabled={saving || invalid.length > 0 || !dateOk(statementDate)}
+            />
+          )}
+
+          {!moving && (
+            <StatementPayments
+              symbol={symbol}
+              fy={fy}
+              candidates={candidates}
+              selected={selected}
+              onSelect={setSelected}
+              netCash={hasFigures ? checks.find((c) => c.id === 'payments') : null}
+              dates={
+                amitChange
+                  ? {
+                      needed: datesNeeded,
+                      payments: datedPayments,
+                      shown: editedPayments,
+                      yearOf: ownFy,
+                      activities: taxActivities,
+                      of: datesFor,
+                      // Added to the dates as they are now: both boxes can report at once.
+                      set: (id, d) =>
+                        setTypedDates((cur) => ({
+                          ...cur,
+                          [id]: { ...(cur[id] ?? savedDates(id)), ...d },
+                        })),
+                      problem: datesProblem,
+                      annotations: dividendAnn,
+                    }
+                  : undefined
+              }
+            />
+          )}
 
           <StatementChecks
             checks={checks}
@@ -562,7 +571,13 @@ export function StatementEditor(props: Props) {
               <Button
                 onClick={save}
                 disabled={
-                  saving || !hasFigures || invalid.length > 0 || !datesOk || !dateOk(statementDate)
+                  // Saving here would drop the links to the payments: move it instead.
+                  moving != null ||
+                  saving ||
+                  !hasFigures ||
+                  invalid.length > 0 ||
+                  !datesOk ||
+                  !dateOk(statementDate)
                 }
               >
                 Save

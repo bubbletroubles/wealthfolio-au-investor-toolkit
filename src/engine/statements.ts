@@ -2,10 +2,8 @@
 // arithmetic checks, trust capital gains for the method statement, and matching
 // statements to the payments they cover (design spec, "AMMA statements").
 import type { GainItem } from './cgt';
-import { attributeFy } from './income';
 import { roundCents } from './money';
 import { becauseOf, combine, noFix, type Reviewed, withReasons } from './review';
-import { SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
 import type {
   Annotation,
   DistributionAnnotation,
@@ -22,6 +20,12 @@ import { statementKey } from './keys';
 import { type AmitDraft, amitDraftsNeeded, amitPosted } from './amit-adjustments';
 import { agrees, costBaseAttributed, nzCreditInE, nzCreditLayout } from './nz-credit';
 import { foreignTotalMissing, nzCreditConfirmed } from './statement-fields';
+import {
+  paymentChangesMessage,
+  statementMovedAway,
+  statementPaymentChanges,
+  type StatementPaymentChanges,
+} from './statement-moves';
 
 /** First income year under the CGT rules that start on 1 July 2027 (FY 2027/28). */
 export const FIRST_POST_2027_FY = 2028;
@@ -413,32 +417,6 @@ export function trustGainItems(
   return items;
 }
 
-/**
- * Payments a new statement probably covers: trust distributions for the holding in
- * the account whose estimated year is the statement's year (the July payment
- * belongs to the June period), and not already on another statement.
- */
-export function suggestPayments(input: {
-  accountId: string;
-  assetId: string;
-  fy: number;
-  activities: TaxActivity[];
-  dividendAnnotations: Map<string, DividendAnnotation>;
-  linkedElsewhere: Set<string>;
-  fyStart?: string;
-}): TaxActivity[] {
-  return input.activities.filter(
-    (a) =>
-      a.type === 'DIVIDEND' &&
-      a.subtype !== SUBTYPE_RETURN_OF_CAPITAL &&
-      a.accountId === input.accountId &&
-      a.assetId === input.assetId &&
-      !input.linkedElsewhere.has(a.id) &&
-      attributeFy(a, 'etf_amit', input.dividendAnnotations.get(a.id), { fyStart: input.fyStart })
-        .fy === input.fy,
-  );
-}
-
 /** Check every AMMA statement and raise its issues (design spec, "AMMA statements"). */
 export function evaluateStatements(
   annotations: Annotation[],
@@ -449,29 +427,42 @@ export function evaluateStatements(
   drafts: TaxActivity[],
   /** Whose statement a holding's is, where known. */
   issuerOf: (assetId: string) => string | undefined,
+  accountNames: Record<string, string> = {},
 ): { statements: StatementResult[]; issues: Issue[] } {
   const issues: Issue[] = [];
   // Earliest year first, so an adjustment is matched to the oldest statement it fits.
   const claimedPosted = new Set<string>();
   const claimedDrafts = new Set<string>();
-  const statements = annotations
-    .filter((a): a is DistributionAnnotation => a.kind === 'distribution')
+  const saved = annotations.filter((a): a is DistributionAnnotation => a.kind === 'distribution');
+  const dividendAnnotations = new Map(
+    annotations.flatMap((a) => (a.kind === 'dividend' ? [[a.activityId, a] as const] : [])),
+  );
+  const statements = [...saved]
     .sort((a, b) => a.fy - b.fy)
     .map((s): StatementResult => {
       const key = statementKey(s.accountId, s.assetId, s.fy);
       const payments = s.payments
         .map((p) => activityById.get(p.activityId))
         .filter((a): a is TaxActivity => a != null);
-      const paymentsChanged = s.payments.some((p) => {
-        const a = activityById.get(p.activityId);
-        return !a || (fingerprint != null && !fingerprintMatches(a, p.fingerprint, fingerprint));
+      const changes = statementPaymentChanges(s, {
+        activities,
+        activityById,
+        statements: saved,
+        dividendAnnotations,
+        fyStart,
+        fingerprint,
       });
+      const paymentsChanged = changes != null;
+      // The statement belongs elsewhere now, so nothing is added to the account it was in.
+      const movedAway = statementMovedAway(changes, s);
       const checks = checkStatement(s, payments);
       const range = fyRange(s.fy, fyStart);
       const posted = amitPosted(s, activities, range, claimedPosted);
       const drafted = amitPosted(s, drafts, range, claimedDrafts);
       const currency = payments[0]?.currency ?? 'AUD';
-      const amitDrafts = amitDraftsNeeded(s, posted, drafted, range.end, currency, fyLabel(s.fy));
+      const amitDrafts = movedAway
+        ? []
+        : amitDraftsNeeded(s, posted, drafted, range.end, currency, fyLabel(s.fy));
       const ref = { assetId: s.assetId, accountId: s.accountId, fy: s.fy, annotationKey: key };
       const title = fyLabel(s.fy) + ' annual tax statement: ';
       if (checks.some((c) => !c.ok)) {
@@ -500,16 +491,15 @@ export function evaluateStatements(
       }
       const nz = statement20fIssue(s, key, checks);
       if (nz) issues.push(nz);
-      if (paymentsChanged) {
+      if (changes) {
         issues.push({
           code: 'statement_payments_changed',
           ...ref,
           message:
-            title +
-            'a payment it covers changed or was deleted in Wealthfolio. Open it and save again.',
+            title + paymentChangesMessage(changes, (id) => accountNames[id] ?? 'another account'),
         });
       }
-      if (!posted.excess || !posted.shortfall) {
+      if (!movedAway && (!posted.excess || !posted.shortfall)) {
         issues.push({
           code: 'amit_adjustment_not_posted',
           ...ref,
@@ -541,6 +531,7 @@ export function evaluateStatements(
         payments,
         checks,
         paymentsChanged,
+        ...(changes && { changes }),
         amitPosted: posted,
         amitDrafted: drafted,
         amitDrafts,
@@ -564,10 +555,12 @@ export interface StatementResult {
   checks: StatementCheck[];
   /** A linked payment changed or was deleted since the statement was saved. */
   paymentsChanged: boolean;
+  /** What happened to them, when something did (statement-moves.ts). */
+  changes?: StatementPaymentChanges;
   /** latestDate: when the matched adjustment is dated (a sale before it used the old cost base). */
   amitPosted: { excess: boolean; shortfall: boolean; latestDate?: string; ids?: string[] };
   /** A matching DRAFT activity exists in Wealthfolio, waiting to be posted. */
-  amitDrafted: { excess: boolean; shortfall: boolean };
+  amitDrafted: { excess: boolean; shortfall: boolean; ids?: string[] };
   /** Draft activities still to create for the AMIT cost base net amount. */
   amitDrafts: AmitDraft[];
   /**
