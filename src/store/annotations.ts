@@ -186,9 +186,11 @@ export class AnnotationStore {
         const kept = after.find((a) => annotationKey(a) === from);
         // The old copy went and the new one is there: the move was made, whatever failed after.
         if (!kept && after.some((a) => annotationKey(a) === annotationKey(to))) return;
-        // Else undo the new copy, so it can be tried again, but only while the old one is still
-        // whole: never leave neither.
-        if (JSON.stringify(kept) === JSON.stringify(was)) await this.removeKey(annotationKey(to));
+        // Else undo the new copy, so it can be tried again: only while the old one is still whole
+        // (never leave neither), and only the copy written here (not one edited elsewhere since).
+        const there = after.find((a) => annotationKey(a) === annotationKey(to));
+        const same = (a?: Annotation, b?: Annotation) => JSON.stringify(a) === JSON.stringify(b);
+        if (same(kept, was) && same(there, to)) await this.removeKey(annotationKey(to));
         throw e;
       }
     });

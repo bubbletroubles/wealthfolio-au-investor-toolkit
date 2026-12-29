@@ -16,6 +16,7 @@ export function StatementMove({
   onOpenActivity,
   onMove,
   disabled,
+  reopen,
 }: {
   changes: StatementPaymentChanges;
   accountName: (id: string) => string;
@@ -28,6 +29,8 @@ export function StatementMove({
   onOpenActivity: (id: string) => void;
   onMove: () => void;
   disabled: boolean;
+  /** The form was opened before this statement was saved, so it doesn't hold its figures. */
+  reopen: boolean;
 }) {
   const { move, elsewhere, otherHolding, gone, edited } = changes;
   const to = move && accountName(move.accountId);
@@ -83,7 +86,13 @@ export function StatementMove({
               Details saved for these payments, such as record dates, stay{' '}
               <StatusChip status="needs_review" /> until you check them.
             </p>
-            <Button onClick={onMove} disabled={disabled || leftBehind.length > 0}>
+            {reopen && (
+              <p className="text-warning">
+                This statement was saved elsewhere after this form opened. Close it and open it
+                again to move it.
+              </p>
+            )}
+            <Button onClick={onMove} disabled={disabled || reopen || leftBehind.length > 0}>
               Move statement to {to}
             </Button>
           </>

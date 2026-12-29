@@ -183,7 +183,7 @@ A cash return of capital (`DIVIDEND` subtype `RETURN_OF_CAPITAL`), or a `RETURN_
   - **Once saved as one dividend with another payment:** the return of capital needs only its own dates; the other payment stays Needs review until it has details of its own.
   - **Changing the date later:** the gain's line on Capital gains opens the same sheet, as there may be no parcel left to open it from.
 - **Transfers and splits:** units moved to the taxpayer's other account take their share with them; a split doesn't change a parcel's share. Units held at record dates either side of a split are weighed as they were before it, so all count alike.
-  - A split dated between a transfer's two legs, recorded in either account, is applied to the units on their way, when the transfer out found all its units. It is applied only when the transfer in's quantity is what the split gives (to within a unit, for rounding): any other quantity, the old count included, keeps the units as they left, Needs review, with a Needs data item (`transfer_split_mismatch`).
+  - A split dated between a transfer's two legs, recorded in either account, is applied to the units on their way, when the transfer out found all its units. It is applied only when the transfer in's quantity is what the split gives (to within a unit, for rounding): any other quantity, the old count included, (an unchanged count only when every split on the way, in both accounts, cancels out) keeps the units as they left, Needs review, with a Needs data item (`transfer_split_mismatch`).
 
 ### Franking credits and dividends
 
@@ -360,7 +360,7 @@ Order of use:
 - **Not moved:** payments deleted and entered again aren't looked for elsewhere while its own account has payments for the holding and year on no statement (they are there to tick). No move is offered when a payment it covers is no longer a distribution, is in an account left out of tax (it is there, not deleted), or is now under another holding, which is said as that rather than as another account.
 - **Opening the account the payments are now in** shows the saved statement, from every screen (`statementToOpen`), and that account's "statement not entered" item says where it is saved, so it isn't entered twice.
 - **An issuer chosen on the form** is saved by a move too.
-- **A move that fails part way** removes the new copy while the old one is still whole, so it can be tried again. A statement changed since the form was filled is never moved over, however often Move is pressed.
+- **A move that fails part way** removes the new copy while the old one is still whole, so it can be tried again. A statement changed since the form was filled is never moved over, however often Move is pressed. The undoing removes only the copy that move wrote, so one edited elsewhere in the meantime stays; a form opened before the statement was saved asks to be reopened. A statement saved under an account in no tax return is left out with the account, so it isn't looked up for another account.
 
 ### 45-day holding period rule
 

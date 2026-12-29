@@ -47,4 +47,28 @@ describe('a move that fails part way', () => {
     await expect(store.moveStatement(stored, to, 2026)).rejects.toThrow('offline');
     expect((await accounts(store)).length).toBeGreaterThan(0);
   });
+
+  it('never removes a new copy edited elsewhere in the meantime', async () => {
+    const kv = new MemoryStore();
+    const store = new AnnotationStore(kv);
+    await store.save(was, 2026);
+    const [stored] = await store.loadAll();
+    // Once the new copy is written, another device edits it and the next write here fails.
+    const set = kv.set.bind(kv);
+    let edited = false;
+    kv.set = async (key, value) => {
+      if (edited) return set(key, value);
+      await set(key, value);
+      if (!value.includes('acc2')) return;
+      edited = true;
+      await new AnnotationStore(kv).save({ ...to, notes: 'edited elsewhere' }, 2026);
+      throw new Error('offline');
+    };
+    await expect(store.moveStatement(stored!, to, 2026)).rejects.toThrow('offline');
+    const saved = await store.loadAll();
+    expect(saved.find((a) => a.kind === 'distribution' && a.accountId === 'acc2')).toMatchObject({
+      notes: 'edited elsewhere',
+    });
+    expect(await accounts(store)).toEqual(['acc1', 'acc2']);
+  });
 });

@@ -38,11 +38,10 @@ export function splitsOnTheWay(
   if (!pending.length) return;
   // The old count fits only splits that cancel out: rounding never explains it.
   const unchanged = isZeroUnits(arrived - sent);
-  for (const list of [
-    pending.filter((x) => x.accountId === out.accountId),
-    pending.filter((x) => x.accountId === tin.accountId),
-    [...new Map(pending.map((x) => [x.date, x])).values()],
-  ]) {
+  const whole = [...new Map(pending.map((x) => [x.date, x])).values()];
+  const perAccount = [out, tin].map((leg) => pending.filter((x) => x.accountId === leg.accountId));
+  // An unchanged count must be explained by all of them: one account's may leave another out.
+  for (const list of unchanged ? [whole] : [...perAccount, whole]) {
     const total = list.reduce((t, x) => t * x.ratio, 1);
     // Otherwise within a unit: registries round to whole units.
     const fits = unchanged

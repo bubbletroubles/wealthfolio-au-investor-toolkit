@@ -506,6 +506,7 @@ export function StatementEditor(props: Props) {
               onOpenActivity={(id) => void adapter.openActivity(id)}
               onMove={() => moving && void move(moving.accountId)}
               disabled={saving || invalid.length > 0 || !dateOk(statementDate)}
+              reopen={!filledFrom}
             />
           )}
 

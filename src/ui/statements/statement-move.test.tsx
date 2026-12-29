@@ -136,6 +136,32 @@ describe('a statement whose payments moved to another account', () => {
     expect(screen.queryByRole('button', { name: /^Move statement/ })).toBeNull();
   });
 
+  it('asks for the form to be reopened when the statement was saved after it opened', async () => {
+    let changed = () => undefined as void;
+    const { store, portfolio } = await renderWith(
+      [buyIn('acc1'), first, second],
+      async (s) => {
+        await s.saveSettings(defaultSettings(['acc1', 'acc2']));
+        await s.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
+      },
+      {
+        onPortfolioUpdated: async (listener: () => void) => {
+          changed = listener;
+          return () => undefined;
+        },
+      },
+      'statements',
+      { accounts: ACCOUNTS },
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Enter statement' }));
+    await store.save(statement, 2026);
+    portfolio.activities = movedActivities;
+    changed();
+    const move = await screen.findByRole('button', { name: 'Move statement to New broker' });
+    expect((move as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/Close it and open it again/)).toBeTruthy();
+  });
+
   it('keeps an issuer chosen before moving', async () => {
     const { store } = await openFromNewAccount();
     await select('Issued by', 'Vanguard');
