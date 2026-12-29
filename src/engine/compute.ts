@@ -10,11 +10,11 @@ import {
   trustFrankingStatus,
 } from './franking';
 import { otherPartOf, pairedDividends } from './drp-pairs';
-import { paymentsOfMoves } from './statement-moves';
+import { savedUnder } from './statement-moves';
 import { checkAnnotations, type IntegrityResult, reviewIfStale, staleReasons } from './integrity';
 import {
   incomeItem,
-  missingStatementMessage,
+  missingStatementIssues,
   isIncomeDividend,
   type IncomeItem,
   type IncomeOptions,
@@ -161,10 +161,12 @@ export function computeTax(input: ComputeInput): ComputeResult {
   for (const st of checkedStatements)
     for (const p of st.statement.payments) statementByPayment.set(p.activityId, st);
 
-  const movable = paymentsOfMoves(
-    checkedStatements,
-    (id) => input.accountNames?.[id] ?? 'another account',
-  );
+  const savedElsewhereFor = (accountId: string, assetId: string, fy: number) =>
+    savedUnder(checkedStatements, (id) => input.accountNames?.[id] ?? 'another account', {
+      accountId,
+      assetId,
+      fy,
+    });
 
   // Two activities saved as one dividend are one payment (design spec, "Reinvested dividends").
   const pairs = pairedDividends(dividendAnn.values(), activityById, annotations);
@@ -183,7 +185,9 @@ export function computeTax(input: ComputeInput): ComputeResult {
         statementStatus: st.status,
         statementReasons: st.reasons,
       }),
-      statementSavedUnder: movable.get(a.id),
+      ...(a.assetId && {
+        statementSavedUnder: (fy: number) => savedElsewhereFor(a.accountId, a.assetId!, fy),
+      }),
       pairedWith: pairs.get(a.id),
       otherPart: otherPartOf(a, dividends),
       leftOver: integrity.leftOver.get(a.id),
@@ -348,24 +352,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     fyStart,
   );
 
-  // Trust payments not on any statement: one issue per account, holding and year.
-  const missing = new Map<string, Issue>();
-  for (const i of income) {
-    if (!isTrustStructure(i.structure) || statementByPayment.has(i.activityId)) continue;
-    // Nothing to enter until the year has ended.
-    if (i.statementNotDue) continue;
-    const key = `${i.accountId}|${i.assetId}|${i.fy}`;
-    if (missing.has(key)) continue;
-    missing.set(key, {
-      code: 'trust_statement_missing',
-      activityId: i.activityId,
-      assetId: i.assetId,
-      accountId: i.accountId,
-      fy: i.fy,
-      message: missingStatementMessage(i.fy, i.symbol, movable.get(i.activityId)),
-      ...(movable.has(i.activityId) && { savedElsewhere: true }),
-    });
-  }
+  const missing = missingStatementIssues(income, statementByPayment);
 
   const yearsInDoubt = yearInDoubtIssues(income, statements, activities, fyStart);
 

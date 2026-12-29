@@ -145,11 +145,11 @@ export const statementMovedAway = (
   s: DistributionAnnotation,
 ) => c != null && (c.move != null || c.elsewhere.length + c.otherHolding === s.payments.length);
 
-/** Why there is no move to an account in no tax return, and what would offer one. */
-export const leftOutAdvice = (c: StatementPaymentChanges, accountName: (id: string) => string) =>
-  c.leftOut.length === 0
-    ? ''
-    : `${c.leftOut.map(accountName).join(' and ')} ${c.leftOut.length === 1 ? 'is' : 'are'} in no tax return: assign it to one in Settings to move the statement there. `;
+/** The accounts its payments are now in, saying which are in no tax return (no move there). */
+export const elsewhereNames = (c: StatementPaymentChanges, accountName: (id: string) => string) =>
+  [...new Set(c.elsewhere.map((a) => a.accountId))]
+    .map((id) => accountName(id) + (c.leftOut.includes(id) ? ' (in no tax return)' : ''))
+    .join(' and ');
 
 /** The statement's Needs data item: what happened to its payments, and what to do. */
 export function paymentChangesMessage(
@@ -164,9 +164,8 @@ export function paymentChangesMessage(
   }
   const parts: string[] = [];
   if (c.elsewhere.length) {
-    const names = [...new Set(c.elsewhere.map((a) => accountName(a.accountId)))].join(' and ');
     parts.push(
-      `${c.elsewhere.length} of the payments it covers ${c.elsewhere.length === 1 ? 'is' : 'are'} now in ${names}`,
+      `${c.elsewhere.length} of the payments it covers ${c.elsewhere.length === 1 ? 'is' : 'are'} now in ${elsewhereNames(c, accountName)}`,
     );
   }
   if (c.otherHolding)
@@ -181,21 +180,7 @@ export function paymentChangesMessage(
     parts.push(
       `${c.edited} of the payments it covers ${c.edited === 1 ? 'was' : 'were'} changed in Wealthfolio`,
     );
-  return `${parts.join('; ')}. ${leftOutAdvice(c, accountName)}Open it to see what saving it would do.`;
-}
-
-/** Payments a statement saved under another account can be moved to, by that account's name. */
-export function paymentsOfMoves(
-  statements: { statement: DistributionAnnotation; changes?: StatementPaymentChanges }[],
-  accountName: (id: string) => string,
-) {
-  const offered = statements.flatMap(({ statement, changes }) =>
-    changes?.move && !changes.move.taken
-      ? changes.move.payments.map((p) => [p.id, accountName(statement.accountId)] as const)
-      : [],
-  );
-  // Where two could move there, the first is named: the one `statementToOpen` opens.
-  return new Map(offered.reverse());
+  return `${parts.join('; ')}. Open it to see what saving it would do.`;
 }
 
 /**
@@ -214,4 +199,14 @@ export function statementToOpen<T extends { accountId: string; assetId: string; 
       same(s) && changes?.move?.accountId === target.accountId && !changes.move.taken,
   );
   return saved ? { ...target, accountId: saved.statement.accountId } : target;
+}
+
+/** The account a statement is saved under, where it is the one to open for these payments. */
+export function savedUnder(
+  statements: Parameters<typeof statementToOpen>[0],
+  accountName: (id: string) => string,
+  target: { accountId: string; assetId: string; fy: number },
+) {
+  const { accountId } = statementToOpen(statements, target);
+  return accountId === target.accountId ? undefined : accountName(accountId);
 }

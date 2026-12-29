@@ -3,7 +3,13 @@
 // "A statement whose payments moved"). Synthetic fixtures only.
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { addTaxpayer, assignAccount, defaultSettings, statementKey } from '../../engine';
+import {
+  addTaxpayer,
+  assignAccount,
+  defaultSettings,
+  EXCLUDED_TAXPAYER_ID,
+  statementKey,
+} from '../../engine';
 import { act as activity, amma } from '../../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import { openView, renderWith, select } from '../shared/test-utils';
@@ -106,6 +112,28 @@ describe('a statement whose payments moved to another account', () => {
     const settings = assignAccount(two.settings, 'acc2', two.id);
     await openFromNewAccount(movedActivities, {}, settings, 'Partner');
     expect(screen.getByText(/New broker isn’t in the same tax return as Old broker/)).toBeTruthy();
+  });
+
+  it('says when the account they went to is in no tax return, and offers no move', async () => {
+    const settings = assignAccount(defaultSettings(['acc1', 'acc2']), 'acc2', EXCLUDED_TAXPAYER_ID);
+    await renderWith(
+      movedActivities,
+      async (s) => {
+        await s.saveSettings(settings);
+        await s.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
+        await s.save(statement, 2026);
+      },
+      {},
+      'statements',
+      { accounts: ACCOUNTS },
+    );
+    const [open] = await screen.findAllByRole('button', { name: 'Open' });
+    fireEvent.click(open!);
+    const said = await screen.findByText(/payments it covers are/);
+    expect(said.textContent).toBe(
+      '2 payments it covers are now in New broker (in no tax return). Saving removes them from this statement.',
+    );
+    expect(screen.queryByRole('button', { name: /^Move statement/ })).toBeNull();
   });
 
   it('keeps an issuer chosen before moving', async () => {

@@ -7,7 +7,6 @@ import {
   paymentReview,
   type StatementResult,
   type TaxYearResult,
-  statementToOpen,
 } from '../../engine';
 import { Empty, Money } from '../shared/bits';
 import { Details, ListRow, ListRows } from '../shared/ListRows';
@@ -100,7 +99,7 @@ export function Income({
     if (!i.assetId) return null;
     const own = { accountId: i.accountId, assetId: i.assetId, fy: i.fy };
     // One saved under another account can move here: it is opened, not entered again.
-    const elsewhere = !entered && statementToOpen(statements, own).accountId !== i.accountId;
+    const elsewhere = !entered && i.statementSavedUnder != null;
     if (i.statementNotDue && !entered && !elsewhere) return null;
     const { accountId, assetId, fy } = entered ?? own;
     return (

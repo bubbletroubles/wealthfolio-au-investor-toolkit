@@ -2,7 +2,7 @@
 // in Wealthfolio, and the button that moves the statement after them (design spec, "A statement
 // whose payments moved").
 import { Button, Card, CardContent, CardHeader, CardTitle } from '@wealthfolio/ui';
-import { leftOutAdvice, type StatementPaymentChanges, type TaxActivity } from '../../engine';
+import { elsewhereNames, type StatementPaymentChanges, type TaxActivity } from '../../engine';
 import { Money, StatusChip } from '../shared/bits';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -92,9 +92,8 @@ export function StatementMove({
             {elsewhere.length > 0 && (
               <p className="text-warning">
                 {plural(elsewhere.length, 'payment it covers is', 'payments it covers are')} now in{' '}
-                {[...new Set(elsewhere.map((a) => accountName(a.accountId)))].join(' and ')}. Saving
-                removes {elsewhere.length === 1 ? 'it' : 'them'} from this statement.
-                {leftOutAdvice(changes, accountName)}
+                {elsewhereNames(changes, accountName)}. Saving removes{' '}
+                {elsewhere.length === 1 ? 'it' : 'them'} from this statement.
               </p>
             )}
             {otherHolding > 0 && (

@@ -172,13 +172,22 @@ describe('what a move is never offered for', () => {
     expect(changes?.move).toBeUndefined();
     expect(changes?.leftOut).toEqual(['acc2']);
     expect(out.issues.find((i) => i.code === 'statement_payments_changed')!.message).toContain(
-      'is in no tax return: assign it to one in Settings',
+      'now in another account (in no tax return).',
     );
   });
 
   it('both account and holding changed: said as another holding', () => {
     const out = run([held('acc1'), { ...moved(first), assetId: 'OTHER' }, second]);
     expect(messages(out)[0]).toContain('now under another holding');
+  });
+});
+
+describe('a later payment beside the moved ones', () => {
+  it('points at the saved statement too', () => {
+    const later = pay('2026-06-20', 30, { accountId: 'acc2' });
+    const out = run([held('acc2'), moved(first), moved(second), later]);
+    const [missing] = out.issues.filter((i) => i.code === 'trust_statement_missing');
+    expect(missing).toMatchObject({ activityId: later.id, savedElsewhere: true });
   });
 });
 

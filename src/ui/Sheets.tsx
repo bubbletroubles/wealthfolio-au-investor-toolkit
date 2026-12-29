@@ -7,6 +7,7 @@ import {
   type ParcelSelection,
   type TaxActivity,
   yearNeedsRecordDates,
+  savedUnder,
 } from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
 import { ParcelPickerSheet } from './capital-gains/ParcelPickerSheet';
@@ -222,10 +223,12 @@ export function Sheets(p: {
           statement={data.result.statements.find((st) =>
             st.statement.payments.some((p) => p.activityId === editingActivity.id),
           )}
-          statementSavedUnder={
-            data.result.years
-              .flatMap((y) => y.income)
-              .find((i) => i.activityId === editingActivity.id)?.statementSavedUnder
+          statementSavedUnder={(fy) =>
+            savedUnder(
+              data.result.statements,
+              (id) => data.portfolio.accounts.find((a) => a.id === id)?.name ?? 'another account',
+              { accountId: editingActivity.accountId, assetId: editingActivity.assetId ?? '', fy },
+            )
           }
           datesNeededIn={(fy) =>
             yearNeedsRecordDates(

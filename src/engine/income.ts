@@ -1,6 +1,7 @@
 // Dividends and distributions: amounts, franking, withholding, and the financial
 // year each belongs to (design spec, "Financial year attribution", "Franking
 // credits and dividends").
+import { isTrustStructure } from './franking';
 import { fyLabel, fyOf, fyRange, parseIsoDate } from './dates';
 import { creditMismatch, type ExpectedCredit, frankingCreditFor, ratePercent } from './franking';
 import { isAudCode } from './foreign-currency';
@@ -116,8 +117,8 @@ export const missingStatementMessage = (
     : `No ${fyLabel(fy)} annual tax statement (AMMA) entered for ${symbol ?? 'this holding'}: its income, gains and offsets are missing.`;
 
 export interface IncomeOptions {
-  /** A statement saved under this account can move to the payment's. */
-  statementSavedUnder?: string;
+  /** Where a statement that can move to the payment's account is saved, by the year. */
+  statementSavedUnder?: (fy: number) => string | undefined;
   fyStart?: string;
   /** Income year of the AMMA statement this trust payment is linked to. */
   statementFy?: number;
@@ -368,6 +369,7 @@ function incomeItemAud(
     const yearInDoubt =
       annotation?.status === 'needs_review' &&
       (annotation.periodEnd != null || annotation.recordDate != null);
+    const movedFrom = opts.statementSavedUnder?.(fy.fy);
     const notDue =
       opts.statementStatus == null &&
       !yearInDoubt &&
@@ -384,8 +386,8 @@ function incomeItemAud(
                 assetId: a.assetId,
                 accountId: a.accountId,
                 fy: fy.fy,
-                message: missingStatementMessage(fy.fy, a.symbol, opts.statementSavedUnder),
-                ...(opts.statementSavedUnder != null && { savedElsewhere: true }),
+                message: missingStatementMessage(fy.fy, a.symbol, movedFrom),
+                ...(movedFrom != null && { savedElsewhere: true }),
               }),
             );
     return {
@@ -395,7 +397,7 @@ function incomeItemAud(
       frankingCreditAud: 0,
       ...(opts.statementStatus != null && { onStatement: true }),
       ...(notDue && { statementNotDue: true }),
-      ...(opts.statementSavedUnder != null && { statementSavedUnder: opts.statementSavedUnder }),
+      ...(movedFrom != null && { statementSavedUnder: movedFrom }),
       ...amounts,
       issues,
     };
@@ -517,4 +519,26 @@ function incomeItemAud(
     ...explained('needs_review', becauseOf(noFranking)),
     issues,
   };
+}
+
+/** Trust payments not on any statement: one issue per account, holding and year. */
+export function missingStatementIssues(income: IncomeItem[], onStatement: Map<string, unknown>) {
+  const missing = new Map<string, Issue>();
+  for (const i of income) {
+    if (!isTrustStructure(i.structure) || onStatement.has(i.activityId)) continue;
+    // Nothing to enter until the year has ended.
+    if (i.statementNotDue) continue;
+    const key = `${i.accountId}|${i.assetId}|${i.fy}`;
+    if (missing.has(key)) continue;
+    missing.set(key, {
+      code: 'trust_statement_missing',
+      activityId: i.activityId,
+      assetId: i.assetId,
+      accountId: i.accountId,
+      fy: i.fy,
+      message: missingStatementMessage(i.fy, i.symbol, i.statementSavedUnder),
+      ...(i.statementSavedUnder != null && { savedElsewhere: true }),
+    });
+  }
+  return missing;
 }
