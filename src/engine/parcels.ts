@@ -491,7 +491,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
             activityId: a.id,
             assetId,
             message:
-              'A split is dated between this transfer’s two legs, and the units transferred in don’t match it. The units are kept as they left: check the split’s ratio and the transfer in’s quantity in Wealthfolio.',
+              'A split is dated between this transfer’s two legs, and the units transferred in don’t match it. The units are kept as they left: in Wealthfolio, check the transfer in’s quantity and each split’s ratio, and record every split made on the way in one of the two accounts.',
           });
         const doubts = [...(crossing || []), ...(mismatch || [])];
         for (const p of moved) {

@@ -229,3 +229,26 @@ describe('splits spread across both accounts (ATO, "Share splits and consolidati
     expect(r.issues.some((i) => i.code === 'transfer_split_mismatch')).toBe(true);
   });
 });
+
+describe('cancelling splits in different accounts (ATO, "Share splits and consolidations")', () => {
+  it('don’t cancel each other out: each account’s record is read on its own', () => {
+    const r = computeTax({
+      activities: [
+        buy('2025-07-01', 100, 10),
+        act({ type: 'TRANSFER_OUT', date: '2025-08-01', quantity: 100, sourceGroupId: 'g' }),
+        act({ type: 'SPLIT', date: '2025-08-02', amount: 2, accountId: 'acc1' }),
+        act({ type: 'SPLIT', date: '2025-08-03', amount: 0.5, accountId: 'acc2' }),
+        act({
+          type: 'TRANSFER_IN',
+          date: '2025-08-05',
+          quantity: 100,
+          sourceGroupId: 'g',
+          accountId: 'acc2',
+        }),
+      ],
+      annotations: [],
+      assetDefaults: [],
+    });
+    expect(r.issues.some((i) => i.code === 'transfer_split_mismatch')).toBe(true);
+  });
+});
