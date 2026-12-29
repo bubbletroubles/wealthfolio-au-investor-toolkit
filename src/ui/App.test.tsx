@@ -2,7 +2,7 @@
 // Synthetic fixtures only (CLAUDE.md, "Data privacy").
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addTaxpayer, assignAccount, defaultSettings } from '../engine';
 import { act as activity } from '../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../sdk/adapter';
@@ -363,5 +363,20 @@ describe('Reports (design spec, "Reports and exports")', () => {
     expect(saved[0]!.fileName).toBe('au-tax-me-fy2025-cgt-schedule.csv');
     expect(saved[0]!.content).toContain('Not tax or financial advice.');
     expect(await screen.findByText('Saved au-tax-me-fy2025-cgt-schedule.csv.')).toBeTruthy();
+  });
+});
+
+describe('the year it opens on', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('is the year just ended on the morning of 1 July, by the Wealthfolio time zone', async () => {
+    // 8 am on 1 July 2027 in Sydney, still 30 June in UTC.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-06-30T22:00:00Z'));
+    await renderWith([
+      activity({ type: 'INTEREST', date: '2026-03-01', amount: 10 }),
+      activity({ type: 'INTEREST', date: '2027-03-01', amount: 10 }),
+    ]);
+    expect(await screen.findByText('Me · FY 2026/27')).toBeTruthy();
   });
 });

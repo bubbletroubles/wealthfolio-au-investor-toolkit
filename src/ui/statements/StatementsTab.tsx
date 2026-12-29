@@ -13,7 +13,13 @@ import {
   TableHeader,
   TableRow,
 } from '@wealthfolio/ui';
-import { fyLabel, type ComputeResult, type StatementResult } from '../../engine';
+import {
+  fyLabel,
+  type ComputeResult,
+  type StatementResult,
+  statementMovedAway,
+  statementToOpen,
+} from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { AmitDraftButton } from '../shared/AmitDraftButton';
 import { Money, StatusChip } from '../shared/bits';
@@ -74,6 +80,8 @@ function CostBaseCell({
         Correct the figures: excess or shortfall, not both
       </span>
     );
+  if (statementMovedAway(st.changes, st.statement))
+    return <span className="text-sm">Sort out its payments first</span>;
   if (st.amitDrafts.length > 0) {
     return (
       <AmitDraftButton
@@ -156,6 +164,12 @@ export function StatementsTab({
   const visibleRows = (g: { rows: Map<number, Row> }) =>
     [...g.rows.values()].filter((r) => isTicked(ticks, r.fy)).sort((a, b) => b.fy - a.fy);
 
+  /** A statement still saved under another account, whose payments are now in this row's. */
+  const savedElsewhere = (accountId: string, assetId: string, fy: number) => {
+    const to = statementToOpen(result.statements, { accountId, assetId, fy });
+    return to.accountId === accountId ? undefined : to;
+  };
+
   if (groups.size === 0) {
     return (
       <p className="text-muted-foreground p-6 text-sm">
@@ -220,7 +234,11 @@ export function StatementsTab({
                           <StatusChip status={r.statement.status} reasons={r.statement.reasons} />
                         ) : (
                           <span className="text-muted-foreground text-sm">
-                            {r.due ? 'Not entered' : `Issued after 30 June ${r.fy}`}
+                            {savedElsewhere(g.accountId, g.assetId, r.fy)
+                              ? `Saved under ${accountName(savedElsewhere(g.accountId, g.assetId, r.fy)!.accountId)}`
+                              : r.due
+                                ? 'Not entered'
+                                : `Issued after 30 June ${r.fy}`}
                           </span>
                         )}
                       </TableCell>
@@ -253,7 +271,9 @@ export function StatementsTab({
                             onOpen({ accountId: g.accountId, assetId: g.assetId, fy: r.fy })
                           }
                         >
-                          {r.statement ? 'Open' : 'Enter statement'}
+                          {r.statement || savedElsewhere(g.accountId, g.assetId, r.fy)
+                            ? 'Open'
+                            : 'Enter statement'}
                         </Button>
                       </TableCell>
                     </TableRow>

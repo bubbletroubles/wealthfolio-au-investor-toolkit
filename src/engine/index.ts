@@ -53,3 +53,4 @@ export * from './unrealised';
 export * from './taxable-income';
 export * from './sold-securities';
 export * from './reports-portfolio';
+export * from './statement-moves';

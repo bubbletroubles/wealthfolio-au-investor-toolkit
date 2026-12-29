@@ -170,20 +170,30 @@ export function FrankingInput({
   onSave: (pct: number | undefined) => void;
 }) {
   const [text, setText] = useState(value == null ? '' : String(Math.round(value * 10000) / 100));
+  const [invalid, setInvalid] = useState(false);
+  // Only a blank box clears it: text that can't be read is left to be corrected.
   const commit = () => {
-    const n = parseAmount(text);
-    const pct = n == null ? undefined : Math.min(100, Math.max(0, n)) / 100;
+    const typed = text.trim().replace(/%$/, '').trim();
+    const n = parseAmount(typed);
+    const bad = typed !== '' && (n == null || n < 0 || n > 100);
+    setInvalid(bad);
+    if (bad) return;
+    const pct = n == null ? undefined : n / 100;
     if (pct !== value) onSave(pct);
   };
   return (
-    <Input
-      aria-label={label}
-      inputMode="decimal"
-      autoComplete="off"
-      placeholder="—"
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
-    />
+    <>
+      <Input
+        aria-label={label}
+        aria-invalid={invalid}
+        inputMode="decimal"
+        autoComplete="off"
+        placeholder="—"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+      />
+      {invalid && <p className="text-destructive text-xs">Enter a percentage from 0 to 100.</p>}
+    </>
   );
 }

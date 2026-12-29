@@ -9,8 +9,8 @@ import {
   discountStyleFrom,
   grossedUpDiscounted,
   statementStatus,
-  suggestPayments,
 } from './statements';
+import { suggestPayments } from './statement-moves';
 import { nzCreditConfirmed, suspectFields } from './statement-fields';
 import {
   act,

@@ -25,9 +25,11 @@ const trustAmounts = (i: Payment, unticked: boolean) =>
     ? 'On the annual tax statement'
     : unticked
       ? UNTICKED
-      : i.statementNotDue
-        ? 'Annual tax statement not issued yet'
-        : 'Annual tax statement not entered';
+      : i.statementSavedUnder
+        ? `Annual tax statement saved under ${i.statementSavedUnder}`
+        : i.statementNotDue
+          ? 'Annual tax statement not issued yet'
+          : 'Annual tax statement not entered';
 
 /**
  * The statement a payment is on, else the one entered for its holding and year. The first can be
@@ -94,8 +96,12 @@ export function Income({
   const statement = (i: Payment, variant: 'link' | 'outline') => {
     const entered = statementFor(i, statements);
     // One can be entered before the year ends; otherwise there is nothing to enter until then.
-    if (!i.assetId || (i.statementNotDue && !entered)) return null;
-    const { accountId, assetId, fy } = entered ?? { ...i, assetId: i.assetId };
+    if (!i.assetId) return null;
+    const own = { accountId: i.accountId, assetId: i.assetId, fy: i.fy };
+    // One saved under another account can move here: it is opened, not entered again.
+    const elsewhere = !entered && i.statementSavedUnder != null;
+    if (i.statementNotDue && !entered && !elsewhere) return null;
+    const { accountId, assetId, fy } = entered ?? own;
     return (
       <Button
         variant={variant}
@@ -103,7 +109,7 @@ export function Income({
         className={variant === 'link' ? 'h-auto p-0 text-xs underline' : undefined}
         onClick={() => onStatement({ accountId, assetId, fy })}
       >
-        {entered ? 'View statement' : 'Enter statement'}
+        {entered ? 'View statement' : elsewhere ? 'Open saved statement' : 'Enter statement'}
       </Button>
     );
   };

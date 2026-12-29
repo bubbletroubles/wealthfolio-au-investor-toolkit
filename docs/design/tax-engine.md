@@ -182,7 +182,8 @@ A cash return of capital (`DIVIDEND` subtype `RETURN_OF_CAPITAL`), or a `RETURN_
   - **Pre-CGT units:** a super fund's 12 months count from 1 July 2027, as for a sale. A right held on 30 June 2027 says the gain to then could be disregarded.
   - **Once saved as one dividend with another payment:** the return of capital needs only its own dates; the other payment stays Needs review until it has details of its own.
   - **Changing the date later:** the gain's line on Capital gains opens the same sheet, as there may be no parcel left to open it from.
-- **Transfers and splits:** units moved to the taxpayer's other account take their share with them; a split doesn't change a parcel's share.
+- **Transfers and splits:** units moved to the taxpayer's other account take their share with them; a split doesn't change a parcel's share. Units held at record dates either side of a split are weighed as they were before it, so all count alike.
+  - A split dated between a transfer's two legs, recorded in either account, is applied to the units on their way, when the transfer out found all its units. It is applied only when the transfer in's quantity is what the split gives (to within a unit, for rounding). Each account's own record of splits is read on its own, never added to the other's: a changed quantity must be what one of them gives, and an unchanged one fits only when each of them cancels out. Any other quantity keeps the units as they left, Needs review, with a Needs data item (`transfer_split_mismatch`).
 
 ### Franking credits and dividends
 
@@ -336,6 +337,30 @@ In the year's results:
 - **Draft or posted:** DRAFT by default, or POSTED when Settings → Adding to Wealthfolio is "straight in" (`Settings.coreActivityStatus`, for people who don't want a second approval step).
 - **Existing drafts:** DRAFT rows are loaded only to spot a draft already made (same matching as posted ones), so the button is not offered twice; the Needs data item then says to approve the draft on Wealthfolio's Activities page, where approving posts it. Drafts never count in any figure.
 - **Not yet:** non-AMIT tax-deferred amounts are not drafted.
+
+#### A statement whose payments moved
+
+A statement is saved under an account, so changing a holding's account in Wealthfolio doesn't take it along (`statement-moves.ts`).
+
+- **Flagged** as Needs review, with one `statement_payments_changed` item that says which happened: moved (naming the account), no longer in Wealthfolio, or edited. The statement page says the same and what saving would do.
+- **Move statement** is offered when none of its payments are left in its account and either all are, by id, in one other account, or all are gone and exactly one other account's payments for the year add up to its net cash (deleted and entered again). It saves the figures on the form under that account, covering those payments. Save is off meanwhile, as it would drop the links.
+- **Refused** when that account already has a statement for the holding and year.
+- **Cost base adjustments** still in the old account are listed, and Move waits until they are moved in Wealthfolio (the add-on never edits activities). No new adjustment is offered for the old account.
+- **Payment details** (record dates and such) include the account in their fingerprint, so they are Needs review until checked. Ones entered again have new ids, so theirs are entered again.
+
+Order of use:
+
+| Situation | Before | During | After |
+| --- | --- | --- | --- |
+| Holding moved to another account (old data, updated add-on, or restored backup) | Statement Needs review; the new account's row says where it is saved | Open, check the payments, move | Statement under the new account; payment details to check |
+| Deleted and imported again | Same, matched by net cash | Same | Same |
+| Only some payments moved | Needs review, says how many | Saving says what it removes | Covers what is left |
+| Another taxpayer's account | Same | Warns that the figures move tax return | Counts in that return |
+
+- **Not moved:** payments deleted and entered again aren't looked for elsewhere while its own account has payments for the holding and year on no statement (they are there to tick). No move is offered when a payment it covers is no longer a distribution, is in an account left out of tax (it is there, not deleted), or is now under another holding, which is said as that rather than as another account.
+- **Opening the account the payments are now in** shows the saved statement, from every screen (`statementToOpen`), and that account's "statement not entered" item says where it is saved, so it isn't entered twice.
+- **An issuer chosen on the form** is saved by a move too.
+- **A move that fails part way** removes the new copy while the old one is still whole, so it can be tried again. A statement changed since the form was filled is never moved over, however often Move is pressed. The undoing removes only the copy that move wrote, so one edited elsewhere in the meantime stays; a form opened before the statement was saved asks to be reopened. A statement saved under an account in no tax return is left out with the account, so it isn't looked up for another account.
 
 ### 45-day holding period rule
 

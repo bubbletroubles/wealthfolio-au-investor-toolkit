@@ -9,8 +9,15 @@ import {
   Tabs,
 } from '@wealthfolio/ui';
 import { useCallback, useMemo, useState } from 'react';
-import { fyOf, includedActivities, type DividendAnnotation, taxpayerOfAccount } from '../engine';
+import {
+  fyOf,
+  includedActivities,
+  type DividendAnnotation,
+  taxpayerOfAccount,
+  statementToOpen,
+} from '../engine';
 import type { DataAdapter } from '../sdk/adapter';
+import { DEFAULT_TIMEZONE } from '../sdk/normalise';
 import { DISCLAIMER_VERSION, DisclaimerBanner, Empty } from './shared/bits';
 import { FirstRunDialog } from './FirstRunDialog';
 import {
@@ -156,7 +163,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
   );
   const fyStart = data?.portfolio.fyStart ?? '07-01';
   // Default to the latest completed year that has data (design spec, "UI and screens").
-  const currentFy = fyOf(new Date().toISOString().slice(0, 10), fyStart);
+  const currentFy = fyOf(localToday(data?.portfolio.timeZone ?? DEFAULT_TIMEZONE), fyStart);
   const fy =
     (selectedFy != null && years.includes(selectedFy) ? selectedFy : null) ??
     years.find((y) => y < currentFy) ??
@@ -209,6 +216,9 @@ export function App({ adapter }: { adapter: DataAdapter }) {
     if (to) selection.selectTaxpayer(to.id);
   };
   const ownerOf = (accountId: string) => taxpayerOfAccount(data?.settings, accountId);
+  // A statement saved elsewhere whose payments moved here is opened, not entered again.
+  const openStatement = (target: StatementTarget) =>
+    setStatementTarget(statementToOpen(data?.result.statements ?? [], target));
   const showHolding = (accountIds: string[], assetId: string | null | undefined) => {
     if (accountIds.some((id) => shown(id, assetId))) return;
     if (accountIds.some((id) => taxpayerAccountIds.has(id))) setFilter(NO_FILTER);
@@ -267,7 +277,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
     showTaxpayer,
     showHolding,
     sheets,
-    setStatementTarget,
+    setStatementTarget: openStatement,
   });
 
   return (
@@ -313,6 +323,11 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                   data.portfolio.accounts.find((a) => a.id === statementTarget.accountId)?.name ??
                   'Account'
                 }
+                accountNameOf={(id) =>
+                  data.portfolio.accounts.find((a) => a.id === id)?.name ?? 'another account'
+                }
+                returnOf={ownerOf}
+                drafts={data.portfolio.drafts}
                 assetId={statementTarget.assetId}
                 symbol={
                   data.portfolio.activities.find((a) => a.assetId === statementTarget.assetId)
@@ -432,7 +447,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                     severalYears={yearTicks.severalYears}
                     statements={data.result.statements}
                     onEdit={setEditing}
-                    onStatement={setStatementTarget}
+                    onStatement={openStatement}
                   />
                 </ViewPanel>
                 <ViewPanel view="statements" className="space-y-3">
@@ -444,7 +459,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                     accounts={data.portfolio.accounts}
                     include={shown}
                     ticks={yearTicks.income}
-                    onOpen={setStatementTarget}
+                    onOpen={openStatement}
                   />
                 </ViewPanel>
                 <ViewPanel view="parcels" className="space-y-3">
@@ -549,7 +564,7 @@ export function App({ adapter }: { adapter: DataAdapter }) {
                 byActivity={byActivity}
                 fyStart={fyStart}
                 onSaved={refresh}
-                onOpenStatement={setStatementTarget}
+                onOpenStatement={openStatement}
                 onOpenStatements={(payment, year) => {
                   showHolding([payment.accountId], payment.assetId);
                   yearTicks.showIncomeYear(year, ownerOf(payment.accountId));

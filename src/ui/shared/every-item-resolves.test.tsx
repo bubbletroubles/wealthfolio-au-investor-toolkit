@@ -28,6 +28,7 @@ const EXAMPLES: Record<IssueCode, [TaxActivity | null, Partial<Issue>?]> = {
   oversold: [sold],
   transfer_unpaired: [movedIn],
   transfer_between_taxpayers: [movedIn],
+  transfer_split_mismatch: [movedIn],
   split_without_ratio: [bought],
   cost_adjustment_without_parcels: [returned],
   cost_adjustment_by_units: [returned],

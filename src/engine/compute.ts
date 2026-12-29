@@ -10,9 +10,11 @@ import {
   trustFrankingStatus,
 } from './franking';
 import { otherPartOf, pairedDividends } from './drp-pairs';
+import { savedUnder } from './statement-moves';
 import { checkAnnotations, type IntegrityResult, reviewIfStale, staleReasons } from './integrity';
 import {
   incomeItem,
+  missingStatementIssues,
   isIncomeDividend,
   type IncomeItem,
   type IncomeOptions,
@@ -131,6 +133,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     input.fingerprint,
     input.draftActivities ?? [],
     (assetId) => defaultsByAsset.get(assetId)?.issuer,
+    input,
   );
   // A payment belongs to one statement. The editor enforces it; a restored backup might
   // not, and then neither statement can be Confirmed on the strength of that payment.
@@ -158,6 +161,13 @@ export function computeTax(input: ComputeInput): ComputeResult {
   for (const st of checkedStatements)
     for (const p of st.statement.payments) statementByPayment.set(p.activityId, st);
 
+  const savedElsewhereFor = (accountId: string, assetId: string, fy: number) =>
+    savedUnder(checkedStatements, (id) => input.accountNames?.[id] ?? 'another account', {
+      accountId,
+      assetId,
+      fy,
+    });
+
   // Two activities saved as one dividend are one payment (design spec, "Reinvested dividends").
   const pairs = pairedDividends(dividendAnn.values(), activityById, annotations);
   for (const [id] of pairs)
@@ -174,6 +184,9 @@ export function computeTax(input: ComputeInput): ComputeResult {
         statementFy: st.statement.fy,
         statementStatus: st.status,
         statementReasons: st.reasons,
+      }),
+      ...(a.assetId && {
+        statementSavedUnder: (fy: number) => savedElsewhereFor(a.accountId, a.assetId!, fy),
       }),
       pairedWith: pairs.get(a.id),
       otherPart: otherPartOf(a, dividends),
@@ -339,28 +352,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     fyStart,
   );
 
-  // Trust payments not on any statement: one issue per account, holding and year.
-  const missing = new Map<string, Issue>();
-  for (const i of income) {
-    if (!isTrustStructure(i.structure) || statementByPayment.has(i.activityId)) continue;
-    // Nothing to enter until the year has ended.
-    if (i.statementNotDue) continue;
-    const key = `${i.accountId}|${i.assetId}|${i.fy}`;
-    if (missing.has(key)) continue;
-    missing.set(key, {
-      code: 'trust_statement_missing',
-      activityId: i.activityId,
-      assetId: i.assetId,
-      accountId: i.accountId,
-      fy: i.fy,
-      message:
-        'No ' +
-        fyLabel(i.fy) +
-        ' annual tax statement (AMMA) entered for ' +
-        (i.symbol ?? 'this holding') +
-        ': its income, gains and offsets are missing.',
-    });
-  }
+  const missing = missingStatementIssues(income, statementByPayment);
 
   const yearsInDoubt = yearInDoubtIssues(income, statements, activities, fyStart);
 

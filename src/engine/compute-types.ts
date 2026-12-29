@@ -38,6 +38,8 @@ export interface ComputeInput {
   fingerprint?: (a: TaxActivity) => string;
   /** DRAFT activities in Wealthfolio (never counted), to tell whether an AMIT adjustment is already drafted. */
   draftActivities?: TaxActivity[];
+  /** Account names, for messages that say where something went. */
+  accountNames?: Record<string, string>;
   /** Exchange rates for foreign currency trades; without them amounts stay as entered, Needs review. */
   fx?: ForeignExchange;
   /** Today (YYYY-MM-DD): a 45-day window that hasn't closed can still change. Default: the latest activity date. */

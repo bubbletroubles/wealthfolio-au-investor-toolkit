@@ -165,6 +165,37 @@ export class AnnotationStore {
     });
   }
 
+  /**
+   * Move an annual tax statement to another account: written under its new key before the old
+   * one is removed, and refused if either changed since the screen showed them.
+   */
+  async moveStatement(was: Annotation, to: Annotation, fy: number): Promise<void> {
+    return this.serial(async () => {
+      const stored = await this.loadAll();
+      const from = annotationKey(was);
+      const now = stored.find((a) => annotationKey(a) === from);
+      if (!now || JSON.stringify(now) !== JSON.stringify(was))
+        throw new Error('This statement changed elsewhere. Close it and open it again.');
+      if (stored.some((a) => annotationKey(a) === annotationKey(to)))
+        throw new Error('That account already has a statement for this holding and year.');
+      try {
+        await this.saveNow(to, fy);
+        await this.removeKey(from);
+      } catch (e) {
+        const after = await this.loadAll();
+        const kept = after.find((a) => annotationKey(a) === from);
+        // The old copy went and the new one is there: the move was made, whatever failed after.
+        if (!kept && after.some((a) => annotationKey(a) === annotationKey(to))) return;
+        // Else undo the new copy, so it can be tried again: only while the old one is still whole
+        // (never leave neither), and only the copy written here (not one edited elsewhere since).
+        const there = after.find((a) => annotationKey(a) === annotationKey(to));
+        const same = (a?: Annotation, b?: Annotation) => JSON.stringify(a) === JSON.stringify(b);
+        if (same(kept, was) && same(there, to)) await this.removeKey(annotationKey(to));
+        throw e;
+      }
+    });
+  }
+
   private async saveNow(
     annotation: Annotation,
     fy: number,
