@@ -14,6 +14,8 @@ import {
   selected,
   tickYears,
   yearTicks,
+  dateBox,
+  setDate,
 } from './test-utils';
 
 const etf = (date: string, over = {}) =>
@@ -180,6 +182,19 @@ describe('ticking years on Income and Needs data', () => {
     await waitFor(() => expect(years()).toEqual(['FY 2023/24']));
     await openView('Summary');
     expect(selected('Financial year')).toBe('FY 2025/26');
+  });
+
+  it('opens Tax statements on the year the payment is being moved to, before it is saved', async () => {
+    await openTicks();
+    await openView('Income');
+    await tickYears('All years');
+    const row = screen.getByRole('cell', { name: '2023-10-15' }).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Payment details' }));
+    const sheet = await screen.findByRole('dialog');
+    await setDate(dateBox(/^Distribution period end/, sheet), '2025-06-30');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Go to Tax statements' }));
+    await waitFor(() => expect(years()).not.toContain('FY 2023/24'));
+    expect(yearTicks().textContent).toBe('FY 2024/25');
   });
 
   /** The app with transactions that can change while it is open. */

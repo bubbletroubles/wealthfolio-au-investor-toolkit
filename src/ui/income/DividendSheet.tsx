@@ -83,7 +83,8 @@ interface Props {
   activities: TaxActivity[];
   today: string;
   fyStart: string;
-  onOpenStatements: () => void;
+  /** To the Tax statements tab, at the year the payment is in as shown. */
+  onOpenStatements: (fy: number) => void;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -214,6 +215,8 @@ export function DividendSheet(props: Props) {
           today,
           pairedWith: conflict ? undefined : pairedWith,
           otherPart: other,
+          // As the list says it, for the year on screen.
+          statementSavedUnder,
           ...(statement && {
             statementFy: statement.statement.fy,
             statementStatus: statement.status,
@@ -221,7 +224,19 @@ export function DividendSheet(props: Props) {
           }),
         },
       ),
-    [activity, draft, defaults, structure, fyStart, today, statement, pairedWith, other, conflict],
+    [
+      activity,
+      draft,
+      defaults,
+      structure,
+      fyStart,
+      today,
+      statement,
+      statementSavedUnder,
+      pairedWith,
+      other,
+      conflict,
+    ],
   );
 
   const holding = { accountId: activity.accountId, assetId: activity.assetId ?? '' };
@@ -424,7 +439,7 @@ export function DividendSheet(props: Props) {
               exDateNeeded={
                 recordDate !== '' && unitsChangedNear({ activities }, holding, recordDate)
               }
-              onOpenStatements={onOpenStatements}
+              onOpenStatements={() => onOpenStatements(preview.fy)}
               periodEnd={periodEnd}
               onPeriodEnd={setPeriodEnd}
               recordDate={recordDate}

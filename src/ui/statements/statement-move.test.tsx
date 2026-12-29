@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // A statement whose payments moved to another account, and moving it after them (design spec,
 // "A statement whose payments moved"). Synthetic fixtures only.
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   addTaxpayer,
@@ -217,6 +217,33 @@ describe('payments entered again in another account', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Payment details' }));
     expect(await screen.findByText(/move it here, rather than entering it again/)).toBeTruthy();
     expect(screen.queryByText(/The fund issues it after/)).toBeNull();
+  });
+
+  it('a later payment beside the moved ones points at the saved one too', async () => {
+    const later = dividend('2026-06-20', 30);
+    await renderWith(
+      [buyIn('acc2'), first, second, later].map((a) => ({ ...a, accountId: 'acc2' })),
+      async (s) => {
+        await s.saveSettings(defaultSettings(['acc1', 'acc2']));
+        await s.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
+        await s.save(statement, 2026);
+      },
+      {},
+      'income',
+      { accounts: ACCOUNTS },
+    );
+    expect(await screen.findByRole('button', { name: 'Open saved statement' })).toBeTruthy();
+    // Its details say the same, and nowhere asks for it to be entered.
+    const edits = screen.getAllByRole('button', { name: 'Payment details' });
+    const row = screen.getByRole('button', { name: 'Open saved statement' }).closest('tr')!;
+    fireEvent.click(edits.find((b) => row.contains(b))!);
+    expect(await screen.findByText(/move it here, rather than entering it again/)).toBeTruthy();
+    expect(screen.queryByText(/Enter it in Tax statements/)).toBeNull();
+    const sheet = screen.getByRole('dialog');
+    fireEvent.click(within(sheet).getByRole('button', { name: /Needs review/ }));
+    expect((await screen.findAllByText(/saved under Old broker covers/)).length).toBeGreaterThan(1);
+    expect(screen.queryByText(/No FY 2025\/26 annual tax statement/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Enter' })).toBeNull();
   });
 
   it('so does Needs data', async () => {
