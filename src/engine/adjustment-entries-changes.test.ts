@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
-import { act, amma, buy, etf, sell, settings as settingsWith } from './test-helpers';
+import { act, amma, buy, divAnn, etf, sell, settings as settingsWith } from './test-helpers';
 import { EXCLUDED_TAXPAYER_ID } from './accounts';
 import type { AdjustmentRecords, Annotation, Settings, TaxActivity } from './types';
 
@@ -358,5 +358,48 @@ describe('what an entry left over puts in doubt (s 104-107B)', () => {
         issue: expect.objectContaining({ code: 'amit_adjustment_no_statement' }),
       }),
     );
+  });
+});
+
+describe('left-over entries beside other problems (s 104-107B)', () => {
+  const sold = (date: string) => sell(date, 10, 12);
+  const of = (r: ReturnType<typeof computeTax>, id: string) =>
+    r.years.flatMap((y) => y.disposals).filter((d) => d.activityId === id);
+
+  it('a sale before the posted change still says to re-date it (s 104-107B)', () => {
+    // Only where the holding isn't a trust: a trust's share is applied before the sale anyway.
+    const s = sold('2026-09-01');
+    const r = computeTax({
+      activities: [held, pay, added({ date: '2026-10-01' }), s],
+      annotations: [st()],
+      assetDefaults: [{ ...etf, structure: 'ordinary_share' }],
+      fingerprint: activityFingerprint,
+      draftActivities: [added({ amount: 7 })],
+    });
+    expect(JSON.stringify(of(r, s.id)[0]!.reasons)).toContain('amit_adjustment_no_statement');
+    expect(of(r, s.id)[0]!.notes.join(' ')).toContain('date it on or before the sale');
+  });
+
+  it('units bought after the statement’s year are not put in doubt (s 104-107B)', () => {
+    const [bought, s] = [buy('2026-08-01', 50, 10), sold('2026-09-01')];
+    // Sells the new parcel only: the older one is gone first.
+    const gone = sell('2026-07-01', 100, 12);
+    const r = run([added(), gone, bought, s], [st()], { drafts: [added({ amount: 7 })] });
+    expect(of(r, s.id)[0]!.status).toBe('confirmed');
+    expect(of(r, gone.id)[0]!.status).toBe('needs_review');
+  });
+
+  it('a return of capital shared at its record date, and units sold before it was paid (s 104-107B)', () => {
+    const e = added();
+    const s = sold('2026-06-15');
+    const r = computeTax({
+      activities: [held, pay, s, e],
+      annotations: [st({}), divAnn(e.id, { recordDate: '2026-06-01' })],
+      assetDefaults: [{ ...etf, structure: 'ordinary_share' }],
+      fingerprint: activityFingerprint,
+    });
+    expect(r.parcels[0]!.adjustments[0]!.status).toBe('needs_review');
+    for (const d of of(r, s.id)) expect(d.status).toBe('needs_review');
+    for (const d of of(r, e.id)) expect(d.status).toBe('needs_review');
   });
 });

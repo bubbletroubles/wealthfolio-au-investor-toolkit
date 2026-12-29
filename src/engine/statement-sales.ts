@@ -42,17 +42,24 @@ export function reviewSalesAgainstStatements(
       if (u.statement.accountId !== d.accountId || u.statement.assetId !== d.assetId) continue;
       const year = fyRange(u.statement.fy, fyStart);
       if (d.disposed < year.start) continue;
-      // Entries that don't match it, drafts included: said whether or not its change is posted.
-      if (u.others) {
+      const posted = u.amitPosted.excess && u.amitPosted.shortfall;
+      // Entries that don't match it, drafts included, whether or not its change is posted. Units
+      // bought after the year could take no share of it.
+      if (u.others && !(d.acquired > year.end)) {
         reasons.push(...becauseOf(...u.others), ...reasonsOf(u.costBase));
         notes.push(
           'Wealthfolio has a cost base change that doesn’t match the ' +
             fyLabel(u.statement.fy) +
             ' statement: sort it out in Needs data.',
         );
-        continue;
       }
-      const posted = u.amitPosted.excess && u.amitPosted.shortfall;
+      // Not posted because of those entries: already said above.
+      const saidAlready =
+        u.others != null &&
+        !statementIssues.some(
+          (i) => i.code === 'amit_adjustment_not_posted' && i.annotationKey === u.key,
+        );
+      if (!posted && saidAlready) continue;
       if (d.disposed <= year.end) {
         if (posted) continue;
         reasons.push(...notPostedReasons(u));
