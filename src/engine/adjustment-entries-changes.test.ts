@@ -399,7 +399,8 @@ describe('left-over entries beside other problems (s 104-107B)', () => {
       fingerprint: activityFingerprint,
     });
     expect(r.parcels[0]!.adjustments[0]!.status).toBe('needs_review');
-    for (const d of of(r, s.id)) expect(d.status).toBe('needs_review');
-    for (const d of of(r, e.id)) expect(d.status).toBe('needs_review');
+    // The sale itself, and the gain on the units sold before the return was paid.
+    expect(of(r, s.id).map((d) => d.status)).toEqual(['needs_review']);
+    expect(of(r, e.id).map((d) => d.status)).toEqual(['needs_review']);
   });
 });
