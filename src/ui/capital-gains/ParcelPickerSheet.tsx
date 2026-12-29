@@ -27,6 +27,7 @@ import {
   METHOD_TEXT,
   methodOriginText,
   parcelOutcome,
+  type Disposal,
   previewSale,
   applyPost2027Rules,
   gainParts,
@@ -69,6 +70,8 @@ interface Props {
   parcelInput: ParcelInput;
   /** The rules for sales from 1 July 2027, so the preview splits the gain as the saved sale will. */
   post2027?: Post2027Context;
+  /** The statements' review, so the preview has the status the saved sale will. */
+  statementReview?: (disposals: Disposal[]) => Disposal[];
   /** New accounts the sale waits on, so the preview has the status the saved sale will. */
   ownersOf?: UnknownOwners;
   accountName: string;
@@ -96,6 +99,7 @@ export function ParcelPickerSheet({
   existing,
   parcelInput,
   post2027,
+  statementReview,
   ownersOf,
   accountName,
   fyStart,
@@ -194,11 +198,9 @@ export function ParcelPickerSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [choice, JSON.stringify(picks), allRowsOk, adds, parcelInput, sale.id],
   );
-  const split = preview?.applied
-    ? post2027
-      ? applyPost2027Rules(preview.disposals, post2027)
-      : preview.disposals
-    : [];
+  const rebuilt = preview?.applied ? preview.disposals : [];
+  const marked = statementReview ? statementReview(rebuilt) : rebuilt;
+  const split = post2027 ? applyPost2027Rules(marked, post2027) : marked;
   const lines = ownersOf ? split.map((d) => ownerReviewed(d, ownersOf)) : split;
   const total = lines.reduce((t, d) => t + d.gainOrLoss, 0);
   // From 1 July 2027 the deferred gain and the gain after it count apart (s 112-160).

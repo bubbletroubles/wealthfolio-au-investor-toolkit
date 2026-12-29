@@ -200,6 +200,7 @@ export function Sheets(p: {
           )}
           parcelInput={data.result.parcelInput}
           post2027={data.result.post2027}
+          statementReview={data.result.statementReview}
           ownersOf={data.result.ownersOf}
           accountName={
             data.portfolio.accounts.find((a) => a.id === pickingSale.accountId)?.name ?? 'Account'

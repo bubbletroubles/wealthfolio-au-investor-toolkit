@@ -349,13 +349,9 @@ export function computeTax(input: ComputeInput): ComputeResult {
   };
   const parcelResult = buildParcels(parcelInput);
 
-  const reviewed = reviewSalesAgainstStatements(
-    parcelResult.disposals,
-    statements,
-    leftOver.issues,
-    amitWeighting,
-    fyStart,
-  );
+  const statementReview = (d: Disposal[]) =>
+    reviewSalesAgainstStatements(d, statements, leftOver.issues, amitWeighting, fyStart);
+  const reviewed = statementReview(parcelResult.disposals);
 
   const missing = missingStatementIssues(income, statementByPayment);
 
@@ -586,6 +582,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     salePools: parcelResult.salePools,
     exDates: paymentExDates(dividendAnn.values()),
     parcelInput,
+    statementReview,
     post2027,
     ownersOf: owners.ofHolding,
   };

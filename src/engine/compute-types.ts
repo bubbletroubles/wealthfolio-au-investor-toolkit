@@ -93,6 +93,8 @@ export interface ComputeResult {
   exDates: Map<string, IsoDate>;
   /** What the parcels were built from, so a parcel choice can be previewed (previewSale). */
   parcelInput: ParcelInput;
+  /** Marks sales against the statements as applied, for a preview to mark them too. */
+  statementReview: (disposals: Disposal[]) => Disposal[];
   /** The rules for CGT events from 1 July 2027 as applied, for a preview to apply them too. */
   post2027: Post2027Context;
   /** New accounts a holding's figures wait on, worked out over every account (new-accounts.ts). */
