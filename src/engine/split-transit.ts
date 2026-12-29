@@ -42,11 +42,14 @@ export function splitsOnTheWay(
     .map((leg) => pending.filter((x) => x.accountId === leg.accountId))
     .filter((list) => list.length > 0);
   const total = (list: typeof pending) => list.reduce((t, x) => t * x.ratio, 1);
+  // Rounding goes to the latest split, whatever order the records came in.
   const applying = (list: typeof pending, rounding = 1) =>
-    list.map(({ date, ratio }, i) => ({
-      date,
-      ratio: i === list.length - 1 ? ratio * rounding : ratio,
-    }));
+    [...list]
+      .sort((x, y) => x.date.localeCompare(y.date))
+      .map(({ date, ratio }, i) => ({
+        date,
+        ratio: i === list.length - 1 ? ratio * rounding : ratio,
+      }));
   // The old count fits only splits that cancel out, in every account: rounding never explains it.
   if (isZeroUnits(arrived - sent))
     return recorded.every((list) => isZeroUnits(sent * total(list) - sent))

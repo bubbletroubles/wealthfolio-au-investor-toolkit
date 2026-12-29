@@ -252,3 +252,31 @@ describe('cancelling splits in different accounts (ATO, "Share splits and consol
     expect(r.issues.some((i) => i.code === 'transfer_split_mismatch')).toBe(true);
   });
 });
+
+describe('rounding over two splits made on the way (ATO, "Share splits and consolidations")', () => {
+  for (const order of ['in date order', 'out of order'])
+    it(`goes to the later split, with the records ${order}`, () => {
+      const split = (date: string, amount: number) => act({ type: 'SPLIT', date, amount });
+      const splits = [split('2025-08-02', 2), split('2025-08-03', 1 / 3)];
+      const r = computeTax({
+        activities: [
+          buy('2025-07-01', 100, 10),
+          act({ type: 'TRANSFER_OUT', date: '2025-08-01', quantity: 100, sourceGroupId: 'g' }),
+          ...(order === 'out of order' ? [...splits].reverse() : splits),
+          act({
+            type: 'TRANSFER_IN',
+            date: '2025-08-05',
+            quantity: 67,
+            sourceGroupId: 'g',
+            accountId: 'acc2',
+          }),
+        ],
+        annotations: [],
+        assetDefaults: [],
+      });
+      const arrived = r.parcels.find((p) => p.accountId === 'acc2')!;
+      expect(arrived.units).toBeCloseTo(67, 6);
+      expect(arrived.splits!.map((s) => s.date)).toEqual(['2025-08-02', '2025-08-03']);
+      expect(arrived.splits![0]!.ratio).toBe(2);
+    });
+});
