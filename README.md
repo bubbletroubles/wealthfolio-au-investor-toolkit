@@ -34,7 +34,17 @@ Open a sale, try each one and you'll see the gain or loss it gives before you sa
 
 Sales are matched first in, first out until you choose something else, and you can set a different method for a particular holding. The 50% discount and carried-forward losses are taken into account. Once you've lodged a year, you can lock it, and you'll be told if anything changes it.
 
-It also handles the **new CGT rules from 1 July 2027**. If you sell something after that date that you held on 30 June 2027, the gain is split into the part up to that day and the part after it. Some pieces are still to come (see [what it doesn't cover yet](#what-it-doesnt-cover-yet)).
+### Ready for the 1 July 2027 CGT changes
+
+The new rules are built in: if you sell something after 1 July 2027 that you held on 30 June 2027, the gain is split at that day, with the discount on the part up to it and inflation indexing on the part after it. All that's left is to add figures that don't exist yet:
+
+| What's needed | When to expect it | Until then |
+| --- | --- | --- |
+| Your holdings' closing prices on 30 June 2027 | Record them in the add-on from 1 July 2027 | A sale is worked out from what you paid, with no split or indexing |
+| Inflation figures (CPI), added by updating the add-on | The ABS publishes the first in late October 2027, then about four weeks after each quarter ends | A sale that needs indexing is marked Estimated (sales in the September 2027 quarter don't need it) |
+| The ATO's 2027-28 tax return | Around mid-2028 | Labels 18H and 18A are marked Estimated |
+
+So remember to update the add-on before you lodge. Two related changes aren't built yet (see [what it doesn't cover yet](#what-it-doesnt-cover-yet)).
 
 ![Capital gains for a financial year, one row per sale](docs/images/capital-gains.png)
 
@@ -117,14 +127,7 @@ Download the zip from the [latest release](https://github.com/bubbletroubles/wea
 
 ## What it doesn’t cover yet
 
-**The CGT rules from 1 July 2027** are mostly in place: the split at 30 June 2027, the discount on the gain up to that day and inflation indexing on the gain after it.
-
-Some of what's needed hasn't been published yet:
-
-- **Inflation figures (CPI):** these are added in add-on updates as the ABS publishes them. Until the figure for the quarter you sold in is there, a sale that needs indexing is marked Estimated (sales in the September 2027 quarter don't need one). So update the add-on before you lodge.
-- **The 2027-28 tax return:** labels 18H and 18A are marked Estimated until the ATO publishes it.
-
-Two parts aren't built yet:
+**Two parts of the 1 July 2027 CGT changes** aren't built yet:
 
 - the 30% minimum tax on capital gains
 - the new capital gain categories on ETF and managed fund statements (until then, capital gains on those statements from 2027-28 stay marked Needs review)
