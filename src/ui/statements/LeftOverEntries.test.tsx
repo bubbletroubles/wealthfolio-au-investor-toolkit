@@ -34,6 +34,9 @@ describe('a corrected statement with its old entry still in Wealthfolio', () => 
 
     fireEvent.click(screen.getByRole('button', { name: 'It’s something else' }));
     const dialog = await screen.findByRole('alertdialog');
+    expect(
+      within(dialog).getByText(/old tax statement figure, or part of the new one/),
+    ).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep it' }));
     expect(await screen.findByRole('button', { name: 'Draft cost base change' })).toBeTruthy();
     expect((await store.loadAdjustments()).old).toMatchObject({ made: true });
@@ -54,6 +57,10 @@ describe('a corrected statement with its old entry still in Wealthfolio', () => 
     await renderWith(acts);
     const items = await openItems(INBOX_TITLES.amit_adjustment_no_statement);
     expect(within(items).getByText(/no annual tax statement matches it/)).toBeTruthy();
+    fireEvent.click(within(items).getByRole('button', { name: 'It’s something else' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText(/enter that statement in this add-on/)).toBeTruthy();
+    expect(within(dialog).queryByText(/new one/)).toBeNull();
   });
 });
 

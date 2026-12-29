@@ -58,10 +58,25 @@ export function KeepEntryButton({
               <AlertDialogTitle>Keep this entry as a separate change?</AlertDialogTitle>
               <AlertDialogDescription render={<div className="space-y-3 text-start" />}>
                 <p>Wealthfolio has {issue.entry}.</p>
-                <p>
-                  Keep it only if it is not an earlier figure from your annual tax statement. It
-                  stays in the cost base, and the statement’s change is added on top of it.
-                </p>
+                {issue.annotationKey != null ? (
+                  <>
+                    <p>Keep it only if it did not come from your annual tax statement.</p>
+                    <p>
+                      If it is an old tax statement figure, or part of the new one, edit or delete
+                      this entry instead. If you keep it, the new statement figure is added on top
+                      and the amount is counted twice.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>Keep it only if it did not come from an annual tax statement.</p>
+                    <p>
+                      If it is a tax statement figure, delete this entry, or enter that statement in
+                      this add-on instead. If you keep it, it stays in the cost base and you are not
+                      asked about it again unless it changes.
+                    </p>
+                  </>
+                )}
               </AlertDialogDescription>
             </AlertDialogHeader>
             {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
