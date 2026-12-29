@@ -291,15 +291,18 @@ export function StatementEditor(props: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Only a choice made here, clearing it included: it may have changed elsewhere since.
+  const saveDefaults = () =>
+    adapter.store.updateAssetDefaults(assetId, {
+      structure: defaults?.structure ?? 'etf_amit',
+      ...(issuerChosen && { issuer: issuer || undefined }),
+    });
+
   const save = async () => {
     setSaving(true);
     setError(null);
     try {
-      await adapter.store.updateAssetDefaults(assetId, {
-        structure: defaults?.structure ?? 'etf_amit',
-        // Only a choice made here, clearing it included: it may have changed elsewhere since.
-        ...(issuerChosen && { issuer: issuer || undefined }),
-      });
+      await saveDefaults();
       // Dates first: if a write fails, the form stays open and Save tries again.
       for (const a of datesNeeded ? editedPayments : []) {
         const dates = datesFor(a.id);
@@ -332,6 +335,7 @@ export function StatementEditor(props: Props) {
     setError(null);
     try {
       await adapter.store.moveStatement(existing.statement, { ...draft, accountId: to }, fy);
+      if (issuerChosen) await saveDefaults();
       onSaved();
       onClose();
     } catch (e) {

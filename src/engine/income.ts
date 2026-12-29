@@ -103,7 +103,19 @@ export const paymentReview = (i: IncomeItem & { creditStatus?: Status }): Review
     i.recordDates,
   ]);
 
+/** A year of trust payments with no statement, and where one that could cover them is saved. */
+export const missingStatementMessage = (
+  fy: number,
+  symbol: string | null | undefined,
+  savedUnder?: string,
+) =>
+  savedUnder
+    ? `The ${fyLabel(fy)} annual tax statement for ${symbol ?? 'this holding'} saved under ${savedUnder} covers payments now in this account. Open it and move it here, rather than entering it again.`
+    : `No ${fyLabel(fy)} annual tax statement (AMMA) entered for ${symbol ?? 'this holding'}: its income, gains and offsets are missing.`;
+
 export interface IncomeOptions {
+  /** A statement saved under this account can move to the payment's. */
+  statementSavedUnder?: string;
   fyStart?: string;
   /** Income year of the AMMA statement this trust payment is linked to. */
   statementFy?: number;
@@ -370,7 +382,7 @@ function incomeItemAud(
                 assetId: a.assetId,
                 accountId: a.accountId,
                 fy: fy.fy,
-                message: `No ${fyLabel(fy.fy)} annual tax statement (AMMA) entered for ${a.symbol ?? 'this holding'}: its income, gains and offsets are missing.`,
+                message: missingStatementMessage(fy.fy, a.symbol, opts.statementSavedUnder),
               }),
             );
     return {

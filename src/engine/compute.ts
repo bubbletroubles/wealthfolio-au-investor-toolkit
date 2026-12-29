@@ -10,9 +10,11 @@ import {
   trustFrankingStatus,
 } from './franking';
 import { otherPartOf, pairedDividends } from './drp-pairs';
+import { paymentsOfMoves } from './statement-moves';
 import { checkAnnotations, type IntegrityResult, reviewIfStale, staleReasons } from './integrity';
 import {
   incomeItem,
+  missingStatementMessage,
   isIncomeDividend,
   type IncomeItem,
   type IncomeOptions,
@@ -159,6 +161,11 @@ export function computeTax(input: ComputeInput): ComputeResult {
   for (const st of checkedStatements)
     for (const p of st.statement.payments) statementByPayment.set(p.activityId, st);
 
+  const movable = paymentsOfMoves(
+    checkedStatements,
+    (id) => input.accountNames?.[id] ?? 'another account',
+  );
+
   // Two activities saved as one dividend are one payment (design spec, "Reinvested dividends").
   const pairs = pairedDividends(dividendAnn.values(), activityById, annotations);
   for (const [id] of pairs)
@@ -176,6 +183,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
         statementStatus: st.status,
         statementReasons: st.reasons,
       }),
+      statementSavedUnder: movable.get(a.id),
       pairedWith: pairs.get(a.id),
       otherPart: otherPartOf(a, dividends),
       leftOver: integrity.leftOver.get(a.id),
@@ -354,12 +362,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
       assetId: i.assetId,
       accountId: i.accountId,
       fy: i.fy,
-      message:
-        'No ' +
-        fyLabel(i.fy) +
-        ' annual tax statement (AMMA) entered for ' +
-        (i.symbol ?? 'this holding') +
-        ': its income, gains and offsets are missing.',
+      message: missingStatementMessage(i.fy, i.symbol, movable.get(i.activityId)),
     });
   }
 

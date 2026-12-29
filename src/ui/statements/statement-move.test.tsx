@@ -108,6 +108,28 @@ describe('a statement whose payments moved to another account', () => {
     expect(screen.getByText(/New broker isn’t in the same tax return as Old broker/)).toBeTruthy();
   });
 
+  it('keeps an issuer chosen before moving', async () => {
+    const { store } = await openFromNewAccount();
+    await select('Issued by', 'Vanguard');
+    fireEvent.click(screen.getByRole('button', { name: 'Move statement to New broker' }));
+    await waitFor(async () => {
+      expect(await store.loadAssetDefaults()).toMatchObject([{ issuer: 'vanguard' }]);
+    });
+  });
+
+  it('counts an unassigned account as the first tax return', async () => {
+    const all = defaultSettings(['acc1', 'acc2']);
+    await openFromNewAccount(
+      movedActivities,
+      {},
+      {
+        ...all,
+        accounts: all.accounts.filter((a) => a.accountId === 'acc1'),
+      },
+    );
+    expect(screen.queryByText(/isn’t in the same tax return/)).toBeNull();
+  });
+
   it('refuses to move onto a statement saved there since', async () => {
     const { store } = await openFromNewAccount();
     await store.save({ ...statement, accountId: 'acc2' }, 2026);

@@ -183,7 +183,7 @@ A cash return of capital (`DIVIDEND` subtype `RETURN_OF_CAPITAL`), or a `RETURN_
   - **Once saved as one dividend with another payment:** the return of capital needs only its own dates; the other payment stays Needs review until it has details of its own.
   - **Changing the date later:** the gain's line on Capital gains opens the same sheet, as there may be no parcel left to open it from.
 - **Transfers and splits:** units moved to the taxpayer's other account take their share with them; a split doesn't change a parcel's share. Units held at record dates either side of a split are weighed as they were before it, so all count alike.
-  - A split dated between a transfer's two legs, recorded in either account, is applied to the units on their way, when the transfer out found all its units.
+  - A split dated between a transfer's two legs, recorded in either account, is applied to the units on their way, when the transfer out found all its units. It is applied only when the transfer in's quantity is what the split gives (to within a unit, for rounding): any other quantity keeps the units as they left, Needs review, with a Needs data item (`transfer_split_mismatch`).
 
 ### Franking credits and dividends
 
@@ -356,6 +356,11 @@ Order of use:
 | Deleted and imported again | Same, matched by net cash | Same | Same |
 | Only some payments moved | Needs review, says how many | Saving says what it removes | Covers what is left |
 | Another taxpayer's account | Same | Warns that the figures move tax return | Counts in that return |
+
+- **Not moved:** no move is offered while its own account has payments for the holding and year on no statement (entered again there: they are there to tick), or when a payment it covers is now under another holding, which is said as that rather than as another account.
+- **Opening the account the payments are now in** shows the saved statement, from every screen (`statementToOpen`), and that account's "statement not entered" item says where it is saved, so it isn't entered twice.
+- **The other tax return warning** counts an unassigned account as the first taxpayer's, as everywhere else. An issuer chosen on the form is saved by a move too.
+
 
 ### 45-day holding period rule
 

@@ -5,6 +5,7 @@ export type IssueCode =
   | 'opening_parcel_units_mismatch'
   | 'transfer_unpaired'
   | 'transfer_between_taxpayers'
+  | 'transfer_split_mismatch'
   | 'split_without_ratio'
   | 'bad_parcel_selection'
   | 'parcel_choice_changed'

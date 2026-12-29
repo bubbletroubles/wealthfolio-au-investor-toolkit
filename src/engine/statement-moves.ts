@@ -34,8 +34,10 @@ export function suggestPayments(input: {
 }
 
 export interface StatementPaymentChanges {
-  /** Payments it covers that are now in another account (or under another holding). */
+  /** Payments it covers that are now in another account. */
   elsewhere: TaxActivity[];
+  /** How many are still in its account but now under another holding. */
+  otherHolding: number;
   /** How many it covers that are no longer in Wealthfolio. */
   gone: number;
   /** How many are still in place but changed since the statement was saved. */
@@ -64,20 +66,22 @@ export function statementPaymentChanges(
   const { activities, activityById, statements, fingerprint } = input;
   const elsewhere: TaxActivity[] = [];
   let here = 0;
+  let otherHolding = 0;
   let gone = 0;
   let edited = 0;
   for (const p of s.payments) {
     const a = activityById.get(p.activityId);
     if (!a) gone++;
-    else if (a.accountId !== s.accountId || a.assetId !== s.assetId) elsewhere.push(a);
+    else if (a.accountId !== s.accountId) elsewhere.push(a);
+    else if (a.assetId !== s.assetId) otherHolding++;
     else {
       here++;
       if (fingerprint && !fingerprintMatches(a, p.fingerprint, fingerprint)) edited++;
     }
   }
-  if (!elsewhere.length && !gone && !edited) return undefined;
-  const changes: StatementPaymentChanges = { elsewhere, gone, edited };
-  if (here > 0 || s.payments.length === 0) return changes;
+  if (!elsewhere.length && !otherHolding && !gone && !edited) return undefined;
+  const changes: StatementPaymentChanges = { elsewhere, otherHolding, gone, edited };
+  if (here > 0 || otherHolding > 0 || s.payments.length === 0) return changes;
 
   let found: { accountId: string; payments: TaxActivity[] } | undefined;
   const to = elsewhere[0]?.accountId;
@@ -93,20 +97,21 @@ export function statementPaymentChanges(
     const linked = new Set(
       statements.filter((x) => x !== s).flatMap((x) => x.payments.map((p) => p.activityId)),
     );
+    const unlinkedIn = (accountId: string) =>
+      suggestPayments({
+        accountId,
+        assetId: s.assetId,
+        fy: s.fy,
+        activities,
+        dividendAnnotations: input.dividendAnnotations,
+        linkedElsewhere: linked,
+        fyStart: input.fyStart,
+      });
+    // Payments entered again in its own account are there to tick: they haven't moved.
+    if (unlinkedIn(s.accountId).length > 0) return changes;
     const fits = [...new Set(activities.map((a) => a.accountId))]
       .filter((accountId) => accountId !== s.accountId)
-      .map((accountId) => ({
-        accountId,
-        payments: suggestPayments({
-          accountId,
-          assetId: s.assetId,
-          fy: s.fy,
-          activities,
-          dividendAnnotations: input.dividendAnnotations,
-          linkedElsewhere: linked,
-          fyStart: input.fyStart,
-        }),
-      }))
+      .map((accountId) => ({ accountId, payments: unlinkedIn(accountId) }))
       .filter(
         (c) =>
           c.payments.length > 0 &&
@@ -128,7 +133,7 @@ export function statementPaymentChanges(
 export const statementMovedAway = (
   c: StatementPaymentChanges | undefined,
   s: DistributionAnnotation,
-) => c != null && (c.move != null || c.elsewhere.length === s.payments.length);
+) => c != null && (c.move != null || c.elsewhere.length + c.otherHolding === s.payments.length);
 
 /** The statement's Needs data item: what happened to its payments, and what to do. */
 export function paymentChangesMessage(
@@ -148,6 +153,10 @@ export function paymentChangesMessage(
       `${c.elsewhere.length} of the payments it covers ${c.elsewhere.length === 1 ? 'is' : 'are'} now in ${names}`,
     );
   }
+  if (c.otherHolding)
+    parts.push(
+      `${c.otherHolding} of the payments it covers ${c.otherHolding === 1 ? 'is' : 'are'} now under another holding`,
+    );
   if (c.gone)
     parts.push(
       `${c.gone} of the payments it covers ${c.gone === 1 ? 'is' : 'are'} no longer in Wealthfolio`,
@@ -157,4 +166,36 @@ export function paymentChangesMessage(
       `${c.edited} of the payments it covers ${c.edited === 1 ? 'was' : 'were'} changed in Wealthfolio`,
     );
   return `${parts.join('; ')}. Open it to see what saving it would do.`;
+}
+
+/** Payments a statement saved under another account can be moved to, by that account's name. */
+export function paymentsOfMoves(
+  statements: { statement: DistributionAnnotation; changes?: StatementPaymentChanges }[],
+  accountName: (id: string) => string,
+) {
+  return new Map(
+    statements.flatMap(({ statement, changes }) =>
+      changes?.move && !changes.move.taken
+        ? changes.move.payments.map((p) => [p.id, accountName(statement.accountId)] as const)
+        : [],
+    ),
+  );
+}
+
+/**
+ * The statement to open for an account, holding and year: where there is none but one saved
+ * under another account can move there, that one, so it isn't entered twice.
+ */
+export function statementToOpen<T extends { accountId: string; assetId: string; fy: number }>(
+  statements: { statement: DistributionAnnotation; changes?: StatementPaymentChanges }[],
+  target: T,
+): T {
+  const same = (s: DistributionAnnotation) => s.assetId === target.assetId && s.fy === target.fy;
+  if (statements.some(({ statement: s }) => same(s) && s.accountId === target.accountId))
+    return target;
+  const saved = statements.find(
+    ({ statement: s, changes }) =>
+      same(s) && changes?.move?.accountId === target.accountId && !changes.move.taken,
+  );
+  return saved ? { ...target, accountId: saved.statement.accountId } : target;
 }

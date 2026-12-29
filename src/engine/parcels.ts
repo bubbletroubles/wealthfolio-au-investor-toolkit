@@ -8,6 +8,7 @@ import {
   SUBTYPE_NOTIONAL_DISTRIBUTION,
   unitsValue,
 } from './activity-steps';
+import { splitsOnTheWay } from './split-transit';
 import { discountPercentage } from './cgt';
 import { addDays, POST_2027_START } from './dates';
 import { discountTest, requiresPost2027Rules } from './discount';
@@ -218,25 +219,6 @@ export function buildParcels(input: ParcelInput): ParcelResult {
 
   const sortKey = (a: TaxActivity) => effectiveDate(a, pairs);
 
-  /**
-   * A split dated between a transfer's two legs, in either account: the units on their way
-   * arrive in the new count. Only when the out leg found all its units, so none are invented.
-   */
-  const splitOnTheWay = (tin: TaxActivity, outId: string, moved: Parcel[]) => {
-    const out = activities.find((x) => x.id === outId);
-    const sent = moved.reduce((t, p) => t + p.units, 0);
-    const arrived = Math.abs(tin.quantity ?? 0);
-    if (!out || !completeOut.has(outId) || !(sent > 0) || isZeroUnits(arrived - sent)) return;
-    const split = activities.find(
-      (x) =>
-        stepOf(x) === 'split' &&
-        x.assetId === tin.assetId &&
-        (x.accountId === tin.accountId || x.accountId === out.accountId) &&
-        x.date >= out.date &&
-        x.date <= tin.date,
-    );
-    return split && { date: split.date, ratio: arrived / sent };
-  };
   const ordered = orderActivities(activities, pairs);
 
   // AMIT adjustments spread by record dates (design spec, "AMIT apportionment across
@@ -491,9 +473,29 @@ export function buildParcels(input: ParcelInput): ParcelResult {
           });
         // Same owner: no CGT event; parcels keep their dates and cost (Wealthfolio R2.4).
         const movedWeights = weightsInTransit.get(pair.outId) ?? [];
-        const onTheWay = splitOnTheWay(a, pair.outId, moved);
+        const out = activities.find((x) => x.id === pair.outId);
+        // Only when the out leg found all its units, so none are invented.
+        const splits =
+          out && completeOut.has(pair.outId)
+            ? splitsOnTheWay(
+                activities,
+                out,
+                a,
+                moved.reduce((t, p) => t + p.units, 0),
+              )
+            : undefined;
+        const mismatch =
+          splits === 'mismatch' &&
+          flag({
+            code: 'transfer_split_mismatch',
+            activityId: a.id,
+            assetId,
+            message:
+              'A split is dated between this transfer’s two legs, and the units transferred in don’t match it. The units are kept as they left: check the split’s ratio and the transfer in’s quantity in Wealthfolio.',
+          });
+        const doubts = [...(crossing || []), ...(mismatch || [])];
         for (const p of moved) {
-          if (onTheWay) splitParcel(p, onTheWay.date, onTheWay.ratio);
+          if (Array.isArray(splits)) for (const s of splits) splitParcel(p, s.date, s.ratio);
           const id = `${p.id}@${a.id}`;
           addParcel({
             ...p,
@@ -501,7 +503,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
             accountId: a.accountId,
             adjustments: [...p.adjustments],
             via: [...p.via, pair.outId, a.id],
-            ...withReasons(combine([p], crossing)),
+            ...withReasons(combine([p], doubts.length > 0 && doubts)),
           });
           // The units keep the AMIT weight they earned on the source account's record dates.
           for (const m of movedWeights) {

@@ -18,6 +18,7 @@ import {
   type ComputeResult,
   type StatementResult,
   statementMovedAway,
+  statementToOpen,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { AmitDraftButton } from '../shared/AmitDraftButton';
@@ -164,14 +165,10 @@ export function StatementsTab({
     [...g.rows.values()].filter((r) => isTicked(ticks, r.fy)).sort((a, b) => b.fy - a.fy);
 
   /** A statement still saved under another account, whose payments are now in this row's. */
-  const savedElsewhere = (accountId: string, assetId: string, fy: number) =>
-    result.statements.find(
-      ({ statement: s, changes }) =>
-        s.assetId === assetId &&
-        s.fy === fy &&
-        changes?.move?.accountId === accountId &&
-        !changes.move.taken,
-    )?.statement;
+  const savedElsewhere = (accountId: string, assetId: string, fy: number) => {
+    const to = statementToOpen(result.statements, { accountId, assetId, fy });
+    return to.accountId === accountId ? undefined : to;
+  };
 
   if (groups.size === 0) {
     return (
@@ -270,15 +267,9 @@ export function StatementsTab({
                         <Button
                           variant={r.statement || !r.due ? 'ghost' : 'outline'}
                           size="sm"
-                          onClick={() => {
-                            const saved =
-                              !r.statement && savedElsewhere(g.accountId, g.assetId, r.fy);
-                            onOpen({
-                              accountId: saved ? saved.accountId : g.accountId,
-                              assetId: g.assetId,
-                              fy: r.fy,
-                            });
-                          }}
+                          onClick={() =>
+                            onOpen({ accountId: g.accountId, assetId: g.assetId, fy: r.fy })
+                          }
                         >
                           {r.statement || savedElsewhere(g.accountId, g.assetId, r.fy)
                             ? 'Open'

@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
+import { statementToOpen } from './statement-moves';
 import { act, amma, buy, etf } from './test-helpers';
 import type { Annotation, TaxActivity } from './types';
 
@@ -98,6 +99,44 @@ describe('payments deleted and entered again (a re-import)', () => {
     const r = run([held('acc2'), ...again, ...other]);
     expect(r.statements[0]!.changes?.move).toBeUndefined();
     expect(messages(r)[0]).toContain('2 of the payments it covers are no longer in Wealthfolio.');
+  });
+});
+
+describe('payments that only look moved', () => {
+  const again = (accountId: string) => [
+    pay('2026-01-16', 120, { accountId }),
+    pay('2026-07-16', 80, { accountId }),
+  ];
+
+  it('entered again in its own account: no move to an equal holding elsewhere', () => {
+    const r = run([held('acc1'), held('acc2'), ...again('acc1'), ...again('acc2')]);
+    expect(r.statements[0]!.changes?.move).toBeUndefined();
+  });
+
+  it('put under another holding in the same account: says that, not another account', () => {
+    const r = run([held('acc1'), { ...first, assetId: 'OTHER' }, second]);
+    expect(messages(r)[0]).toContain('1 of the payments it covers is now under another holding.');
+  });
+});
+
+describe('the other account’s missing statement', () => {
+  const again = [
+    pay('2026-01-16', 120, { accountId: 'acc2' }),
+    pay('2026-07-16', 80, { accountId: 'acc2' }),
+  ];
+  const r = run([held('acc2'), ...again]);
+
+  it('points at the saved one rather than asking for it to be entered', () => {
+    const [missing] = r.issues.filter((i) => i.code === 'trust_statement_missing');
+    expect(missing!.message).toContain(
+      'saved under Old broker covers payments now in this account',
+    );
+  });
+
+  it('is what opening that account’s statement shows', () => {
+    const target = { accountId: 'acc2', assetId: statement.assetId, fy: 2026 };
+    expect(statementToOpen(r.statements, target).accountId).toBe('acc1');
+    expect(statementToOpen(r.statements, { ...target, fy: 2025 }).accountId).toBe('acc2');
   });
 });
 

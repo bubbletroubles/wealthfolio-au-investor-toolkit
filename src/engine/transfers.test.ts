@@ -70,3 +70,48 @@ describe('a split while units move between accounts (ATO, "Share splits and cons
       expect(sale.costBase).toBeCloseTo(1000, 6);
     });
 });
+
+describe('a split while units move, and the quantity transferred in', () => {
+  const run = (arrived: number, ratio = 2, splits = ['acc1']) =>
+    computeTax({
+      activities: [
+        buy('2025-07-01', 100, 10),
+        act({ type: 'TRANSFER_OUT', date: '2025-08-01', quantity: 100, sourceGroupId: 'g' }),
+        ...splits.map((accountId) =>
+          act({ type: 'SPLIT', date: '2025-08-03', amount: ratio, accountId }),
+        ),
+        act({
+          type: 'TRANSFER_IN',
+          date: '2025-08-05',
+          quantity: arrived,
+          sourceGroupId: 'g',
+          accountId: 'acc2',
+        }),
+      ],
+      annotations: [],
+      assetDefaults: [],
+    });
+  const units = (r: ReturnType<typeof run>) => r.parcels.reduce((t, p) => t + p.units, 0);
+  const mismatched = (r: ReturnType<typeof run>) =>
+    r.issues.some((i) => i.code === 'transfer_split_mismatch');
+
+  for (const arrived of [150, 20])
+    it(`${arrived} doesn't fit a 2 for 1 split: units kept, and said`, () => {
+      const r = run(arrived);
+      expect(units(r)).toBe(100);
+      expect(mismatched(r)).toBe(true);
+      expect(r.parcels.find((p) => p.accountId === 'acc2')!.status).toBe('needs_review');
+    });
+
+  it('the split recorded in both accounts counts once', () => {
+    const r = run(200, 2, ['acc1', 'acc2']);
+    expect(units(r)).toBe(200);
+    expect(mismatched(r)).toBe(false);
+  });
+
+  it('a consolidation rounded to whole units fits', () => {
+    const r = run(33, 1 / 3);
+    expect(units(r)).toBeCloseTo(33, 6);
+    expect(mismatched(r)).toBe(false);
+  });
+});

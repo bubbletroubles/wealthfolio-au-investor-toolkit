@@ -29,7 +29,7 @@ export function StatementMove({
   onMove: () => void;
   disabled: boolean;
 }) {
-  const { move, elsewhere, gone, edited } = changes;
+  const { move, elsewhere, otherHolding, gone, edited } = changes;
   const to = move && accountName(move.accountId);
   return (
     <Card>
@@ -94,6 +94,13 @@ export function StatementMove({
                 {plural(elsewhere.length, 'payment it covers is', 'payments it covers are')} now in{' '}
                 {[...new Set(elsewhere.map((a) => accountName(a.accountId)))].join(' and ')}. Saving
                 removes {elsewhere.length === 1 ? 'it' : 'them'} from this statement.
+              </p>
+            )}
+            {otherHolding > 0 && (
+              <p className="text-warning">
+                {plural(otherHolding, 'payment it covers is', 'payments it covers are')} now under
+                another holding. Saving removes {otherHolding === 1 ? 'it' : 'them'} from this
+                statement.
               </p>
             )}
             {gone > 0 && (
