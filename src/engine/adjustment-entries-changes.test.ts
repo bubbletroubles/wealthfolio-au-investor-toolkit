@@ -380,13 +380,13 @@ describe('left-over entries beside other problems (s 104-107B)', () => {
     expect(of(r, s.id)[0]!.notes.join(' ')).toContain('date it on or before the sale');
   });
 
-  it('units bought after the statement’s year are not put in doubt (s 104-107B)', () => {
-    const [bought, s] = [buy('2026-08-01', 50, 10), sold('2026-09-01')];
-    // Sells the new parcel only: the older one is gone first.
+  it('units bought just after the year, which can still take a share of it (s 104-107B)', () => {
+    // A June distribution with its record date in July: units bought on 2 July are on it.
+    const june = divAnn(pay.id, { periodEnd: '2026-06-30', recordDate: '2026-07-08' });
+    const [bought, s] = [buy('2026-07-02', 50, 10), sold('2026-09-01')];
     const gone = sell('2026-07-01', 100, 12);
-    const r = run([added(), gone, bought, s], [st()], { drafts: [added({ amount: 7 })] });
-    expect(of(r, s.id)[0]!.status).toBe('confirmed');
-    expect(of(r, gone.id)[0]!.status).toBe('needs_review');
+    const r = run([gone, bought, s], [st(), june], { drafts: [added({ amount: 7 })] });
+    expect(of(r, s.id)[0]!.status).toBe('needs_review');
   });
 
   it('a return of capital shared at its record date, and units sold before it was paid (s 104-107B)', () => {

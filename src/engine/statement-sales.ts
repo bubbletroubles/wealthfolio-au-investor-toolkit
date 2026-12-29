@@ -43,9 +43,10 @@ export function reviewSalesAgainstStatements(
       const year = fyRange(u.statement.fy, fyStart);
       if (d.disposed < year.start) continue;
       const posted = u.amitPosted.excess && u.amitPosted.shortfall;
-      // Entries that don't match it, drafts included, whether or not its change is posted. Units
-      // bought after the year could take no share of it.
-      if (u.others && !(d.acquired > year.end)) {
+      // Entries that don't match it, drafts included, whether or not its change is posted. Every
+      // later sale, as for a change not posted: a June distribution's ex-date can fall in July,
+      // so units bought after the year can still take a share.
+      if (u.others) {
         reasons.push(...becauseOf(...u.others), ...reasonsOf(u.costBase));
         notes.push(
           'Wealthfolio has a cost base change that doesn’t match the ' +
