@@ -95,11 +95,12 @@ export function Income({
   const statement = (i: Payment, variant: 'link' | 'outline') => {
     const entered = statementFor(i, statements);
     // One can be entered before the year ends; otherwise there is nothing to enter until then.
-    if (!i.assetId || (i.statementNotDue && !entered)) return null;
+    if (!i.assetId) return null;
     const own = { accountId: i.accountId, assetId: i.assetId, fy: i.fy };
-    const { accountId, assetId, fy } = entered ?? own;
     // One saved under another account can move here: it is opened, not entered again.
     const elsewhere = !entered && statementToOpen(statements, own).accountId !== i.accountId;
+    if (i.statementNotDue && !entered && !elsewhere) return null;
+    const { accountId, assetId, fy } = entered ?? own;
     return (
       <Button
         variant={variant}

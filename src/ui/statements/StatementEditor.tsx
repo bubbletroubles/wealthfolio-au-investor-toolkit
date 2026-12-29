@@ -329,14 +329,16 @@ export function StatementEditor(props: Props) {
     }
   };
 
+  // The statement as this form was filled from: one changed since is never moved over.
+  const [filledFrom] = useState(existing?.statement);
   const move = async (to: string) => {
-    if (!existing) return;
+    if (!filledFrom) return;
     setSaving(true);
     setError(null);
     try {
       // Before the move, as in save: a failure then leaves the statement where this form is.
       if (issuerChosen) await saveDefaults();
-      await adapter.store.moveStatement(existing.statement, { ...draft, accountId: to }, fy);
+      await adapter.store.moveStatement(filledFrom, { ...draft, accountId: to }, fy);
       onSaved();
       onClose();
     } catch (e) {

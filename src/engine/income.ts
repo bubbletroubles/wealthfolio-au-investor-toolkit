@@ -383,6 +383,7 @@ function incomeItemAud(
                 accountId: a.accountId,
                 fy: fy.fy,
                 message: missingStatementMessage(fy.fy, a.symbol, opts.statementSavedUnder),
+                ...(opts.statementSavedUnder != null && { savedElsewhere: true }),
               }),
             );
     return {

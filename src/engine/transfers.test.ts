@@ -115,3 +115,39 @@ describe('quantity transferred in after a split (ATO, "Share splits and consolid
     expect(mismatched(r)).toBe(false);
   });
 });
+
+describe('splits on the way and the quantity transferred in (ATO, "Share splits and consolidations")', () => {
+  const run = (arrived: number | null, ratios: number[]) =>
+    computeTax({
+      activities: [
+        buy('2025-07-01', 100, 10),
+        act({ type: 'TRANSFER_OUT', date: '2025-08-01', quantity: 100, sourceGroupId: 'g' }),
+        ...ratios.map((amount, n) => act({ type: 'SPLIT', date: `2025-08-0${n + 2}`, amount })),
+        act({
+          type: 'TRANSFER_IN',
+          date: '2025-08-05',
+          quantity: arrived,
+          sourceGroupId: 'g',
+          accountId: 'acc2',
+        }),
+      ],
+      annotations: [],
+      assetDefaults: [],
+    });
+  const units = (r: ReturnType<typeof run>) => r.parcels.reduce((t, p) => t + p.units, 0);
+  const mismatched = (r: ReturnType<typeof run>) =>
+    r.issues.some((i) => i.code === 'transfer_split_mismatch');
+
+  it('a split undone by a consolidation leaves the same count: nothing to say', () => {
+    const r = run(100, [2, 0.5]);
+    expect(units(r)).toBe(100);
+    expect(mismatched(r)).toBe(false);
+  });
+
+  for (const arrived of [0, null])
+    it(`a quantity of ${arrived} is never taken as a rounded count`, () => {
+      const r = run(arrived, [0.005]);
+      expect(units(r)).toBe(100);
+      expect(mismatched(r)).toBe(true);
+    });
+});

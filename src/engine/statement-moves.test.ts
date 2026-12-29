@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
+import { assignAccount, defaultSettings, EXCLUDED_TAXPAYER_ID } from './index';
 import { statementToOpen } from './statement-moves';
 import { act, amma, buy, etf } from './test-helpers';
 import type { Annotation, TaxActivity } from './types';
@@ -144,5 +145,59 @@ describe('a payment edited in place', () => {
   it('says it was changed, not moved', () => {
     const r = run([held('acc1'), { ...first, amount: 121 }, second]);
     expect(messages(r)[0]).toContain('1 of the payments it covers was changed in Wealthfolio.');
+  });
+});
+
+describe('what a move is never offered for', () => {
+  it('a payment that is no longer a distribution', () => {
+    const out = run([held('acc2'), { ...moved(first), type: 'BUY' }, moved(second)]);
+    expect(out.statements[0]!.changes?.move).toBeUndefined();
+  });
+
+  it('payments in an account left out of tax: there, not deleted', () => {
+    const settings = assignAccount(
+      defaultSettings(['acc1', 'acc2', 'acc3']),
+      'acc2',
+      EXCLUDED_TAXPAYER_ID,
+    );
+    const lookalikes = [first, second].map((p) => ({ ...p, id: `${p.id}x`, accountId: 'acc3' }));
+    const out = computeTax({
+      activities: [moved(first), moved(second), ...lookalikes],
+      annotations: [statement],
+      assetDefaults: [etf],
+      settings,
+    });
+    const { changes } = out.statements[0]!;
+    expect(changes).toMatchObject({ gone: 0 });
+    expect(changes?.move).toBeUndefined();
+  });
+
+  it('both account and holding changed: said as another holding', () => {
+    const out = run([held('acc1'), { ...moved(first), assetId: 'OTHER' }, second]);
+    expect(messages(out)[0]).toContain('now under another holding');
+  });
+});
+
+describe('two saved statements the same payments would fit', () => {
+  const again = [first, second].map((p) => ({ ...p, id: `${p.id}y`, accountId: 'acc2' }));
+  const other = { ...statement, accountId: 'acc3' };
+  const r = run([held('acc2'), ...again], [statement, other]);
+
+  it('names the one that opening the account shows', () => {
+    const target = { accountId: 'acc2', assetId: statement.assetId, fy: 2026 };
+    const opened = statementToOpen(r.statements, target).accountId;
+    const [missing] = r.issues.filter((i) => i.code === 'trust_statement_missing');
+    expect(missing!.message).toContain(
+      `saved under ${opened === 'acc1' ? 'Old broker' : 'another account'}`,
+    );
+  });
+
+  it('marks the figure’s own reason as saved elsewhere too', () => {
+    const income = r.years.flatMap((y) => y.income).find((i) => i.accountId === 'acc2')!;
+    expect(income.reasons).toContainEqual(
+      expect.objectContaining({
+        issue: expect.objectContaining({ savedElsewhere: true }),
+      }),
+    );
   });
 });

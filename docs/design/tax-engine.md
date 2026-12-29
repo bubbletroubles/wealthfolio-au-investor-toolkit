@@ -357,9 +357,10 @@ Order of use:
 | Only some payments moved | Needs review, says how many | Saving says what it removes | Covers what is left |
 | Another taxpayer's account | Same | Warns that the figures move tax return | Counts in that return |
 
-- **Not moved:** no move is offered while its own account has payments for the holding and year on no statement (entered again there: they are there to tick), or when a payment it covers is now under another holding, which is said as that rather than as another account.
+- **Not moved:** payments deleted and entered again aren't looked for elsewhere while its own account has payments for the holding and year on no statement (they are there to tick). No move is offered when a payment it covers is no longer a distribution, is in an account left out of tax (it is there, not deleted), or is now under another holding, which is said as that rather than as another account.
 - **Opening the account the payments are now in** shows the saved statement, from every screen (`statementToOpen`), and that account's "statement not entered" item says where it is saved, so it isn't entered twice.
 - **An issuer chosen on the form** is saved by a move too.
+- **A move that fails part way** removes the new copy while the old one is still whole, so it can be tried again. A statement changed since the form was filled is never moved over, however often Move is pressed.
 
 ### 45-day holding period rule
 

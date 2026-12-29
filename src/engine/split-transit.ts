@@ -36,16 +36,19 @@ export function splitsOnTheWay(
   );
   const pending = splits.filter((x) => !applied.has(x.date));
   if (!pending.length) return;
-  // The old count, though a split came between: one of the two is wrong.
-  if (isZeroUnits(arrived - sent)) return 'mismatch';
+  // The old count fits only splits that cancel out: rounding never explains it.
+  const unchanged = isZeroUnits(arrived - sent);
   for (const list of [
     pending.filter((x) => x.accountId === out.accountId),
     pending.filter((x) => x.accountId === tin.accountId),
     [...new Map(pending.map((x) => [x.date, x])).values()],
   ]) {
     const total = list.reduce((t, x) => t * x.ratio, 1);
-    // Within a unit: registries round to whole units.
-    if (!list.length || !(Math.abs(arrived - sent * total) < 1)) continue;
+    // Otherwise within a unit: registries round to whole units.
+    const fits = unchanged
+      ? isZeroUnits(sent * total - sent)
+      : arrived > 0 && Math.abs(arrived - sent * total) < 1;
+    if (!list.length || !fits) continue;
     const rounding = arrived / (sent * total);
     return list.map(({ date, ratio }, i) => ({
       date,

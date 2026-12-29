@@ -427,7 +427,10 @@ export function evaluateStatements(
   drafts: TaxActivity[],
   /** Whose statement a holding's is, where known. */
   issuerOf: (assetId: string) => string | undefined,
-  accountNames: Record<string, string> = {},
+  {
+    activities: recorded = activities,
+    accountNames = {},
+  }: { activities?: TaxActivity[]; accountNames?: Record<string, string> } = {},
 ): { statements: StatementResult[]; issues: Issue[] } {
   const issues: Issue[] = [];
   // Earliest year first, so an adjustment is matched to the oldest statement it fits.
@@ -447,6 +450,7 @@ export function evaluateStatements(
       const changes = statementPaymentChanges(s, {
         activities,
         activityById,
+        recorded,
         statements: saved,
         dividendAnnotations,
         fyStart,

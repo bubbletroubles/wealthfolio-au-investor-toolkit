@@ -178,8 +178,16 @@ export class AnnotationStore {
         throw new Error('This statement changed elsewhere. Close it and open it again.');
       if (stored.some((a) => annotationKey(a) === annotationKey(to)))
         throw new Error('That account already has a statement for this holding and year.');
-      await this.saveNow(to, fy);
-      await this.removeKey(from);
+      try {
+        await this.saveNow(to, fy);
+        await this.removeKey(from);
+      } catch (e) {
+        // Undo the new copy, so it can be tried again, but only while the old one is still whole:
+        // never leave neither.
+        const kept = (await this.loadAll()).find((a) => annotationKey(a) === from);
+        if (JSON.stringify(kept) === JSON.stringify(was)) await this.removeKey(annotationKey(to));
+        throw e;
+      }
     });
   }
 

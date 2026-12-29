@@ -7,6 +7,9 @@ import { attributeFy } from './income';
 import { agrees } from './nz-credit';
 import type { DividendAnnotation, DistributionAnnotation, TaxActivity } from './types';
 
+const isPayment = (a: TaxActivity) =>
+  a.type === 'DIVIDEND' && a.subtype !== SUBTYPE_RETURN_OF_CAPITAL;
+
 /**
  * Payments a new statement probably covers: trust distributions for the holding in
  * the account whose estimated year is the statement's year (the July payment
@@ -23,8 +26,7 @@ export function suggestPayments(input: {
 }): TaxActivity[] {
   return input.activities.filter(
     (a) =>
-      a.type === 'DIVIDEND' &&
-      a.subtype !== SUBTYPE_RETURN_OF_CAPITAL &&
+      isPayment(a) &&
       a.accountId === input.accountId &&
       a.assetId === input.assetId &&
       !input.linkedElsewhere.has(a.id) &&
@@ -57,6 +59,8 @@ export function statementPaymentChanges(
   input: {
     activities: TaxActivity[];
     activityById: Map<string, TaxActivity>;
+    /** Every activity, those in accounts left out of tax included: they are not deleted. */
+    recorded: TaxActivity[];
     statements: DistributionAnnotation[];
     dividendAnnotations: Map<string, DividendAnnotation>;
     fyStart: string;
@@ -70,10 +74,10 @@ export function statementPaymentChanges(
   let gone = 0;
   let edited = 0;
   for (const p of s.payments) {
-    const a = activityById.get(p.activityId);
+    const a = activityById.get(p.activityId) ?? input.recorded.find((x) => x.id === p.activityId);
     if (!a) gone++;
-    else if (a.accountId !== s.accountId) elsewhere.push(a);
     else if (a.assetId !== s.assetId) otherHolding++;
+    else if (a.accountId !== s.accountId) elsewhere.push(a);
     else {
       here++;
       if (fingerprint && !fingerprintMatches(a, p.fingerprint, fingerprint)) edited++;
@@ -88,7 +92,8 @@ export function statementPaymentChanges(
   if (
     to != null &&
     gone === 0 &&
-    elsewhere.every((a) => a.accountId === to && a.assetId === s.assetId)
+    // Still payments, in an account that counts for tax.
+    elsewhere.every((a) => a.accountId === to && isPayment(a) && activityById.has(a.id))
   ) {
     found = { accountId: to, payments: elsewhere };
   } else if (!elsewhere.length && s.cash.net != null) {
@@ -173,13 +178,13 @@ export function paymentsOfMoves(
   statements: { statement: DistributionAnnotation; changes?: StatementPaymentChanges }[],
   accountName: (id: string) => string,
 ) {
-  return new Map(
-    statements.flatMap(({ statement, changes }) =>
-      changes?.move && !changes.move.taken
-        ? changes.move.payments.map((p) => [p.id, accountName(statement.accountId)] as const)
-        : [],
-    ),
+  const offered = statements.flatMap(({ statement, changes }) =>
+    changes?.move && !changes.move.taken
+      ? changes.move.payments.map((p) => [p.id, accountName(statement.accountId)] as const)
+      : [],
   );
+  // Where two could move there, the first is named: the one `statementToOpen` opens.
+  return new Map(offered.reverse());
 }
 
 /**

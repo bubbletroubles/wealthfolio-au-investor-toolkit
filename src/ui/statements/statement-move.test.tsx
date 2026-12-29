@@ -117,6 +117,19 @@ describe('a statement whose payments moved to another account', () => {
     });
   });
 
+  it('never moves over figures changed elsewhere, however often it is pressed', async () => {
+    const { store } = await openFromNewAccount();
+    await store.save({ ...statement, notes: 'edited elsewhere' }, 2026);
+    const move = () => screen.getByRole('button', { name: 'Move statement to New broker' });
+    fireEvent.click(move());
+    await screen.findByText(/changed elsewhere/);
+    await waitFor(() => expect((move() as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(move());
+    await screen.findByText(/changed elsewhere/);
+    const [kept] = (await store.loadAll()).filter((a) => a.kind === 'distribution');
+    expect(kept).toMatchObject({ accountId: 'acc1', notes: 'edited elsewhere' });
+  });
+
   it('refuses to move onto a statement saved there since', async () => {
     const { store } = await openFromNewAccount();
     await store.save({ ...statement, accountId: 'acc2' }, 2026);
@@ -155,6 +168,22 @@ describe('payments entered again in another account', () => {
     const [open] = await screen.findAllByRole('button', { name: 'Open saved statement' });
     fireEvent.click(open!);
     await screen.findByRole('button', { name: 'Move statement to New broker' });
+  });
+
+  it('Income offers it before the year has ended too', async () => {
+    const early = amma([first], { assetId: 'ETF', fy: 2027 });
+    await renderWith(
+      [buyIn('acc2'), dividend('2026-10-16', 120)].map((a) => ({ ...a, accountId: 'acc2' })),
+      async (s) => {
+        await s.saveSettings(defaultSettings(['acc1', 'acc2']));
+        await s.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
+        await s.save(early, 2027);
+      },
+      {},
+      'income',
+      { accounts: ACCOUNTS },
+    );
+    expect(await screen.findByRole('button', { name: 'Open saved statement' })).toBeTruthy();
   });
 
   it('so does Needs data', async () => {
