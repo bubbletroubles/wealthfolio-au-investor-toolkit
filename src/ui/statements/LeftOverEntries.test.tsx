@@ -95,3 +95,19 @@ describe('changing the statement through its page (s 104-107B)', () => {
     expect(await screen.findByText(INBOX_TITLES.amit_adjustment_no_statement)).toBeTruthy();
   });
 });
+
+describe('a statement with both sides and an entry left over (s 104-107B)', () => {
+  const both = async (s: AnnotationStore) => {
+    await s.saveAssetDefaults({ assetId: 'VAS', structure: 'etf_amit' });
+    await s.save(amma([pay], { amit: { excess: 14, shortfall: 4 } }), 2026);
+  };
+
+  it('asks on its row to correct the figures, and on its page shows both', async () => {
+    await renderWith(acts, both);
+    await openView('Tax statements');
+    expect(await screen.findByText(/Correct the figures: excess or shortfall/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Open' })[0]!);
+    const said = await screen.findByText(/The statement says/);
+    expect(said.textContent).toBe('The statement says $14.00 excess and $4.00 shortfall.');
+  });
+});

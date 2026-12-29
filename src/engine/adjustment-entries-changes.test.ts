@@ -273,11 +273,32 @@ describe('years, kept entries and statements with both sides (s 104-107B)', () =
     expect(r.listed).toHaveLength(1);
   });
 
-  it('a typed entry that could be either year’s holds both until sorted (s 104-107B)', () => {
+  it('a typed entry that could be either year’s is the earlier one’s while it waits (s 104-107B)', () => {
     const e = typed({ date: '2026-08-15' });
     const r = run([e], [st({ excess: 14 }), later()]);
     expect(r.listed).toEqual([e.id]);
-    expect(r.offered).toEqual([]);
+    expect(r.issues.find((i) => i.code === 'amit_adjustment_no_statement')!.fy).toBe(2026);
+    // The later year has its own item and its own change to add.
+    expect(r.offered).toEqual([['excess', 20]]);
+    expect(r.statements.find((s) => s.statement.fy === 2027)!.others).toBeUndefined();
+  });
+
+  it('a year with no change to make doesn’t take it from the year it is dated in (s 104-107B)', () => {
+    const [mine, e] = [
+      typed({ date: '2027-06-30', amount: 20 }),
+      typed({ date: '2026-08-15', amount: 7 }),
+    ];
+    const r = run([mine, e], [st({}), later()]);
+    expect(r.statements.find((s) => s.statement.fy === 2026)!.others).toBeUndefined();
+    expect(r.statements.find((s) => s.statement.fy === 2027)!.others).toHaveLength(1);
+  });
+
+  it('a kept entry whose year is still a guess stays Estimated, with nothing to do (s 104-107B)', () => {
+    const e = typed({ date: '2026-08-15' });
+    const records = { [e.id]: { kept: activityFingerprint(e) } };
+    const r = run([e], [], { records });
+    expect(r.parcels[0]!.adjustments[0]!.status).toBe('estimated');
+    expect(r.codes).not.toContain('amit_adjustment_unmatched');
   });
 
   it('but not a year whose own change is already there (s 104-107B)', () => {

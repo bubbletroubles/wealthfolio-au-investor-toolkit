@@ -120,17 +120,18 @@ export function leftOverEntries(input: {
       const { start, end } = fyRange(s.fy, fyStart);
       return a.date >= start && a.date <= monthsAfter(end, AMIT_MATCH_MONTHS_AFTER);
     });
-    // One typed in July to December could be that year's or the year before's: it holds every
-    // one of them still waiting for its change.
-    const waiting = near.filter((s) => !s.amitPosted.ids?.length && !s.amitDrafted.ids?.length);
+    // One typed in July to December could be that year's or the year before's. As when an
+    // unmatched entry is applied, it is the earlier one's: here, while that one waits for a change.
+    const waiting = near.find(
+      (s) =>
+        (s.statement.amit.excess && !s.amitPosted.excess && !s.amitDrafted.excess) ||
+        (s.statement.amit.shortfall && !s.amitPosted.shortfall && !s.amitDrafted.shortfall),
+    );
     const dated = near.find(({ statement: s }) => a.date <= fyRange(s.fy, fyStart).end);
-    const held =
+    const st =
       year != null
-        ? theirs.filter(({ statement: s }) => s.fy === year)
-        : waiting.length > 0
-          ? waiting
-          : [dated ?? near.at(0)].filter((s) => s != null);
-    const st = held.at(0);
+        ? theirs.find(({ statement: s }) => s.fy === year)
+        : (waiting ?? dated ?? near.at(0));
     if (!st && !addedByToolkit(a, records)) continue;
     const what = describe(a, drafts.has(a.id));
     const issue: Issue = {
@@ -150,8 +151,7 @@ export function leftOverEntries(input: {
     };
     found.issues.push(issue);
     found.flagged.set(a.id, issue);
-    for (const { key } of held)
-      found.byStatement.set(key, [...(found.byStatement.get(key) ?? []), issue]);
+    if (st) found.byStatement.set(st.key, [...(found.byStatement.get(st.key) ?? []), issue]);
   }
   // Adding the change the statement says isn't there would double the one that is.
   // One with both sides filled in is still told to correct them.

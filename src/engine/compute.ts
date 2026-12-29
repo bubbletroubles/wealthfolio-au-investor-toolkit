@@ -289,7 +289,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
             ...(p.exDate && { exDate: p.exDate }),
           }))
         : null,
-      ...(matchedFy == null && !kept.has(a.id) && { yearEstimated: true }),
+      // A kept one dated in its own year isn't a guess: there is nothing left to say.
+      ...(matchedFy == null && !(kept.has(a.id) && fy === datedFy) && { yearEstimated: true }),
       ...(checkedStatements.some(
         ({ statement: s }) =>
           s.accountId === a.accountId &&
@@ -297,7 +298,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
           s.fy === fy &&
           hasAmitChange(s.amit),
       ) && { statementTakesDates: true }),
-      ...(left && { said: true }),
+      ...((left || kept.has(a.id)) && { said: true }),
       ...(inDoubt.length > 0 && {
         datesStatus: 'needs_review' as const,
         datesReasons: inDoubt,
