@@ -23,9 +23,7 @@ export function reviewSalesAgainstStatements(
   // Why such a sale needs review: the statement's not-posted item, which drafts the change.
   const notPostedReasons = (u: StatementResult) => {
     const item = statementIssues.find(
-      (i) =>
-        (i.code === 'amit_adjustment_not_posted' || i.code === 'amit_adjustment_no_statement') &&
-        i.annotationKey === u.key,
+      (i) => i.code === 'amit_adjustment_not_posted' && i.annotationKey === u.key,
     );
     const notPosted = item
       ? becauseOf(item)
@@ -44,6 +42,16 @@ export function reviewSalesAgainstStatements(
       if (u.statement.accountId !== d.accountId || u.statement.assetId !== d.assetId) continue;
       const year = fyRange(u.statement.fy, fyStart);
       if (d.disposed < year.start) continue;
+      // Entries that don't match it, drafts included: said whether or not its change is posted.
+      if (u.others) {
+        reasons.push(...becauseOf(...u.others), ...reasonsOf(u.costBase));
+        notes.push(
+          'Wealthfolio has a cost base change that doesn’t match the ' +
+            fyLabel(u.statement.fy) +
+            ' statement: sort it out in Needs data.',
+        );
+        continue;
+      }
       const posted = u.amitPosted.excess && u.amitPosted.shortfall;
       if (d.disposed <= year.end) {
         if (posted) continue;

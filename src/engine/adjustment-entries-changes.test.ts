@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeTax } from './compute';
 import { activityFingerprint } from './fingerprint';
-import { act, amma, buy, etf, settings as settingsWith } from './test-helpers';
+import { act, amma, buy, etf, sell, settings as settingsWith } from './test-helpers';
 import { EXCLUDED_TAXPAYER_ID } from './accounts';
 import type { AdjustmentRecords, Annotation, Settings, TaxActivity } from './types';
 
@@ -323,5 +323,40 @@ describe('years, kept entries and statements with both sides (s 104-107B)', () =
     const r = run([typed({ amount: 7 })], [st({ excess: 10, shortfall: 4 })]);
     expect(r.codes).toContain('amit_adjustment_not_posted');
     expect(r.listed).toHaveLength(1);
+  });
+});
+
+describe('what an entry left over puts in doubt (s 104-107B)', () => {
+  const later = sell('2026-09-01', 10, 12);
+  const sale = (r: ReturnType<typeof computeTax>) =>
+    r.years.flatMap((y) => y.disposals).find((d) => d.activityId === later.id)!;
+
+  it.each([
+    ['set as a company share', [{ ...etf, structure: 'ordinary_share' as const }]],
+    ['with no type set', []],
+  ])('the entry and later sales, on a holding now %s (s 104-107B)', (_, assetDefaults) => {
+    const e = added();
+    const r = computeTax({
+      activities: [held, pay, e, later],
+      annotations: [st({})],
+      assetDefaults,
+      fingerprint: activityFingerprint,
+    });
+    expect(r.parcels[0]!.adjustments[0]!.status).toBe('needs_review');
+    expect(sale(r).status).toBe('needs_review');
+    expect(r.parcels[0]!.costBase).toBeCloseTo(891, 6);
+  });
+
+  it.each([
+    ['a draft left after the change was cleared', {}, [], [added()]],
+    ['a draft beside the matching entry', { excess: 10 }, [added()], [added({ amount: 7 })]],
+  ])('sales, for %s (s 104-107B)', (_, amit, entries, drafts) => {
+    const r = run([...entries, later], [st(amit)], { drafts });
+    expect(sale(r).status).toBe('needs_review');
+    expect(sale(r).reasons).toContainEqual(
+      expect.objectContaining({
+        issue: expect.objectContaining({ code: 'amit_adjustment_no_statement' }),
+      }),
+    );
   });
 });

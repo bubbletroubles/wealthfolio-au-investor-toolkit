@@ -77,6 +77,8 @@ export interface ParcelInput {
    * them (capital-returns.ts).
    */
   capitalReturns?: Map<string, CapitalReturn>;
+  /** Cost base activities needing review for a reason found elsewhere, however they are spread. */
+  inDoubt?: Map<string, Reviewed>;
 }
 
 /** How one AMIT cost base adjustment is spread across parcels. */
@@ -297,9 +299,12 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       splitSoFar: 1,
       reached: false,
       applied: false,
-      review: paid
-        ? combine([paid.review, { status: datesCertain ? 'confirmed' : 'estimated' }])
-        : weightedReview(a, w, datesCertain),
+      review: combine([
+        paid
+          ? combine([paid.review, { status: datesCertain ? 'confirmed' : 'estimated' }])
+          : weightedReview(a, w, datesCertain),
+        input.inDoubt?.get(a.id),
+      ]),
       lost: 0,
       ...(paid && { soldBeforePaid: [] }),
     });
@@ -823,6 +828,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     review: Reviewed,
     eventDate: IsoDate = a.date,
   ) {
+    const doubt = input.inDoubt?.get(a.id);
+    if (doubt) review = combine([review, doubt]);
     if (increase) {
       // AMIT cost base net amount shortfall raises cost base and reduced cost base
       // (ITAA 1997 s 104-107B(3)-(4)).

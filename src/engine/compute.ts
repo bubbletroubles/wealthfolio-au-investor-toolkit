@@ -273,11 +273,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     }
     // Dates read from details whose activity changed since they were saved need checking
     // again (CLAUDE.md, "Saved details that depend on an activity carry its fingerprint").
-    const left = leftOver.flagged.get(a.id);
-    const inDoubt = [
-      ...(byRecordDate ? dated.flatMap((d) => d.payment.stale) : []),
-      ...(left ? becauseOf(left) : []),
-    ];
+    const staleDates = byRecordDate ? dated.flatMap((d) => d.payment.stale) : [];
     amitWeighting.set(a.id, {
       fy,
       fyStart: range.start,
@@ -298,10 +294,10 @@ export function computeTax(input: ComputeInput): ComputeResult {
           s.fy === fy &&
           hasAmitChange(s.amit),
       ) && { statementTakesDates: true }),
-      ...((left || kept.has(a.id)) && { said: true }),
-      ...(inDoubt.length > 0 && {
+      ...((leftOver.flagged.has(a.id) || kept.has(a.id)) && { said: true }),
+      ...(staleDates.length > 0 && {
         datesStatus: 'needs_review' as const,
-        datesReasons: inDoubt,
+        datesReasons: staleDates,
       }),
       ...(datesMissing.length > 0 && { datesMissing }),
     });
@@ -348,6 +344,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     openingParcels,
     ...(settings && { settings }),
     amitWeighting,
+    inDoubt: new Map([...leftOver.flagged].map(([id, item]) => [id, combine([], becauseOf(item))])),
     capitalReturns: capitalReturns(activities, dividendAnn, amitWeighting, structureOf),
   };
   const parcelResult = buildParcels(parcelInput);
