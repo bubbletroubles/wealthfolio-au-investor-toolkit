@@ -334,8 +334,9 @@ export function StatementEditor(props: Props) {
     setSaving(true);
     setError(null);
     try {
-      await adapter.store.moveStatement(existing.statement, { ...draft, accountId: to }, fy);
+      // Before the move, as in save: a failure then leaves the statement where this form is.
       if (issuerChosen) await saveDefaults();
+      await adapter.store.moveStatement(existing.statement, { ...draft, accountId: to }, fy);
       onSaved();
       onClose();
     } catch (e) {

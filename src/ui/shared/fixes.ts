@@ -243,7 +243,7 @@ export function fixesFor(i: Issue, a: TaxActivity | undefined): FixButton[] {
   if (statement)
     buttons.push({
       label:
-        code === 'trust_statement_missing'
+        code === 'trust_statement_missing' && !i.savedElsewhere
           ? 'Enter'
           : code === 'amit_adjustment_unmatched'
             ? 'Enter statement'

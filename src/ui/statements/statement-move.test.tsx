@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { addTaxpayer, assignAccount, defaultSettings, statementKey } from '../../engine';
 import { act as activity, amma } from '../../engine/test-helpers';
 import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
-import { renderWith, select } from '../shared/test-utils';
+import { openView, renderWith, select } from '../shared/test-utils';
 
 const dividend = (date: string, amount: number) =>
   activity({ type: 'DIVIDEND', date, amount, assetId: 'ETF', symbol: 'ETF' });
@@ -128,5 +128,57 @@ describe('a statement whose payments moved to another account', () => {
       a.kind === 'distribution' ? statementKey(a.accountId, a.assetId, a.fy) : a.kind,
     );
     expect(keys).toHaveLength(2);
+  });
+});
+
+describe('payments entered again in another account', () => {
+  const again = [buyIn('acc2'), dividend(first.date, 120), dividend(second.date, 80)].map((a) => ({
+    ...a,
+    accountId: 'acc2',
+  }));
+  const render = async (activities = again) => {
+    await renderWith(
+      activities,
+      async (s) => {
+        await s.saveSettings(defaultSettings(['acc1', 'acc2']));
+        await s.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
+        await s.save(statement, 2026);
+      },
+      {},
+      'income',
+      { accounts: ACCOUNTS },
+    );
+  };
+
+  it('Income opens the saved statement, not a blank one', async () => {
+    await render();
+    const [open] = await screen.findAllByRole('button', { name: 'Open saved statement' });
+    fireEvent.click(open!);
+    await screen.findByRole('button', { name: 'Move statement to New broker' });
+  });
+
+  it('so does Needs data', async () => {
+    await render();
+    await openView('Needs data');
+    // The group's row opens its items, each with its fix.
+    fireEvent.click(await screen.findByRole('button', { name: /AMMA\) not entered/ }));
+    expect(screen.queryByRole('button', { name: 'Enter' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    await screen.findByRole('button', { name: 'Move statement to New broker' });
+  });
+
+  it('one put under another holding is said as that', async () => {
+    await renderWith(
+      [buyIn('acc1'), { ...first, assetId: 'OTHER' }, second],
+      async (s) => {
+        await s.saveAssetDefaults({ assetId: 'ETF', structure: 'etf_amit' });
+        await s.save(statement, 2026);
+      },
+      {},
+      'statements',
+    );
+    const [open] = await screen.findAllByRole('button', { name: 'Open' });
+    fireEvent.click(open!);
+    expect(await screen.findByText(/payment it covers is now under/)).toBeTruthy();
   });
 });

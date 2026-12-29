@@ -363,6 +363,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
       accountId: i.accountId,
       fy: i.fy,
       message: missingStatementMessage(i.fy, i.symbol, movable.get(i.activityId)),
+      ...(movable.has(i.activityId) && { savedElsewhere: true }),
     });
   }
 

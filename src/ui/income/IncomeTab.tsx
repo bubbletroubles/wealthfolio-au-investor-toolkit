@@ -7,6 +7,7 @@ import {
   paymentReview,
   type StatementResult,
   type TaxYearResult,
+  statementToOpen,
 } from '../../engine';
 import { Empty, Money } from '../shared/bits';
 import { Details, ListRow, ListRows } from '../shared/ListRows';
@@ -95,7 +96,10 @@ export function Income({
     const entered = statementFor(i, statements);
     // One can be entered before the year ends; otherwise there is nothing to enter until then.
     if (!i.assetId || (i.statementNotDue && !entered)) return null;
-    const { accountId, assetId, fy } = entered ?? { ...i, assetId: i.assetId };
+    const own = { accountId: i.accountId, assetId: i.assetId, fy: i.fy };
+    const { accountId, assetId, fy } = entered ?? own;
+    // One saved under another account can move here: it is opened, not entered again.
+    const elsewhere = !entered && statementToOpen(statements, own).accountId !== i.accountId;
     return (
       <Button
         variant={variant}
@@ -103,7 +107,7 @@ export function Income({
         className={variant === 'link' ? 'h-auto p-0 text-xs underline' : undefined}
         onClick={() => onStatement({ accountId, assetId, fy })}
       >
-        {entered ? 'View statement' : 'Enter statement'}
+        {entered ? 'View statement' : elsewhere ? 'Open saved statement' : 'Enter statement'}
       </Button>
     );
   };

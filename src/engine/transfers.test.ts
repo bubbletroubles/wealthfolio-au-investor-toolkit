@@ -71,7 +71,7 @@ describe('a split while units move between accounts (ATO, "Share splits and cons
     });
 });
 
-describe('a split while units move, and the quantity transferred in', () => {
+describe('quantity transferred in after a split (ATO, "Share splits and consolidations")', () => {
   const run = (arrived: number, ratio = 2, splits = ['acc1']) =>
     computeTax({
       activities: [
@@ -95,7 +95,7 @@ describe('a split while units move, and the quantity transferred in', () => {
   const mismatched = (r: ReturnType<typeof run>) =>
     r.issues.some((i) => i.code === 'transfer_split_mismatch');
 
-  for (const arrived of [150, 20])
+  for (const arrived of [150, 100, 20])
     it(`${arrived} doesn't fit a 2 for 1 split: units kept, and said`, () => {
       const r = run(arrived);
       expect(units(r)).toBe(100);

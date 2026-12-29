@@ -412,6 +412,8 @@ export interface Issue {
   /** For issues about one taxpayer's year as a whole (not tied to an account). */
   taxpayerId?: string;
   fy?: number;
+  /** For trust_statement_missing: a statement saved under another account covers these payments. */
+  savedElsewhere?: boolean;
   /** For foreign_tax_over_limit: the year's foreign tax paid. */
   amountAud?: number;
   message: string;

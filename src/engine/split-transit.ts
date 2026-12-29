@@ -21,7 +21,7 @@ export function splitsOnTheWay(
   sent: number,
 ): Split[] | 'mismatch' | undefined {
   const arrived = Math.abs(tin.quantity ?? 0);
-  if (!(sent > 0) || isZeroUnits(arrived - sent)) return;
+  if (!(sent > 0)) return;
   const splits = activities.flatMap((x) => {
     const ratio = x.amount ?? x.quantity;
     const between = x.date >= out.date && x.date <= tin.date;
@@ -36,6 +36,8 @@ export function splitsOnTheWay(
   );
   const pending = splits.filter((x) => !applied.has(x.date));
   if (!pending.length) return;
+  // The old count, though a split came between: one of the two is wrong.
+  if (isZeroUnits(arrived - sent)) return 'mismatch';
   for (const list of [
     pending.filter((x) => x.accountId === out.accountId),
     pending.filter((x) => x.accountId === tin.accountId),
