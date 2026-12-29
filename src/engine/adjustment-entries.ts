@@ -1,6 +1,7 @@
 // Cost base entries in Wealthfolio that no annual tax statement matches: left over when a
 // statement is corrected, deleted or moved after its AMIT change was added. The add-on never
-// edits them, so it says which they are (design spec, "Entries no statement matches").
+// edits them, so it says which they are (design spec, "Entries no statement matches"; ITAA 1997
+// s 104-107B: one AMIT cost base net amount a year).
 import { SUBTYPE_NOTIONAL_DISTRIBUTION, SUBTYPE_RETURN_OF_CAPITAL } from './activity-steps';
 import { AMIT_MATCH_MONTHS_AFTER } from './amit-adjustments';
 import { fyLabel, fyRange, monthsAfter } from './dates';
@@ -52,13 +53,30 @@ function describe(a: TaxActivity, draft: boolean): string {
   return `a ${money(a.amount ?? 0)} ${kind} dated ${a.date}${draft ? ' (a draft)' : ''}`;
 }
 
+/**
+ * Entries the user said are something else, unchanged since: never counted as a statement's
+ * change, and nothing asks about them.
+ */
+export function keptEntries(
+  entries: TaxActivity[],
+  records: AdjustmentRecords = {},
+  fingerprint?: (a: TaxActivity) => string,
+): Set<string> {
+  return new Set(
+    entries
+      .filter((a) => {
+        const kept = records[a.id]?.kept;
+        return kept != null && (!fingerprint || fingerprintMatches(a, kept, fingerprint));
+      })
+      .map((a) => a.id),
+  );
+}
+
 export interface LeftOverEntries {
   /** The statements' items, with those about the entries. */
   issues: Issue[];
   /** By activity ID: the item said about it. */
   flagged: Map<string, Issue>;
-  /** Entries the user said are something else: no item asks for their statement. */
-  kept: Set<string>;
   /** By statement key: the items about the entries for its year that don't match it. */
   byStatement: Map<string, Issue[]>;
 }
@@ -73,6 +91,7 @@ export function leftOverEntries(input: {
   activities: TaxActivity[];
   drafts: TaxActivity[];
   records: AdjustmentRecords;
+  kept: Set<string>;
   /** The statements' own items: "not posted" gives way where an entry is left over. */
   statementIssues: Issue[];
   fyStart: string;
@@ -85,17 +104,12 @@ export function leftOverEntries(input: {
   const found: LeftOverEntries = {
     issues: [],
     flagged: new Map(),
-    kept: new Set(),
     byStatement: new Map(),
   };
   const drafts = new Set(input.drafts.map((a) => a.id));
   for (const a of [...input.activities, ...input.drafts]) {
     if (!isAmitEntry(a) || !a.assetId || matched.has(a.id)) continue;
-    const kept = records[a.id]?.kept;
-    if (kept != null && (!fingerprint || fingerprintMatches(a, kept, fingerprint))) {
-      found.kept.add(a.id);
-      continue;
-    }
+    if (input.kept.has(a.id)) continue;
     const theirs = statements.filter(
       ({ statement: s }) => s.accountId === a.accountId && s.assetId === a.assetId,
     );
@@ -106,10 +120,17 @@ export function leftOverEntries(input: {
       const { start, end } = fyRange(s.fy, fyStart);
       return a.date >= start && a.date <= monthsAfter(end, AMIT_MATCH_MONTHS_AFTER);
     });
-    const st =
+    // One typed in July to December could be that year's or the year before's: it holds every
+    // one of them still waiting for its change.
+    const waiting = near.filter((s) => !s.amitPosted.ids?.length && !s.amitDrafted.ids?.length);
+    const dated = near.find(({ statement: s }) => a.date <= fyRange(s.fy, fyStart).end);
+    const held =
       year != null
-        ? theirs.find(({ statement: s }) => s.fy === year)
-        : (near.find(({ statement: s }) => a.date <= fyRange(s.fy, fyStart).end) ?? near.at(0));
+        ? theirs.filter(({ statement: s }) => s.fy === year)
+        : waiting.length > 0
+          ? waiting
+          : [dated ?? near.at(0)].filter((s) => s != null);
+    const st = held.at(0);
     if (!st && !addedByToolkit(a, records)) continue;
     const what = describe(a, drafts.has(a.id));
     const issue: Issue = {
@@ -129,13 +150,20 @@ export function leftOverEntries(input: {
     };
     found.issues.push(issue);
     found.flagged.set(a.id, issue);
-    if (st) found.byStatement.set(st.key, [...(found.byStatement.get(st.key) ?? []), issue]);
+    for (const { key } of held)
+      found.byStatement.set(key, [...(found.byStatement.get(key) ?? []), issue]);
   }
   // Adding the change the statement says isn't there would double the one that is.
+  // One with both sides filled in is still told to correct them.
+  const bothSides = new Set(
+    statements.filter(({ statement: s }) => s.amit.excess && s.amit.shortfall).map((s) => s.key),
+  );
   found.issues.unshift(
     ...input.statementIssues.filter(
       (i) =>
-        i.code !== 'amit_adjustment_not_posted' || !found.byStatement.has(i.annotationKey ?? ''),
+        i.code !== 'amit_adjustment_not_posted' ||
+        !found.byStatement.has(i.annotationKey ?? '') ||
+        bothSides.has(i.annotationKey ?? ''),
     ),
   );
   return found;

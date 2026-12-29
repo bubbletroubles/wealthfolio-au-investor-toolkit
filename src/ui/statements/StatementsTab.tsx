@@ -73,6 +73,12 @@ function CostBaseCell({
   onRefresh: () => void;
 }) {
   const { amit } = st.statement;
+  if (amit.excess && amit.shortfall)
+    return (
+      <span className="text-destructive text-sm">
+        Correct the figures: excess or shortfall, not both
+      </span>
+    );
   if (st.others)
     return (
       <LeftOverEntries
@@ -84,12 +90,6 @@ function CostBaseCell({
     );
   if (!amit.excess && !amit.shortfall)
     return <span className="text-muted-foreground text-sm">None</span>;
-  if (amit.excess && amit.shortfall)
-    return (
-      <span className="text-destructive text-sm">
-        Correct the figures: excess or shortfall, not both
-      </span>
-    );
   if (statementMovedAway(st.changes, st.statement))
     return <span className="text-sm">Sort out its payments first</span>;
   if (st.amitDrafts.length > 0) {

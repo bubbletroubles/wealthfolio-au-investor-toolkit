@@ -6,7 +6,7 @@ import { KEYS } from './storage-keys';
 
 const store = () => new AnnotationStore(new MemoryStore());
 
-describe('remembered entries', () => {
+describe('remembered entries (s 104-107B)', () => {
   it('keeps what was saved before when more is added', async () => {
     const s = store();
     await s.rememberAdjustments({ a: { made: true, ref: 'AUIT-7K3F9Q' } });

@@ -40,7 +40,7 @@ const said = (r: ReturnType<typeof run>) =>
 const codes = (r: ReturnType<typeof run>) => r.issues.map((i) => i.code);
 const statement = (amit: { excess?: number; shortfall?: number }) => amma([pay], { amit });
 
-describe('a statement corrected after its entry was added', () => {
+describe('a statement corrected after its entry was added (s 104-107B)', () => {
   const old = entry(10);
   const r = run([old, sell('2026-03-01', 10, 12)], [statement({ excess: 14 })]);
   const st = r.statements[0]!;
@@ -72,7 +72,7 @@ describe('a statement corrected after its entry was added', () => {
   });
 });
 
-describe('other ways an entry is left over', () => {
+describe('other ways an entry is left over (s 104-107B)', () => {
   it('excess corrected to a shortfall', () => {
     const r = run([entry(10)], [statement({ shortfall: 10 })]);
     expect(said(r)[0]!.message).toContain('$10.00 shortfall');
@@ -119,7 +119,7 @@ describe('other ways an entry is left over', () => {
   });
 });
 
-describe('an entry kept as something else', () => {
+describe('an entry kept as something else (s 104-107B)', () => {
   const old = entry(10);
   const records = { [old.id]: { kept: activityFingerprint(old) } };
 
@@ -136,7 +136,7 @@ describe('an entry kept as something else', () => {
   });
 });
 
-describe('a statement that matches its entry', () => {
+describe('a statement that matches its entry (s 104-107B)', () => {
   it('says nothing', () => {
     const r = run([ours(10)], [statement({ excess: 10 })]);
     expect(said(r)).toEqual([]);

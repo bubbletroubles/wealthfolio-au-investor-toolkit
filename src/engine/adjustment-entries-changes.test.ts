@@ -49,7 +49,7 @@ function run(
   };
 }
 
-describe('the entry is changed in Wealthfolio', () => {
+describe('the entry is changed in Wealthfolio (s 104-107B)', () => {
   it.each([
     ['its amount', { amount: 12 }],
     ['its type, to a notional distribution', { subtype: 'NOTIONAL_DISTRIBUTION' }],
@@ -127,7 +127,7 @@ describe('the entry is changed in Wealthfolio', () => {
   });
 });
 
-describe('the statement is changed in the add-on', () => {
+describe('the statement is changed in the add-on (s 104-107B)', () => {
   it.each([
     ['raised', { excess: 14 }],
     ['lowered', { excess: 6 }],
@@ -187,7 +187,7 @@ describe('the statement is changed in the add-on', () => {
   });
 });
 
-describe('drafts, typed entries and answers', () => {
+describe('drafts, typed entries and answers (s 104-107B)', () => {
   it('a draft that no longer matches is listed until it is edited or deleted', () => {
     const d = added();
     expect(run([], [st({ excess: 14 })], { drafts: [d] }).listed).toEqual([d.id]);
@@ -240,7 +240,7 @@ describe('drafts, typed entries and answers', () => {
   });
 });
 
-describe('updating from 1.7.1, with its statements and entries (design spec, "Order of use")', () => {
+describe('updating from 1.7.1, with its statements and entries (s 104-107B)', () => {
   const old = () =>
     added({
       notes:
@@ -261,5 +261,46 @@ describe('updating from 1.7.1, with its statements and entries (design spec, "Or
   it('a change already added twice is flagged straight away', () => {
     const [first, second] = [old(), added({ amount: 14 })];
     expect(run([first, second], [st({ excess: 14 })]).listed).toEqual([first.id]);
+  });
+});
+
+describe('years, kept entries and statements with both sides (s 104-107B)', () => {
+  const later = (amit = { excess: 20 }) => amma([], { fy: 2027, amit });
+
+  it('an entry with no statement adds no year of its own to the results (s 104-107B)', () => {
+    const r = run([added()], []);
+    expect(r.years.map((y) => y.fy).every((fy) => Number.isFinite(fy))).toBe(true);
+    expect(r.listed).toHaveLength(1);
+  });
+
+  it('a typed entry that could be either year’s holds both until sorted (s 104-107B)', () => {
+    const e = typed({ date: '2026-08-15' });
+    const r = run([e], [st({ excess: 14 }), later()]);
+    expect(r.listed).toEqual([e.id]);
+    expect(r.offered).toEqual([]);
+  });
+
+  it('but not a year whose own change is already there (s 104-107B)', () => {
+    const [mine, e] = [added(), typed({ date: '2026-08-15', amount: 7 })];
+    const r = run([mine, e], [st(), later()]);
+    expect(r.listed).toEqual([e.id]);
+    expect(r.statements.find((s) => s.statement.fy === 2026)!.others).toBeUndefined();
+    expect(r.offered).toEqual([]);
+  });
+
+  it('a kept entry is never counted as the statement’s change (s 104-107B)', () => {
+    const e = typed();
+    const records = { [e.id]: { kept: activityFingerprint(e) } };
+    const r = run([e], [st()], { records });
+    expect(r.offered).toEqual([['excess', 10]]);
+    expect(r.listed).toEqual([]);
+    // Settled, so it is not left Estimated with nothing saying why.
+    expect(r.parcels[0]!.adjustments[0]!.status).toBe('confirmed');
+  });
+
+  it('a statement with both sides still says to correct its figures (s 104-107B)', () => {
+    const r = run([typed({ amount: 7 })], [st({ excess: 10, shortfall: 4 })]);
+    expect(r.codes).toContain('amit_adjustment_not_posted');
+    expect(r.listed).toHaveLength(1);
   });
 });

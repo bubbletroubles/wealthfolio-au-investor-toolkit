@@ -10,7 +10,7 @@ import {
   trustFrankingStatus,
 } from './franking';
 import { otherPartOf, pairedDividends } from './drp-pairs';
-import { leftOverEntries, withLeftOver } from './adjustment-entries';
+import { keptEntries, leftOverEntries, withLeftOver } from './adjustment-entries';
 import { savedUnder } from './statement-moves';
 import { reviewSharedPayments } from './shared-payments';
 import { checkAnnotations, type IntegrityResult, reviewIfStale, staleReasons } from './integrity';
@@ -127,13 +127,19 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const taxpayerFor = (accountId: string): Taxpayer =>
     taxpayerById.get(accountTaxpayer.get(accountId) ?? '') ?? fallbackTaxpayer;
 
+  const kept = keptEntries(
+    [...input.activities, ...(input.draftActivities ?? [])],
+    input.adjustmentRecords,
+    input.fingerprint,
+  );
+  const notKept = (a: TaxActivity) => !kept.has(a.id);
   const { statements: evaluated, issues: statementIssues } = evaluateStatements(
     annotations,
-    activities,
+    activities.filter(notKept),
     activityById,
     fyStart,
     input.fingerprint,
-    input.draftActivities ?? [],
+    (input.draftActivities ?? []).filter(notKept),
     (assetId) => defaultsByAsset.get(assetId)?.issuer,
     input,
   );
@@ -190,6 +196,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     activities: includedActivities(input.activities, settings),
     drafts: includedActivities(input.draftActivities ?? [], settings),
     records: input.adjustmentRecords ?? {},
+    kept,
     statementIssues,
     fyStart,
     fingerprint: input.fingerprint,
@@ -282,7 +289,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
             ...(p.exDate && { exDate: p.exDate }),
           }))
         : null,
-      ...(matchedFy == null && { yearEstimated: true }),
+      ...(matchedFy == null && !kept.has(a.id) && { yearEstimated: true }),
       ...(checkedStatements.some(
         ({ statement: s }) =>
           s.accountId === a.accountId &&
@@ -290,7 +297,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
           s.fy === fy &&
           hasAmitChange(s.amit),
       ) && { statementTakesDates: true }),
-      ...((left || leftOver.kept.has(a.id)) && { said: true }),
+      ...(left && { said: true }),
       ...(inDoubt.length > 0 && {
         datesStatus: 'needs_review' as const,
         datesReasons: inDoubt,
@@ -411,8 +418,9 @@ export function computeTax(input: ComputeInput): ComputeResult {
     bucket(taxpayerFor(i.accountId).id, fyOf(i.date, fyStart)).interest.push(i);
   for (const st of statements)
     bucket(taxpayerFor(st.statement.accountId).id, st.statement.fy).statements.push(st);
+  // An entry with no statement has no year of its own.
   for (const iss of [...otherIssues, ...locked.issues])
-    bucket(taxpayerFor(iss.accountId ?? '').id, iss.fy!).issues.push(iss);
+    if (iss.fy != null) bucket(taxpayerFor(iss.accountId ?? '').id, iss.fy).issues.push(iss);
   // Carried losses entered for a year with no activity still need a result row.
   for (const cl of settings?.carriedLosses ?? []) bucket(cl.taxpayerId, cl.fy);
 

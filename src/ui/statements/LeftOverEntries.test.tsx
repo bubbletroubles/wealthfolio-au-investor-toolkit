@@ -23,7 +23,7 @@ const corrected = async (s: AnnotationStore) => {
   await s.save(amma([pay], { amit: { excess: 14 } }), 2026);
 };
 
-describe('a corrected statement with its old entry still in Wealthfolio', () => {
+describe('a corrected statement with its old entry still in Wealthfolio (s 104-107B)', () => {
   it('is on the Tax statements row, with no second change to add, until it is kept', async () => {
     const { store } = await renderWith(acts, corrected);
     await openView('Tax statements');
@@ -64,7 +64,7 @@ describe('a corrected statement with its old entry still in Wealthfolio', () => 
   });
 });
 
-describe('changing the statement through its page', () => {
+describe('changing the statement through its page (s 104-107B)', () => {
   const matching = async (s: AnnotationStore) => {
     await s.saveAssetDefaults({ assetId: 'VAS', structure: 'etf_amit' });
     await s.save(amma([pay], { amit: { excess: 10 } }), 2026);

@@ -114,15 +114,18 @@ export function LeftOverEntries({
           <p>Wealthfolio has {i.entry}.</p>
           <p className="text-muted-foreground">
             The statement says{' '}
-            {amit.excess || amit.shortfall ? (
+            {amit.excess ? (
               <>
-                <Money value={amit.excess || amit.shortfall || 0} />{' '}
-                {amit.excess ? 'excess' : 'shortfall'}
+                <Money value={amit.excess} /> excess
               </>
-            ) : (
-              'no change'
-            )}
-            .
+            ) : null}
+            {amit.excess && amit.shortfall ? ' and ' : null}
+            {amit.shortfall ? (
+              <>
+                <Money value={amit.shortfall} /> shortfall
+              </>
+            ) : null}
+            {!amit.excess && !amit.shortfall && 'no change'}.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
