@@ -36,13 +36,13 @@ Sales are matched first in, first out until you choose something else, and you c
 
 ### Ready for the 1 July 2027 CGT changes
 
-The new rules are built in: if you sell something after 1 July 2027 that you held on 30 June 2027, the gain is split at that day, with the discount on the part up to it and inflation indexing on the part after it. All that's left is to add figures that don't exist yet:
+The new rules are built in: if you sell something after 1 July 2027 that you held on 30 June 2027, the gain is split at that day, with the discount on the part up to it and inflation indexing on the part after it. All that's left is to add figures as they are released:
 
 | What's needed | When to expect it | Until then |
 | --- | --- | --- |
 | Your holdings' closing prices on 30 June 2027 | Record them in the add-on from 1 July 2027 | A sale is worked out from what you paid, with no split or indexing |
 | Inflation figures (CPI), added by updating the add-on | The ABS publishes the first in late October 2027, then about four weeks after each quarter ends | A sale that needs indexing is marked Estimated (sales in the September 2027 quarter don't need it) |
-| Confirmation of the ATO's 2027-28 tax return form | No date yet. It should be well before 30 June 2028, as fund providers such as Vanguard need the details to prepare their tax statements | Labels 18H and 18A are marked Estimated. This isn't a problem today, but if the ATO changes the form, the add-on will need an update |
+| Confirmation of the ATO's 2027-28 tax return form | No date yet. | Labels 18H and 18A are marked Estimated. This isn't a problem today, but if the ATO changes the form, the add-on will need an update |
 
 So remember to update the add-on before you lodge. Two related changes aren't built yet (see [what it doesn't cover yet](#what-it-doesnt-cover-yet)).
 
@@ -101,13 +101,14 @@ You'll need Wealthfolio 3.13 or later, either the desktop app or self-hosted.
 
 ## Your first 10 minutes
 
-First, the add-on asks whose tax return each account belongs to. If they're all yours, it only takes one click. Then:
+The add-on works for one person or several in the same Wealthfolio, so the first thing to set up is whose accounts are whose. It asks when you first open it. If they're all yours, just select **Confirm accounts**. If some are someone else's, select **Some are someone else’s**, add each person and choose their accounts. You can change this later, or leave an account out altogether, in **Settings**.
+
+Then:
 
 1. **Tell it what each holding is.** In **Settings → Holdings**, choose company share, ETF or AMIT trust, or managed fund. Until you do, payments stay marked Needs review.
-2. **Sharing Wealthfolio with someone?** Add each person in **Settings → Taxpayers**, then choose whose each account is in **Accounts**. You can also leave an account out altogether.
-3. **Got a capital loss carried forward** from your last return? Enter it in **Settings → Carried-forward capital losses**.
-4. **Check Needs data** (top right) and work your way through the list.
-5. **Export a backup** in **Settings → Backup and restore**.
+2. **Got a capital loss carried forward** from your last return? Enter it in **Settings → Carried-forward capital losses**.
+3. **Check Needs data** (top right) and work your way through the list.
+4. **Export a backup** in **Settings → Backup and restore**.
 
 Then have a look at **Reports**.
 
