@@ -38,7 +38,8 @@ export function splitsOnTheWay(
   if (!pending.length) return;
   // The old count fits only splits that cancel out: rounding never explains it.
   const unchanged = isZeroUnits(arrived - sent);
-  const whole = [...new Map(pending.map((x) => [x.date, x])).values()];
+  // One split recorded in both accounts counts once; different ones on a day each count.
+  const whole = [...new Map(pending.map((x) => [`${x.date} ${x.ratio}`, x])).values()];
   const perAccount = [out, tin].map((leg) => pending.filter((x) => x.accountId === leg.accountId));
   // An unchanged count must be explained by all of them: one account's may leave another out.
   for (const list of unchanged ? [whole] : [...perAccount, whole]) {

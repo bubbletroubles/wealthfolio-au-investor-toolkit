@@ -183,7 +183,7 @@ A cash return of capital (`DIVIDEND` subtype `RETURN_OF_CAPITAL`), or a `RETURN_
   - **Once saved as one dividend with another payment:** the return of capital needs only its own dates; the other payment stays Needs review until it has details of its own.
   - **Changing the date later:** the gain's line on Capital gains opens the same sheet, as there may be no parcel left to open it from.
 - **Transfers and splits:** units moved to the taxpayer's other account take their share with them; a split doesn't change a parcel's share. Units held at record dates either side of a split are weighed as they were before it, so all count alike.
-  - A split dated between a transfer's two legs, recorded in either account, is applied to the units on their way, when the transfer out found all its units. It is applied only when the transfer in's quantity is what the split gives (to within a unit, for rounding): any other quantity, the old count included, (an unchanged count only when every split on the way, in both accounts, cancels out) keeps the units as they left, Needs review, with a Needs data item (`transfer_split_mismatch`).
+  - A split dated between a transfer's two legs, recorded in either account, is applied to the units on their way, when the transfer out found all its units. It is applied only when the transfer in's quantity is what the split gives (to within a unit, for rounding). An unchanged count fits only when every split on the way, in both accounts, cancels out. Any other quantity keeps the units as they left, Needs review, with a Needs data item (`transfer_split_mismatch`).
 
 ### Franking credits and dividends
 

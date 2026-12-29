@@ -153,6 +153,34 @@ describe('splits on the way and the quantity transferred in (ATO, "Share splits 
 });
 
 describe('an unchanged quantity and splits in both accounts (ATO, "Share splits and consolidations")', () => {
+  for (const order of ['as recorded', 'reversed'])
+    it(`different splits on one day each count, ${order}`, () => {
+      const split = (date: string, amount: number, accountId: string) =>
+        act({ type: 'SPLIT', date, amount, accountId });
+      const splits = [
+        split('2025-08-02', 2, 'acc1'),
+        split('2025-08-03', 2, 'acc2'),
+        split('2025-08-03', 0.5, 'acc1'),
+      ];
+      const r = computeTax({
+        activities: [
+          buy('2025-07-01', 100, 10),
+          act({ type: 'TRANSFER_OUT', date: '2025-08-01', quantity: 100, sourceGroupId: 'g' }),
+          ...(order === 'reversed' ? [...splits].reverse() : splits),
+          act({
+            type: 'TRANSFER_IN',
+            date: '2025-08-05',
+            quantity: 100,
+            sourceGroupId: 'g',
+            accountId: 'acc2',
+          }),
+        ],
+        annotations: [],
+        assetDefaults: [],
+      });
+      expect(r.issues.some((i) => i.code === 'transfer_split_mismatch')).toBe(true);
+    });
+
   it('splits that cancel in one account do not hide another in the other', () => {
     const split = (date: string, amount: number, accountId: string) =>
       act({ type: 'SPLIT', date, amount, accountId });
