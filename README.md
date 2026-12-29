@@ -2,7 +2,7 @@
 
 **Keep track of your cost bases, capital gains and franking credits without maintaining a spreadsheet.** 
 
-This add-on for [Wealthfolio](https://wealthfolio.app) is for Australians who own shares, ETFs or managed funds, and it works from your existing Wealthfolo transactions. It shows you how your investments are going (including Franking Credits), and at tax time it adds up each financial year (1 July - 30 June) by myTax label.
+This add-on for [Wealthfolio](https://wealthfolio.app) is for Australians who own shares, ETFs or managed funds, and it works from your existing Wealthfolio transactions. It shows you how your investments are going (including franking credits), and at tax time it adds up each financial year (1 July - 30 June) by myTax label.
 
 > **Not tax or financial advice.** This add-on helps with the calculations and gives general information only. Every figure is marked Confirmed, Estimated or Needs review. If you use it for your tax return, check every figure against your statements, and with a registered tax agent, before you lodge.
 
@@ -32,15 +32,15 @@ You can compare ways of working out your Capital Gains Tax (CGT):
 
 Open a sale, try each one and you'll see the gain or loss it gives before you save it. You can also pick the exact parcels yourself.
 
-Sales are matched first in, first out until you choose something else, and you can set a different method for a particular holding. The 50% discount and carried-forward losses are taken into account. Once you've lodged a year, you can lock it, and you'll be told if anything changes it.
+Sales are matched first in, first out until you choose something else, and you can set a different method for a particular holding. The 50% discount and carried-forward losses are taken into account. Once you've lodged a year, you can lock its sales, and you'll be told if a later change to your transactions or parcels affects them.
 
 ### Ready for the 1 July 2027 CGT changes
 
-The new rules are built in: if you sell something after 1 July 2027 that you held on 30 June 2027, the gain is split at that day, with the discount on the part up to it and inflation indexing on the part after it. All that's left is to add figures as they are released:
+The new rules are built in: if you sell something after 1 July 2027 that you held on 30 June 2027, the gain is split at that day, with the discount on the part up to it and inflation indexing on the part after it (both need you to have held it for 12 months when you sell). All that's left is to add figures as they are released:
 
 | What's needed | When to expect it | Until then |
 | --- | --- | --- |
-| Your holdings' closing prices on 30 June 2027 | Record them in the add-on from 1 July 2027 | A sale is worked out from what you paid, with no split or indexing |
+| Your holdings' closing prices on 30 June 2027 | Record them in the add-on from 1 July 2027 | A sale is worked out from what you paid, with no split, discount or indexing, and marked Needs review |
 | Inflation figures (CPI), added by updating the add-on | The ABS publishes the first in late October 2027, then about four weeks after each quarter ends | A sale that needs indexing is marked Estimated (sales in the September 2027 quarter don't need it) |
 | Confirmation of the ATO's 2027-28 tax return form | No date yet. | Labels 18H and 18A are marked Estimated. This isn't a problem today, but if the ATO changes the form, the add-on will need an update |
 
