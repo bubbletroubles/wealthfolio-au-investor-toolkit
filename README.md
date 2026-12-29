@@ -101,7 +101,7 @@ You'll need Wealthfolio 3.13 or later, either the desktop app or self-hosted.
 
 ## Your first 10 minutes
 
-The add-on works for one person or several in the same Wealthfolio, so the first thing to set up is whose accounts are whose. It asks when you first open it. If they're all yours, just select **Confirm accounts**. If some are someone else's, select **Some are someone else’s**, add each person and choose their accounts. You can change this later, or leave an account out altogether, in **Settings**.
+The add-on works for one person or several in the same Wealthfolio profile, so the first thing to set up is whose accounts are whose. It asks when you first open it. If they're all yours, just select **Confirm accounts**. If some are someone else's, select **Some are someone else’s**, add each person and choose their accounts. You can change this later, or leave an account out altogether, in **Settings**.
 
 Then:
 
@@ -112,7 +112,7 @@ Then:
 
 Then have a look at **Reports**.
 
-**Each July or August**, when your ETF and managed fund tax statements arrive, enter them under **Income → Tax statements**.
+**After each financial year**, when your ETF and managed fund tax statements arrive, enter them under **Income → Tax statements**.
 
 **Once you've lodged**, check that the year's sales show the same method and parcels you used in your return. If they don't, record the method you used back then in **Settings → Matching**, or choose the parcels for each sale. Then lock them in **Settings → Locking past sales**.
 
