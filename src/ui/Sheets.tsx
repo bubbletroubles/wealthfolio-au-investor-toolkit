@@ -241,9 +241,14 @@ export function Sheets(p: {
           activities={data.result.parcelInput.activities}
           today={localToday(data.portfolio.timeZone)}
           fyStart={fyStart}
-          onOpenStatements={(fy) => {
+          onOpenStatements={() => {
             setEditing(null);
-            p.onOpenStatements(editingActivity, fy);
+            p.onOpenStatements(
+              editingActivity,
+              data.result.years
+                .flatMap((y) => y.income)
+                .find((i) => i.activityId === editingActivity.id)?.fy,
+            );
           }}
           onClose={() => setEditing(null)}
           onSaved={p.onSaved}

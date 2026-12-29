@@ -83,8 +83,7 @@ interface Props {
   activities: TaxActivity[];
   today: string;
   fyStart: string;
-  /** To the Tax statements tab, at the year the payment is in as shown. */
-  onOpenStatements: (fy: number) => void;
+  onOpenStatements: () => void;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -439,7 +438,7 @@ export function DividendSheet(props: Props) {
               exDateNeeded={
                 recordDate !== '' && unitsChangedNear({ activities }, holding, recordDate)
               }
-              onOpenStatements={() => onOpenStatements(preview.fy)}
+              onOpenStatements={onOpenStatements}
               periodEnd={periodEnd}
               onPeriodEnd={setPeriodEnd}
               recordDate={recordDate}
