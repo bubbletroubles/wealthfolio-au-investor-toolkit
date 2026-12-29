@@ -359,8 +359,7 @@ Order of use:
 
 - **Not moved:** no move is offered while its own account has payments for the holding and year on no statement (entered again there: they are there to tick), or when a payment it covers is now under another holding, which is said as that rather than as another account.
 - **Opening the account the payments are now in** shows the saved statement, from every screen (`statementToOpen`), and that account's "statement not entered" item says where it is saved, so it isn't entered twice.
-- **The other tax return warning** counts an unassigned account as the first taxpayer's, as everywhere else. An issuer chosen on the form is saved by a move too.
-
+- **An issuer chosen on the form** is saved by a move too.
 
 ### 45-day holding period rule
 

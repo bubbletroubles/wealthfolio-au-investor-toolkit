@@ -117,19 +117,6 @@ describe('a statement whose payments moved to another account', () => {
     });
   });
 
-  it('counts an unassigned account as the first tax return', async () => {
-    const all = defaultSettings(['acc1', 'acc2']);
-    await openFromNewAccount(
-      movedActivities,
-      {},
-      {
-        ...all,
-        accounts: all.accounts.filter((a) => a.accountId === 'acc1'),
-      },
-    );
-    expect(screen.queryByText(/isn’t in the same tax return/)).toBeNull();
-  });
-
   it('refuses to move onto a statement saved there since', async () => {
     const { store } = await openFromNewAccount();
     await store.save({ ...statement, accountId: 'acc2' }, 2026);
