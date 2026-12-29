@@ -22,7 +22,15 @@ Your parcels are worked out from your transactions, including share splits, rein
 
 ### Capital gains, worked out for you
 
-You can compare ways of working out your CGT: first in, first out (FIFO), last in, first out (LIFO), maximise gain, minimise gain or minimise CGT. Open a sale, try each one and you'll see the gain or loss it gives before you save it. You can also pick the exact parcels yourself.
+You can compare ways of working out your Capital Gains Tax (CGT): 
+
+- first in, first out (FIFO)
+- last in, first out (LIFO)
+- maximise gain
+- minimise gain
+- minimise CGT
+
+Open a sale, try each one and you'll see the gain or loss it gives before you save it. You can also pick the exact parcels yourself.
 
 Sales are matched first in, first out until you choose something else, and you can set a different method for a particular holding. The 50% discount and carried-forward losses are taken into account. Once you've lodged a year, you can lock it, and you'll be told if anything changes it.
 
@@ -109,9 +117,17 @@ Download the zip from the [latest release](https://github.com/bubbletroubles/wea
 
 ## What it doesn’t cover yet
 
-**The CGT rules from 1 July 2027:** inflation figures (CPI) come with add-on updates as they're published. Until the add-on has the figure for the quarter you sold in, a sale that needs indexing is marked Estimated (sales in the September 2027 quarter don't need one). So update the add-on before you lodge. Labels 18H and 18A are also Estimated for 2027-28 until the ATO publishes that year's return.
+**The CGT rules from 1 July 2027** are mostly in place: the split at 30 June 2027, the discount on the gain up to that day and inflation indexing on the gain after it.
 
-Still to come are the 30% minimum tax on capital gains, and the new capital gain categories on ETF and managed fund statements. Until then, capital gains on those statements from 2027-28 stay marked Needs review.
+Some of what's needed hasn't been published yet:
+
+- **Inflation figures (CPI):** these are added in add-on updates as the ABS publishes them. Until the figure for the quarter you sold in is there, a sale that needs indexing is marked Estimated (sales in the September 2027 quarter don't need one). So update the add-on before you lodge.
+- **The 2027-28 tax return:** labels 18H and 18A are marked Estimated until the ATO publishes it.
+
+Two parts aren't built yet:
+
+- the 30% minimum tax on capital gains
+- the new capital gain categories on ETF and managed fund statements (until then, capital gains on those statements from 2027-28 stay marked Needs review)
 
 Also not covered:
 
