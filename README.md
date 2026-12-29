@@ -1,14 +1,16 @@
 # Australian Investor Toolkit for Wealthfolio
 
-**Keep track of your cost bases, capital gains and franking credits without maintaining a spreadsheet.** This add-on for [Wealthfolio](https://wealthfolio.app) is for Australians who own shares, ETFs or managed funds, and it works from the transactions you've already got in there. It shows you how your investments are going, and at tax time it adds up each financial year (1 July - 30 June) by myTax label.
+**Keep track of your cost bases, capital gains and franking credits without maintaining a spreadsheet.** 
+
+This add-on for [Wealthfolio](https://wealthfolio.app) is for Australians who own shares, ETFs or managed funds, and it works from your existing Wealthfolo transactions. It shows you how your investments are going (including Franking Credits), and at tax time it adds up each financial year (1 July - 30 June) by myTax label.
+
+> **Not tax or financial advice.** This add-on helps with the calculations and gives general information only. Every figure is marked Confirmed, Estimated or Needs review. If you use it for your tax return, check every figure against your statements, and with a registered tax agent, before you lodge.
 
 [**Download the latest version**](https://github.com/bubbletroubles/wealthfolio-au-investor-toolkit/releases/latest) · [Install it in 3 steps](#install-it-in-3-steps) · [Something not right? Tell me](https://github.com/bubbletroubles/wealthfolio-au-investor-toolkit/issues/new/choose)
 
 ![The Performance report: total return over the past year, with capital gain, dividends and tax credits](docs/images/performance.png)
 
-*The Performance report shows capital gain, dividends and franking credits for each holding, with charts of your return or portfolio value. All the pictures on this page use made-up data.*
-
-> **Not tax or financial advice.** This add-on helps with the calculations and gives general information only. Every figure is marked Confirmed, Estimated or Needs review. If you use it for your tax return, check every figure against your statements, and with a registered tax agent, before you lodge.
+*The Performance report shows capital gain, dividends and franking credits for each holding, with charts of your return or portfolio value.*
 
 ## What you get
 
@@ -20,7 +22,9 @@ Your parcels are worked out from your transactions, including share splits, rein
 
 ### Capital gains, worked out for you
 
-Sales are matched first in, first out unless you choose something else: last in, first out, maximise gain, minimise gain or minimise CGT. You can set a different method for a particular holding, or pick the exact parcels for a sale. The 50% discount and carried-forward losses are taken into account. Once you've lodged a year, you can lock it, and you'll be told if anything changes it.
+You can compare ways of working out your CGT: first in, first out (FIFO), last in, first out (LIFO), maximise gain, minimise gain or minimise CGT. Open a sale, try each one and you'll see the gain or loss it gives before you save it. You can also pick the exact parcels yourself.
+
+Sales are matched first in, first out until you choose something else, and you can set a different method for a particular holding. The 50% discount and carried-forward losses are taken into account. Once you've lodged a year, you can lock it, and you'll be told if anything changes it.
 
 It also handles the **new CGT rules from 1 July 2027**. If you sell something after that date that you held on 30 June 2027, the gain is split into the part up to that day and the part after it. Some pieces are still to come (see [what it doesn't cover yet](#what-it-doesnt-cover-yet)).
 
