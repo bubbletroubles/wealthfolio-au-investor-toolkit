@@ -23,6 +23,7 @@ import {
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { Money } from '../shared/bits';
+import { LeftOverEntries } from '../shared/KeepEntryButton';
 import { DateField, dateOk, isDate } from '../shared/DateField';
 import { Field, OptionSelect } from '../shared/forms';
 import { ISSUER_OPTIONS, nameOf } from '../shared/options';
@@ -44,6 +45,7 @@ import {
   isField,
   layoutFor,
 } from './statement-layouts';
+import { StatementActions } from './StatementActions';
 import { StatementChecks } from './StatementChecks';
 import { StatementMove } from './StatementMove';
 import { type PaymentDates, StatementPayments } from './StatementPayments';
@@ -492,6 +494,19 @@ export function StatementEditor(props: Props) {
         </div>
 
         <div className="space-y-4 lg:sticky lg:top-4">
+          {existing?.others && (
+            <Card>
+              <CardContent className="pt-6">
+                <LeftOverEntries
+                  adapter={adapter}
+                  entries={existing.others}
+                  statement={existing.statement}
+                  onDone={onSaved}
+                />
+              </CardContent>
+            </Card>
+          )}
+
           {changes && (
             <StatementMove
               changes={changes}
@@ -549,49 +564,27 @@ export function StatementEditor(props: Props) {
             noForeignTotal={noForeignTotal}
           />
 
-          {invalid.length > 0 && (
-            <p className="text-destructive text-sm">
-              Amounts must be numbers of zero or more, or several joined with +. Fix the figures
-              marked in red to save.
-            </p>
-          )}
-          {!datesOk && (
-            <p className="text-destructive text-sm">Fix the payment dates marked in red to save.</p>
-          )}
-          {error && <p className="text-destructive text-sm">Could not save: {error}</p>}
-          {issuer && (
-            <p className="text-muted-foreground text-xs">
-              Source: {nameOf(ISSUER_OPTIONS, issuer)} · Annual tax statement · {fyLabel(fy)}
-            </p>
-          )}
-          <div className="flex flex-wrap justify-between gap-2">
-            {existing ? (
-              <Button variant="ghost" onClick={remove} disabled={saving}>
-                Delete statement
-              </Button>
-            ) : (
-              <span />
-            )}
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button
-                onClick={save}
-                disabled={
-                  // Saving here would drop the links to the payments: move it instead.
-                  moving != null ||
-                  saving ||
-                  !hasFigures ||
-                  invalid.length > 0 ||
-                  !datesOk ||
-                  !dateOk(statementDate)
-                }
-              >
-                Save
-              </Button>
-            </div>
-          </div>
+          <StatementActions
+            figuresInvalid={invalid.length > 0}
+            datesOk={datesOk}
+            error={error}
+            source={
+              issuer &&
+              `Source: ${nameOf(ISSUER_OPTIONS, issuer)} · Annual tax statement · ${fyLabel(fy)}`
+            }
+            onDelete={existing ? remove : undefined}
+            onCancel={onClose}
+            onSave={save}
+            saving={saving}
+            // Saving a statement that has moved would drop the links to its payments: move it instead.
+            canSave={
+              moving == null &&
+              hasFigures &&
+              invalid.length === 0 &&
+              datesOk &&
+              dateOk(statementDate)
+            }
+          />
         </div>
       </div>
     </div>

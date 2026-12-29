@@ -68,8 +68,15 @@ export function AmitDraftButton({
     setError(null);
     try {
       for (const d of drafts) {
-        await adapter.createAmitDraft(d, posted ? 'posted' : 'draft');
+        const made = await adapter.createAmitDraft(d, posted ? 'posted' : 'draft');
         recentlyCreated.set(createdKey(statement.key, d), Date.now());
+        // Added already: its comment identifies it even if this save fails.
+        if (made)
+          await adapter.store
+            .rememberAdjustments({
+              [made.id]: { made: true, ref: made.ref, fy: statement.statement.fy },
+            })
+            .catch(() => undefined);
       }
       setOpen(false);
       onDone();

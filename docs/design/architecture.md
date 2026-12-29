@@ -294,6 +294,7 @@ Storage has get/set/delete only (no key listing), values up to about 250 KB, key
 | `au:v1:index` | List of shard keys and their sizes |
 | `au:v1:ann:fy2026` | Map of annotation key → annotation for activities dated in FY2026. Key = `<kind>:<id>`, where id is the activityId, the parcelId for `opening_parcel`, or the assetId for `transition_snapshot`, so one activity can carry several annotations without overwriting each other |
 | `au:v1:assetdefaults` | Map of assetId → AssetDefaults |
+| `au:v1:adjustments` | Map of activity ID → `{ made?, ref?, fy?, kept? }`: cost base entries the add-on added (with the reference in their comment), and those said to be something else (the fingerprint then). Kept apart from statements, so it outlasts one that is deleted |
 | `au:v1:ack` | Disclaimer acceptance record: `{ acceptedAt, textVersion }`; a higher text version asks again |
 
 A shard over 200 KB splits into `au:v1:ann:fy2026:2`, and the index records it. Entries stay in the part they are in; a transfer's opening parcels are replaced as one set, stored together in one write (a set too big for one part, hundreds of parcels, takes several); a part that grows past the limit sends some on to the next, and the last part is written first, so an entry that moves is stored in its new part before the one it leaves is rewritten and a failed write never loses it (`src/store/shard-parts.ts`).

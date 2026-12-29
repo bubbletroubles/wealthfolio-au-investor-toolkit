@@ -132,3 +132,35 @@ describe('price history', () => {
     expect((await adapter.quoteHistory('VAS')).map((q) => q.manual)).toEqual([false, true]);
   });
 });
+
+describe('the comment on a cost base entry (design spec, "Entries no statement matches")', () => {
+  it('says who added it, carries a reference, and returns the new entry’s ID', async () => {
+    const sent: { comment: string }[] = [];
+    const adapter = new DataAdapter({
+      api: {
+        activities: {
+          create: async (a: { comment: string }) => {
+            sent.push(a);
+            return { id: 'new-id' };
+          },
+        },
+        storage: {},
+      },
+    } as unknown as AddonContext);
+    const made = await adapter.createAmitDraft({
+      accountId: 'acc1',
+      assetId: 'VAS',
+      subtype: 'RETURN_OF_CAPITAL',
+      side: 'excess',
+      amount: 10,
+      date: '2026-06-30',
+      currency: 'AUD',
+      fyText: 'FY 2025/26',
+    });
+    expect(made.id).toBe('new-id');
+    expect(made.ref).toMatch(/^AUIT-[0-9A-Z]{6}$/);
+    expect(sent[0]!.comment).toBe(
+      `FY 2025/26 AMIT excess. Added by AU Investor Toolkit, ref ${made.ref}. Keep this text; notes can go before or after.`,
+    );
+  });
+});

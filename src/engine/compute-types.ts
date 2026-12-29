@@ -10,6 +10,7 @@ import type { ParcelInput } from './parcels';
 import type { StatementResult } from './statements';
 import type { TransitionHolding } from './transition';
 import type {
+  AdjustmentRecords,
   Annotation,
   AssetDefaults,
   Disposal,
@@ -38,6 +39,8 @@ export interface ComputeInput {
   fingerprint?: (a: TaxActivity) => string;
   /** DRAFT activities in Wealthfolio (never counted), to tell whether an AMIT adjustment is already drafted. */
   draftActivities?: TaxActivity[];
+  /** Cost base entries the add-on added, or was told are something else. */
+  adjustmentRecords?: AdjustmentRecords;
   /** Account names, for messages that say where something went. */
   accountNames?: Record<string, string>;
   /** Exchange rates for foreign currency trades; without them amounts stay as entered, Needs review. */

@@ -23,7 +23,9 @@ export function reviewSalesAgainstStatements(
   // Why such a sale needs review: the statement's not-posted item, which drafts the change.
   const notPostedReasons = (u: StatementResult) => {
     const item = statementIssues.find(
-      (i) => i.code === 'amit_adjustment_not_posted' && i.annotationKey === u.key,
+      (i) =>
+        (i.code === 'amit_adjustment_not_posted' || i.code === 'amit_adjustment_no_statement') &&
+        i.annotationKey === u.key,
     );
     const notPosted = item
       ? becauseOf(item)

@@ -15,6 +15,7 @@ export type IssueCode =
   | 'return_record_date_missing'
   | 'return_without_units'
   | 'amit_adjustment_unmatched'
+  | 'amit_adjustment_no_statement'
   | 'amit_share_unapplied'
   | 'amit_ex_date_estimated'
   | 'non_aud_currency'

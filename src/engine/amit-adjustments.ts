@@ -18,10 +18,18 @@ export interface AmitDraft {
   /** Last day of the statement's income year. */
   date: string;
   currency: string;
-  comment: string;
+  /** The statement's year in words, for the comment. */
+  fyText: string;
   /** Which side of the AMIT net amount it records. */
   side: 'excess' | 'shortfall';
 }
+
+/**
+ * The comment on an entry the add-on adds. Its reference finds the entry again if it is imported
+ * under a new ID (adjustment-entries.ts).
+ */
+export const amitComment = (d: AmitDraft, ref: string) =>
+  `${d.fyText} AMIT ${d.side}. Added by AU Investor Toolkit, ref ${ref}. Keep this text; notes can go before or after.`;
 
 /**
  * Draft activities still needed for a statement's AMIT cost base net amount.
@@ -49,12 +57,7 @@ export function amitDraftsNeeded(
       date: fyEnd,
       currency,
       side,
-      comment:
-        'AMIT cost base net amount - ' +
-        (side === 'excess' ? 'excess (reduce cost base)' : 'shortfall (increase cost base)') +
-        ', from the ' +
-        fyText +
-        ' annual tax statement. Created by Australian Investor Toolkit.',
+      fyText,
     });
   };
   add('excess', s.amit.excess);

@@ -333,10 +333,30 @@ In the year's results:
 **Drafting the cost base change** (permission `activities.create`).
 
 - **When offered:** the Tax statements row and the Needs data item offer "Draft cost base change" while a side is neither posted nor drafted. It is not created on save: the user asks for it.
-- **What is created:** after a confirmation listing what will be added, the add-on creates one `ADJUSTMENT` per side: `NOTIONAL_DISTRIBUTION` for the shortfall, `RETURN_OF_CAPITAL` for the excess, for the statement's account and holding, dated the last day of the statement's year, in the currency of its payments, flagged for review when a draft, with a comment naming the statement and "Created by Australian Investor Toolkit" (true whether draft or approved; a record of where the figure came from, not advice).
+- **What is created:** after a confirmation listing what will be added, the add-on creates one `ADJUSTMENT` per side: `NOTIONAL_DISTRIBUTION` for the shortfall, `RETURN_OF_CAPITAL` for the excess, for the statement's account and holding, dated the last day of the statement's year, in the currency of its payments, flagged for review when a draft, with a comment naming the statement's year and side, "Added by AU Investor Toolkit" and a reference: "FY 2025/26 AMIT excess. Added by AU Investor Toolkit, ref AUIT-7K3F9Q. Keep this text; notes can go before or after." The new activity's ID is saved with the reference and the statement year.
 - **Draft or posted:** DRAFT by default, or POSTED when Settings → Adding to Wealthfolio is "straight in" (`Settings.coreActivityStatus`, for people who don't want a second approval step).
 - **Existing drafts:** DRAFT rows are loaded only to spot a draft already made (same matching as posted ones), so the button is not offered twice; the Needs data item then says to approve the draft on Wealthfolio's Activities page, where approving posts it. Drafts never count in any figure.
 - **Not yet:** non-AMIT tax-deferred amounts are not drafted.
+
+#### Entries no statement matches
+
+Matching is by exact amount, so a statement corrected after its change was added would leave the old entry counting and offer the new one on top of it (`adjustment-entries.ts`, `amit_adjustment_no_statement`; s 104-107B: one net amount a year).
+
+- **Which entries:** posted or draft `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` adjustments that no statement matches, and either (a) are for a statement's account and holding (one the add-on added: the statement of the year in its comment or saved with its ID, whatever date it now has; one typed in: the year it is dated in, or the six months after), or (b) were added by the add-on, in any account. One typed in by hand with no statement still raises only "enter that year's statement".
+- **Knowing the add-on's own:** by the saved ID, else the reference in the comment, else the 1.8.0 comment ("Created by Australian Investor Toolkit"). Those found by comment have their ID saved on load, so editing the comment later doesn't lose them. An entry imported again keeps its reference.
+- **What happens:** each gets a Needs data item showing it beside what the statement says, with "Open in Wealthfolio" and "It's something else". The statement's cost base, the entry's parcel adjustment and the affected sales are Needs review. No second change is offered while one is left over. No figure changes and nothing in Wealthfolio is edited.
+- **"It's something else":** confirmed first, then remembered with the entry's fingerprint, so it is asked again if the entry changes. The statement's change is then offered in full, on top of it.
+- **Also covered:** excess corrected to a shortfall or to nothing, two already posted, an unapproved draft, a statement deleted, and one moved to another account.
+
+| # | Situation | What happens |
+| --- | --- | --- |
+| 1 | New data, new add-on | Nothing: there are no entries |
+| 2 | Wealthfolio in use, new add-on | Hand-typed adjustments that don't match a statement just entered are listed; "It's something else" settles the ones that are separate |
+| 3, 4 | New account or holding | Follows its account and holding |
+| 5 | Entries or payments changed later | An edited or deleted entry is matched afresh; a kept one is asked about again |
+| 6 | Updated from 1.7.1 or 1.8.0 | Entries are found by their comment; a corrected statement's old one is now flagged. Saved details are unchanged |
+| 7 | Settings changed | Entries in an account in no tax return are left out, as everything in it is |
+| 8 | Backup restored | A backup without the records restores; entries are found by comment again, and "something else" answers are asked again |
 
 #### A statement whose payments moved
 

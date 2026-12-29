@@ -94,6 +94,8 @@ export interface AmitWeighting {
   unitsSteady: boolean;
   /** Not matched to an annual tax statement: the fund year is taken from its date. */
   yearEstimated?: boolean;
+  /** Another item speaks for this entry, or the user has: none asks for its statement. */
+  said?: boolean;
   /** The year has a statement with a cost base change, so its editor takes the record dates. */
   statementTakesDates?: boolean;
   /** Status of the saved details the dates come from (stale details: needs_review). */
@@ -302,7 +304,7 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       ...(paid && { soldBeforePaid: [] }),
     });
     if (paid && !datesCertain) issues.push(returnDateIssue(a, 'exDate'));
-    if (w.yearEstimated) {
+    if (w.yearEstimated && !w.said) {
       issues.push({
         code: 'amit_adjustment_unmatched',
         activityId: a.id,

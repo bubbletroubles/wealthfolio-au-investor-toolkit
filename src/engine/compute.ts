@@ -10,7 +10,9 @@ import {
   trustFrankingStatus,
 } from './franking';
 import { otherPartOf, pairedDividends } from './drp-pairs';
+import { leftOverEntries, withLeftOver } from './adjustment-entries';
 import { savedUnder } from './statement-moves';
+import { reviewSharedPayments } from './shared-payments';
 import { checkAnnotations, type IntegrityResult, reviewIfStale, staleReasons } from './integrity';
 import {
   incomeItem,
@@ -48,7 +50,7 @@ import { claimForForeignTax } from './settings';
 import { AMIT_MATCH_MONTHS_AFTER } from './amit-adjustments';
 import { evaluateStatements, type StatementResult, trustGainItems } from './statements';
 import type { ComputeInput, ComputeResult, TaxYearResult } from './compute-types';
-import { becauseOf, combine, type Reviewed, uniqueReasons } from './review';
+import { becauseOf, combine, type Reviewed } from './review';
 import type {
   Annotation,
   Disposal,
@@ -135,28 +137,10 @@ export function computeTax(input: ComputeInput): ComputeResult {
     (assetId) => defaultsByAsset.get(assetId)?.issuer,
     input,
   );
-  // A payment belongs to one statement. The editor enforces it; a restored backup might
-  // not, and then neither statement can be Confirmed on the strength of that payment.
-  const coverCount = new Map<string, number>();
-  for (const st of evaluated)
-    for (const p of st.statement.payments)
-      coverCount.set(p.activityId, (coverCount.get(p.activityId) ?? 0) + 1);
-  const checkedStatements = evaluated.map((found): StatementResult => {
-    const st = owners.reviewed(found.statement.accountId, found);
-    if (!st.statement.payments.some((p) => (coverCount.get(p.activityId) ?? 0) > 1)) return st;
-    const twice: Issue = {
-      code: 'statement_payments_changed',
-      assetId: st.statement.assetId,
-      accountId: st.statement.accountId,
-      fy: st.statement.fy,
-      annotationKey: st.key,
-      message:
-        fyLabel(st.statement.fy) +
-        ' annual tax statement: a payment it covers is also on another statement. Open both and untick it on the wrong one.',
-    };
-    statementIssues.push(twice);
-    return { ...st, status: 'needs_review', reasons: uniqueReasons(st.reasons, becauseOf(twice)) };
-  });
+  const checkedStatements = reviewSharedPayments(
+    evaluated.map((found) => owners.reviewed(found.statement.accountId, found)),
+    statementIssues,
+  );
   const statementByPayment = new Map<string, StatementResult>();
   for (const st of checkedStatements)
     for (const p of st.statement.payments) statementByPayment.set(p.activityId, st);
@@ -200,6 +184,16 @@ export function computeTax(input: ComputeInput): ComputeResult {
     );
   });
 
+  const leftOver = leftOverEntries({
+    statements: checkedStatements,
+    // As entered in Wealthfolio, which is what the items quote and the fingerprints cover.
+    activities: includedActivities(input.activities, settings),
+    drafts: includedActivities(input.draftActivities ?? [], settings),
+    records: input.adjustmentRecords ?? {},
+    statementIssues,
+    fyStart,
+    fingerprint: input.fingerprint,
+  });
   // AMIT cost base adjustments on trust holdings are spread by the record dates of the
   // fund year's distributions (design spec, "AMIT apportionment across parcels"). The fund
   // year is the statement's the adjustment was matched to, else the year it is dated in.
@@ -272,7 +266,11 @@ export function computeTax(input: ComputeInput): ComputeResult {
     }
     // Dates read from details whose activity changed since they were saved need checking
     // again (CLAUDE.md, "Saved details that depend on an activity carry its fingerprint").
-    const staleDates = byRecordDate ? dated.flatMap((d) => d.payment.stale) : [];
+    const left = leftOver.flagged.get(a.id);
+    const inDoubt = [
+      ...(byRecordDate ? dated.flatMap((d) => d.payment.stale) : []),
+      ...(left ? becauseOf(left) : []),
+    ];
     amitWeighting.set(a.id, {
       fy,
       fyStart: range.start,
@@ -292,9 +290,10 @@ export function computeTax(input: ComputeInput): ComputeResult {
           s.fy === fy &&
           hasAmitChange(s.amit),
       ) && { statementTakesDates: true }),
-      ...(staleDates.length > 0 && {
+      ...((left || leftOver.kept.has(a.id)) && { said: true }),
+      ...(inDoubt.length > 0 && {
         datesStatus: 'needs_review' as const,
-        datesReasons: staleDates,
+        datesReasons: inDoubt,
       }),
       ...(datesMissing.length > 0 && { datesMissing }),
     });
@@ -302,7 +301,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
 
   // A statement needs its payments' dates as soon as it is entered, not only once its cost base
   // change is posted. They are about the cost base alone: its own figures keep their status.
-  const statements = checkedStatements.map((st): StatementResult => {
+  const dated = checkedStatements.map((st): StatementResult => {
     const { accountId, assetId, fy, amit } = st.statement;
     if (!hasAmitChange(amit) || !isTrustHolding(assetId)) return st;
     const { needed, dated } = yearDates({ accountId, assetId }, fy);
@@ -324,6 +323,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
       ),
     };
   });
+  const statements = dated.map((st) => withLeftOver(st, leftOver));
   const datesNeeded = new Map(
     [...datesByYear.values()]
       .filter((d) => d.needed)
@@ -347,7 +347,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const reviewed = reviewSalesAgainstStatements(
     parcelResult.disposals,
     statements,
-    statementIssues,
+    leftOver.issues,
     amitWeighting,
     fyStart,
   );
@@ -381,7 +381,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
   };
   const disposals = applyPost2027Rules(locked.disposals, post2027).map(owners.reviewedSale);
   const otherIssues = [
-    ...statementIssues,
+    ...leftOver.issues,
     ...missing.values(),
     ...yearsInDoubt,
     ...recordDateIssues,
@@ -558,7 +558,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     ...owners.issues,
     ...transitionItems,
     ...integrity.issues,
-    ...statementIssues,
+    ...leftOver.issues,
     ...missing.values(),
     ...yearsInDoubt,
     ...recordDateIssues,

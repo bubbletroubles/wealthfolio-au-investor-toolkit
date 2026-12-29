@@ -67,6 +67,7 @@ const EXAMPLES: Record<IssueCode, [TaxActivity | null, Partial<Issue>?]> = {
   fx_rate_check: [bought],
   transition_value_missing: [null],
   amit_adjustment_unmatched: [returned, statement],
+  amit_adjustment_no_statement: [returned, { ...statement, entryFingerprint: 'fp' }],
   amit_share_unapplied: [returned],
   amit_ex_date_estimated: [dividend],
   bad_parcel_selection: [sold],
