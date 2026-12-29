@@ -26,9 +26,11 @@ const trustAmounts = (i: Payment, unticked: boolean) =>
     ? 'On the annual tax statement'
     : unticked
       ? UNTICKED
-      : i.statementNotDue
-        ? 'Annual tax statement not issued yet'
-        : 'Annual tax statement not entered';
+      : i.statementSavedUnder
+        ? `Annual tax statement saved under ${i.statementSavedUnder}`
+        : i.statementNotDue
+          ? 'Annual tax statement not issued yet'
+          : 'Annual tax statement not entered';
 
 /**
  * The statement a payment is on, else the one entered for its holding and year. The first can be

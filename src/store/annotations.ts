@@ -182,9 +182,12 @@ export class AnnotationStore {
         await this.saveNow(to, fy);
         await this.removeKey(from);
       } catch (e) {
-        // Undo the new copy, so it can be tried again, but only while the old one is still whole:
-        // never leave neither.
-        const kept = (await this.loadAll()).find((a) => annotationKey(a) === from);
+        const after = await this.loadAll();
+        const kept = after.find((a) => annotationKey(a) === from);
+        // The old copy went and the new one is there: the move was made, whatever failed after.
+        if (!kept && after.some((a) => annotationKey(a) === annotationKey(to))) return;
+        // Else undo the new copy, so it can be tried again, but only while the old one is still
+        // whole: never leave neither.
         if (JSON.stringify(kept) === JSON.stringify(was)) await this.removeKey(annotationKey(to));
         throw e;
       }

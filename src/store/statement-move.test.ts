@@ -32,11 +32,13 @@ describe('a move that fails part way', () => {
   for (const write of [1, 2, 3, 4])
     it(`write ${write} failing never loses the statement or keeps two, and can be tried again`, async () => {
       const { store, stored } = await failing(write);
-      await store.moveStatement(stored, to, 2026).catch(() => undefined);
-      const left = await accounts(store);
-      // One copy: the new one only once the old is gone.
-      expect(left).toHaveLength(1);
-      if (left[0] === 'acc1') await store.moveStatement(stored, to, 2026);
+      const failed = await store.moveStatement(stored, to, 2026).then(
+        () => false,
+        () => true,
+      );
+      // Said to have failed only where it did: a move made is never left to be saved again.
+      expect(await accounts(store)).toEqual([failed ? 'acc1' : 'acc2']);
+      if (failed) await store.moveStatement(stored, to, 2026);
       expect(await accounts(store)).toEqual(['acc2']);
     });
 

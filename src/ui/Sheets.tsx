@@ -222,6 +222,11 @@ export function Sheets(p: {
           statement={data.result.statements.find((st) =>
             st.statement.payments.some((p) => p.activityId === editingActivity.id),
           )}
+          statementSavedUnder={
+            data.result.years
+              .flatMap((y) => y.income)
+              .find((i) => i.activityId === editingActivity.id)?.statementSavedUnder
+          }
           datesNeededIn={(fy) =>
             yearNeedsRecordDates(
               data.result,

@@ -73,6 +73,8 @@ interface Props {
   defaults: AssetDefaults | undefined;
   /** The annual tax statement this payment is on, if any. */
   statement: StatementResult | undefined;
+  /** Where a statement that can move to this payment's account is saved. */
+  statementSavedUnder?: string;
   /** Whether a year's AMIT cost base change needs the record dates (record-dates.ts). */
   datesNeededIn: (fy: number) => boolean;
   /** What the lists are worked out from, for the status they will show. */
@@ -98,6 +100,7 @@ export function DividendSheet(props: Props) {
     annotations,
     defaults,
     statement,
+    statementSavedUnder,
     datesNeededIn,
     input,
     activities,
@@ -415,6 +418,7 @@ export function DividendSheet(props: Props) {
           {trust && (
             <TrustPaymentFields
               statement={statement}
+              savedUnder={statementSavedUnder}
               notIssuedFy={preview.statementNotDue ? preview.fy : undefined}
               datesNeeded={datesNeeded}
               exDateNeeded={

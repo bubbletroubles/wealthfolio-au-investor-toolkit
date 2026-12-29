@@ -8,6 +8,7 @@ import { ExDateHelp } from '../shared/ExDateHelp';
 
 export function TrustPaymentFields({
   statement,
+  savedUnder,
   notIssuedFy,
   datesNeeded,
   exDateNeeded,
@@ -21,6 +22,8 @@ export function TrustPaymentFields({
 }: {
   /** The annual tax statement this payment is on, if any. */
   statement: StatementResult | undefined;
+  /** Where a statement that can move to this payment's account is saved. */
+  savedUnder?: string;
   /** The payment's year, while it hasn't ended and so has no statement yet. */
   notIssuedFy?: number;
   /** The year's AMIT cost base change needs this payment's record date. */
@@ -47,9 +50,11 @@ export function TrustPaymentFields({
           <p>
             Trust income is taxed from the <strong>annual tax statement</strong> (AMMA), not the
             payment.{' '}
-            {notIssuedFy
-              ? `The fund issues it after 30 June ${notIssuedFy}: enter it in Tax statements then.`
-              : 'Enter it in Tax statements and this payment will be matched to it.'}
+            {savedUnder
+              ? `The statement saved under ${savedUnder} covers payments now in this account: open it in Tax statements and move it here, rather than entering it again.`
+              : notIssuedFy
+                ? `The fund issues it after 30 June ${notIssuedFy}: enter it in Tax statements then.`
+                : 'Enter it in Tax statements and this payment will be matched to it.'}
           </p>
           <Button variant="outline" size="sm" onClick={onOpenStatements}>
             Go to Tax statements

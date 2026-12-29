@@ -184,6 +184,11 @@ describe('payments entered again in another account', () => {
       { accounts: ACCOUNTS },
     );
     expect(await screen.findByRole('button', { name: 'Open saved statement' })).toBeTruthy();
+    // Neither the row nor the payment says to wait for it.
+    expect(screen.queryByText(/not issued yet/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Payment details' }));
+    expect(await screen.findByText(/move it here, rather than entering it again/)).toBeTruthy();
+    expect(screen.queryByText(/The fund issues it after/)).toBeNull();
   });
 
   it('so does Needs data', async () => {

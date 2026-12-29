@@ -170,6 +170,10 @@ describe('what a move is never offered for', () => {
     const { changes } = out.statements[0]!;
     expect(changes).toMatchObject({ gone: 0 });
     expect(changes?.move).toBeUndefined();
+    expect(changes?.leftOut).toEqual(['acc2']);
+    expect(out.issues.find((i) => i.code === 'statement_payments_changed')!.message).toContain(
+      'is in no tax return: assign it to one in Settings',
+    );
   });
 
   it('both account and holding changed: said as another holding', () => {

@@ -38,8 +38,10 @@ export function suggestPayments(input: {
 export interface StatementPaymentChanges {
   /** Payments it covers that are now in another account. */
   elsewhere: TaxActivity[];
-  /** How many are still in its account but now under another holding. */
+  /** How many are now under another holding, in any account. */
   otherHolding: number;
+  /** Accounts among those of `elsewhere` that are in no tax return. */
+  leftOut: string[];
   /** How many it covers that are no longer in Wealthfolio. */
   gone: number;
   /** How many are still in place but changed since the statement was saved. */
@@ -84,7 +86,10 @@ export function statementPaymentChanges(
     }
   }
   if (!elsewhere.length && !otherHolding && !gone && !edited) return undefined;
-  const changes: StatementPaymentChanges = { elsewhere, otherHolding, gone, edited };
+  const leftOut = [
+    ...new Set(elsewhere.filter((a) => !activityById.has(a.id)).map((a) => a.accountId)),
+  ];
+  const changes: StatementPaymentChanges = { elsewhere, leftOut, otherHolding, gone, edited };
   if (here > 0 || otherHolding > 0 || s.payments.length === 0) return changes;
 
   let found: { accountId: string; payments: TaxActivity[] } | undefined;
@@ -140,6 +145,12 @@ export const statementMovedAway = (
   s: DistributionAnnotation,
 ) => c != null && (c.move != null || c.elsewhere.length + c.otherHolding === s.payments.length);
 
+/** Why there is no move to an account in no tax return, and what would offer one. */
+export const leftOutAdvice = (c: StatementPaymentChanges, accountName: (id: string) => string) =>
+  c.leftOut.length === 0
+    ? ''
+    : `${c.leftOut.map(accountName).join(' and ')} ${c.leftOut.length === 1 ? 'is' : 'are'} in no tax return: assign it to one in Settings to move the statement there. `;
+
 /** The statement's Needs data item: what happened to its payments, and what to do. */
 export function paymentChangesMessage(
   c: StatementPaymentChanges,
@@ -170,7 +181,7 @@ export function paymentChangesMessage(
     parts.push(
       `${c.edited} of the payments it covers ${c.edited === 1 ? 'was' : 'were'} changed in Wealthfolio`,
     );
-  return `${parts.join('; ')}. Open it to see what saving it would do.`;
+  return `${parts.join('; ')}. ${leftOutAdvice(c, accountName)}Open it to see what saving it would do.`;
 }
 
 /** Payments a statement saved under another account can be moved to, by that account's name. */

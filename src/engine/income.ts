@@ -77,6 +77,8 @@ export interface IncomeItem {
    * Estimated until then, with nothing for the user to enter.
    */
   statementNotDue?: boolean;
+  /** A statement saved under this account covers payments now in the payment's. */
+  statementSavedUnder?: string;
   /**
    * How sure its record date is, only when the year's AMIT cost base change needs one
    * (record-dates.ts). It is about parcels' cost bases, so it is kept apart from `amountsStatus`
@@ -393,6 +395,7 @@ function incomeItemAud(
       frankingCreditAud: 0,
       ...(opts.statementStatus != null && { onStatement: true }),
       ...(notDue && { statementNotDue: true }),
+      ...(opts.statementSavedUnder != null && { statementSavedUnder: opts.statementSavedUnder }),
       ...amounts,
       issues,
     };
