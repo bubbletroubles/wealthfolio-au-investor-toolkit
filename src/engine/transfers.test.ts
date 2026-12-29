@@ -205,3 +205,27 @@ describe('an unchanged quantity and splits in both accounts (ATO, "Share splits 
     expect(r.issues.some((i) => i.code === 'transfer_split_mismatch')).toBe(true);
   });
 });
+
+describe('splits spread across both accounts (ATO, "Share splits and consolidations")', () => {
+  it('are not added together: the units are kept and said', () => {
+    const r = computeTax({
+      activities: [
+        buy('2025-07-01', 100, 10),
+        act({ type: 'TRANSFER_OUT', date: '2025-08-01', quantity: 100, sourceGroupId: 'g' }),
+        act({ type: 'SPLIT', date: '2025-08-02', amount: 2, accountId: 'acc1' }),
+        act({ type: 'SPLIT', date: '2025-08-03', amount: 3, accountId: 'acc2' }),
+        act({
+          type: 'TRANSFER_IN',
+          date: '2025-08-05',
+          quantity: 600,
+          sourceGroupId: 'g',
+          accountId: 'acc2',
+        }),
+      ],
+      annotations: [],
+      assetDefaults: [],
+    });
+    expect(r.parcels.reduce((t, p) => t + p.units, 0)).toBe(100);
+    expect(r.issues.some((i) => i.code === 'transfer_split_mismatch')).toBe(true);
+  });
+});

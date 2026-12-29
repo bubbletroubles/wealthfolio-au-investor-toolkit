@@ -36,24 +36,23 @@ export function splitsOnTheWay(
   );
   const pending = splits.filter((x) => !applied.has(x.date));
   if (!pending.length) return;
-  // The old count fits only splits that cancel out: rounding never explains it.
-  const unchanged = isZeroUnits(arrived - sent);
-  // One split recorded in both accounts counts once; different ones on a day each count.
-  const whole = [...new Map(pending.map((x) => [`${x.date} ${x.ratio}`, x])).values()];
-  const perAccount = [out, tin].map((leg) => pending.filter((x) => x.accountId === leg.accountId));
-  // An unchanged count must be explained by all of them: one account's may leave another out.
-  for (const list of unchanged ? [whole] : [...perAccount, whole]) {
-    const total = list.reduce((t, x) => t * x.ratio, 1);
-    // Otherwise within a unit: registries round to whole units.
-    const fits = unchanged
-      ? isZeroUnits(sent * total - sent)
-      : arrived > 0 && Math.abs(arrived - sent * total) < 1;
-    if (!list.length || !fits) continue;
-    const rounding = arrived / (sent * total);
-    return list.map(({ date, ratio }, i) => ({
+  // Each account's own record stands alone: the two are never added together, as nothing says
+  // which of their entries are the same split.
+  const recorded = [out, tin]
+    .map((leg) => pending.filter((x) => x.accountId === leg.accountId))
+    .filter((list) => list.length > 0);
+  const total = (list: typeof pending) => list.reduce((t, x) => t * x.ratio, 1);
+  const applying = (list: typeof pending, rounding = 1) =>
+    list.map(({ date, ratio }, i) => ({
       date,
       ratio: i === list.length - 1 ? ratio * rounding : ratio,
     }));
-  }
-  return 'mismatch';
+  // The old count fits only splits that cancel out, in every account: rounding never explains it.
+  if (isZeroUnits(arrived - sent))
+    return recorded.every((list) => isZeroUnits(sent * total(list) - sent))
+      ? applying(recorded[0]!)
+      : 'mismatch';
+  // Otherwise within a unit: registries round to whole units.
+  const list = recorded.find((l) => arrived > 0 && Math.abs(arrived - sent * total(l)) < 1);
+  return list ? applying(list, arrived / (sent * total(list))) : 'mismatch';
 }
