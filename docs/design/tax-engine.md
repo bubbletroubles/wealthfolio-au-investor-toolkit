@@ -63,7 +63,7 @@ Built (`src/engine/matching.ts`, `src/ui/capital-gains/ParcelPickerSheet.tsx`).
   - With a method, the units it takes from each parcel are shown; by hand, the user types them and the total must equal the units sold.
   - While another choice is selected, the sheet says what the sale would use without it, and where that was set.
   - Saving the default deletes the sale's saved choice.
-- **Preview:** once the units add up, the sale's CGT lines are rebuilt with that choice (`previewSale`), AMIT shares applied before the sale included, and the total gain or loss is shown with its discount-eligible gains, other gains and losses. The year's netting and discount stay on the Summary.
+- **Preview:** once the units add up, the sale's CGT lines are rebuilt with that choice (`previewSale`), AMIT shares applied before the sale included, and the total gain or loss is shown with its discount-eligible gains, other gains and losses. The year's netting and discount stay on the Summary. The preview is marked against the annual tax statements as the saved sale is (`ComputeResult.statementReview`), so a change not posted, or an entry that doesn't match, shows Needs review there too.
 - **Minimise CGT:** ranks parcels by gain per unit after the discount, so losses come first, then the gains that add least to the net capital gain.
   - A discount-eligible gain counts at its discounted amount (s 102-5(1) step 3, s 115-100), so it can rank ahead of a smaller gain without the discount; a company, with no discount (s 115-10), ranks by the gain itself. Ties: highest cost base per unit.
   - Each parcel is ranked on its own: how the year's other gains and losses offset each other (s 102-5(1) steps 1 and 2) can change which choice is best overall.
