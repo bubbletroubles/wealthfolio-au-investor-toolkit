@@ -1,5 +1,6 @@
 // CPI indexation of a cost base for CGT events from 1 July 2027 (ITAA 1997 s 110-36(1A),
 // s 960-270, s 960-275(1B) and (5), s 960-280; design spec, "CGT changes from 1 July 2027").
+import { isZeroAmount } from './money';
 import { parseIsoDate } from './dates';
 import type { CostAdjustment, IsoDate } from './types';
 
@@ -69,7 +70,7 @@ export function indexedCostBase(
 ): { costBase: number; factor: number | null; known: boolean; missing?: string } {
   const start = indexationFactor(from, event, cpi);
   // Indexing nil changes nothing, so no figure is waited on for it.
-  const missing = start.missing && first !== 0 ? [start.missing] : [];
+  const missing = start.missing && !isZeroAmount(first) ? [start.missing] : [];
   let base = first * start.factor;
   const dated = adjustments
     .map((a, i) => ({ a, i, on: a.effective ?? a.date }))

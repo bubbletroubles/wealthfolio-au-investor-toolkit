@@ -1,7 +1,7 @@
 // The indexation factor for CGT events from 1 July 2027 (ITAA 1997 s 960-270, s 960-275(1B)
 // and (5), s 960-280). Index numbers are synthetic.
 import { describe, expect, it } from 'vitest';
-import { cpiQuarter, indexationFactor } from './cpi';
+import { cpiQuarter, indexationFactor, indexedCostBase } from './cpi';
 
 describe('the indexation factor (s 960-275(1B))', () => {
   it('names quarters by calendar year: August 2030 is the quarter ending 30 September 2030 (EM example 1.7)', () => {
@@ -35,5 +35,12 @@ describe('the indexation factor (s 960-275(1B))', () => {
       // Named, for the Needs data item (cpi-missing.ts).
       missing: '2028-Q1',
     });
+  });
+});
+
+describe('units that cost nothing (s 960-275(1B))', () => {
+  it('wait on no figure, even with a rounding residue left of their cost', () => {
+    const r = indexedCostBase(1e-15, '2027-07-05', [], '2028-08-10', true, {});
+    expect(r.missing).toBeUndefined();
   });
 });
