@@ -233,6 +233,16 @@ describe('units out of the statement’s account at 30 June (s 104-107B)', () =>
     expect(open(known, 'acc1').map((p) => p.status)).toEqual(['confirmed']);
   });
 
+  it('have their sale marked after coming back within the year (s 104-107B)', () => {
+    const moves = [
+      ...move('2026-03-01', 'acc1', 'acc2', 100),
+      ...move('2026-05-01', 'acc2', 'acc1', 100),
+    ];
+    const [line] = run(moves, [sell('2026-09-01', 100, 10)]).years.flatMap((y) => y.disposals);
+    expect(line!.status).toBe('needs_review');
+    expect(line!.notes.join()).toContain('check its share');
+  });
+
   it('are marked when the way back straddles the year end (s 104-107B)', () => {
     const back = [
       act({ type: 'TRANSFER_OUT', date: '2026-06-30', quantity: 100, accountId: 'acc2' }),

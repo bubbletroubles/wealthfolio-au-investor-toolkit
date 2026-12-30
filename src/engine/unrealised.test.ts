@@ -108,6 +108,16 @@ describe('unrealisedReport: from 1 July 2027 (Treasury Laws Amendment (Tax Refor
     expect(row.notes.join(' ')).not.toMatch(/not indexed/);
   });
 
+  it('notes no missing CPI for units that cost nothing (s 960-275(1B))', () => {
+    const [row] = unrealisedReport(
+      parcelsOf([buy('2027-07-05', 100, 0)]),
+      { VAS: [q('2028-08-10', 13)] },
+      '2028-08-10',
+      { ...individual, cpi: {} },
+    ).rows;
+    expect(row!.notes.join()).not.toContain('CPI');
+  });
+
   it('notes the post-2027 gain is not indexed while the CPI for the quarter is not in the add-on (s 110-36(1A), s 960-280)', () => {
     const row = unrealisedReport(held, prices(16, '2028-03-01'), '2028-03-01', individual).rows[0]!;
     expect(row.estimatedTaxableGain).toBe(345);
