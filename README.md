@@ -48,7 +48,7 @@ So remember to update the add-on before you lodge.
 
 The add-on gives you the figures for your return rather than working out your tax, so it doesn't calculate the 30% minimum tax on capital gains. That depends on all your income and gains, including any you don't keep in Wealthfolio.
 
-One related change isn't built yet: the new capital gain categories on ETF and managed fund statements (see [what it doesn't cover yet](#what-it-doesnt-cover-yet)).
+One related change isn't built yet: separating the new kinds of capital gain in ETF and managed fund distributions. The law creates them from 2027-28, but we don't yet know how annual tax statements will show them (see [what it doesn't cover yet](#what-it-doesnt-cover-yet)).
 
 ![Capital gains for a financial year, one row per sale](docs/images/capital-gains.png)
 
@@ -134,7 +134,7 @@ Download the zip from the [latest release](https://github.com/bubbletroubles/wea
 
 **One part of the 1 July 2027 CGT changes** isn't built yet:
 
-- the new capital gain categories on ETF and managed fund statements (until then, capital gains on those statements from 2027-28 stay marked Needs review)
+- separating the new kinds of capital gain in ETF and managed fund distributions (until then, capital gains on those statements from 2027-28 stay marked Needs review)
 
 Also not covered:
 
