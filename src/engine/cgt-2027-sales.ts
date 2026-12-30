@@ -132,7 +132,7 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
       }
       const gain = gainOrLoss(d.proceeds, ix.costBase, d.reducedCostBase);
       const parts = { ...plain, gain, costBase: ix.costBase, indexationFactor: ix.factor };
-      const line = ix.missing ? { ...d, cpiMissing: ix.missing } : d;
+      const line = waitingOn(d, ix.missing, d.costBase);
       return finish(line, parts, discountEligible, notes, reasons, status);
     }
     return finish(d, { ...plain }, discountEligible, notes, reasons, status);
@@ -169,7 +169,7 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
     status = 'estimated';
   }
   const gain = gainOrLoss(d.proceeds, ix.costBase, resetBase);
-  const line = 'missing' in ix && ix.missing ? { ...d, cpiMissing: ix.missing } : d;
+  const line = waitingOn(d, 'missing' in ix ? ix.missing : undefined, resetBase);
 
   if (preCgt) {
     notes.push(NOTE_PRE_CGT_RESET);
@@ -208,6 +208,13 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
   };
   return finish(line, parts, false, notes, reasons, status);
 }
+
+/**
+ * Notes the CPI quarter a line waits on, when indexing could change it: a cost base already at
+ * or over the proceeds leaves no gain to reduce (s 960-270 indexes the cost base only).
+ */
+const waitingOn = (d: Disposal, missing: string | undefined, costBase: number): Disposal =>
+  missing && d.proceeds > costBase ? { ...d, cpiMissing: missing } : d;
 
 function finish(
   d: Disposal,

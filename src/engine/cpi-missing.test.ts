@@ -6,7 +6,7 @@ import { computeTax } from './compute';
 import { lockMatching } from './matching-locks';
 import { previewSale } from './parcels';
 import { buy, sell, settings } from './test-helpers';
-import type { TaxActivity } from './types';
+import type { Annotation, TaxActivity } from './types';
 
 const bought = buy('2027-07-05', 100, 10);
 const sold = (date: string, extra: Partial<TaxActivity> = {}) => sell(date, 100, 20, extra);
@@ -14,11 +14,11 @@ const sold = (date: string, extra: Partial<TaxActivity> = {}) => sell(date, 100,
 const items = (
   activities: TaxActivity[],
   asOf: string,
-  { cpi = {} as Record<string, number>, s = settings() } = {},
+  { cpi = {} as Record<string, number>, s = settings(), annotations = [] as Annotation[] } = {},
 ) =>
   computeTax({
     activities,
-    annotations: [],
+    annotations,
     assetDefaults: [],
     settings: s,
     asOf,
@@ -66,6 +66,28 @@ describe('a sale waiting on a CPI figure (s 960-275(1B))', () => {
 
   it('isn’t listed for a sale held under 12 months, which isn’t indexed', () => {
     expect(items([bought, sold('2028-03-10')], '2030-01-01')).toEqual([]);
+  });
+
+  // The deemed cost base is indexed from the September 2027 quarter to the sale's (s 960-275(1B)):
+  // an update can't index it until the sale's own quarter is out.
+  it('waits for the sale’s own quarter, not an earlier one it also needs', () => {
+    const held = [buy('2026-01-05', 100, 10), sold('2027-10-10')];
+    const value: Annotation = {
+      kind: 'transition_snapshot',
+      assetId: 'VAS',
+      valuePerUnitAud: 12,
+      valuationSource: 'manual',
+      priceDate: '2027-06-30',
+      status: 'confirmed',
+      updatedAt: '',
+    };
+    expect(items(held, '2028-01-31', { annotations: [value] })).toEqual([]);
+    const [item] = items(held, '2028-02-01', { annotations: [value] });
+    expect(item!.message).toContain('December 2027 quarter');
+  });
+
+  it('isn’t listed for a sale with no gain for indexation to reduce (s 960-270)', () => {
+    expect(items([bought, sell('2028-08-10', 100, 9)], '2030-01-01')).toEqual([]);
   });
 
   it('is listed once for two sales of a holding in one year', () => {

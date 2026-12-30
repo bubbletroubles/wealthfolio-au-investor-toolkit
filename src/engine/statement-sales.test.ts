@@ -181,3 +181,73 @@ describe('unsold units moved before the record date of a distribution is known',
     expect(held('2026-08-01')[0]!.status).toBe('confirmed');
   });
 });
+
+describe('units out of the statement’s account at 30 June (s 104-107B)', () => {
+  const posted = act({
+    type: 'ADJUSTMENT',
+    subtype: 'RETURN_OF_CAPITAL',
+    date: '2026-06-30',
+    amount: 10,
+  });
+  const run = (moves: TaxActivity[], extra: TaxActivity[] = [], recordDate = '') =>
+    computeTax({
+      activities: [bought, paid, posted, ...moves, ...extra],
+      annotations: [
+        amma([paid], { amit: { excess: 10 } }),
+        ...(recordDate ? [dated(recordDate)] : []),
+      ],
+      assetDefaults: [etf],
+      settings: settings({ accounts }),
+      fingerprint: activityFingerprint,
+    });
+  const open = (r: ReturnType<typeof run>, accountId: string) =>
+    r.parcels.filter((p) => p.units > 0 && p.accountId === accountId && p.via.length > 0);
+
+  it('are still marked after coming back once the year is over (s 104-107B)', () => {
+    const moves = [
+      ...move('2026-03-01', 'acc1', 'acc2', 50),
+      ...move('2026-08-01', 'acc2', 'acc1', 50),
+    ];
+    expect(open(run(moves), 'acc1').map((p) => p.status)).toEqual(['needs_review']);
+  });
+
+  it('are still marked after coming back and leaving again (s 104-107B)', () => {
+    const moves = [
+      ...move('2026-03-01', 'acc1', 'acc2', 100),
+      ...move('2026-08-01', 'acc2', 'acc1', 100),
+      ...move('2026-09-01', 'acc1', 'acc3', 100),
+    ];
+    expect(open(run(moves), 'acc3').map((p) => p.status)).toEqual(['needs_review']);
+  });
+
+  it('are not marked when back before 30 June (s 104-107B)', () => {
+    const moves = [
+      ...move('2026-03-01', 'acc1', 'acc2', 100),
+      ...move('2026-05-01', 'acc2', 'acc1', 100),
+    ];
+    expect(open(run(moves), 'acc1').map((p) => p.status)).toEqual(['confirmed']);
+  });
+
+  it('are dated by the earlier leg of a transfer across the year end (s 104-107B)', () => {
+    const legs = [
+      act({ type: 'TRANSFER_IN', date: '2026-06-30', quantity: 100, accountId: 'acc2' }),
+      act({ type: 'TRANSFER_OUT', date: '2026-07-01', quantity: 100, accountId: 'acc1' }),
+    ].map((a) => ({ ...a, sourceGroupId: 'late' }));
+    expect(open(run(legs), 'acc2').map((p) => p.status)).toEqual(['needs_review']);
+  });
+
+  it('aren’t said to have missed it when a saved date is only out of date (s 104-107B)', () => {
+    const moves = move('2026-03-01', 'acc1', 'acc2', 100);
+    const sold = sell('2026-09-01', 100, 10, { accountId: 'acc2' });
+    const r = computeTax({
+      activities: [bought, { ...paid, amount: 101 }, posted, ...moves, sold],
+      annotations: [amma([paid], { amit: { excess: 10 } }), dated('2026-01-02')],
+      assetDefaults: [etf],
+      settings: settings({ accounts }),
+      fingerprint: activityFingerprint,
+    });
+    const [line] = r.years.flatMap((y) => y.disposals);
+    expect(line!.status).toBe('needs_review');
+    expect(line!.notes.join()).not.toContain('may be missing');
+  });
+});

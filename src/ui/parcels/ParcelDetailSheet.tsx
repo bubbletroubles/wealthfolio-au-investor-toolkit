@@ -89,7 +89,14 @@ export function ParcelDetailSheet({
     source?.type === 'TRANSFER_IN' && parcel.id.split('@')[0] !== `p_${parcel.sourceActivityId}`;
   const noHistory = source?.type === 'TRANSFER_IN' && !opening;
   const adjusted = parcel.adjustments.reduce((t, a) => t + a.amountAud, 0);
-  const purchaseReasons = reasonsFor([parcel.sourceActivityId, ...parcel.via]);
+  // The parcel's own reasons too: one can be about an activity that isn't its purchase or a
+  // transfer, such as a distribution missing its record date.
+  const purchaseReasons = [
+    ...new Set([
+      ...reasonsFor([parcel.sourceActivityId, ...parcel.via]),
+      ...(parcel.reasons ?? []).map((r) => (r.kind === 'issue' ? r.issue.message : r.message)),
+    ]),
+  ];
   const transfers: { out?: TaxActivity; in?: TaxActivity }[] = [];
   for (let i = 0; i < parcel.via.length; i += 2)
     transfers.push({ out: activities.get(parcel.via[i]!), in: activities.get(parcel.via[i + 1]!) });

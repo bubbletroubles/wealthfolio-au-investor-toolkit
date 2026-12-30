@@ -23,7 +23,7 @@ export interface IndexationFactor {
   factor: number;
   /** False when a quarter's index number isn't in CPI_INDEX yet, so the factor is taken as 1. */
   known: boolean;
-  /** The quarter whose index number is missing, when one is. */
+  /** The quarter whose index number is missing (the later one, when both are). */
   missing?: string;
 }
 
@@ -44,7 +44,7 @@ export function indexationFactor(
   const a = index[from];
   const b = index[to];
   if (a == null || b == null || !(a > 0))
-    return { factor: 1, known: false, missing: a == null ? from : to };
+    return { factor: 1, known: false, missing: b == null ? to : from };
   // Rounded on the ratio itself, in thousandths, with a tiny allowance for binary fractions.
   const factor = Math.floor((b / a) * 1000 + 0.5 + 1e-9) / 1000;
   return { factor: factor > 1 ? factor : 1, known: true };
@@ -82,7 +82,7 @@ export function indexedCostBase(
     } else base = Math.max(0, base + amount);
   }
   const factor = start.factor > 1 ? start.factor : null;
-  // The earliest: the first that should be published.
-  const earliest = missing.sort()[0];
-  return { costBase: base, factor, known: !earliest, ...(earliest && { missing: earliest }) };
+  // The latest: the line can't be indexed until that one is published.
+  const latest = missing.sort().at(-1);
+  return { costBase: base, factor, known: !latest, ...(latest && { missing: latest }) };
 }
