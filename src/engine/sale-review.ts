@@ -1,12 +1,12 @@
-// Everything done to a sale's lines once its parcels are matched, in one place so that a
-// preview (ParcelPickerSheet) ends with the status the saved sale will.
+// The reviews of parcels and sales once they are matched, in one place so that a preview
+// (ParcelPickerSheet) ends with the status the saved sale will.
 import { applyPost2027Rules, type Post2027Context } from './cgt-2027-sales';
 import { fyOf } from './dates';
 import { reviewLockedSales } from './matching-locks';
 import type { AmitWeighting } from './parcels';
-import { reviewSalesAgainstStatements } from './statement-sales';
+import { reviewParcelsAgainstStatements, reviewSalesAgainstStatements } from './statement-sales';
 import type { StatementResult } from './statements';
-import type { Disposal, Issue, OpeningParcel, Settings, TaxActivity } from './types';
+import type { Disposal, Issue, OpeningParcel, ParcelResult, Settings, TaxActivity } from './types';
 
 export interface SaleReviewInput {
   statements: StatementResult[];
@@ -23,7 +23,10 @@ export interface SaleReviewInput {
   reviewedSale: (d: Disposal) => Disposal;
 }
 
-export function reviewSales(lines: Disposal[], input: SaleReviewInput) {
+export function reviewSales(
+  matched: Pick<ParcelResult, 'parcels' | 'disposals'>,
+  input: SaleReviewInput,
+) {
   const againstStatements = (d: Disposal[]) =>
     reviewSalesAgainstStatements(
       d,
@@ -35,7 +38,7 @@ export function reviewSales(lines: Disposal[], input: SaleReviewInput) {
     );
   // Locked sales whose activities changed since the lock (design spec, "Locking past sales").
   const locked = reviewLockedSales(
-    againstStatements(lines),
+    againstStatements(matched.disposals),
     input.settings,
     input.entered,
     (date) => fyOf(date, input.fyStart),
@@ -43,6 +46,12 @@ export function reviewSales(lines: Disposal[], input: SaleReviewInput) {
   );
   const finish = (d: Disposal[]) => applyPost2027Rules(d, input.post2027).map(input.reviewedSale);
   return {
+    parcels: reviewParcelsAgainstStatements(
+      matched.parcels,
+      input.statements,
+      input.fyStart,
+      input.activities,
+    ),
     disposals: finish(locked.disposals),
     lockIssues: locked.issues,
     reviewSale: (other: Disposal[]) => finish(locked.mark(againstStatements(other))),

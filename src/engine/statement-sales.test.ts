@@ -142,3 +142,42 @@ describe('a moved sale in a locked period (design spec, "Locking past sales")', 
     expect(codes).toContain('locked_sales_changed');
   });
 });
+
+describe('unsold units moved before the record date of a distribution is known', () => {
+  const posted = act({
+    type: 'ADJUSTMENT',
+    subtype: 'RETURN_OF_CAPITAL',
+    date: '2026-06-30',
+    amount: 10,
+  });
+  const held = (on: string, { recordDate = '', quantity = 100 } = {}) =>
+    computeTax({
+      activities: [bought, paid, posted, ...move(on, 'acc1', 'acc2', quantity)],
+      annotations: [
+        amma([paid], { amit: { excess: 10 } }),
+        ...(recordDate ? [dated(recordDate)] : []),
+      ],
+      assetDefaults: [etf],
+      settings: settings({ accounts }),
+      fingerprint: activityFingerprint,
+    }).parcels.filter((p) => p.units > 0 && p.accountId === 'acc2');
+
+  it('are Needs review, saying a record date is missing', () => {
+    for (const quantity of [100, 50]) {
+      const [parcel] = held('2026-03-01', { quantity });
+      expect(parcel!.status).toBe('needs_review');
+      expect(parcel!.reasons!.map((r) => r.kind === 'issue' && r.issue.code)).toContain(
+        'record_date_missing',
+      );
+    }
+  });
+
+  it('are Confirmed with the change applied once the record date is entered', () => {
+    const [parcel] = held('2026-03-01', { recordDate: '2026-01-02' });
+    expect(parcel).toMatchObject({ status: 'confirmed', costBase: 790 });
+  });
+
+  it('are not marked when moved after the statement’s year', () => {
+    expect(held('2026-08-01')[0]!.status).toBe('confirmed');
+  });
+});

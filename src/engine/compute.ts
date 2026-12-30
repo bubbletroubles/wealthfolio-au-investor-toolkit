@@ -368,7 +368,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     issues: transitionItems,
     ...(input.cpi && { cpi: input.cpi }),
   };
-  const sales = reviewSales(parcelResult.disposals, {
+  const sales = reviewSales(parcelResult, {
     statements,
     statementIssues: leftOver.issues,
     amitWeighting,
@@ -580,7 +580,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     ),
   ];
   return {
-    parcels: parcelResult.parcels.map(owners.reviewedParcel),
+    parcels: sales.parcels.map(owners.reviewedParcel),
     years,
     statements,
     issues: dedupeIssues(allIssues),

@@ -2,9 +2,53 @@
 // each is Needs review until the change is posted in Wealthfolio, dated on or before the sale.
 import { fyLabel, fyRange } from './dates';
 import type { AmitWeighting } from './parcels';
-import { becauseOf, noFix, reasonsOf, uniqueReasons } from './review';
+import { becauseOf, combine, noFix, reasonsOf, uniqueReasons } from './review';
 import type { StatementResult } from './statements';
-import type { Disposal, IsoDate, Issue, ReviewReason, TaxActivity } from './types';
+import type { Disposal, IsoDate, Issue, Parcel, ReviewReason, TaxActivity } from './types';
+
+/** The day a parcel's or sale's units last left an account, if they were moved out of it. */
+function movesFrom(activities: readonly TaxActivity[]) {
+  const transfersOut = new Map(
+    activities.filter((a) => a.type === 'TRANSFER_OUT').map((a) => [a.id, a]),
+  );
+  return (d: { via?: string[] }, accountId: string): IsoDate | null =>
+    (d.via ?? []).reduce<IsoDate | null>((last, id) => {
+      const out = transfersOut.get(id);
+      return out?.accountId === accountId && (last == null || out.date > last) ? out.date : last;
+    }, null);
+}
+
+/**
+ * Posted, but moved during the statement's year while its record dates are unknown: the change
+ * may have been spread over the units still in the old account at 30 June only.
+ */
+const mayHaveMissed = (u: StatementResult, moved: IsoDate | null, fyStart: string) => {
+  if (moved == null || !u.amitPosted.excess || !u.amitPosted.shortfall) return false;
+  const year = fyRange(u.statement.fy, fyStart);
+  return moved >= year.start && moved <= year.end && u.costBase?.status === 'needs_review';
+};
+
+/**
+ * Marks the parcels of moved units that a posted cost base change may not have reached. Units
+ * that stayed took the change, and carry its status on the adjustment itself.
+ */
+export function reviewParcelsAgainstStatements(
+  parcels: Parcel[],
+  statements: StatementResult[],
+  fyStart: string,
+  activities: readonly TaxActivity[],
+): Parcel[] {
+  const movedFrom = movesFrom(activities);
+  return parcels.map((p): Parcel => {
+    const missed = statements.filter(
+      (u) =>
+        u.statement.assetId === p.assetId &&
+        u.statement.accountId !== p.accountId &&
+        mayHaveMissed(u, movedFrom(p, u.statement.accountId), fyStart),
+    );
+    return missed.length ? { ...p, ...combine([p, ...missed.map((u) => u.costBase!)]) } : p;
+  });
+}
 
 /**
  * Marks the sales that used the wrong cost base because a statement's AMIT cost base change
@@ -20,15 +64,7 @@ export function reviewSalesAgainstStatements(
   fyStart: string,
   activities: readonly TaxActivity[],
 ): Disposal[] {
-  const transfersOut = new Map(
-    activities.filter((a) => a.type === 'TRANSFER_OUT').map((a) => [a.id, a]),
-  );
-  // The day the line's units last left the account, if they were moved out of it.
-  const movedFrom = (d: Disposal, accountId: string): IsoDate | null =>
-    (d.via ?? []).reduce<IsoDate | null>((last, id) => {
-      const out = transfersOut.get(id);
-      return out?.accountId === accountId && (last == null || out.date > last) ? out.date : last;
-    }, null);
+  const movedFrom = movesFrom(activities);
   // A sale after a statement's year uses the wrong cost base until its AMIT
   // adjustment is posted in Wealthfolio (design spec, "States").
   // A sale dated before the posted adjustment's own date also used the old cost base.
@@ -76,10 +112,8 @@ export function reviewSalesAgainstStatements(
           (i) => i.code === 'amit_adjustment_not_posted' && i.annotationKey === u.key,
         );
       if (!posted && saidAlready) continue;
-      // Posted, but moved during the year while its record dates are unknown: the change may
-      // have been spread over the units still in the old account at 30 June only.
-      if (posted && moved != null && moved <= year.end && u.costBase?.status === 'needs_review') {
-        reasons.push(...reasonsOf(u.costBase));
+      if (mayHaveMissed(u, moved, fyStart)) {
+        reasons.push(...reasonsOf(u.costBase!));
         notes.push(
           'Moved from another account during the year of the ' +
             fyLabel(u.statement.fy) +
