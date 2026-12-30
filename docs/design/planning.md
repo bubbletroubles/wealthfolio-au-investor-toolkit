@@ -8,6 +8,7 @@ Part of the [design spec](../design-spec.md).
 
 - **Organised by feature, not by review.** Each test file covers one area (parcels, income, AMIT adjustments, foreign currency, storage, screens…); a fix found in a review gets its test in that area's file, named for the behaviour, never for the review or PR.
 - **Findings and edge cases:** every finding fixed from a code review gets a test that fails without the fix, in the same change. So does each edge case found while building or reviewing: the first and last day a rule or rate applies, blank against 0, rounding limits. When a fix changes something other code reads, each place that reads it (a label, a report, a screen) is tested too. A finding that is declined, or can't be tested, is said so in the pull request, with why.
+- **Locked and unlocked:** anything that changes a sale's figures, status or reasons is tested with the sale unlocked and in a locked period, both as calculated and as previewed in Parcels sold. When locked, it keeps the lock's reason beside its own, and a sale nothing changed for stays as it was. A new review step goes in `sale-review.ts`, so the preview gets it.
 - **Engine unit tests (Vitest):** one fixture per rule:
   - FIFO, specific identification, 12-month boundary (day 365 vs 366), loss ordering, carried losses, split, DRP, transfer, return of capital exceeding cost base, franking gross-up, tax field as TFN / foreign / unknown (unknown maps to no label), 45-day pass/fail, small shareholder exemption, related payment made / none / unknown, AMIT excess and tax-deferred on AMIT vs non-AMIT statements, AMIT share applied before a mid-year sale, cash reconciliation with tax-deferred counted once, matching an existing core adjustment, corrected AMMA (unchanged re-save drafts nothing; changed amount goes to Needs review), post-1 July 2027 sale gated in Phase 1.
 - **ATO worked examples:** encode the examples from the ATO's *Guide to capital gains tax* and *You and your shares* as golden tests, plus the Explanatory Memorandum's 2027 examples: Otis (deferred $20,000 plus a post-2027 indexed gain), XYZ trust (deferred $80,000 discount gain plus $100,000 indexed gain), JTS Trust (company beneficiary reverses indexation) and Asher (seven-step method statement, net capital gain $792,000).
@@ -51,7 +52,7 @@ Also check each with one taxpayer and with several, and with an account in no ta
 2. **Phase 1 — MVP (built 30 November 2026, version 0.2.0; complete in 1.0.0):**
    - 30 June 2027 snapshot capture (must ship before July 2027)
    - settings, dividend annotations with period ends, record dates and per-asset defaults, FY by distribution period, record-date-weighted AMIT apportionment, full AMMA annotations with cash reconciliation, DRAFT `RETURN_OF_CAPITAL` / `NOTIONAL_DISTRIBUTION` activities created when an AMMA is saved (after matching existing core adjustments, see below), parcels (FIFO per account), discount, losses, 45-day holding period rule with the small shareholder exemption, FY income and CGT reports, label summary, CSV export, backup/restore, disclaimer.
-3. **Phase 2:** split-gain calculation with CPI indexation (built in 1.1.0: see "CGT changes from 1 July 2027"), minimum tax estimate, gain categories on trust statements, AMMA PDF import if manual entry proves slow; reconciliation view. (Specific identification and the default matching methods are built: see "Parcel management".)
+3. **Phase 2:** split-gain calculation with CPI indexation (built in 1.1.0: see "CGT changes from 1 July 2027"), gain categories on trust statements (the minimum tax is not worked out: see "CGT changes from 1 July 2027"), AMMA PDF import if manual entry proves slow; reconciliation view. (Specific identification and the default matching methods are built: see "Parcel management".)
    - Each release from October 2027 adds the CPI quarters the ABS has published.
    - Before FY 2027/28 returns are due: check 18H and 18A against the published return and raise `FIRST_UNPUBLISHED_RETURN_FY`, and read the trust statements' gain categories.
 4. **Phase 3:** foreign income in AUD (purchases, sales and prices are built: see "Foreign currency"), demergers, SMSF and company rates, joint ownership, tax-loss planning view, annualised returns in the performance report. (Unrealised gains and returns including franking credits are built: see "Portfolio reports".)
@@ -99,7 +100,7 @@ Each item is its own future pull request.
 | Wrong figures relied on | Status chips, Draft badge, disclaimer, reconciliation |
 | SDK changes (3.x) | Pin `minWealthfolioVersion`; wrap SDK calls in the data adapter only |
 | Large histories exceed a storage value | Shard by FY with index key |
-| 2027 rules amended or still unpublished (ATO trust statement form, Tax Reform No. 3 final text) | Versioned rule table citing sections of Act No. 49 of 2026; open items listed in reports until the instruments and ATO forms are published |
+| 2027 rules amended or still unpublished (ATO trust statement form) | Versioned rule table citing sections of Act No. 49 of 2026; open items listed in reports until the instruments and ATO forms are published |
 | No 30 June 2027 price for a holding | Needs data item; manual entry with source |
 
 ### Decisions
@@ -120,7 +121,7 @@ Each item is its own future pull request.
 ### Open questions
 
 - [ ] ATO approved form for the trust beneficiary statement (s 115-235)
-- [ ] Royal Assent and final text of the Tax Reform No. 3 Bill (Schedule 4, including Senate amendments)
+- [x] Royal Assent and final text of Tax Reform No. 3 (Act No. 112 of 2026, assented 2 December 2026; Schedule 4 read)
 - [ ] Whether the apportioning method instrument is made as drafted (the draft excludes listed shares)
 - [ ] How the super fund applies tax and credits franking within Member Direct (fund PDS)
 - [x] FY attribution of June-quarter ETF distributions: by distribution period end (decided 28 Nov 2026; see Financial year attribution)

@@ -53,6 +53,7 @@ export const INBOX_TITLES: Record<IssueCode, string> = {
   non_aud_currency: 'Amounts in a foreign currency that are not converted',
   fx_rate_check: 'Foreign currency trades whose exchange rate needs checking',
   transition_value_missing: '30 June 2027 values not recorded (Parcels)',
+  cpi_missing: 'Sales waiting on a CPI figure: check for an add-on update',
   cost_adjustment_by_units: 'Cost base changes on holdings not set as an ETF or managed fund',
   return_without_units: 'Returns of capital with no units to share them between',
   return_record_date_missing: 'Returns of capital needing a record date or ex-date',
@@ -133,6 +134,7 @@ export const ISSUE_KINDS: Record<
   amit_share_unapplied: { category: 'parcels', leaves: 'needs_review' },
   amit_record_dates_missing: { category: 'parcels', leaves: 'needs_review' },
   transition_value_missing: { category: 'parcels', leaves: 'needs_review' },
+  cpi_missing: { category: 'prices', leaves: 'estimated' },
   cost_base_unknown: { category: 'prices', leaves: 'needs_review' },
   proceeds_unknown: { category: 'prices', leaves: 'needs_review' },
   non_aud_currency: { category: 'prices', leaves: 'needs_review' },
@@ -215,6 +217,8 @@ export type Fix =
   | { kind: 'settings'; taxpayerId?: string }
   /** The holding whose 30 June 2027 value is needed. */
   | { kind: 'transition'; assetId?: string | null }
+  /** Wealthfolio's Add-ons settings, where a newer version is installed. */
+  | { kind: 'addons' }
   | { kind: 'inbox'; key?: string };
 
 /** A button that opens a fix: what it says, and what it opens. */
@@ -299,6 +303,7 @@ export function fixesFor(i: Issue, a: TaxActivity | undefined): FixButton[] {
   // Recorded on the Parcels page, in its 30 June 2027 card.
   if (code === 'transition_value_missing')
     buttons.push({ label: 'Open Parcels', fix: { kind: 'transition', assetId: i.assetId } });
+  if (code === 'cpi_missing') buttons.push({ label: 'Open Add-ons', fix: { kind: 'addons' } });
   // On each item, not the group: a lock is one taxpayer's, and the list has everyone's.
   if (code === 'locked_sales_changed')
     buttons.push({ label: 'Open Settings', fix: { kind: 'settings', taxpayerId: i.taxpayerId } });

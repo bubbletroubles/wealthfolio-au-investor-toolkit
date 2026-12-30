@@ -1,5 +1,6 @@
 // CPI indexation of a cost base for CGT events from 1 July 2027 (ITAA 1997 s 110-36(1A),
 // s 960-270, s 960-275(1B) and (5), s 960-280; design spec, "CGT changes from 1 July 2027").
+import { isZeroAmount } from './money';
 import { parseIsoDate } from './dates';
 import type { CostAdjustment, IsoDate } from './types';
 
@@ -23,6 +24,8 @@ export interface IndexationFactor {
   factor: number;
   /** False when a quarter's index number isn't in CPI_INDEX yet, so the factor is taken as 1. */
   known: boolean;
+  /** The quarter whose index number is missing (the later one, when both are). */
+  missing?: string;
 }
 
 /**
@@ -41,7 +44,8 @@ export function indexationFactor(
   if (to <= from) return { factor: 1, known: true };
   const a = index[from];
   const b = index[to];
-  if (a == null || b == null || !(a > 0)) return { factor: 1, known: false };
+  if (a == null || b == null || !(a > 0))
+    return { factor: 1, known: false, missing: b == null ? to : from };
   // Rounded on the ratio itself, in thousandths, with a tiny allowance for binary fractions.
   const factor = Math.floor((b / a) * 1000 + 0.5 + 1e-9) / 1000;
   return { factor: factor > 1 ? factor : 1, known: true };
@@ -63,9 +67,10 @@ export function indexedCostBase(
   /** Whether a reduction counts in full (the reset cost base) or as applied to the parcel. */
   full: boolean,
   cpi: Readonly<Record<string, number>> = CPI_INDEX,
-): { costBase: number; factor: number | null; known: boolean } {
+): { costBase: number; factor: number | null; known: boolean; missing?: string } {
   const start = indexationFactor(from, event, cpi);
-  let known = start.known;
+  // Indexing nil changes nothing, so no figure is waited on for it.
+  const missing = start.missing && !isZeroAmount(first) ? [start.missing] : [];
   let base = first * start.factor;
   const dated = adjustments
     .map((a, i) => ({ a, i, on: a.effective ?? a.date }))
@@ -74,9 +79,12 @@ export function indexedCostBase(
     const amount = full ? (a.requestedAud ?? a.amountAud) : a.amountAud;
     if (amount > 0) {
       const f = indexationFactor(on, event, cpi);
-      known &&= f.known;
+      if (f.missing) missing.push(f.missing);
       base += amount * f.factor;
     } else base = Math.max(0, base + amount);
   }
-  return { costBase: base, factor: start.factor > 1 ? start.factor : null, known };
+  const factor = start.factor > 1 ? start.factor : null;
+  // The latest: the line can't be indexed until that one is published.
+  const latest = missing.sort().at(-1);
+  return { costBase: base, factor, known: !latest, ...(latest && { missing: latest }) };
 }

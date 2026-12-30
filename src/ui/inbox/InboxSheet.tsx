@@ -142,8 +142,9 @@ function Item({
     settings.taxpayers.length > 1 && ISSUE_KINDS[i.code].category !== 'accounts'
       ? settings.taxpayers.find((t) => t.id === whoseItem(i, a, settings))?.name
       : undefined;
+  // Also for a sale waiting on a CPI figure: two accounts can have the same sale.
   const account =
-    ISSUE_KINDS[i.code].category === 'accounts'
+    ISSUE_KINDS[i.code].category === 'accounts' || i.code === 'cpi_missing'
       ? accounts.find((x) => x.id === i.accountId)?.name
       : undefined;
   const when = a?.date ?? (i.fy != null ? fyLabel(i.fy) : undefined);

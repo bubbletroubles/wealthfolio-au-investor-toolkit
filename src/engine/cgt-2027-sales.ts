@@ -2,6 +2,7 @@
 // 30 June 2027 split from the gain after it (ITAA 1997 Subdiv 112-E), the gain categories of
 // s 102-6, the end of the discount for individuals and trusts (s 115-100(aa), (ab)) and CPI
 // indexation of the cost base (s 110-36(1A), s 960-275(1B)).
+import { isZeroAmount } from './money';
 import { isPreCgt } from './cgt-1985';
 import { type CgtRules, resetCostBase, unitsAtTransition } from './cgt-2027';
 import { CPI_INDEX, indexedCostBase } from './cpi';
@@ -126,13 +127,14 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
         false,
         cpi,
       );
-      if (!ix.known) {
+      const line = waitingOn(d, ix.missing, d.costBase);
+      if (line.cpiMissing) {
         notes.push(NOTE_CPI_MISSING);
         status = 'estimated';
       }
       const gain = gainOrLoss(d.proceeds, ix.costBase, d.reducedCostBase);
       const parts = { ...plain, gain, costBase: ix.costBase, indexationFactor: ix.factor };
-      return finish(d, parts, discountEligible, notes, reasons, status);
+      return finish(line, parts, discountEligible, notes, reasons, status);
     }
     return finish(d, { ...plain }, discountEligible, notes, reasons, status);
   }
@@ -163,7 +165,8 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
   const ix = indexed
     ? indexedCostBase(transitionValue, POST_2027_START, after, d.disposed, true, cpi)
     : { costBase: resetBase, factor: null, known: true };
-  if (!ix.known) {
+  const line = waitingOn(d, 'missing' in ix ? ix.missing : undefined, resetBase);
+  if (line.cpiMissing) {
     notes.push(NOTE_CPI_MISSING);
     status = 'estimated';
   }
@@ -182,7 +185,7 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
       costBase: ix.costBase,
       indexationFactor: ix.factor,
     };
-    return finish(d, parts, smsfDiscount, notes, reasons, status);
+    return finish(line, parts, smsfDiscount, notes, reasons, status);
   }
 
   // The deferred gain or loss: the 30 June 2027 value less the cost base then (s 112-160(3),
@@ -204,8 +207,17 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
     costBase: ix.costBase,
     indexationFactor: ix.factor,
   };
-  return finish(d, parts, false, notes, reasons, status);
+  return finish(line, parts, false, notes, reasons, status);
 }
+
+/**
+ * Notes the CPI quarter a line waits on, when indexing could change it: a cost base already at
+ * or over the proceeds leaves no gain to reduce (s 960-270 indexes the cost base only).
+ */
+const waitingOn = (d: Disposal, missing: string | undefined, costBase: number): Disposal =>
+  missing && d.proceeds > costBase && !isZeroAmount(d.proceeds - costBase)
+    ? { ...d, cpiMissing: missing }
+    : d;
 
 function finish(
   d: Disposal,

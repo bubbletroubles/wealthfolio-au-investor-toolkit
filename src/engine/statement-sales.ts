@@ -2,13 +2,71 @@
 // each is Needs review until the change is posted in Wealthfolio, dated on or before the sale.
 import { fyLabel, fyRange } from './dates';
 import type { AmitWeighting } from './parcels';
-import { becauseOf, noFix, reasonsOf, uniqueReasons } from './review';
+import { becauseOf, combine, noFix, reasonsOf, uniqueReasons } from './review';
 import type { StatementResult } from './statements';
-import type { Disposal, Issue, ReviewReason } from './types';
+import type { Disposal, IsoDate, Issue, Parcel, ReviewReason, TaxActivity } from './types';
+
+interface Move {
+  from: string;
+  /** The earlier of the two legs' dates, when the units leave `from`. */
+  on: IsoDate;
+}
+
+/** The moves a parcel's or sale's units came through (Parcel.via). */
+function movesOf(activities: readonly TaxActivity[]) {
+  const byId = new Map(activities.map((a) => [a.id, a]));
+  return ({ via = [] }: { via?: string[] }): Move[] => {
+    const moves: Move[] = [];
+    for (let i = 0; i + 1 < via.length; i += 2) {
+      const out = byId.get(via[i]!);
+      const into = byId.get(via[i + 1]!);
+      if (!out || !into) continue;
+      moves.push({ from: out.accountId, on: into.date < out.date ? into.date : out.date });
+    }
+    return moves;
+  };
+}
+
+/**
+ * Posted, but the units were moved out of the account during the statement's year while its
+ * record dates need review: the AMIT cost base change (s 104-107B) may not have reached them.
+ * Whether they were back in time isn't worked out: it would rest on those same dates.
+ */
+function mayHaveMissed(u: StatementResult, moves: Move[], fyStart: string): boolean {
+  if (!u.amitPosted.excess || !u.amitPosted.shortfall) return false;
+  // Missing, or saved for a payment that has since changed: either can leave units without a share.
+  if (!u.datesInDoubt) return false;
+  const year = fyRange(u.statement.fy, fyStart);
+  return moves.some(
+    (m) => m.from === u.statement.accountId && m.on >= year.start && m.on <= year.end,
+  );
+}
+
+/**
+ * Marks the parcels of moved units that a posted AMIT cost base change (s 104-107B) may not
+ * have reached. Units that stayed took the change, and carry its status on the adjustment.
+ */
+export function reviewParcelsAgainstStatements(
+  parcels: Parcel[],
+  statements: StatementResult[],
+  fyStart: string,
+  activities: readonly TaxActivity[],
+): Parcel[] {
+  const movesFor = movesOf(activities);
+  return parcels.map((p): Parcel => {
+    const moves = movesFor(p);
+    const missed = statements.filter(
+      (u) => u.statement.assetId === p.assetId && mayHaveMissed(u, moves, fyStart),
+    );
+    return missed.length ? { ...p, ...combine([p, ...missed.map((u) => u.costBase!)]) } : p;
+  });
+}
 
 /**
  * Marks the sales that used the wrong cost base because a statement's AMIT cost base change
- * is not posted, or is dated after the sale. Each statement a sale depends on adds its reason.
+ * is not posted, or is dated after the sale. Each statement a sale depends on adds its reason:
+ * one for the sale's account, or for an account its units were moved from since the start of
+ * the statement's year.
  */
 export function reviewSalesAgainstStatements(
   disposals: Disposal[],
@@ -16,7 +74,9 @@ export function reviewSalesAgainstStatements(
   statementIssues: Issue[],
   amitWeighting: ReadonlyMap<string, AmitWeighting>,
   fyStart: string,
+  activities: readonly TaxActivity[],
 ): Disposal[] {
+  const movesFor = movesOf(activities);
   // A sale after a statement's year uses the wrong cost base until its AMIT
   // adjustment is posted in Wealthfolio (design spec, "States").
   // A sale dated before the posted adjustment's own date also used the old cost base.
@@ -39,9 +99,13 @@ export function reviewSalesAgainstStatements(
     const reasons: ReviewReason[] = [];
     const notes: string[] = [];
     for (const u of statements) {
-      if (u.statement.accountId !== d.accountId || u.statement.assetId !== d.assetId) continue;
+      if (u.statement.assetId !== d.assetId) continue;
       const year = fyRange(u.statement.fy, fyStart);
       if (d.disposed < year.start) continue;
+      const own = u.statement.accountId === d.accountId;
+      const moves = movesFor(d);
+      const movedOut = moves.some((m) => m.from === u.statement.accountId && m.on >= year.start);
+      if (!own && !movedOut) continue;
       const posted = u.amitPosted.excess && u.amitPosted.shortfall;
       // Entries that don't match it, drafts included, whether or not its change is posted. Every
       // later sale, as for a change not posted: a June distribution's ex-date can fall in July,
@@ -61,6 +125,14 @@ export function reviewSalesAgainstStatements(
           (i) => i.code === 'amit_adjustment_not_posted' && i.annotationKey === u.key,
         );
       if (!posted && saidAlready) continue;
+      if (mayHaveMissed(u, moves, fyStart)) {
+        reasons.push(...reasonsOf(u.costBase!));
+        notes.push(
+          'Moved out of the statement’s account during the year of the ' +
+            fyLabel(u.statement.fy) +
+            ' statement: check its share of that AMIT cost base change.',
+        );
+      }
       if (d.disposed <= year.end) {
         if (posted) continue;
         reasons.push(...notPostedReasons(u));

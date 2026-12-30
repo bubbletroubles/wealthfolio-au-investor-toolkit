@@ -1,6 +1,6 @@
 # Legislation and sources
 
-Status as at 21 December 2026. Links only; downloaded copies belong in `private/` (some, such as the Bills Digests, are licensed CC BY-NC-ND and should not be committed).
+Status as at 30 December 2026. Links only; downloaded copies belong in `private/` (some, such as the Bills Digests, are licensed CC BY-NC-ND and should not be committed).
 
 ## Enacted law
 
@@ -8,13 +8,13 @@ Status as at 21 December 2026. Links only; downloaded copies belong in `private/
 | --- | --- | --- | --- |
 | Treasury Laws Amendment (Tax Reform No. 1) Act 2026 (Act No. 49 of 2026) | CGT discount → indexation, deemed sale at 30 June 2027, gain categories, Div 119 minimum tax | Assented 26 Jun 2026 | [legislation.gov.au](https://www.legislation.gov.au/C2026A00049/asmade/2026-06-26/text/original/epub/OEBPS/document_1/document_1.html) |
 | Income Tax Rates Amendment (Tax Reform No. 1) Act 2026 (Act No. 50 of 2026) | Imposes the 30% minimum tax (Income Tax Rates Act s 12AA) | Assented 26 Jun 2026 | [APH bill page](https://www.aph.gov.au/Parliamentary_Business/Bills_Legislation/Bills_Search_Results/Result?bId=r7492) |
+| Treasury Laws Amendment (Tax Reform No. 3) Act 2026 (Act No. 112 of 2026), Schedule 4 | AMITs and members, trust opt-out of indexation (s 110-36A), minimum tax exceptions (s 119-20, 119-25), acquisition time after rollovers and inheritance (Subdiv 112-F), mixed residency. Applies from the income year that includes 1 July 2027. Not yet in the ITAA 1997 compilation below | Assented 2 Dec 2026 | [legislation.gov.au](https://www.legislation.gov.au/C2026A00112/asmade/text) |
 | Income Tax Assessment Act 1997, Compilation No. 268 (1 Oct 2026) | Consolidated text incl. Act 49/2026 | Current | [legislation.gov.au](https://www.legislation.gov.au/C2004A05138) |
 
 ## Pending
 
 | Source | What it covers | Status | Link |
 | --- | --- | --- | --- |
-| Treasury Laws Amendment (Tax Reform No. 3) Bill 2026, Schedule 4 | AMITs and members, trust opt-out of indexation (s 110-36A), minimum tax exemptions, part-year residents | Passed both Houses 26 Nov 2026; awaiting assent | [APH bill page](https://www.aph.gov.au/Parliamentary_Business/Bills_Legislation/Bills_Search_Results/Result?bId=r7554) |
 | Income Tax Assessment (Method for Apportioning Capital Gains and Capital Losses) Determination 2026 | s 112-185 apportioning method; excludes listed shares | Exposure draft (Aug 2026) | [Treasury consultation](https://consult.treasury.gov.au/c2026-792170) |
 | ATO approved form for trust beneficiary statements (s 115-235) | Gain categories reported to beneficiaries | Not yet published | — |
 

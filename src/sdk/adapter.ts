@@ -188,6 +188,11 @@ export class DataAdapter {
     await this.ctx.api.navigation.navigate('/settings/general');
   }
 
+  /** Open Wealthfolio's Add-ons settings, where a newer version is installed from its zip. */
+  async openAddons(): Promise<void> {
+    await this.ctx.api.navigation.navigate('/settings/addons');
+  }
+
   /** Open Wealthfolio's Data Health page, which lists missing prices and exchange rates. */
   async openDataHealth(): Promise<void> {
     await this.ctx.api.navigation.navigate('/health');

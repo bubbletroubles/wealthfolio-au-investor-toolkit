@@ -47,6 +47,8 @@ export interface ComputeInput {
   fx?: ForeignExchange;
   /** Today (YYYY-MM-DD): a 45-day window that hasn't closed can still change. Default: the latest activity date. */
   asOf?: string;
+  /** CPI index numbers by quarter; the bundled table unless a test gives its own. */
+  cpi?: Readonly<Record<string, number>>;
 }
 
 export interface TaxYearResult {
@@ -93,9 +95,12 @@ export interface ComputeResult {
   exDates: Map<string, IsoDate>;
   /** What the parcels were built from, so a parcel choice can be previewed (previewSale). */
   parcelInput: ParcelInput;
-  /** Marks sales against the statements as applied, for a preview to mark them too. */
-  statementReview: (disposals: Disposal[]) => Disposal[];
-  /** The rules for CGT events from 1 July 2027 as applied, for a preview to apply them too. */
+  /**
+   * Everything done to a sale's lines once its parcels are matched (statements, locks, the
+   * rules from 1 July 2027, new accounts), so a preview ends with the status the saved sale will.
+   */
+  reviewSale: (lines: Disposal[]) => Disposal[];
+  /** The rules for CGT events from 1 July 2027 as applied. */
   post2027: Post2027Context;
   /** New accounts a holding's figures wait on, worked out over every account (new-accounts.ts). */
   ownersOf: UnknownOwners;

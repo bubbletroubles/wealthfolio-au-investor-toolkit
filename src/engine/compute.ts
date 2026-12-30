@@ -1,7 +1,6 @@
 // (activities, annotations, settings) → tax results per taxpayer and income year.
 import { netCapitalGain } from './cgt';
 import { cgtRulesFor } from './cgt-2027';
-import { applyPost2027Rules } from './cgt-2027-sales';
 import { fyLabel, fyOf, fyRange, monthsAfter } from './dates';
 import {
   applyFrankingRules,
@@ -31,8 +30,8 @@ import {
 import { excludedAccounts, includedActivities } from './accounts';
 import { interestOf } from './interest';
 import { newAccounts } from './new-accounts';
-import { reviewLockedSales } from './matching-locks';
-import { reviewSalesAgainstStatements } from './statement-sales';
+import { cpiMissingIssues } from './cpi-missing';
+import { reviewSales } from './sale-review';
 import { capitalReturns } from './capital-returns';
 import { paymentExDates } from './ex-dates';
 import { trustCreditClaimFor } from './trust-credits';
@@ -349,10 +348,6 @@ export function computeTax(input: ComputeInput): ComputeResult {
   };
   const parcelResult = buildParcels(parcelInput);
 
-  const statementReview = (d: Disposal[]) =>
-    reviewSalesAgainstStatements(d, statements, leftOver.issues, amitWeighting, fyStart);
-  const reviewed = statementReview(parcelResult.disposals);
-
   const missing = missingStatementIssues(income, statementByPayment);
 
   const yearsInDoubt = yearInDoubtIssues(income, statements, activities, fyStart);
@@ -360,14 +355,6 @@ export function computeTax(input: ComputeInput): ComputeResult {
   const interest = activities.filter((a) => a.type === 'INTEREST');
   const interestIds = new Set(interest.map((a) => a.id));
 
-  // Locked sales whose activities changed since the lock (design spec, "Locking past sales").
-  const locked = reviewLockedSales(
-    reviewed,
-    settings,
-    input.activities,
-    (d) => fyOf(d, fyStart),
-    openingParcels,
-  );
   // Every parcel held at 30 June 2027, and whether its value then is recorded.
   const snapshots = annotations.filter(
     (a): a is TransitionSnapshot => a.kind === 'transition_snapshot',
@@ -379,13 +366,32 @@ export function computeTax(input: ComputeInput): ComputeResult {
     rulesFor: (accountId: string) => cgtRulesFor(taxpayerFor(accountId)),
     transitionValues: new Map(snapshots.map((x) => [x.assetId, x])),
     issues: transitionItems,
+    ...(input.cpi && { cpi: input.cpi }),
   };
-  const disposals = applyPost2027Rules(locked.disposals, post2027).map(owners.reviewedSale);
+  const sales = reviewSales(parcelResult, {
+    statements,
+    statementIssues: leftOver.issues,
+    amitWeighting,
+    fyStart,
+    activities,
+    entered: input.activities,
+    settings,
+    openings: openingParcels,
+    post2027,
+    reviewedSale: owners.reviewedSale,
+  });
+  const { disposals } = sales;
   const otherIssues = [
     ...leftOver.issues,
     ...missing.values(),
     ...yearsInDoubt,
     ...recordDateIssues,
+    ...cpiMissingIssues(
+      disposals,
+      asOf,
+      (id) => taxpayerFor(id).id,
+      (d) => fyOf(d, fyStart),
+    ),
   ];
   // Group everything by taxpayer and FY.
   type Bucket = {
@@ -413,7 +419,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
   for (const st of statements)
     bucket(taxpayerFor(st.statement.accountId).id, st.statement.fy).statements.push(st);
   // An entry with no statement has no year of its own.
-  for (const iss of [...otherIssues, ...locked.issues])
+  for (const iss of [...otherIssues, ...sales.lockIssues])
     if (iss.fy != null) bucket(taxpayerFor(iss.accountId ?? '').id, iss.fy).issues.push(iss);
   // Carried losses entered for a year with no activity still need a result row.
   for (const cl of settings?.carriedLosses ?? []) bucket(cl.taxpayerId, cl.fy);
@@ -564,7 +570,8 @@ export function computeTax(input: ComputeInput): ComputeResult {
     ...missing.values(),
     ...yearsInDoubt,
     ...recordDateIssues,
-    ...locked.issues,
+    ...otherIssues.filter((i) => i.code === 'cpi_missing'),
+    ...sales.lockIssues,
     ...parcelResult.issues,
     ...income.flatMap((i) => i.issues),
     ...years.flatMap((y) => y.issues.filter((i) => YEAR_ISSUE_CODES.has(i.code))),
@@ -573,7 +580,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     ),
   ];
   return {
-    parcels: parcelResult.parcels.map(owners.reviewedParcel),
+    parcels: sales.parcels.map(owners.reviewedParcel),
     years,
     statements,
     issues: dedupeIssues(allIssues),
@@ -582,7 +589,7 @@ export function computeTax(input: ComputeInput): ComputeResult {
     salePools: parcelResult.salePools,
     exDates: paymentExDates(dividendAnn.values()),
     parcelInput,
-    statementReview,
+    reviewSale: sales.reviewSale,
     post2027,
     ownersOf: owners.ofHolding,
   };

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { describe, expect, it } from 'vitest';
 import {
   activityFingerprint,
+  applyPost2027Rules,
   convertTrades,
   buildParcels,
   cgtRulesFor,
@@ -431,11 +432,13 @@ describe('the preview of a sale from 1 July 2027 (s 112-160)', () => {
         pool={pool}
         existing={undefined}
         parcelInput={parcelInput}
-        post2027={{
-          rulesFor: () => cgtRulesFor({ entity: 'individual' }),
-          transitionValues: new Map([['VAS', { valuePerUnitAud: 6, status: 'confirmed' }]]),
-          issues: [],
-        }}
+        reviewSale={(lines) =>
+          applyPost2027Rules(lines, {
+            rulesFor: () => cgtRulesFor({ entity: 'individual' }),
+            transitionValues: new Map([['VAS', { valuePerUnitAud: 6, status: 'confirmed' }]]),
+            issues: [],
+          })
+        }
         accountName="Broker"
         fyStart="07-01"
         onClose={() => undefined}

@@ -375,7 +375,15 @@ export function reviewLockedSales(
   activities: TaxActivity[],
   fyOf: (date: IsoDate) => number,
   openings: readonly OpeningParcel[] = [],
-): { disposals: Disposal[]; issues: Issue[] } {
+): {
+  disposals: Disposal[];
+  issues: Issue[];
+  /**
+   * Marks other lines of the same sales, for a preview: the lock compares all of a holding's
+   * sales, so it can't be worked out again from one of them.
+   */
+  mark: (lines: Disposal[]) => Disposal[];
+} {
   const changed = new Map<string, Set<string>>();
   const changedFor = (taxpayerId: string) => {
     let set = changed.get(taxpayerId);
@@ -448,5 +456,17 @@ export function reviewLockedSales(
         });
       }
   }
-  return { disposals: out, issues: [...issues.values()] };
+  const mark = (lines: Disposal[]) =>
+    lines.map((d): Disposal => {
+      const taxpayerId = taxpayerOfAccount(settings, d.accountId);
+      const through = lockedThrough(settings, taxpayerId);
+      const issue = issues.get(`${taxpayerId}|${d.assetId}|${fyOf(d.disposed)}`);
+      if (!issue || through == null || d.disposed > through) return d;
+      return {
+        ...d,
+        status: 'needs_review',
+        reasons: uniqueReasons(reasonsOf(d), becauseOf(issue)),
+      };
+    });
+  return { disposals: out, issues: [...issues.values()], mark };
 }

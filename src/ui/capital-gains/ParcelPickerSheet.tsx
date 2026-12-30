@@ -29,11 +29,7 @@ import {
   parcelOutcome,
   type Disposal,
   previewSale,
-  applyPost2027Rules,
   gainParts,
-  ownerReviewed,
-  type Post2027Context,
-  type UnknownOwners,
   requiresPost2027Rules,
   isPreCgt,
   POST_2027_START,
@@ -68,12 +64,8 @@ interface Props {
   pool: SalePool;
   existing: ParcelSelection | undefined;
   parcelInput: ParcelInput;
-  /** The rules for sales from 1 July 2027, so the preview splits the gain as the saved sale will. */
-  post2027?: Post2027Context;
-  /** The statements' review, so the preview has the status the saved sale will. */
-  statementReview?: (disposals: Disposal[]) => Disposal[];
-  /** New accounts the sale waits on, so the preview has the status the saved sale will. */
-  ownersOf?: UnknownOwners;
+  /** The calculation's review of a sale's lines, so the preview has the status the saved sale will. */
+  reviewSale?: (lines: Disposal[]) => Disposal[];
   accountName: string;
   fyStart: string;
   onClose: () => void;
@@ -98,9 +90,7 @@ export function ParcelPickerSheet({
   pool,
   existing,
   parcelInput,
-  post2027,
-  statementReview,
-  ownersOf,
+  reviewSale,
   accountName,
   fyStart,
   onClose,
@@ -199,9 +189,7 @@ export function ParcelPickerSheet({
     [choice, JSON.stringify(picks), allRowsOk, adds, parcelInput, sale.id],
   );
   const rebuilt = preview?.applied ? preview.disposals : [];
-  const marked = statementReview ? statementReview(rebuilt) : rebuilt;
-  const split = post2027 ? applyPost2027Rules(marked, post2027) : marked;
-  const lines = ownersOf ? split.map((d) => ownerReviewed(d, ownersOf)) : split;
+  const lines = reviewSale ? reviewSale(rebuilt) : rebuilt;
   const total = lines.reduce((t, d) => t + d.gainOrLoss, 0);
   // From 1 July 2027 the deferred gain and the gain after it count apart (s 112-160).
   const parts = lines.flatMap(gainParts);

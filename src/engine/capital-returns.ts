@@ -115,6 +115,7 @@ export function gainOnSoldUnits(
     assetId: p.assetId,
     symbol: p.symbol,
     parcelId: p.id,
+    ...(p.via.length > 0 && { via: p.via }),
     acquired: p.acquired,
     disposed: a.date,
     units: 0,

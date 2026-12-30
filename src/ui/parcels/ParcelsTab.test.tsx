@@ -4,8 +4,8 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { activityFingerprint, assignAccount, defaultSettings } from '../../engine';
-import { act as activity } from '../../engine/test-helpers';
-import type { DataAdapter } from '../../sdk/adapter';
+import { act as activity, amma } from '../../engine/test-helpers';
+import type { DataAdapter, PortfolioData } from '../../sdk/adapter';
 import { atPhoneWidth, dateIn, openView, PHONE_ACTIVITIES, renderWith } from '../shared/test-utils';
 
 describe('Parcels page explains each parcel (design spec, "Parcel management")', () => {
@@ -343,5 +343,43 @@ describe('on a phone (design spec, "Narrow screens")', () => {
       await screen.findByRole('button', { name: /VAS.*100 units.*bought 2025-01-20/ }),
     );
     expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+});
+
+describe('a parcel of units a cost base change may have missed (s 104-107B)', () => {
+  it('says on its sheet that the distribution’s record date is missing', async () => {
+    const paid = activity({ type: 'DIVIDEND', date: '2026-01-16', amount: 100, id: 'pay' });
+    const leg = (type: 'TRANSFER_OUT' | 'TRANSFER_IN', accountId: string) =>
+      activity({ type, date: '2026-03-01', quantity: 100, accountId, sourceGroupId: 'g' });
+    const activities = [
+      activity({ type: 'BUY', date: '2025-07-01', quantity: 100, unitPrice: 8, amount: 800 }),
+      paid,
+      activity({
+        type: 'ADJUSTMENT',
+        subtype: 'RETURN_OF_CAPITAL',
+        date: '2026-06-30',
+        amount: 10,
+      }),
+      leg('TRANSFER_OUT', 'acc1'),
+      leg('TRANSFER_IN', 'acc2'),
+    ];
+    const accounts = [
+      { id: 'acc1', name: 'Broker' },
+      { id: 'acc2', name: 'Other broker' },
+    ] as PortfolioData['accounts'];
+    await renderWith(
+      activities,
+      async (store) => {
+        await store.saveAssetDefaults({ assetId: 'VAS', structure: 'etf_amit' });
+        await store.save(amma([paid], { amit: { excess: 10 } }), 2026);
+      },
+      {},
+      'summary',
+      { accounts },
+    );
+    await openView('Parcels');
+    fireEvent.click(await screen.findByRole('button', { name: 'VAS bought 2025-07-01: details' }));
+    expect(await screen.findByText(/Enter the record date from the payment advice/)).toBeTruthy();
+    expect(screen.queryByText('See Needs data for this holding.')).toBeNull();
   });
 });

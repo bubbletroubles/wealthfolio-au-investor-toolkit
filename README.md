@@ -41,10 +41,14 @@ The new rules are built in: if you sell something on or after 1 July 2027 that y
 | What's needed | When to expect it | Until then |
 | --- | --- | --- |
 | Your holdings' closing prices on 30 June 2027 | Record them in the add-on from 1 July 2027 | A sale is worked out from what you paid, with no split, discount or indexing, and marked Needs review |
-| Inflation figures (CPI), added by updating the add-on | The ABS publishes the first in late October 2027, then about four weeks after each quarter ends | A sale that needs indexing is marked Estimated (sales in the September 2027 quarter don't need it) |
+| Inflation figures (CPI), added by updating the add-on | The ABS publishes the first in late October 2027, then about four weeks after each quarter ends | A sale that needs indexing is marked Estimated, and Needs data tells you once an update should be out (sales in the September 2027 quarter don't need it) |
 | Confirmation of the ATO's 2027-28 tax return form | No date yet. | Labels 18H and 18A are marked Estimated. This isn't a problem today, but if the ATO changes the form, the add-on will need an update |
 
-So remember to update the add-on before you lodge. Two related changes aren't built yet (see [what it doesn't cover yet](#what-it-doesnt-cover-yet)).
+So remember to update the add-on before you lodge.
+
+The add-on gives you the figures for your return rather than working out your tax, so it doesn't calculate the 30% minimum tax on capital gains. That depends on all your income and gains, including any you don't keep in Wealthfolio.
+
+One related change isn't built yet: separating the new kinds of capital gain in ETF and managed fund distributions. The law creates them from 2027-28, but we don't yet know how annual tax statements will show them (see [what it doesn't cover yet](#what-it-doesnt-cover-yet)).
 
 ![Capital gains for a financial year, one row per sale](docs/images/capital-gains.png)
 
@@ -128,10 +132,9 @@ Download the zip from the [latest release](https://github.com/bubbletroubles/wea
 
 ## What it doesn’t cover yet
 
-**Two parts of the 1 July 2027 CGT changes** aren't built yet:
+**One part of the 1 July 2027 CGT changes** isn't built yet:
 
-- the 30% minimum tax on capital gains
-- the new capital gain categories on ETF and managed fund statements (until then, capital gains on those statements from 2027-28 stay marked Needs review)
+- separating the new kinds of capital gain in ETF and managed fund distributions (until then, capital gains on those statements from 2027-28 stay marked Needs review)
 
 Also not covered:
 
