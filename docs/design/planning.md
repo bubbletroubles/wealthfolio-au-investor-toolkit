@@ -99,7 +99,7 @@ Each item is its own future pull request.
 | Wrong figures relied on | Status chips, Draft badge, disclaimer, reconciliation |
 | SDK changes (3.x) | Pin `minWealthfolioVersion`; wrap SDK calls in the data adapter only |
 | Large histories exceed a storage value | Shard by FY with index key |
-| 2027 rules amended or still unpublished (ATO trust statement form, Tax Reform No. 3 final text) | Versioned rule table citing sections of Act No. 49 of 2026; open items listed in reports until the instruments and ATO forms are published |
+| 2027 rules amended or still unpublished (ATO trust statement form) | Versioned rule table citing sections of Act No. 49 of 2026; open items listed in reports until the instruments and ATO forms are published |
 | No 30 June 2027 price for a holding | Needs data item; manual entry with source |
 
 ### Decisions
@@ -120,7 +120,7 @@ Each item is its own future pull request.
 ### Open questions
 
 - [ ] ATO approved form for the trust beneficiary statement (s 115-235)
-- [ ] Royal Assent and final text of the Tax Reform No. 3 Bill (Schedule 4, including Senate amendments)
+- [x] Royal Assent and final text of Tax Reform No. 3 (Act No. 112 of 2026, assented 2 December 2026; Schedule 4 read)
 - [ ] Whether the apportioning method instrument is made as drafted (the draft excludes listed shares)
 - [ ] How the super fund applies tax and credits franking within Member Direct (fund PDS)
 - [x] FY attribution of June-quarter ETF distributions: by distribution period end (decided 28 Nov 2026; see Financial year attribution)
