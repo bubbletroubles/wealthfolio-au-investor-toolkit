@@ -57,6 +57,8 @@ export const INBOX_TITLES: Record<IssueCode, string> = {
   return_without_units: 'Returns of capital with no units to share them between',
   return_record_date_missing: 'Returns of capital needing a record date or ex-date',
   amit_adjustment_unmatched: 'AMIT cost base changes not matched to an annual tax statement',
+  amit_adjustment_no_statement:
+    'AMIT cost base changes in Wealthfolio that no annual tax statement says',
   amit_share_unapplied:
     'AMIT cost base changes with a share on units transferred out with no transfer in',
   amit_ex_date_estimated:
@@ -125,6 +127,7 @@ export const ISSUE_KINDS: Record<
   return_record_date_missing: { category: 'parcels', leaves: 'estimated' },
   amit_adjustment_not_posted: { category: 'parcels', leaves: 'needs_review' },
   amit_adjustment_unmatched: { category: 'parcels', leaves: 'estimated' },
+  amit_adjustment_no_statement: { category: 'parcels', leaves: 'needs_review' },
   // Named for what it would be with record dates; without any it is Needs review (parcel-reasons.ts).
   amit_apportionment_estimated: { category: 'parcels', leaves: 'needs_review' },
   amit_share_unapplied: { category: 'parcels', leaves: 'needs_review' },
@@ -173,6 +176,7 @@ export const STATEMENT_CODES = new Set<IssueCode>([
   'statement_20f_unconfirmed',
   'amit_record_dates_missing',
   'amit_adjustment_unmatched',
+  'amit_adjustment_no_statement',
 ]);
 
 /**
@@ -196,6 +200,7 @@ export const WEALTHFOLIO_CODES = new Set<IssueCode>([
   'holding_period_no_units',
   'amit_apportionment_estimated',
   'amit_share_unapplied',
+  'amit_adjustment_no_statement',
 ]);
 
 /** A fix that opens somewhere: a sheet, the statement editor, Settings, or Needs data on the item. */

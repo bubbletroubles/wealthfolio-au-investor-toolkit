@@ -2,6 +2,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect } from 'react';
 import {
   activityFingerprint,
+  addedByToolkit,
+  addedForYear,
+  ADJUSTMENT_REF,
+  isAmitEntry,
+  type AdjustmentRecords,
+  type TaxActivity,
   computeTax,
   defaultSettings,
   withAccounts,
@@ -55,14 +61,17 @@ export function useTaxData(adapter: DataAdapter) {
   return useQuery<TaxData>({
     queryKey: TAX_QUERY_KEY,
     queryFn: async () => {
-      const [portfolio, annotations, saved, assetDefaults, ack, lastBackupAt] = await Promise.all([
-        adapter.load(),
-        adapter.store.loadAll(),
-        adapter.store.loadSettings(),
-        adapter.store.loadAssetDefaults(),
-        adapter.store.loadAck(),
-        adapter.store.loadLastBackup(),
-      ]);
+      const [portfolio, annotations, saved, assetDefaults, ack, lastBackupAt, records] =
+        await Promise.all([
+          adapter.load(),
+          adapter.store.loadAll(),
+          adapter.store.loadSettings(),
+          adapter.store.loadAssetDefaults(),
+          adapter.store.loadAck(),
+          adapter.store.loadLastBackup(),
+          adapter.store.loadAdjustments(),
+        ]);
+      await rememberFound(adapter, [...portfolio.activities, ...portfolio.drafts], records);
       const accountIds = portfolio.accounts.map((a) => a.id);
       const settings = saved ? withAccounts(saved, accountIds) : defaultSettings(accountIds);
       const input: ComputeInput = {
@@ -73,6 +82,7 @@ export function useTaxData(adapter: DataAdapter) {
         fyStart: portfolio.fyStart,
         fingerprint: activityFingerprint,
         draftActivities: portfolio.drafts,
+        adjustmentRecords: records,
         accountNames: Object.fromEntries(portfolio.accounts.map((a) => [a.id, a.name])),
         ...(portfolio.fx && { fx: portfolio.fx }),
         asOf: localToday(portfolio.timeZone),
@@ -92,6 +102,30 @@ export function useTaxData(adapter: DataAdapter) {
     // Never show stale numbers after a failure (design spec, "States").
     retry: 1,
   });
+}
+
+/**
+ * Save the IDs of entries known only by their comment (those of 1.8.0 and earlier, and any
+ * imported again), so they are still known if the comment is changed.
+ */
+async function rememberFound(
+  adapter: DataAdapter,
+  activities: TaxActivity[],
+  records: AdjustmentRecords,
+): Promise<void> {
+  const found = activities.filter(
+    (a) => isAmitEntry(a) && !records[a.id]?.made && addedByToolkit(a, records),
+  );
+  if (found.length === 0) return;
+  const add = Object.fromEntries(
+    found.map((a) => {
+      const ref = ADJUSTMENT_REF.exec(a.notes ?? '')?.[0];
+      const fy = addedForYear(a);
+      return [a.id, { made: true as const, ...(ref && { ref }), ...(fy != null && { fy }) }];
+    }),
+  );
+  // The comment still identifies them, so a failed save is only tried again next time.
+  await adapter.store.rememberAdjustments(add).catch(() => undefined);
 }
 
 /** Today as YYYY-MM-DD in the Wealthfolio timezone. */

@@ -43,6 +43,24 @@ export function reviewSalesAgainstStatements(
       const year = fyRange(u.statement.fy, fyStart);
       if (d.disposed < year.start) continue;
       const posted = u.amitPosted.excess && u.amitPosted.shortfall;
+      // Entries that don't match it, drafts included, whether or not its change is posted. Every
+      // later sale, as for a change not posted: a June distribution's ex-date can fall in July,
+      // so units bought after the year can still take a share.
+      if (u.others) {
+        reasons.push(...becauseOf(...u.others), ...reasonsOf(u.costBase));
+        notes.push(
+          'Wealthfolio has a cost base change that doesn’t match the ' +
+            fyLabel(u.statement.fy) +
+            ' statement: sort it out in Needs data.',
+        );
+      }
+      // Not posted because of those entries: already said above.
+      const saidAlready =
+        u.others != null &&
+        !statementIssues.some(
+          (i) => i.code === 'amit_adjustment_not_posted' && i.annotationKey === u.key,
+        );
+      if (!posted && saidAlready) continue;
       if (d.disposed <= year.end) {
         if (posted) continue;
         reasons.push(...notPostedReasons(u));

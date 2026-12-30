@@ -11,6 +11,7 @@ import {
   type TaxActivity,
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
+import { KeepEntryButton } from './KeepEntryButton';
 import { AmitDraftButton } from './AmitDraftButton';
 import { ForeignTaxClaimQuestion } from './ForeignTaxClaimQuestion';
 import { canDelete, fixesFor, type Fix } from './fixes';
@@ -123,6 +124,9 @@ export function IssueActions({ issue: i, activity: a }: { issue: Issue; activity
           onDone={f.onRefresh}
           posted={f.postDirectly}
         />
+      )}
+      {i.code === 'amit_adjustment_no_statement' && (
+        <KeepEntryButton adapter={f.adapter} issue={i} onDone={f.onRefresh} />
       )}
       {buttons.map((b) => (
         <Button key={b.label} variant="outline" size="sm" onClick={() => f.open(b.fix)}>

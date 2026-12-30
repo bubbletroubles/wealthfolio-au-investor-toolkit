@@ -167,7 +167,7 @@ export function parseBackup(text: string): BackupFile {
     }
   }
   const isPlainObject = (v: unknown) => v != null && typeof v === 'object' && !Array.isArray(v);
-  for (const key of [KEYS.settings, KEYS.assetDefaults, KEYS.ack, KEYS.index]) {
+  for (const key of [KEYS.settings, KEYS.assetDefaults, KEYS.ack, KEYS.index, KEYS.adjustments]) {
     if (key in b.values && !isPlainObject(b.values[key]))
       throw new Error(`Backup entry ${key} is damaged.`);
   }
@@ -182,6 +182,10 @@ export function parseBackup(text: string): BackupFile {
         throw new Error(`Backup entry ${KEYS.assetDefaults} has a damaged record: ${k}.`);
     }
   }
+  const adjustments = b.values[KEYS.adjustments] as Record<string, unknown> | undefined;
+  for (const [k, r] of Object.entries(adjustments ?? {}))
+    if (!isObj(r) || (r.kept !== undefined && typeof r.kept !== 'string'))
+      throw new Error(`Backup entry ${KEYS.adjustments} has a damaged record: ${k}.`);
   const index = b.values[KEYS.index] as Partial<StorageIndex> | undefined;
   if (index) {
     if (!Array.isArray(index.shards)) throw new Error(`Backup entry ${KEYS.index} is damaged.`);

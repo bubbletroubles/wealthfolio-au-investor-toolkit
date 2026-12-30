@@ -229,6 +229,15 @@ export type Annotation =
   | OpeningParcel
   | DistributionAnnotation
   | TransitionSnapshot;
+/**
+ * What the add-on remembers about cost base entries in Wealthfolio, by activity ID: those it
+ * added, and those the user said are something else (the entry's fingerprint then).
+ */
+export type AdjustmentRecords = Record<
+  string,
+  { made?: true; ref?: string; fy?: number; kept?: string }
+>;
+
 /** Annotations tied to a single activity. */
 export type ActivityAnnotation = DividendAnnotation | ParcelSelection | OpeningParcel;
 
@@ -414,6 +423,9 @@ export interface Issue {
   fy?: number;
   /** For trust_statement_missing: a statement saved under another account covers these payments. */
   savedElsewhere?: boolean;
+  /** For amit_adjustment_no_statement: the entry in words, and its fingerprint now. */
+  entry?: string;
+  entryFingerprint?: string;
   /** For foreign_tax_over_limit: the year's foreign tax paid. */
   amountAud?: number;
   message: string;

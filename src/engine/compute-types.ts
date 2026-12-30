@@ -10,6 +10,7 @@ import type { ParcelInput } from './parcels';
 import type { StatementResult } from './statements';
 import type { TransitionHolding } from './transition';
 import type {
+  AdjustmentRecords,
   Annotation,
   AssetDefaults,
   Disposal,
@@ -38,6 +39,8 @@ export interface ComputeInput {
   fingerprint?: (a: TaxActivity) => string;
   /** DRAFT activities in Wealthfolio (never counted), to tell whether an AMIT adjustment is already drafted. */
   draftActivities?: TaxActivity[];
+  /** Cost base entries the add-on added, or was told are something else. */
+  adjustmentRecords?: AdjustmentRecords;
   /** Account names, for messages that say where something went. */
   accountNames?: Record<string, string>;
   /** Exchange rates for foreign currency trades; without them amounts stay as entered, Needs review. */
@@ -90,6 +93,8 @@ export interface ComputeResult {
   exDates: Map<string, IsoDate>;
   /** What the parcels were built from, so a parcel choice can be previewed (previewSale). */
   parcelInput: ParcelInput;
+  /** Marks sales against the statements as applied, for a preview to mark them too. */
+  statementReview: (disposals: Disposal[]) => Disposal[];
   /** The rules for CGT events from 1 July 2027 as applied, for a preview to apply them too. */
   post2027: Post2027Context;
   /** New accounts a holding's figures wait on, worked out over every account (new-accounts.ts). */

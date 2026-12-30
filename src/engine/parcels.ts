@@ -77,6 +77,8 @@ export interface ParcelInput {
    * them (capital-returns.ts).
    */
   capitalReturns?: Map<string, CapitalReturn>;
+  /** Cost base activities needing review for a reason found elsewhere, however they are spread. */
+  inDoubt?: Map<string, Reviewed>;
 }
 
 /** How one AMIT cost base adjustment is spread across parcels. */
@@ -94,6 +96,8 @@ export interface AmitWeighting {
   unitsSteady: boolean;
   /** Not matched to an annual tax statement: the fund year is taken from its date. */
   yearEstimated?: boolean;
+  /** Another item speaks for this entry, or the user has: none asks for its statement. */
+  said?: boolean;
   /** The year has a statement with a cost base change, so its editor takes the record dates. */
   statementTakesDates?: boolean;
   /** Status of the saved details the dates come from (stale details: needs_review). */
@@ -295,14 +299,17 @@ export function buildParcels(input: ParcelInput): ParcelResult {
       splitSoFar: 1,
       reached: false,
       applied: false,
-      review: paid
-        ? combine([paid.review, { status: datesCertain ? 'confirmed' : 'estimated' }])
-        : weightedReview(a, w, datesCertain),
+      review: combine([
+        paid
+          ? combine([paid.review, { status: datesCertain ? 'confirmed' : 'estimated' }])
+          : weightedReview(a, w, datesCertain),
+        input.inDoubt?.get(a.id),
+      ]),
       lost: 0,
       ...(paid && { soldBeforePaid: [] }),
     });
     if (paid && !datesCertain) issues.push(returnDateIssue(a, 'exDate'));
-    if (w.yearEstimated) {
+    if (w.yearEstimated && !w.said) {
       issues.push({
         code: 'amit_adjustment_unmatched',
         activityId: a.id,
@@ -821,6 +828,8 @@ export function buildParcels(input: ParcelInput): ParcelResult {
     review: Reviewed,
     eventDate: IsoDate = a.date,
   ) {
+    const doubt = input.inDoubt?.get(a.id);
+    if (doubt) review = combine([review, doubt]);
     if (increase) {
       // AMIT cost base net amount shortfall raises cost base and reduced cost base
       // (ITAA 1997 s 104-107B(3)-(4)).

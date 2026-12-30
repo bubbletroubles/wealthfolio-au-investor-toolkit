@@ -22,6 +22,7 @@ import {
 } from '../../engine';
 import type { DataAdapter } from '../../sdk/adapter';
 import { AmitDraftButton } from '../shared/AmitDraftButton';
+import { LeftOverEntries } from '../shared/KeepEntryButton';
 import { Money, StatusChip } from '../shared/bits';
 import type { StatementTarget } from '../shared/navigation';
 import { isTicked, NO_YEARS_TICKED, type YearTicks } from '../shared/year-ticks';
@@ -72,14 +73,23 @@ function CostBaseCell({
   onRefresh: () => void;
 }) {
   const { amit } = st.statement;
-  if (!amit.excess && !amit.shortfall)
-    return <span className="text-muted-foreground text-sm">None</span>;
   if (amit.excess && amit.shortfall)
     return (
       <span className="text-destructive text-sm">
         Correct the figures: excess or shortfall, not both
       </span>
     );
+  if (st.others)
+    return (
+      <LeftOverEntries
+        adapter={adapter}
+        entries={st.others}
+        statement={st.statement}
+        onDone={onRefresh}
+      />
+    );
+  if (!amit.excess && !amit.shortfall)
+    return <span className="text-muted-foreground text-sm">None</span>;
   if (statementMovedAway(st.changes, st.statement))
     return <span className="text-sm">Sort out its payments first</span>;
   if (st.amitDrafts.length > 0) {

@@ -1,6 +1,6 @@
 // The only module that calls the Wealthfolio SDK (CLAUDE.md, "Core rules").
 import type { Account, AddonContext, ExchangeRate } from '@wealthfolio/addon-sdk';
-import type { AmitDraft } from '../engine/amit-adjustments';
+import { amitComment, type AmitDraft } from '../engine/amit-adjustments';
 import {
   currenciesToConvert,
   type AudRate,
@@ -29,6 +29,13 @@ export interface PortfolioData {
   timeZone: string;
   /** Income year start (MM-DD): always 07-01 for Australian individuals. */
   fyStart: string;
+}
+
+/** A short reference for a comment: letters and digits that can't be mistaken for each other. */
+function newRef(): string {
+  const letters = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
+  const picks = crypto.getRandomValues(new Uint8Array(6));
+  return `AUIT-${[...picks].map((n) => letters[n % letters.length]).join('')}`;
 }
 
 export class DataAdapter {
@@ -117,8 +124,12 @@ export class DataAdapter {
    * the user confirms it. As a draft it waits for approval on Wealthfolio's
    * Activities page; posted, it counts at once (Settings → Adding to Wealthfolio).
    */
-  async createAmitDraft(d: AmitDraft, status: 'draft' | 'posted' = 'draft'): Promise<void> {
-    await this.ctx.api.activities.create({
+  async createAmitDraft(
+    d: AmitDraft,
+    status: 'draft' | 'posted' = 'draft',
+  ): Promise<{ id: string; ref: string }> {
+    const ref = newRef();
+    const created = await this.ctx.api.activities.create({
       accountId: d.accountId,
       activityType: 'ADJUSTMENT',
       subtype: d.subtype,
@@ -128,8 +139,9 @@ export class DataAdapter {
       currency: d.currency,
       status: status === 'posted' ? 'POSTED' : 'DRAFT',
       needsReview: status !== 'posted',
-      comment: d.comment,
+      comment: amitComment(d, ref),
     });
+    return { id: created.id, ref };
   }
 
   /**

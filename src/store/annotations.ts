@@ -1,7 +1,13 @@
 // Annotation persistence (design spec, "Storage keys"). Works against a minimal
 // key-value interface, so it has no SDK import: src/sdk passes ctx.api.storage in.
 import { annotationKeyOf } from '../engine/keys';
-import type { Annotation, AssetDefaults, DividendAnnotation, Settings } from '../engine/types';
+import type {
+  AdjustmentRecords,
+  Annotation,
+  AssetDefaults,
+  DividendAnnotation,
+  Settings,
+} from '../engine/types';
 import { BACKUP_FORMAT, type BackupFile, parseBackup } from './backup';
 import { type AnnotationMap, byteLength, splitIntoParts } from './shard-parts';
 import { isShardKeyFor, KEYS, type StorageIndex } from './storage-keys';
@@ -392,6 +398,19 @@ export class AnnotationStore {
     await this.kv.set(KEYS.assetDefaults, JSON.stringify(map));
   }
 
+  async loadAdjustments(): Promise<AdjustmentRecords> {
+    return parse<AdjustmentRecords>(await this.kv.get(KEYS.adjustments), {});
+  }
+
+  /** Add to what is remembered about entries, on the records as stored now. */
+  async rememberAdjustments(add: AdjustmentRecords): Promise<void> {
+    await this.serial(async () => {
+      const map = await this.loadAdjustments();
+      for (const [id, record] of Object.entries(add)) map[id] = { ...map[id], ...record };
+      await this.kv.set(KEYS.adjustments, JSON.stringify(map));
+    });
+  }
+
   async loadAck(): Promise<Acknowledgement | undefined> {
     return parse<Acknowledgement | undefined>(await this.kv.get(KEYS.ack), undefined);
   }
@@ -412,7 +431,7 @@ export class AnnotationStore {
 
   async exportBackup(now = new Date()): Promise<BackupFile> {
     const values: Record<string, unknown> = {};
-    for (const key of [KEYS.settings, KEYS.assetDefaults, KEYS.ack]) {
+    for (const key of [KEYS.settings, KEYS.assetDefaults, KEYS.ack, KEYS.adjustments]) {
       const raw = await this.kv.get(key);
       const value = raw == null ? undefined : parse<unknown>(raw, undefined);
       if (value !== undefined) values[key] = value;
@@ -468,7 +487,14 @@ export class AnnotationStore {
   /** Every key this add-on owns, for backup (storage has no key listing). */
   async allKeys(): Promise<string[]> {
     const shards = await this.findShards();
-    return [KEYS.settings, KEYS.index, KEYS.assetDefaults, KEYS.ack, ...shards.map((sh) => sh.key)];
+    return [
+      KEYS.settings,
+      KEYS.index,
+      KEYS.assetDefaults,
+      KEYS.ack,
+      KEYS.adjustments,
+      ...shards.map((sh) => sh.key),
+    ];
   }
 }
 

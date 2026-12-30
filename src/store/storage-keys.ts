@@ -4,6 +4,8 @@ export const KEYS = {
   index: 'au:v1:index',
   assetDefaults: 'au:v1:assetdefaults',
   ack: 'au:v1:ack',
+  /** Cost base entries in Wealthfolio the add-on added, or was told are something else. */
+  adjustments: 'au:v1:adjustments',
   /** When a backup was last exported (not itself backed up). */
   lastBackup: 'au:v1:lastbackup',
   shard: (fy: number, part = 1) => (part === 1 ? `au:v1:ann:fy${fy}` : `au:v1:ann:fy${fy}:${part}`),
