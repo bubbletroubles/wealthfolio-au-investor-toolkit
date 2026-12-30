@@ -19,9 +19,10 @@ The add-on's ID (`au-investor-toolkit` in `manifest.json`) never changes. Wealth
 
 1. On a branch, set the new version in **both** `package.json` and `manifest.json`.
 2. If saved data changed shape since the last release, check it still loads (a release can't ask users to re-enter details). Update `RULES_REVIEWED` in `src/ui/shared/bits.tsx` if the tax rules were reviewed.
-3. Run `pnpm type-check`, `pnpm test` and `pnpm bundle`. Install the zip in a Wealthfolio dev profile (**Settings → Add-ons → Install from file**) over the previous version, and check your saved details are still there.
-4. Open a pull request and merge it into `main`.
-5. Tag the merged commit and push the tag:
+3. Review [`README.md`](../README.md) against what has changed since the last release: features, limitations, install and first steps, and the dates and figures still to come. Retake any screenshot in [`docs/images/`](images/) whose screen now looks different, using made-up data only.
+4. Run `pnpm type-check`, `pnpm test` and `pnpm bundle`. Install the zip in a Wealthfolio dev profile (**Settings → Add-ons → Install from file**) over the previous version, and check your saved details are still there.
+5. Open a pull request and merge it into `main`.
+6. Tag the merged commit and push the tag:
 
    ```sh
    git checkout main && git pull
@@ -29,7 +30,7 @@ The add-on's ID (`au-investor-toolkit` in `manifest.json`) never changes. Wealth
    git push origin vX.Y.Z
    ```
 
-6. Watch the **Release** workflow under the repo's Actions tab. When it finishes, the release is on the Releases page, titled with its tag (such as `v1.0.0`), with the zip attached and notes generated from the merged pull requests. Edit the notes to say what users will notice.
+7. Watch the **Release** workflow under the repo's Actions tab. When it finishes, the release is on the Releases page, titled with its tag (such as `v1.0.0`), with the zip attached and notes generated from the merged pull requests. Edit the notes to say what users will notice.
 
 If the workflow fails, fix the problem on a branch and merge it. Then delete the tag (`git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`) and tag the new commit.
 

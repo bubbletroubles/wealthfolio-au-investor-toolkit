@@ -36,7 +36,7 @@ Sales are matched first in, first out until you choose something else, and you c
 
 ### Ready for the 1 July 2027 CGT changes
 
-The new rules are built in: if you sell something after 1 July 2027 that you held on 30 June 2027, the gain is split at that day, with the discount on the part up to it and inflation indexing on the part after it (both need you to have held it for 12 months when you sell). All that's left is to add figures as they are released:
+The new rules are built in: if you sell something on or after 1 July 2027 that you held on 30 June 2027, the gain is split at that day, with the discount on the part up to it and inflation indexing on the part after it (both need you to have held it for 12 months when you sell). All that's left is to add figures as they are released:
 
 | What's needed | When to expect it | Until then |
 | --- | --- | --- |
