@@ -87,7 +87,11 @@ describe('a sale waiting on a CPI figure (s 960-275(1B))', () => {
   });
 
   it('isn’t listed for a sale with no gain for indexation to reduce (s 960-270)', () => {
-    expect(items([bought, sell('2028-08-10', 100, 9)], '2030-01-01')).toEqual([]);
+    const loss = [bought, sell('2028-08-10', 100, 9)];
+    expect(items(loss, '2030-01-01')).toEqual([]);
+    // Nor Estimated: no figure can change it.
+    const r = computeTax({ activities: loss, annotations: [], assetDefaults: [], cpi: {} });
+    expect(r.years.flatMap((y) => y.disposals)[0]!.status).toBe('confirmed');
   });
 
   it('is listed once for two sales of a holding in one year', () => {

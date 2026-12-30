@@ -31,18 +31,13 @@ function movesOf(activities: readonly TaxActivity[]) {
 
 /**
  * Posted, but the units were moved out of the account during the statement's year and weren't
- * back by its end, while its record dates are unknown: the AMIT cost base change (s 104-107B)
+ * back by its end, while its record dates need review: the AMIT cost base change (s 104-107B)
  * may have been spread over the units still there at 30 June only.
  */
 function mayHaveMissed(u: StatementResult, moves: Move[], fyStart: string): boolean {
   if (!u.amitPosted.excess || !u.amitPosted.shortfall) return false;
-  // Dates that are only out of date were still used to share the change.
-  const datesMissing = u.costBase?.reasons?.some(
-    (r) =>
-      r.kind === 'issue' &&
-      (r.issue.code === 'record_date_missing' || r.issue.code === 'amit_apportionment_estimated'),
-  );
-  if (!datesMissing) return false;
+  // Missing, or saved for a payment that has since changed: either can leave units without a share.
+  if (u.costBase?.status !== 'needs_review') return false;
   const year = fyRange(u.statement.fy, fyStart);
   const account = u.statement.accountId;
   let away = false;
@@ -140,9 +135,9 @@ export function reviewSalesAgainstStatements(
       if (mayHaveMissed(u, moves, fyStart)) {
         reasons.push(...reasonsOf(u.costBase!));
         notes.push(
-          'Out of the statement’s account at the end of the year of the ' +
+          'Moved out of the statement’s account during the year of the ' +
             fyLabel(u.statement.fy) +
-            ' statement: its share of that AMIT cost base change may be missing.',
+            ' statement: check its share of that AMIT cost base change.',
         );
       }
       if (d.disposed <= year.end) {

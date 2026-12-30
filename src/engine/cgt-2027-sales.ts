@@ -126,13 +126,13 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
         false,
         cpi,
       );
-      if (!ix.known) {
+      const line = waitingOn(d, ix.missing, d.costBase);
+      if (line.cpiMissing) {
         notes.push(NOTE_CPI_MISSING);
         status = 'estimated';
       }
       const gain = gainOrLoss(d.proceeds, ix.costBase, d.reducedCostBase);
       const parts = { ...plain, gain, costBase: ix.costBase, indexationFactor: ix.factor };
-      const line = waitingOn(d, ix.missing, d.costBase);
       return finish(line, parts, discountEligible, notes, reasons, status);
     }
     return finish(d, { ...plain }, discountEligible, notes, reasons, status);
@@ -164,12 +164,12 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
   const ix = indexed
     ? indexedCostBase(transitionValue, POST_2027_START, after, d.disposed, true, cpi)
     : { costBase: resetBase, factor: null, known: true };
-  if (!ix.known) {
+  const line = waitingOn(d, 'missing' in ix ? ix.missing : undefined, resetBase);
+  if (line.cpiMissing) {
     notes.push(NOTE_CPI_MISSING);
     status = 'estimated';
   }
   const gain = gainOrLoss(d.proceeds, ix.costBase, resetBase);
-  const line = waitingOn(d, 'missing' in ix ? ix.missing : undefined, resetBase);
 
   if (preCgt) {
     notes.push(NOTE_PRE_CGT_RESET);

@@ -236,18 +236,19 @@ describe('units out of the statement’s account at 30 June (s 104-107B)', () =>
     expect(open(run(legs), 'acc2').map((p) => p.status)).toEqual(['needs_review']);
   });
 
-  it('aren’t said to have missed it when a saved date is only out of date (s 104-107B)', () => {
-    const moves = move('2026-03-01', 'acc1', 'acc2', 100);
-    const sold = sell('2026-09-01', 100, 10, { accountId: 'acc2' });
+  it('are marked when the record date that left them out is out of date (s 104-107B)', () => {
+    // Moved before the saved record date, so they took no share; then the payment changed.
+    const moves = move('2026-03-01', 'acc1', 'acc2', 50);
+    const sold = sell('2026-09-01', 50, 10, { accountId: 'acc2' });
     const r = computeTax({
       activities: [bought, { ...paid, amount: 101 }, posted, ...moves, sold],
-      annotations: [amma([paid], { amit: { excess: 10 } }), dated('2026-01-02')],
+      annotations: [amma([paid], { amit: { excess: 10 } }), dated('2026-04-02')],
       assetDefaults: [etf],
       settings: settings({ accounts }),
       fingerprint: activityFingerprint,
     });
     const [line] = r.years.flatMap((y) => y.disposals);
     expect(line!.status).toBe('needs_review');
-    expect(line!.notes.join()).not.toContain('may be missing');
+    expect(line!.notes.join()).toContain('check its share');
   });
 });
