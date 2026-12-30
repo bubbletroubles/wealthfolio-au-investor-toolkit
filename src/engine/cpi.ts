@@ -23,6 +23,8 @@ export interface IndexationFactor {
   factor: number;
   /** False when a quarter's index number isn't in CPI_INDEX yet, so the factor is taken as 1. */
   known: boolean;
+  /** The quarter whose index number is missing, when one is. */
+  missing?: string;
 }
 
 /**
@@ -41,7 +43,8 @@ export function indexationFactor(
   if (to <= from) return { factor: 1, known: true };
   const a = index[from];
   const b = index[to];
-  if (a == null || b == null || !(a > 0)) return { factor: 1, known: false };
+  if (a == null || b == null || !(a > 0))
+    return { factor: 1, known: false, missing: a == null ? from : to };
   // Rounded on the ratio itself, in thousandths, with a tiny allowance for binary fractions.
   const factor = Math.floor((b / a) * 1000 + 0.5 + 1e-9) / 1000;
   return { factor: factor > 1 ? factor : 1, known: true };
@@ -63,9 +66,9 @@ export function indexedCostBase(
   /** Whether a reduction counts in full (the reset cost base) or as applied to the parcel. */
   full: boolean,
   cpi: Readonly<Record<string, number>> = CPI_INDEX,
-): { costBase: number; factor: number | null; known: boolean } {
+): { costBase: number; factor: number | null; known: boolean; missing?: string } {
   const start = indexationFactor(from, event, cpi);
-  let known = start.known;
+  const missing = start.missing ? [start.missing] : [];
   let base = first * start.factor;
   const dated = adjustments
     .map((a, i) => ({ a, i, on: a.effective ?? a.date }))
@@ -74,9 +77,12 @@ export function indexedCostBase(
     const amount = full ? (a.requestedAud ?? a.amountAud) : a.amountAud;
     if (amount > 0) {
       const f = indexationFactor(on, event, cpi);
-      known &&= f.known;
+      if (f.missing) missing.push(f.missing);
       base += amount * f.factor;
     } else base = Math.max(0, base + amount);
   }
-  return { costBase: base, factor: start.factor > 1 ? start.factor : null, known };
+  const factor = start.factor > 1 ? start.factor : null;
+  // The earliest: the first that should be published.
+  const earliest = missing.sort()[0];
+  return { costBase: base, factor, known: !earliest, ...(earliest && { missing: earliest }) };
 }

@@ -32,6 +32,8 @@ describe('the indexation factor (s 960-275(1B))', () => {
     expect(indexationFactor('2027-07-01', '2028-01-10', { '2027-Q3': 100 })).toEqual({
       factor: 1,
       known: false,
+      // Named, for the Needs data item (cpi-missing.ts).
+      missing: '2028-Q1',
     });
   });
 });

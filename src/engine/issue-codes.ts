@@ -48,6 +48,7 @@ export type IssueCode =
   | 'amit_record_dates_missing'
   | 'record_date_missing'
   | 'transition_value_missing'
+  | 'cpi_missing'
   | 'locked_sales_changed'
   | 'account_new'
   | 'account_owner_unknown';

@@ -514,6 +514,8 @@ export interface Disposal {
   assetId: string;
   symbol: string | null;
   parcelId: string;
+  /** The parcel's transfers to the account it was sold in (Parcel.via); missing when none. */
+  via?: string[];
   acquired: IsoDate;
   disposed: IsoDate;
   units: number;
@@ -542,6 +544,8 @@ export interface Disposal {
    */
   adjustments?: CostAdjustment[];
   splits?: { date: IsoDate; ratio: number }[];
+  /** The first quarter whose CPI figure indexing this line needs and the add-on lacks. */
+  cpiMissing?: string;
   /** For a CGT event from 1 July 2027: its gains by category (design spec, "CGT changes from 1 July 2027"). */
   post2027?: Post2027Parts;
   status: Status;

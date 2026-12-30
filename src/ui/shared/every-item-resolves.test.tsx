@@ -66,6 +66,7 @@ const EXAMPLES: Record<IssueCode, [TaxActivity | null, Partial<Issue>?]> = {
   non_aud_currency: [dividend],
   fx_rate_check: [bought],
   transition_value_missing: [null],
+  cpi_missing: [sold],
   amit_adjustment_unmatched: [returned, statement],
   amit_adjustment_no_statement: [returned, { ...statement, entryFingerprint: 'fp' }],
   amit_share_unapplied: [returned],
@@ -302,5 +303,14 @@ describe('an item put right in Wealthfolio', () => {
     const items = await openItems(INBOX_TITLES.cost_base_unknown);
     fireEvent.click(within(items).getByRole('button', { name: 'Open in Wealthfolio' }));
     expect(openActivity).toHaveBeenCalledWith('np');
+  });
+});
+
+describe('a sale waiting on a CPI figure', () => {
+  it('opens Wealthfolio’s Add-ons page, where an update is installed', () => {
+    const item: Issue = { code: 'cpi_missing', message: 'CPI', assetId: 'VAS', activityId: 'sale' };
+    const opened = withFixes(<IssueActions issue={item} />, { activities: [sold] });
+    fireEvent.click(screen.getByRole('button', { name: 'Open Add-ons' }));
+    expect(opened).toEqual([{ kind: 'addons' }]);
   });
 });

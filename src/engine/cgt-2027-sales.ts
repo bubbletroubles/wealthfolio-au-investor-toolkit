@@ -132,7 +132,8 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
       }
       const gain = gainOrLoss(d.proceeds, ix.costBase, d.reducedCostBase);
       const parts = { ...plain, gain, costBase: ix.costBase, indexationFactor: ix.factor };
-      return finish(d, parts, discountEligible, notes, reasons, status);
+      const line = ix.missing ? { ...d, cpiMissing: ix.missing } : d;
+      return finish(line, parts, discountEligible, notes, reasons, status);
     }
     return finish(d, { ...plain }, discountEligible, notes, reasons, status);
   }
@@ -168,6 +169,7 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
     status = 'estimated';
   }
   const gain = gainOrLoss(d.proceeds, ix.costBase, resetBase);
+  const line = 'missing' in ix && ix.missing ? { ...d, cpiMissing: ix.missing } : d;
 
   if (preCgt) {
     notes.push(NOTE_PRE_CGT_RESET);
@@ -182,7 +184,7 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
       costBase: ix.costBase,
       indexationFactor: ix.factor,
     };
-    return finish(d, parts, smsfDiscount, notes, reasons, status);
+    return finish(line, parts, smsfDiscount, notes, reasons, status);
   }
 
   // The deferred gain or loss: the 30 June 2027 value less the cost base then (s 112-160(3),
@@ -204,7 +206,7 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
     costBase: ix.costBase,
     indexationFactor: ix.factor,
   };
-  return finish(d, parts, false, notes, reasons, status);
+  return finish(line, parts, false, notes, reasons, status);
 }
 
 function finish(

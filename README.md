@@ -41,7 +41,7 @@ The new rules are built in: if you sell something on or after 1 July 2027 that y
 | What's needed | When to expect it | Until then |
 | --- | --- | --- |
 | Your holdings' closing prices on 30 June 2027 | Record them in the add-on from 1 July 2027 | A sale is worked out from what you paid, with no split, discount or indexing, and marked Needs review |
-| Inflation figures (CPI), added by updating the add-on | The ABS publishes the first in late October 2027, then about four weeks after each quarter ends | A sale that needs indexing is marked Estimated (sales in the September 2027 quarter don't need it) |
+| Inflation figures (CPI), added by updating the add-on | The ABS publishes the first in late October 2027, then about four weeks after each quarter ends | A sale that needs indexing is marked Estimated, and Needs data tells you once an update should be out (sales in the September 2027 quarter don't need it) |
 | Confirmation of the ATO's 2027-28 tax return form | No date yet. | Labels 18H and 18A are marked Estimated. This isn't a problem today, but if the ATO changes the form, the add-on will need an update |
 
 So remember to update the add-on before you lodge.

@@ -68,6 +68,10 @@ export function useFixOpener(p: {
       void p.adapter.openActivity(fix.activityId);
       return;
     }
+    if (fix.kind === 'addons') {
+      void p.adapter.openAddons();
+      return;
+    }
     // A fix opened from a sheet (the dividend editor's panel, say) closes that sheet first, so
     // the fix isn't left behind it.
     p.sheets.setEditing(null);
