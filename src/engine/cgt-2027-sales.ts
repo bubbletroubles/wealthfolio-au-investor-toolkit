@@ -2,6 +2,7 @@
 // 30 June 2027 split from the gain after it (ITAA 1997 Subdiv 112-E), the gain categories of
 // s 102-6, the end of the discount for individuals and trusts (s 115-100(aa), (ab)) and CPI
 // indexation of the cost base (s 110-36(1A), s 960-275(1B)).
+import { isZeroAmount } from './money';
 import { isPreCgt } from './cgt-1985';
 import { type CgtRules, resetCostBase, unitsAtTransition } from './cgt-2027';
 import { CPI_INDEX, indexedCostBase } from './cpi';
@@ -214,7 +215,9 @@ function post2027Line(d: Disposal, ctx: Post2027Context): Disposal {
  * or over the proceeds leaves no gain to reduce (s 960-270 indexes the cost base only).
  */
 const waitingOn = (d: Disposal, missing: string | undefined, costBase: number): Disposal =>
-  missing && d.proceeds > costBase ? { ...d, cpiMissing: missing } : d;
+  missing && d.proceeds > costBase && !isZeroAmount(d.proceeds - costBase)
+    ? { ...d, cpiMissing: missing }
+    : d;
 
 function finish(
   d: Disposal,

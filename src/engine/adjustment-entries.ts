@@ -171,10 +171,13 @@ export function leftOverEntries(input: {
 
 /** A statement with entries left over: nothing more is offered, and its cost base needs review. */
 export function withLeftOver(st: StatementResult, found: LeftOverEntries): StatementResult {
+  // Noted before the entries left over add their own reasons to the cost base.
+  const noted: StatementResult =
+    st.costBase?.status === 'needs_review' ? { ...st, datesInDoubt: true } : st;
   const others = found.byStatement.get(st.key);
-  if (!others) return st;
+  if (!others) return noted;
   return {
-    ...st,
+    ...noted,
     others,
     amitDrafts: [],
     costBase: combine([st.costBase], becauseOf(...others)),

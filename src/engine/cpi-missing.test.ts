@@ -104,6 +104,11 @@ describe('a sale waiting on a CPI figure (s 960-275(1B))', () => {
     expect(item!.message).toContain('FY 2028/29');
   });
 
+  it('isn’t listed for a part sold at cost, whatever the rounding (s 960-270)', () => {
+    const atCost = [buy('2027-07-05', 5, 0.1), sell('2028-08-10', 3, 0.1)];
+    expect(items(atCost, '2030-01-01')).toEqual([]);
+  });
+
   it('is listed once for two sales of a holding in one year', () => {
     const two = [bought, sell('2028-08-10', 50, 20), sell('2028-12-10', 50, 20)];
     expect(items(two, '2030-01-01')).toHaveLength(1);

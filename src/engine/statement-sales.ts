@@ -35,7 +35,7 @@ function movesOf(activities: readonly TaxActivity[]) {
 function mayHaveMissed(u: StatementResult, moves: Move[], fyStart: string): boolean {
   if (!u.amitPosted.excess || !u.amitPosted.shortfall) return false;
   // Missing, or saved for a payment that has since changed: either can leave units without a share.
-  if (u.costBase?.status !== 'needs_review') return false;
+  if (!u.datesInDoubt) return false;
   const year = fyRange(u.statement.fy, fyStart);
   return moves.some(
     (m) => m.from === u.statement.accountId && m.on >= year.start && m.on <= year.end,

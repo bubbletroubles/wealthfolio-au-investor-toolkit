@@ -233,6 +233,17 @@ describe('units out of the statement’s account at 30 June (s 104-107B)', () =>
     expect(open(known, 'acc1').map((p) => p.status)).toEqual(['confirmed']);
   });
 
+  it('aren’t marked for an unmatched entry when the record dates are known (s 104-107B)', () => {
+    const extra = act({
+      type: 'ADJUSTMENT',
+      subtype: 'RETURN_OF_CAPITAL',
+      date: '2026-06-30',
+      amount: 3,
+    });
+    const r = run(move('2026-03-01', 'acc1', 'acc2', 50), [extra], '2026-01-02');
+    expect(open(r, 'acc2').map((p) => p.status)).toEqual(['confirmed']);
+  });
+
   it('have their sale marked after coming back within the year (s 104-107B)', () => {
     const moves = [
       ...move('2026-03-01', 'acc1', 'acc2', 100),

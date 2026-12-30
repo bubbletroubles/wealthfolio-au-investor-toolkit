@@ -574,6 +574,8 @@ export interface StatementResult {
    * they are needed (record-dates.ts). Apart from `status`, which is about the statement's figures.
    */
   costBase?: Reviewed;
+  /** Those record dates are missing or out of date, whatever else `costBase` waits on. */
+  datesInDoubt?: boolean;
   status: Status;
   reasons?: ReviewReason[];
 }
