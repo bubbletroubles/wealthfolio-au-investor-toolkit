@@ -220,12 +220,26 @@ describe('units out of the statement’s account at 30 June (s 104-107B)', () =>
     expect(open(run(moves), 'acc3').map((p) => p.status)).toEqual(['needs_review']);
   });
 
-  it('are not marked when back before 30 June (s 104-107B)', () => {
+  // Back by 30 June they took a share, and Parcels already shows Needs review from that change's
+  // own status. Whether units were back in time isn't worked out: with a record date missing or
+  // out of date, any that left are to be checked.
+  it('are marked even when back before 30 June (s 104-107B)', () => {
     const moves = [
       ...move('2026-03-01', 'acc1', 'acc2', 100),
       ...move('2026-05-01', 'acc2', 'acc1', 100),
     ];
-    expect(open(run(moves), 'acc1').map((p) => p.status)).toEqual(['confirmed']);
+    expect(open(run(moves), 'acc1').map((p) => p.status)).toEqual(['needs_review']);
+    const known = run(moves, [], '2026-01-02');
+    expect(open(known, 'acc1').map((p) => p.status)).toEqual(['confirmed']);
+  });
+
+  it('are marked when the way back straddles the year end (s 104-107B)', () => {
+    const back = [
+      act({ type: 'TRANSFER_OUT', date: '2026-06-30', quantity: 100, accountId: 'acc2' }),
+      act({ type: 'TRANSFER_IN', date: '2026-07-01', quantity: 100, accountId: 'acc1' }),
+    ].map((a) => ({ ...a, sourceGroupId: 'back' }));
+    const moves = [...move('2026-03-01', 'acc1', 'acc2', 100), ...back];
+    expect(open(run(moves), 'acc1').map((p) => p.status)).toEqual(['needs_review']);
   });
 
   it('are dated by the earlier leg of a transfer across the year end (s 104-107B)', () => {

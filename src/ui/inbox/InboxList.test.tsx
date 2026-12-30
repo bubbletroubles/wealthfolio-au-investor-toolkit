@@ -233,3 +233,20 @@ describe('on a phone', () => {
     expect(within(sheet).getByText('Dividends and distributions')).toBeTruthy();
   });
 });
+
+describe('a sale waiting on a CPI figure (issue #40)', () => {
+  it('names its account, as two accounts can have the same sale', async () => {
+    const trade = (type: 'BUY' | 'SELL', date: string, unitPrice: number) =>
+      activity({ type, date, quantity: 100, unitPrice, amount: 100 * unitPrice });
+    // Far enough ahead that no published CPI figure is bundled for it.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2036-03-01T00:00:00Z') });
+    try {
+      await renderWith([trade('BUY', '2034-07-05', 10), trade('SELL', '2035-08-10', 20)]);
+      await openView('Needs data');
+      const items = await openItems('Sales waiting on a CPI figure');
+      expect(items.textContent).toContain('Broker');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

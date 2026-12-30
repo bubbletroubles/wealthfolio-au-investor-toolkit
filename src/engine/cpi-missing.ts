@@ -1,6 +1,7 @@
 // Needs data for sales whose indexation waits on a CPI figure the add-on should have by now
 // (design spec, "CGT changes from 1 July 2027"). Before it is due there is nothing to do, so
 // nothing is listed: the sale is only Estimated.
+import { fyLabel } from './dates';
 import type { Disposal, IsoDate, Issue } from './types';
 
 const QUARTER_ENDS = ['March', 'June', 'September', 'December'];
@@ -36,7 +37,7 @@ export function cpiMissingIssues(
       assetId: d.assetId,
       taxpayerId,
       fy,
-      message: `${d.symbol ?? 'A holding'}: the sale on ${d.disposed} can’t be indexed without the CPI for the ${QUARTER_ENDS[q - 1]} ${y} quarter, so its gain may be too high. The ABS should have published it: check for an add-on update.`,
+      message: `${d.symbol ?? 'A holding'}: the sale on ${d.disposed} (${fyLabel(fy)}) can’t be indexed without the CPI for the ${QUARTER_ENDS[q - 1]} ${y} quarter, so its gain may be too high. The ABS should have published it: check for an add-on update.`,
     });
   }
   return [...items.values()];

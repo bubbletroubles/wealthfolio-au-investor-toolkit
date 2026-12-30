@@ -94,6 +94,16 @@ describe('a sale waiting on a CPI figure (s 960-275(1B))', () => {
     expect(r.years.flatMap((y) => y.disposals)[0]!.status).toBe('confirmed');
   });
 
+  it('isn’t listed for units that cost nothing: indexing nil changes nothing (s 960-275(1B))', () => {
+    const free = [buy('2027-07-05', 100, 0), sold('2028-08-10')];
+    expect(items(free, '2030-01-01')).toEqual([]);
+  });
+
+  it('names the income year of the sale', () => {
+    const [item] = items([bought, sold('2028-08-10')], '2030-01-01');
+    expect(item!.message).toContain('FY 2028/29');
+  });
+
   it('is listed once for two sales of a holding in one year', () => {
     const two = [bought, sell('2028-08-10', 50, 20), sell('2028-12-10', 50, 20)];
     expect(items(two, '2030-01-01')).toHaveLength(1);

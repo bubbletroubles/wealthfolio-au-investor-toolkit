@@ -68,7 +68,8 @@ export function indexedCostBase(
   cpi: Readonly<Record<string, number>> = CPI_INDEX,
 ): { costBase: number; factor: number | null; known: boolean; missing?: string } {
   const start = indexationFactor(from, event, cpi);
-  const missing = start.missing ? [start.missing] : [];
+  // Indexing nil changes nothing, so no figure is waited on for it.
+  const missing = start.missing && first !== 0 ? [start.missing] : [];
   let base = first * start.factor;
   const dated = adjustments
     .map((a, i) => ({ a, i, on: a.effective ?? a.date }))

@@ -8,12 +8,11 @@ import type { Disposal, IsoDate, Issue, Parcel, ReviewReason, TaxActivity } from
 
 interface Move {
   from: string;
-  to: string;
-  /** The earlier of the two legs' dates, which is when the parcels move the units. */
+  /** The earlier of the two legs' dates, when the units leave `from`. */
   on: IsoDate;
 }
 
-/** The moves a parcel's or sale's units came through, in order (Parcel.via). */
+/** The moves a parcel's or sale's units came through (Parcel.via). */
 function movesOf(activities: readonly TaxActivity[]) {
   const byId = new Map(activities.map((a) => [a.id, a]));
   return ({ via = [] }: { via?: string[] }): Move[] => {
@@ -22,31 +21,25 @@ function movesOf(activities: readonly TaxActivity[]) {
       const out = byId.get(via[i]!);
       const into = byId.get(via[i + 1]!);
       if (!out || !into) continue;
-      const on = into.date < out.date ? into.date : out.date;
-      moves.push({ from: out.accountId, to: into.accountId, on });
+      moves.push({ from: out.accountId, on: into.date < out.date ? into.date : out.date });
     }
     return moves;
   };
 }
 
 /**
- * Posted, but the units were moved out of the account during the statement's year and weren't
- * back by its end, while its record dates need review: the AMIT cost base change (s 104-107B)
- * may have been spread over the units still there at 30 June only.
+ * Posted, but the units were moved out of the account during the statement's year while its
+ * record dates need review: the AMIT cost base change (s 104-107B) may not have reached them.
+ * Whether they were back in time isn't worked out: it would rest on those same dates.
  */
 function mayHaveMissed(u: StatementResult, moves: Move[], fyStart: string): boolean {
   if (!u.amitPosted.excess || !u.amitPosted.shortfall) return false;
   // Missing, or saved for a payment that has since changed: either can leave units without a share.
   if (u.costBase?.status !== 'needs_review') return false;
   const year = fyRange(u.statement.fy, fyStart);
-  const account = u.statement.accountId;
-  let away = false;
-  for (const m of moves) {
-    if (m.on > year.end) break;
-    if (m.from === account && m.on >= year.start) away = true;
-    if (m.to === account) away = false;
-  }
-  return away;
+  return moves.some(
+    (m) => m.from === u.statement.accountId && m.on >= year.start && m.on <= year.end,
+  );
 }
 
 /**
