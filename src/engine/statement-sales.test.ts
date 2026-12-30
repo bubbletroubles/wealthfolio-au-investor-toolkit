@@ -233,6 +233,24 @@ describe('units out of the statement’s account at 30 June (s 104-107B)', () =>
     expect(open(known, 'acc1').map((p) => p.status)).toEqual(['confirmed']);
   });
 
+  it('are marked when back again but away on an out-of-date record date (s 104-107B)', () => {
+    // Away on the saved date, so they took no share; then the payment changed.
+    const moves = [
+      ...move('2026-03-01', 'acc1', 'acc2', 50),
+      ...move('2026-05-01', 'acc2', 'acc1', 50),
+    ];
+    const r = computeTax({
+      activities: [bought, { ...paid, amount: 101 }, posted, ...moves, sell('2026-09-01', 100, 10)],
+      annotations: [amma([paid], { amit: { excess: 10 } }), dated('2026-04-02')],
+      assetDefaults: [etf],
+      settings: settings({ accounts }),
+      fingerprint: activityFingerprint,
+    });
+    const back = r.years.flatMap((y) => y.disposals).filter((d) => d.via?.length);
+    expect(back.map((d) => d.status)).toEqual(['needs_review']);
+    expect(back[0]!.notes.join()).toContain('check its share');
+  });
+
   it('aren’t marked for an unmatched entry when the record dates are known (s 104-107B)', () => {
     const extra = act({
       type: 'ADJUSTMENT',
